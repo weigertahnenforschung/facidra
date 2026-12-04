@@ -287,8 +287,6 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                     <div class="photo-panel">
                         <p class="hint">Upload family photographs. Facidra groups detected faces into people; link each group to a person in your tree to display their best detected portrait.</p>
                         <div class="photo-config">
-                            <label for="photo-api-base">Image Grouping API</label>
-                            <input type="text" id="photo-api-base" value="https://facidra-face-archive.onrender.com" autocomplete="url">
                             <label for="photo-archive-user">Archive ID</label>
                             <input type="text" id="photo-archive-user" placeholder="Your existing archive ID" autocomplete="username">
                             <button type="button" class="main photo-connect" id="photo-connect-btn">Connect archive</button>
@@ -387,6 +385,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                     <button class="secondary" id="e-add-both" type="button">+ Both parents</button>
                     <button class="secondary" id="e-add-sibling" type="button">+ Sibling</button>
                     <button class="secondary" id="e-add-child" type="button">+ Child</button>
+                    <button class="secondary" id="e-add-spouse" type="button">+ Spouse / Partner</button>
                 </div>
                 <div class="hint" id="e-hint"></div>
             </div>
@@ -545,7 +544,7 @@ const Facidra = (() => {
         let editId = null;
 
         const PHOTO_CONFIG_KEY = 'facidraImageGroupingConfigV1';
-        const PHOTO_API_DEFAULT = 'https://facidra-face-archive.onrender.com';
+        const PHOTO_API_DEFAULT = 'https://facidra-image-grouping.onrender.com';
         let photoArchive = { apiBase: PHOTO_API_DEFAULT, user: '', persons: [], connected: false };
         try {
             const savedPhotoConfig = JSON.parse(localStorage.getItem(PHOTO_CONFIG_KEY) || '{}');
@@ -617,7 +616,7 @@ const Facidra = (() => {
 
         async function connectPhotoArchive() {
             try {
-                photoArchive.apiBase = normalizePhotoApiBase($('photo-api-base').value);
+                photoArchive.apiBase = PHOTO_API_DEFAULT;
                 photoArchive.user = $('photo-archive-user').value.trim().toLowerCase();
                 if (photoArchive.user.length < 2) throw new Error('Enter an archive ID with at least two characters.');
                 setPhotoStatus('Connecting to image archive…');
@@ -645,13 +644,43 @@ const Facidra = (() => {
         async function loadArchivePersons() {
             if (!photoArchive.connected || !photoArchive.user) return;
             try {
-                const response = await fetch(photoApiUrl('/api/persons/' + encodeURIComponent(photoArchive.user)));
-                if (!response.ok) throw new Error('Could not load detected people.');
-                photoArchive.persons = await response.json();
+                const [peopleResponse, photosResponse] = await Promise.all([
+                    fetch(photoApiUrl('/api/persons/' + encodeURIComponent(photoArchive.user))),
+                    fetch(photoApiUrl('/api/photos/' + encodeURIComponent(photoArchive.user)))
+                ]);
+                if (!peopleResponse.ok || !photosResponse.ok) throw new Error('Could not load detected people and photographs.');
+                photoArchive.persons = await peopleResponse.json();
+                photoArchive.photos = await photosResponse.json();
                 renderArchivePersons();
             } catch (error) {
                 setPhotoStatus(error.message || 'Could not load detected people.', true);
             }
+        }
+
+        function getLinkedFaceId(archivePersonId) {
+            const linked = Object.values(people).find(person => person.archivePersonId === archivePersonId);
+            return linked ? linked.photoFaceId : '';
+        }
+
+        function linkArchivePerson(archivePerson, bestFace, targetId) {
+            Object.values(people).forEach(treePerson => {
+                if (treePerson.archivePersonId === archivePerson.person_id) {
+                    treePerson.archivePersonId = null;
+                    treePerson.photoFaceId = '';
+                    treePerson.photoUser = '';
+                    treePerson.photoApiBase = PHOTO_API_DEFAULT;
+                }
+            });
+            if (targetId !== null) {
+                const target = people[targetId];
+                if (target && bestFace) {
+                    target.archivePersonId = archivePerson.person_id;
+                    target.photoFaceId = bestFace.face_id;
+                    target.photoUser = photoArchive.user;
+                    target.photoApiBase = PHOTO_API_DEFAULT;
+                }
+            }
+            save(); draw(false); renderArchivePersons();
         }
 
         function renderArchivePersons() {
@@ -668,7 +697,7 @@ const Facidra = (() => {
             }
             const treePeople = Object.values(people).sort((a, b) => a.id - b.id);
             photoArchive.persons.forEach(archivePerson => {
-                const bestFace = (archivePerson.faces || [])[0];
+                const bestFace = (archivePerson.faces || []).find(face => face.face_id === getLinkedFaceId(archivePerson.person_id)) || (archivePerson.faces || [])[0];
                 const card = document.createElement('div');
                 card.className = 'photo-person-card';
 
@@ -679,28 +708,43 @@ const Facidra = (() => {
 
                 const meta = document.createElement('div');
                 meta.className = 'photo-person-meta';
-                const name = document.createElement('div');
-                name.className = 'photo-person-name';
+                const name = document.createElement('button');
+                name.type = 'button';
+                name.className = 'photo-person-name photo-person-open';
                 name.textContent = archivePerson.name || 'Unknown person';
+                name.addEventListener('click', () => openPhotoPersonModal(archivePerson.person_id));
                 const count = document.createElement('div');
                 count.className = 'photo-person-count';
                 count.textContent = (archivePerson.face_count || 0) + ' detected face(s)';
 
-                const select = document.createElement('select');
+                const linkWrap = document.createElement('div');
+                linkWrap.className = 'photo-link-wrap';
+                const select = document.createElement('button');
+                select.type = 'button';
+                select.className = 'photo-link-trigger';
                 select.setAttribute('aria-label', 'Link detected person to family tree');
-                const empty = document.createElement('option');
-                empty.value = '';
-                empty.textContent = 'Link to family-tree person…';
-                select.appendChild(empty);
-                let linkedTreePersonId = '';
+                const linkedTreePerson = treePeople.find(treePerson => treePerson.archivePersonId === archivePerson.person_id);
+                select.innerHTML = '<span></span><span class="photo-link-chevron">⌄</span>';
+                select.querySelector('span').textContent = linkedTreePerson ? getDisplayName(linkedTreePerson, 'Person #' + linkedTreePerson.id) : 'Link to family-tree person…';
+                const menu = document.createElement('div');
+                menu.className = 'photo-link-menu';
+                const none = document.createElement('button');
+                none.type = 'button'; none.className = 'photo-link-option'; none.textContent = 'No link';
+                none.addEventListener('click', () => linkArchivePerson(archivePerson, bestFace, null));
+                menu.appendChild(none);
                 treePeople.forEach(treePerson => {
-                    const option = document.createElement('option');
-                    option.value = String(treePerson.id);
+                    const option = document.createElement('button');
+                    option.type = 'button'; option.className = 'photo-link-option';
                     option.textContent = getDisplayName(treePerson, 'Person #' + treePerson.id);
-                    select.appendChild(option);
-                    if (treePerson.archivePersonId === archivePerson.person_id) linkedTreePersonId = option.value;
+                    if (treePerson.archivePersonId === archivePerson.person_id) option.classList.add('selected');
+                    option.addEventListener('click', () => linkArchivePerson(archivePerson, bestFace, treePerson.id));
+                    menu.appendChild(option);
                 });
-                select.value = linkedTreePersonId;
+                select.addEventListener('click', () => {
+                    document.querySelectorAll('.photo-link-menu.open').forEach(openMenu => { if (openMenu !== menu) openMenu.classList.remove('open'); });
+                    menu.classList.toggle('open');
+                });
+                linkWrap.append(select, menu);
 
                 select.addEventListener('change', () => {
                     const targetId = select.value ? Number(select.value) : null;
@@ -734,7 +778,7 @@ const Facidra = (() => {
                     renderArchivePersons();
                 });
 
-                meta.append(name, count, select);
+                meta.append(name, count, linkWrap);
                 card.append(image, meta);
                 list.appendChild(card);
             });
@@ -807,7 +851,7 @@ const Facidra = (() => {
             }
         }
 
-        $('photo-api-base').value = photoArchive.apiBase;
+        photoArchive.apiBase = PHOTO_API_DEFAULT;
         $('photo-archive-user').value = photoArchive.user;
         $('photo-connect-btn').addEventListener('click', connectPhotoArchive);
         $('photo-choose-btn').addEventListener('click', () => $('photo-file-input').click());
@@ -843,7 +887,8 @@ const Facidra = (() => {
                 archivePersonId: null,
                 photoFaceId: '',
                 photoUser: '',
-                photoApiBase: '',
+                photoApiBase: PHOTO_API_DEFAULT,
+                spouseIds: [],
                 ...overrides
             };
             people[id] = p;
@@ -935,6 +980,7 @@ const Facidra = (() => {
                         p.motherId = p.motherId ?? null;
                         p.siblingIds = Array.isArray(p.siblingIds) ? p.siblingIds : [];
                         p.childrenIds = Array.isArray(p.childrenIds) ? p.childrenIds : [];
+                        p.spouseIds = Array.isArray(p.spouseIds) ? p.spouseIds : [];
                         p.archivePersonId = p.archivePersonId ?? null;
                         p.photoFaceId = p.photoFaceId ?? '';
                         p.photoUser = p.photoUser ?? '';
@@ -1012,6 +1058,11 @@ const Facidra = (() => {
             if (full) return full;
             if (p.id === rootId) return 'Add starting person';
             return fallback;
+        }
+
+        function getSpouses(personId) {
+            const person = people[personId];
+            return person ? (person.spouseIds || []).map(id => people[id]).filter(Boolean) : [];
         }
 
         function getChildren(personId) {
@@ -1192,7 +1243,8 @@ const Facidra = (() => {
 
             // 1. Collect Focus Row (focus person + siblings in stable ID order)
             const siblings = getSiblings(focusId);
-            const focusRowPeople = [focusPerson, ...siblings].sort((a, b) => a.id - b.id);
+            const spouse = getSpouses(focusId)[0] || null;
+            const focusRowPeople = [focusPerson, ...(spouse ? [spouse] : []), ...siblings];
 
             // 2. Build Descendant Subtrees for Focus Row
             function buildDescTree(pid, depth, visited) {
@@ -1389,6 +1441,17 @@ const Facidra = (() => {
             }
             drawAncLinks(ancRoot, true);
 
+            if (spouse) {
+                const first = focusRowTrees.find(t => t.person.id === focusId);
+                const second = focusRowTrees.find(t => t.person.id === spouse.id);
+                if (first && second) {
+                    const left = first.x < second.x ? first : second;
+                    const right = first.x < second.x ? second : first;
+                    drawPath(`M ${left.x + bw / 2} 0 L ${right.x - bw / 2} 0`);
+                    linksLayer.append('circle').attr('cx', (left.x + right.x) / 2).attr('cy', 0).attr('r', 4).attr('fill', '#914D4D');
+                }
+            }
+
             // Sibling bracket when no parents are shown
             if (ancRoot.parents.length === 0 && focusRowTrees.length > 1) {
                 const sibXs = focusRowTrees.map(t => t.x);
@@ -1487,7 +1550,13 @@ const Facidra = (() => {
                         .attr('x', photoX).attr('y', photoY)
                         .attr('width', 46).attr('height', 46)
                         .attr('preserveAspectRatio', 'xMidYMid slice')
-                        .attr('clip-path', 'url(#' + clipId + ')');
+                        .attr('clip-path', 'url(#' + clipId + ')')
+                        .style('cursor', 'pointer')
+                        .on('click', (event) => {
+                            event.stopPropagation();
+                            const archivePerson = photoArchive.persons.find(item => item.person_id === p.archivePersonId);
+                            if (archivePerson) openPhotoPersonModal(archivePerson.person_id);
+                        });
                     ng.append('rect')
                         .attr('x', photoX).attr('y', photoY)
                         .attr('width', 46).attr('height', 46)
@@ -1581,6 +1650,7 @@ const Facidra = (() => {
 
             if (fitAfter) Facidra.fit();
             save();
+            if (photoArchive.connected && $('panel-photos') && !$('panel-photos').hidden) renderArchivePersons();
         }
 
         /* ---------- Sidebar & View Controls ---------- */
@@ -1910,6 +1980,20 @@ const Facidra = (() => {
             openEdit(father.id);
         };
 
+        $('e-add-spouse').onclick = () => {
+            const p = applyFields();
+            if (!p) return;
+            const existing = getSpouses(p.id);
+            if (existing.length) { openEdit(existing[0].id); return; }
+            const spouse = createPerson({
+                sex: p.sex === 'male' ? 'female' : p.sex === 'female' ? 'male' : '',
+                lastName: getPersonBaseLastName(p)
+            });
+            p.spouseIds = [...(p.spouseIds || []), spouse.id];
+            spouse.spouseIds = [...(spouse.spouseIds || []), p.id];
+            draw(false); openEdit(spouse.id);
+        };
+
         $('e-add-sibling').onclick = () => {
             const p = applyFields();
             if (!p) return;
@@ -1954,6 +2038,7 @@ const Facidra = (() => {
                 if (other.motherId === p.id) other.motherId = null;
                 other.siblingIds = (other.siblingIds || []).filter(id => id !== p.id);
                 other.childrenIds = (other.childrenIds || []).filter(id => id !== p.id);
+                other.spouseIds = (other.spouseIds || []).filter(id => id !== p.id);
             });
             delete people[p.id];
             if (focusId === p.id) focusId = rootId;
