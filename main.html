@@ -1647,7 +1647,7 @@ const Facidra = (() => {
             }
 
             // Sibling bracket when no parents are shown
-            if (ancRoot.parents.length === 0 && focusRowTrees.length > 1) {
+            if (ancRoot.parents.length === 0 && siblingTrees.length > 1) {
                 const sibXs = siblingTrees.map(t => t.x);
                 const railLeft = Math.min(...sibXs);
                 const railRight = Math.max(...sibXs);
