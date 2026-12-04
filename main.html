@@ -302,8 +302,10 @@ const Facidra = (() => {
     }
 
     function fit() {
-        if (mob()) { v.pX = (ws.offsetWidth - v.sW * v.scale) / 2; v.pY = 30; }
-        else { v.pX = 80; v.pY = 80; }
+        const canvasW = v.sW || cv.offsetWidth || 320;
+        const canvasH = parseFloat(cv.style.height) || cv.offsetHeight || 360;
+        v.pX = Math.max(20, (ws.clientWidth - canvasW * v.scale) / 2);
+        v.pY = Math.max(24, (ws.clientHeight - canvasH * v.scale) / 2);
         updateT();
     }
 
@@ -550,8 +552,19 @@ const Facidra = (() => {
 
         /* ---------- Data model: each person has up to 2 parents ---------- */
         const DEFAULT_NAMES = ['Starting Person', 'Father', 'Mother', 'New Person', 'Unknown'];
-        const mk = name => ({ id: uid++, name: name || 'New Person', sex: '', birth: '', death: '', birthPlace: '', deathPlace: '', sources: [], siblings: [], parents: [] });
-        const toH = n => ({ id: n.id, name: n.name, birth: n.birth, death: n.death, siblings: n.siblings || [], children: n.parents.length ? n.parents.map(toH) : null });
+        const mk = name => ({ id: uid++, name: name ?? 'New Person', sex: '', birth: '', death: '', birthPlace: '', deathPlace: '', sources: [], siblings: [], parents: [] });
+        const toH = n => ({ id: n.id, name: n.name ?? '', birth: n.birth || '', death: n.death || '', siblings: n.siblings || [], children: (n.parents || []).length ? n.parents.map(toH) : null });
+        function normalisePerson(person, fallbackName = '') {
+            if (!person || typeof person !== 'object') return mk(fallbackName);
+            if (!Number.isFinite(Number(person.id))) person.id = uid++;
+            else { person.id = Number(person.id); uid = Math.max(uid, person.id + 1); }
+            person.name = person.name ?? fallbackName;
+            person.parents = Array.isArray(person.parents) ? person.parents.map((p, i) => normalisePerson(p, i === 0 ? 'Father' : 'Mother')) : [];
+            person.siblings = Array.isArray(person.siblings) ? person.siblings.map(p => normalisePerson(p, 'New sibling')) : [];
+            person.sources = Array.isArray(person.sources) ? person.sources : [];
+            ['sex','birth','death','birthPlace','deathPlace'].forEach(k => { if (person[k] == null) person[k] = ''; });
+            return person;
+        }
         const count = n => 1 + n.parents.reduce((s, p) => s + count(p), 0) + (n.siblings || []).reduce((s,p)=>s+count(p),0);
         function find(n, id, parent = null, depth = 0) {
             if (n.id === id) return { n, parent, depth };
@@ -563,8 +576,14 @@ const Facidra = (() => {
         function load() {
             try {
                 const s = JSON.parse(localStorage.getItem(KEY));
-                if (s && s.root) { root = s.root; uid = s.uid; if (root.name === 'Starting Person' && !(root.parents || []).length && !(root.siblings || []).length) root.name = ''; return; }
-            } catch (e) {}
+                if (s && s.root && typeof s.root === 'object') {
+                    uid = Number.isFinite(Number(s.uid)) ? Number(s.uid) : 1;
+                    root = normalisePerson(s.root, '');
+                    if (root.name === 'Starting Person' && !root.parents.length && !root.siblings.length) root.name = '';
+                    return;
+                }
+            } catch (e) { /* Start with a clean, usable root if old saved data is malformed. */ }
+            uid = 1;
             root = mk('');
         }
 
@@ -737,7 +756,7 @@ const Facidra = (() => {
             if (!r) return;
             editId = id;
             
-            if (DEFAULT_NAMES.includes(r.n.name)) {
+            if (!r.n.name || DEFAULT_NAMES.includes(r.n.name)) {
                 $('e-name').value = '';
             } else {
                 $('e-name').value = r.n.name;
@@ -782,7 +801,7 @@ const Facidra = (() => {
                 return null;
             }
 
-            r.n.name = $('e-name').value.trim() || 'Unknown';
+            r.n.name = $('e-name').value.trim();
             r.n.sex = $('e-sex').value;
             r.n.birth = bFormatted;
             r.n.death = dFormatted;
