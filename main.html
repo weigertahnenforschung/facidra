@@ -330,7 +330,6 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                 <section class="step-card builder-panel" id="panel-photos" role="tabpanel" aria-labelledby="tab-photos" hidden>
                     <h2>Photos</h2>
                     <div class="photo-panel">
-                        <p class="hint">Upload family photographs. Facidra groups detected faces into people; link each group to a person in your tree to display their best detected portrait.</p>
                         <div class="photo-config">
                             <label for="photo-archive-user">Archive ID</label>
                             <input type="text" id="photo-archive-user" placeholder="Your existing archive ID" autocomplete="username">
@@ -1235,7 +1234,7 @@ const Facidra = (() => {
 
         function getPersonBaseLastName(p) {
             if (!p) return '';
-            if (p.sex === 'female') return p.marriedName || p.maidenName || p.lastName || '';
+            if (p.sex === 'female') return p.maidenName || p.lastName || p.marriedName || '';
             return p.lastName || p.maidenName || '';
         }
 
@@ -1457,6 +1456,7 @@ const Facidra = (() => {
             }
 
             const focusRowTrees = focusRowPeople.map(p => buildDescTree(p.id, 0, new Set()));
+            const siblingTrees = focusRowTrees.filter(t => !spouse || t.person.id !== spouse.id);
 
             // 3. Build Ancestor Tree for Focus Person
             function buildAncTree(pid, depth, visited) {
@@ -1605,8 +1605,8 @@ const Facidra = (() => {
                         .attr('cx', midX).attr('cy', parY).attr('r', 4)
                         .attr('fill', '#914D4D');
 
-                    if (isRoot && focusRowTrees.length > 1) {
-                        const sibXs = focusRowTrees.map(t => t.x);
+                    if (isRoot && siblingTrees.length > 1) {
+                        const sibXs = siblingTrees.map(t => t.x);
                         const railLeft = Math.min(midX, ...sibXs);
                         const railRight = Math.max(midX, ...sibXs);
                         drawPath(`M ${midX} ${parY} L ${midX} ${midY}`);
@@ -1620,8 +1620,8 @@ const Facidra = (() => {
                     const parEdgeY = p1.y - dir * (bh / 2);
                     const midY = (p1.y + childY) / 2;
 
-                    if (isRoot && focusRowTrees.length > 1) {
-                        const sibXs = focusRowTrees.map(t => t.x);
+                    if (isRoot && siblingTrees.length > 1) {
+                        const sibXs = siblingTrees.map(t => t.x);
                         const railLeft = Math.min(p1.x, ...sibXs);
                         const railRight = Math.max(p1.x, ...sibXs);
                         drawPath(`M ${p1.x} ${parEdgeY} L ${p1.x} ${midY}`);
@@ -1648,7 +1648,7 @@ const Facidra = (() => {
 
             // Sibling bracket when no parents are shown
             if (ancRoot.parents.length === 0 && focusRowTrees.length > 1) {
-                const sibXs = focusRowTrees.map(t => t.x);
+                const sibXs = siblingTrees.map(t => t.x);
                 const railLeft = Math.min(...sibXs);
                 const railRight = Math.max(...sibXs);
                 const edgeY = dir * (bh / 2);
@@ -1730,6 +1730,50 @@ const Facidra = (() => {
                     .attr('fill', boxFill)
                     .attr('stroke', isSelected ? '#914D4D' : boxStroke)
                     .attr('stroke-width', isSelected || isFocused ? '2.5' : '1.8');
+
+                if (isSelected && !((p.fatherId && people[p.fatherId]) || (p.motherId && people[p.motherId]))) {
+                    const addQuickParent = (role, x, color, label) => {
+                        const parentButton = ng.append('g')
+                            .attr('class', 'quick-parent-button')
+                            .attr('transform', `translate(${x}, ${-bh / 2 - 13})`)
+                            .style('cursor', 'pointer')
+                            .on('mousedown', event => event.stopPropagation())
+                            .on('touchstart', event => event.stopPropagation())
+                            .on('click', event => {
+                                event.stopPropagation();
+                                const surname = getPersonBaseLastName(p);
+                                if (role === 'father' && !(p.fatherId && people[p.fatherId])) {
+                                    const parent = createPerson({ sex: 'male', lastName: surname, childrenIds: [p.id] });
+                                    p.fatherId = parent.id;
+                                    attachParentToSiblings(p, 'father', parent.id);
+                                    draw(false);
+                                    openEdit(parent.id);
+                                } else if (role === 'mother' && !(p.motherId && people[p.motherId])) {
+                                    const parent = createPerson({ sex: 'female', maidenName: surname, marriedName: '', childrenIds: [p.id] });
+                                    p.motherId = parent.id;
+                                    attachParentToSiblings(p, 'mother', parent.id);
+                                    draw(false);
+                                    openEdit(parent.id);
+                                }
+                            });
+                        parentButton.append('circle')
+                            .attr('r', 12)
+                            .attr('fill', color)
+                            .attr('stroke', '#fff')
+                            .attr('stroke-width', 2);
+                        parentButton.append('text')
+                            .attr('text-anchor', 'middle')
+                            .attr('dominant-baseline', 'central')
+                            .attr('font-family', 'Plus Jakarta Sans, sans-serif')
+                            .attr('font-size', '17px')
+                            .attr('font-weight', '500')
+                            .attr('fill', '#fff')
+                            .text('+');
+                        parentButton.append('title').text(label);
+                    };
+                    addQuickParent('father', -bw / 4, '#4D8FC7', 'Vater hinzufügen');
+                    addQuickParent('mother', bw / 4, '#D77C9B', 'Mutter hinzufügen');
+                }
 
                 const personPhotoUrl = getPersonPhotoUrl(p);
                 const hasPhoto = Boolean(personPhotoUrl);
@@ -2141,8 +2185,8 @@ const Facidra = (() => {
             const childSurname = getPersonBaseLastName(p);
             const mother = createPerson({
                 sex: 'female',
-                maidenName: '',
-                marriedName: childSurname,
+                maidenName: childSurname,
+                marriedName: '',
                 childrenIds: [p.id]
             });
             p.motherId = mother.id;
@@ -2162,8 +2206,8 @@ const Facidra = (() => {
             });
             const mother = createPerson({
                 sex: 'female',
-                maidenName: '',
-                marriedName: childSurname,
+                maidenName: childSurname,
+                marriedName: '',
                 childrenIds: [p.id]
             });
             p.fatherId = father.id;
