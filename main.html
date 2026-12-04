@@ -154,7 +154,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .photo-link-menu.open{display:block}
 .photo-link-option{display:block;width:100%;padding:8px 10px;border:0;background:#fff;text-align:left;color:#37312d;font:500 .72rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}
 .photo-link-option:hover,.photo-link-option.selected{background:#f4eeea;color:#914D4D}
-.photo-person-open{padding:0;border:0;background:none;text-align:left;cursor:pointer}
+.photo-person-open{padding:0;border:0;background:none;text-align:left;cursor:pointer;font:inherit;color:inherit}
 .photo-person-open:hover{color:#914D4D}
 .photo-viewer-backdrop{display:none;position:fixed;inset:0;z-index:300;background:rgba(22,18,16,.72);align-items:center;justify-content:center;padding:24px}
 .photo-viewer-backdrop.open{display:flex}
@@ -2211,6 +2211,13 @@ const Facidra = (() => {
             });
             p.spouseIds = [...(p.spouseIds || []), spouse.id];
             spouse.spouseIds = [...(spouse.spouseIds || []), p.id];
+            getChildren(p.id).forEach(child => {
+                if (p.sex === 'male' && !child.motherId) child.motherId = spouse.id;
+                else if (p.sex === 'female' && !child.fatherId) child.fatherId = spouse.id;
+                else if (!p.sex && spouse.sex === 'female' && !child.motherId) child.motherId = spouse.id;
+                else if (!p.sex && spouse.sex === 'male' && !child.fatherId) child.fatherId = spouse.id;
+                if ((child.fatherId === spouse.id || child.motherId === spouse.id) && !spouse.childrenIds.includes(child.id)) spouse.childrenIds.push(child.id);
+            });
             draw(false); openEdit(spouse.id);
         };
 
@@ -2237,12 +2244,12 @@ const Facidra = (() => {
             const p = applyFields();
             if (!p) return;
             const childSurname = getPersonBaseLastName(p);
-            const child = createPerson({
-                lastName: childSurname,
-                fatherId: p.sex === 'female' ? null : p.id,
-                motherId: p.sex === 'female' ? p.id : null
-            });
+            const spouse = getSpouses(p.id)[0] || null;
+            const fatherId = p.sex === 'female' ? (spouse && spouse.sex !== 'female' ? spouse.id : null) : p.id;
+            const motherId = p.sex === 'female' ? p.id : (spouse && spouse.sex === 'female' ? spouse.id : null);
+            const child = createPerson({ lastName: childSurname, fatherId, motherId });
             p.childrenIds.push(child.id);
+            if (spouse && (fatherId === spouse.id || motherId === spouse.id) && !spouse.childrenIds.includes(child.id)) spouse.childrenIds.push(child.id);
             draw(false);
             openEdit(child.id);
         };
