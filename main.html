@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Family Tree Builder | Facidra</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600&family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=UnifrakturMaguntia&display=swap');
+:root{--primary:#1e293b;--primary-light:#334155;--accent:#d97706;--accent-hover:#b45309;--apple-blue:#007aff;--bg-main:#f1f5f9;--sidebar-bg:#fff;--text-main:#0f172a;--text-muted:#64748b;--border-color:#e2e8f0;--input-bg:#f8fafc;--parchment:#fdfbf7;--font-title:'Cinzel',serif;--font-body:'Plus Jakarta Sans',sans-serif;--font-canvas:'EB Garamond',serif}
+body{margin:0;font-family:var(--font-body);color:var(--text-main);display:flex;height:100vh;height:100dvh;background:var(--bg-main);overflow:hidden}
+#sidebar{width:360px;min-width:360px;background:var(--sidebar-bg);border-right:1px solid var(--border-color);padding:24px;box-shadow:4px 0 24px rgba(15,23,42,.05);z-index:20;display:flex;flex-direction:column;gap:20px;overflow:hidden;box-sizing:border-box}
+#sidebar-scroll{display:flex;flex-direction:column;gap:20px;flex:1;min-height:0}
+#sidebar-content{display:flex;flex-direction:column;gap:20px;flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.logo-area{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:0 0 auto}
+.back-btn{display:flex;align-items:center;justify-content:center;width:36px;height:36px;background:var(--input-bg);border:1px solid var(--border-color);border-radius:8px;color:var(--text-main);text-decoration:none;font-size:1.1rem;transition:all .2s;cursor:pointer;padding:0;box-sizing:border-box}
+.back-btn:hover{background:var(--bg-main);border-color:var(--apple-blue);color:var(--apple-blue)}
+.logo-img{height:40px;width:auto;object-fit:contain}
+.step-card{background:#fff;border:1px solid var(--border-color);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:14px;transition:all .2s}
+.step-card:focus-within{border-color:var(--apple-blue);box-shadow:0 4px 12px rgba(0,122,255,.08)}
+.step-card h2{margin:0;font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;color:var(--apple-blue);display:flex;align-items:center;gap:8px}
+.step-card h2 span{background:rgba(0,122,255,.1);width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:600}
+.control-group{display:flex;flex-direction:column;gap:6px;position:relative;width:100%}
+.row{display:flex;gap:10px;width:100%;box-sizing:border-box}
+.row>div{flex:1;display:flex;flex-direction:column;gap:6px}
+.row>button{flex:1;width:50%}
+.checkbox-row{display:flex;align-items:center;gap:8px}
+label{font-size:.8rem;color:var(--primary);font-weight:500}
+.hint{font-size:.78rem;color:var(--text-muted);line-height:1.4}
+input[type=text]{width:100%;box-sizing:border-box;padding:10px 14px;border-radius:8px;border:1px solid var(--border-color);background:var(--input-bg);color:var(--text-main);font-size:.9rem;transition:all .2s;font-family:inherit}
+input:focus{border-color:var(--apple-blue);background:#fff;outline:none;box-shadow:0 0 0 3px rgba(0,122,255,.15)}
+select{width:100%;box-sizing:border-box;padding:10px 36px 10px 14px;border-radius:8px;border:1px solid var(--border-color);background-color:var(--input-bg);color:var(--text-main);font-size:.9rem;font-weight:500;transition:all .2s;font-family:inherit;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23007aff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'></polyline></svg>");background-repeat:no-repeat;background-position:right 12px center;cursor:pointer}
+select:hover,select:focus{border-color:var(--apple-blue);background-color:#fff;outline:none}
+select:focus{box-shadow:0 0 0 3px rgba(0,122,255,.15)}
+.file-upload-wrapper{position:relative;border:2px dashed var(--border-color);border-radius:8px;padding:16px;text-align:center;cursor:pointer;background:var(--input-bg);transition:all .2s}
+.file-upload-wrapper:hover{border-color:var(--apple-blue);background:#fff}
+.file-upload-wrapper input[type=file]{position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.file-upload-text{font-size:.85rem;color:var(--text-muted)}
+.file-upload-text strong{color:var(--apple-blue)}
+.custom-dropdown-container{position:relative;width:100%}
+.custom-dropdown-input{padding-right:36px!important;cursor:pointer;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23007aff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'></polyline></svg>");background-repeat:no-repeat;background-position:right 12px center}
+#search-results,#style-results{position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid var(--border-color);box-shadow:0 10px 25px rgba(0,0,0,.1);max-height:200px;overflow-y:auto;display:none;z-index:100;border-radius:8px;margin-top:4px}
+.search-item,.style-item{padding:12px;cursor:pointer;border-bottom:1px solid var(--border-color);font-size:.85rem;display:flex;justify-content:space-between;align-items:center}
+.search-item:last-child,.style-item:last-child{border-bottom:none}
+.search-item:hover,.style-item:hover{background:var(--input-bg);color:var(--apple-blue)}
+.search-item small{color:var(--text-muted);font-size:.75rem}
+button{font-family:var(--font-body);font-weight:600;font-size:.9rem;padding:12px;border-radius:8px;border:none;cursor:pointer;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:8px}
+button.main{background:var(--accent);color:#fff;width:100%}
+button.main:hover{background:var(--accent-hover)}
+button.ai-btn{background:var(--accent-ai);color:#fff;width:100%}
+button.ai-btn:hover{background:var(--accent-ai-hover)}
+button.ai-btn:disabled{background:#a5b4fc;cursor:not-allowed}
+button.secondary{background:var(--bg-main);color:var(--primary-light);font-size:.8rem;padding:10px;width:100%;box-sizing:border-box}
+button.secondary:hover:not(:disabled){background:var(--border-color);color:var(--primary)}
+button.secondary:disabled{opacity:.45;cursor:not-allowed}
+button.danger{background:#fee2e2;color:#b91c1c;font-size:.8rem;padding:10px}
+button.danger:hover{background:#fecaca}
+.next-wrap{flex:0 0 auto;padding-top:10px;border-top:1px solid var(--border-color);background:var(--sidebar-bg)}
+.next-wrap button{background:#10b981;width:100%;color:#fff}
+.next-wrap button:hover{background:#059669}
+#viewport-container{flex-grow:1;position:relative;display:flex;flex-direction:column;overflow:hidden}
+#top-ruler{height:24px;background:#e2e8f0;border-bottom:1px solid #cbd5e1;position:relative;margin-left:24px}
+#main-area{display:flex;flex-grow:1;position:relative;overflow:hidden}
+#left-ruler{width:24px;background:#e2e8f0;border-right:1px solid #cbd5e1;position:relative}
+#workspace{flex-grow:1;position:relative;cursor:grab;background-image:radial-gradient(#cbd5e1 1.5px,transparent 1.5px);background-size:24px 24px;overflow:hidden}
+#workspace:active{cursor:grabbing}
+#a4-canvas{background:var(--parchment);box-shadow:0 20px 50px rgba(15,23,42,.15);position:absolute;transform-origin:0 0;border:1px solid #94a3b8;border-radius:4px}
+.ruler-tick{position:absolute;font-size:9px;color:#64748b;border-left:1px solid #cbd5e1;height:100%;padding-left:3px;pointer-events:none}
+.ruler-tick-v{position:absolute;font-size:9px;color:#64748b;border-top:1px solid #cbd5e1;width:100%;padding-top:3px;pointer-events:none}
+.color-palette{display:flex;gap:10px;margin-top:4px;justify-content:center}
+.color-option{width:36px;height:36px;border-radius:50%;cursor:pointer;border:3px solid transparent;transition:all .2s;box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)}
+.color-option:hover{transform:scale(1.1)}
+
+#canvas-ui{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:12px;flex-wrap:wrap;justify-content:center;z-index:25}
+#canvas-ui:not(:empty){padding:10px;background:rgba(255,255,255,.9);border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,.15)}
+.viewer-btn{position:absolute;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--border-color);background:rgba(255,255,255,.92);box-shadow:0 4px 12px rgba(15,23,42,.15);z-index:30;color:var(--text-main);text-decoration:none;font-size:1.15rem;cursor:pointer;padding:0;transition:all .2s;box-sizing:border-box}
+.viewer-btn:hover{background:#fff;border-color:var(--apple-blue);color:var(--apple-blue)}
+.viewer-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.viewer-back-btn{display:none}
+.reset-view-btn{bottom:20px;right:20px}
+#wave-overlay{position:absolute;inset:0;pointer-events:none;z-index:18;display:none;background:linear-gradient(45deg,rgba(124,58,237,.1),rgba(217,119,6,.1),rgba(34,197,94,.1),rgba(59,130,246,.1));background-size:400% 400%;animation:wave 3s ease infinite;border-radius:4px}
+@keyframes wave{0%,100%{background-position:0 50%}50%{background-position:100% 50%}}
+.modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;justify-content:center;align-items:center}
+.modal-box{background:#fff;padding:24px;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,.2);width:92%;max-width:400px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
+.modal-box h3{margin:0;font-size:1.05rem}
+.modal-actions{display:flex;gap:10px}
+.modal-actions button{flex:1}
+#toast-container{position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:10px;pointer-events:none}
+.toast-message{background:#252526;color:#f1f1f1;border-left:4px solid #f14c4c;padding:12px 16px;border-radius:4px;box-shadow:0 4px 12px rgba(0,0,0,.3);font-size:.85rem;display:flex;align-items:center;gap:10px;min-width:280px;max-width:380px;pointer-events:auto;opacity:0;transform:translateY(20px);transition:opacity .3s,transform .3s}
+.toast-message.show{opacity:1;transform:none}
+.generations-control{display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;padding:10px 14px;border-radius:8px;border:1px solid var(--border-color);background:var(--input-bg);font-size:.9rem}
+.generations-arrow{background:none;border:none;color:var(--text-muted);font-size:.8rem;cursor:pointer;padding:0 8px}
+.generations-arrow:hover{color:var(--apple-blue)}
+.generations-value{font-weight:600;color:var(--primary);min-width:20px;text-align:center}
+@media(max-width:768px){
+body{flex-direction:column;height:100vh;height:100dvh}
+#top-ruler,#left-ruler{display:none!important}
+#sidebar{display:contents}
+.logo-area{order:1;flex:0 0 auto;background:var(--sidebar-bg);padding:max(12px,env(safe-area-inset-top)) 16px 12px;border-bottom:1px solid var(--border-color);box-shadow:0 1px 6px rgba(15,23,42,.08);z-index:30}
+#viewport-container{order:2;height:45vh;height:45dvh;width:100%;flex:0 0 auto;border-bottom:2px solid var(--border-color)}
+#sidebar-scroll{order:3;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;background:var(--sidebar-bg)}
+#sidebar-content{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:16px;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.next-wrap{flex:0 0 auto;margin-top:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--border-color);background:var(--sidebar-bg);box-shadow:0 -2px 10px rgba(15,23,42,.08)}
+#main-area{height:100%}
+button,input[type=text],select{padding:12px 16px;font-size:1rem}
+#canvas-ui{bottom:10px;flex-direction:column;align-items:center}
+.logo-area .back-btn{display:none}
+.viewer-back-btn{display:flex;top:12px;left:12px}
+.reset-view-btn{top:12px;right:12px;bottom:auto}}
+
+
+/* Facidra editorial interface */
+:root{--primary:#292522;--primary-light:#514943;--accent:#914D4D;--accent-hover:#783E3E;--apple-blue:#914D4D;--bg-main:#f5f3f0;--sidebar-bg:#fff;--text-main:#292522;--text-muted:#77716b;--border-color:#ded9d3;--input-bg:#faf9f7;--parchment:#fdfbf7}
+body{background:var(--bg-main);color:var(--text-main)}
+#sidebar{box-shadow:none;padding:22px;border-right:1px solid var(--border-color)}
+.logo-img{height:34px}
+.step-card{border:0;border-bottom:1px solid var(--border-color);border-radius:0;padding:4px 0 20px;box-shadow:none!important;background:transparent}
+.step-card:focus-within{border-color:var(--border-color);box-shadow:none}
+.step-card h2{color:var(--accent);font-size:.72rem;letter-spacing:.12em}
+.step-card h2 span{display:none}
+input[type=text],select,.generations-control{border-radius:2px;border-color:#d8d2cc;background:#fff;box-shadow:none}
+input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(145,77,77,.10)}
+button{border-radius:2px;font-weight:600;letter-spacing:.01em}
+button.main{background:var(--accent);border:1px solid #6A3737}
+button.main:hover{background:var(--accent-hover)}
+button.secondary{background:#fff;border:1px solid #d8d2cc;color:#514943}
+button.secondary:hover:not(:disabled){background:#f5f1ed;border-color:#b9aaa0;color:#292522}
+button.danger{border-radius:2px}
+#workspace{background-color:#f1efec;background-image:radial-gradient(#d5d0ca 1px,transparent 1px);background-size:22px 22px}
+#a4-canvas{border-radius:0;box-shadow:0 8px 28px rgba(41,37,34,.10)}
+.viewer-btn{border-radius:2px;box-shadow:none;border-color:#d8d2cc;color:#514943}
+.modal{background:rgba(35,30,27,.42);padding:20px;overflow-y:auto;box-sizing:border-box}
+.modal-box{width:min(100%,560px);max-width:560px;max-height:calc(100dvh - 40px);overflow-y:auto;border-radius:2px;padding:26px;box-shadow:0 12px 40px rgba(25,20,16,.16);gap:17px}
+.modal-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.modal-heading h3{font-family:var(--font-body);font-size:1.35rem;font-weight:600;margin:2px 0 0}
+.eyebrow{margin:0;color:var(--accent);font-size:.67rem;font-weight:700;letter-spacing:.14em}
+.modal-close{width:32px;height:32px;padding:0;background:#fff;border:1px solid var(--border-color);font-size:1.3rem;color:var(--text-muted)}
+.form-section{border-top:1px solid var(--border-color);padding-top:15px;display:flex;flex-direction:column;gap:10px}
+.form-section h4{margin:0;font-size:.9rem;font-weight:600}
+.text-button{padding:3px 0;background:none;color:var(--accent);font-size:.8rem}
+.text-button:hover{text-decoration:underline}
+.source-list{display:flex;flex-direction:column;gap:10px}
+.source-row{display:grid;grid-template-columns:minmax(120px,.8fr) minmax(0,1.4fr) 32px;gap:8px;align-items:center}
+.source-row input,.source-row select{min-width:0}
+.source-remove{height:38px;padding:0;background:#fff;border:1px solid var(--border-color);color:#8b514d}
+.family-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.modal-actions{padding-top:5px}
+.modal-actions .main{flex:2}
+.modal-actions .danger{flex:1}
+.modal-actions button{min-height:42px}
+@media(max-width:768px){
+ body{overflow:hidden}
+ #sidebar{display:contents}
+ .logo-area{box-shadow:none;padding:12px 16px}
+ #viewport-container{border-bottom:1px solid var(--border-color)}
+ #sidebar-content{padding:16px}
+ .modal{align-items:flex-start}
+ .modal-box{max-height:calc(100dvh - 24px);margin:12px 0;padding:20px}
+ .source-row{grid-template-columns:1fr 1.2fr 32px}
+ .row{gap:8px}
+}
+
+</style>
+</head>
+<body>
+    <div id="sidebar">
+        <div class="logo-area">
+            <img src="facidra-icon.png" alt="Facidra Logo" class="logo-img">
+
+        </div>
+        <div id="sidebar-scroll">
+            <div id="sidebar-content">
+            <!-- STEP 1: ENTER DATA -->
+            <div class="step-card">
+                <h2>Family tree</h2>
+                <div class="hint">Select a person in the tree to add family members or update their details. Your work is saved in this browser.</div>
+                <button class="secondary" id="reset-btn">Start over</button>
+            </div>
+
+            <!-- STEP 2: STRUCTURE & LAYOUT -->
+            <div class="step-card">
+                <h2>Appearance</h2>
+                <div class="control-group">
+                    <label>Document Title</label>
+                    <input type="text" id="doc-title-input" placeholder="e.g. Chronicle of the Smith Family">
+                </div>
+                <div class="control-group">
+                    <label>Growth Direction</label>
+                    <select id="tree-orientation">
+                        <option value="up">Grow upwards</option>
+                        <option value="down">Grow downwards</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label>Font Family</label>
+                    <select id="tree-font">
+                        <option value="'EB Garamond', serif">EB Garamond (Classic)</option>
+                        <option value="'Georgia', serif">Georgia (Serif)</option>
+                        <option value="'Times New Roman', serif">Times New Roman</option>
+                        <option value="'UnifrakturMaguntia', cursive">Fraktur (Historic)</option>
+                        <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta Sans (Modern)</option>
+                        <option value="'Arial', sans-serif">Arial (Clean)</option>
+                    </select>
+                </div>
+                <div class="checkbox-row">
+                    <input type="checkbox" id="font-uppercase" checked>
+                    <label for="font-uppercase">UPPERCASE text</label>
+                </div>
+                <div class="checkbox-row">
+                    <input type="checkbox" id="show-dates" checked>
+                    <label for="show-dates">Show life dates (* / †)</label>
+                </div>
+            </div>
+            </div>
+
+
+        </div>
+    </div>
+
+    <div id="viewport-container">
+
+        <button class="viewer-btn reset-view-btn" id="reset-view-btn" title="Reset view">
+            <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+        </button>
+        <div id="top-ruler"></div>
+        <div id="main-area">
+            <div id="left-ruler"></div>
+            <div id="workspace">
+                <div id="a4-canvas"><svg id="tree-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Person editor -->
+    <div id="edit-modal" class="modal">
+        <div class="modal-box">
+            <div class="modal-heading">
+                <div><p class="eyebrow">PERSON DETAILS</p><h3>Edit person</h3></div>
+                <button type="button" class="modal-close" id="e-cancel-top" aria-label="Close">×</button>
+            </div>
+            <div class="control-group"><label for="e-name">Full name</label><input type="text" id="e-name" placeholder="First and last name"></div>
+            <div class="control-group"><label for="e-sex">Sex</label><select id="e-sex"><option value="">Not specified</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></div>
+            <div class="row">
+                <div class="control-group"><label for="e-birth">Date of birth</label><input type="text" id="e-birth" placeholder="DD. MM. YYYY"></div>
+                <div class="control-group"><label for="e-death">Date of death</label><input type="text" id="e-death" placeholder="DD. MM. YYYY"></div>
+            </div>
+            <div class="row">
+                <div class="control-group"><label for="e-birth-place">Place of birth</label><input type="text" id="e-birth-place" placeholder="Town, country"></div>
+                <div class="control-group"><label for="e-death-place">Place of death</label><input type="text" id="e-death-place" placeholder="Town, country"></div>
+            </div>
+            <div class="form-section">
+                <div class="section-heading"><h4>Sources</h4><button type="button" class="text-button" id="e-add-source">+ Add source</button></div>
+                <p class="hint">Add a record or document that supports this person's details.</p>
+                <div id="e-sources" class="source-list"></div>
+            </div>
+            <div class="form-section">
+                <div class="section-heading"><h4>Family members</h4></div>
+                <div class="family-actions">
+                    <button class="secondary" id="e-add-father" type="button">+ Father</button>
+                    <button class="secondary" id="e-add-mother" type="button">+ Mother</button>
+                    <button class="secondary" id="e-add-both" type="button">+ Both parents</button>
+                    <button class="secondary" id="e-add-sibling" type="button">+ Sibling</button>
+                </div>
+                <div class="hint" id="e-hint"></div>
+            </div>
+            <div class="modal-actions">
+                <button class="main" id="e-save" type="button">Save changes</button>
+                <button class="danger" id="e-del" type="button">Delete person</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-container"></div>
+    <script>
+const Facidra = (() => {
+    const PX = 37.795;
+    const v = { scale: 0.8, pX: 80, pY: 80, moved: false, sW: 0 };
+    let ws, cv, img = null;
+    const mob = () => innerWidth <= 768;
+    if (mob()) { v.scale = 0.35; v.pX = 20; v.pY = 40; }
+
+    function toast(msg, d = 4000) {
+        const c = document.getElementById('toast-container'), t = document.createElement('div');
+        t.className = 'toast-message';
+        t.innerHTML = `<span>⚠️</span><span>${msg}</span>`;
+        c.appendChild(t);
+        setTimeout(() => t.classList.add('show'), 10);
+        setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, d);
+    }
+
+    function rulers() {
+        if (mob()) return;
+        const T = document.getElementById('top-ruler'), L = document.getElementById('left-ruler');
+        T.innerHTML = ''; L.innerHTML = '';
+        for (let i = 0; i <= 1000; i += 5) {
+            const x = i * PX * v.scale + v.pX, y = i * PX * v.scale + v.pY;
+            if (x >= 0 && x < T.offsetWidth) {
+                const e = document.createElement('div'); e.className = 'ruler-tick';
+                e.style.left = x + 'px'; e.innerText = i % 10 === 0 ? i : ''; T.appendChild(e);
+            }
+            if (y >= 0 && y < L.offsetHeight) {
+                const e = document.createElement('div'); e.className = 'ruler-tick-v';
+                e.style.top = y + 'px'; e.innerText = i % 10 === 0 ? i : ''; L.appendChild(e);
+            }
+        }
+    }
+
+    function updateT() {
+        const t = `translate(${v.pX}px, ${v.pY}px) scale(${v.scale})`;
+        cv.style.transform = t;
+        if (img) img.style.transform = t;
+        rulers();
+    }
+
+    function fit() {
+        if (mob()) { v.pX = (ws.offsetWidth - v.sW * v.scale) / 2; v.pY = 30; }
+        else { v.pX = 80; v.pY = 80; }
+        updateT();
+    }
+
+    function resetView() {
+        v.scale = mob() ? 0.35 : 0.8;
+        fit();
+    }
+
+    function setImage(el) { img = el; updateT(); }
+
+    function init(workspace, canvas) {
+        ws = workspace; cv = canvas;
+        let drag = false, sx, sy, mx, my, d0 = null, s0 = null, m0 = null, p0 = null;
+        const ds = (x, y) => { drag = true; v.moved = false; sx = x - v.pX; sy = y - v.pY; mx = x; my = y; };
+        const dm = (x, y) => {
+            if (!drag) return;
+            if (Math.abs(x - mx) + Math.abs(y - my) > 5) v.moved = true;
+            v.pX = x - sx; v.pY = y - sy; updateT();
+        };
+        const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+        const mid = t => {
+            const r = ws.getBoundingClientRect();
+            return { x: (t[0].clientX + t[1].clientX) / 2 - r.left, y: (t[0].clientY + t[1].clientY) / 2 - r.top };
+        };
+
+        ws.addEventListener('wheel', e => {
+            e.preventDefault();
+            const n = Math.min(Math.max(0.05, v.scale - e.deltaY * 0.0015), 5);
+            const r = ws.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+            v.pX = x - (x - v.pX) * (n / v.scale);
+            v.pY = y - (y - v.pY) * (n / v.scale);
+            v.scale = n; updateT();
+        }, { passive: false });
+        ws.addEventListener('mousedown', e => { if (e.button === 0) ds(e.clientX, e.clientY); });
+        ws.addEventListener('mousemove', e => dm(e.clientX, e.clientY));
+        addEventListener('mouseup', () => drag = false);
+        ws.addEventListener('touchstart', e => {
+            if (e.touches.length === 2) { drag = false; d0 = dist(e.touches); s0 = v.scale; m0 = mid(e.touches); p0 = { x: v.pX, y: v.pY }; }
+            else if (e.touches.length === 1) ds(e.touches[0].clientX, e.touches[0].clientY);
+        });
+        ws.addEventListener('touchmove', e => {
+            if (e.touches.length === 2 && d0 && m0) {
+                e.preventDefault();
+                const n = Math.min(Math.max(0.05, s0 * dist(e.touches) / d0), 5);
+                const m = mid(e.touches);
+                v.pX = m.x - (m0.x - p0.x) * (n / s0);
+                v.pY = m.y - (m0.y - p0.y) * (n / s0);
+                v.scale = n; updateT();
+            } else if (e.touches.length === 1) dm(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: false });
+        addEventListener('touchend', () => { drag = false; d0 = null; m0 = null; });
+        updateT();
+    }
+
+    function wrapText(text, maxWidth, fs, fontFam, bold = false) {
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.font = `${bold ? 'bold ' : ''}${fs}px ${fontFam}`;
+        const words = text.split(' '), lines = [];
+        let cur = '';
+        for (let w of words) {
+            const test = cur ? cur + ' ' + w : w;
+            if (ctx.measureText(test).width <= maxWidth) { cur = test; continue; }
+            if (cur) { lines.push(cur); cur = ''; }
+            while (ctx.measureText(w).width > maxWidth) {
+                const h = hyphenate(w, maxWidth, ctx);
+                lines.push(h.head); w = h.tail;
+            }
+            cur = w;
+        }
+        if (cur) lines.push(cur);
+        return lines;
+    }
+
+    function hyphenate(word, maxWidth, ctx) {
+        const vowels = 'AEIOUaeiouÄÖÜäöü';
+        let at = word.length - 1;
+        for (let i = word.length - 1; i >= 1; i--) {
+            if (ctx.measureText(word.substring(0, i) + '-').width <= maxWidth) { at = i; break; }
+        }
+        for (let j = at; j >= Math.max(1, at - 3); j--) {
+            if (vowels.includes(word[j - 1])) { at = j; break; }
+        }
+        return { head: word.substring(0, at) + '-', tail: word.substring(at) };
+    }
+
+    /* data: {name, birth, death, children:[...]}; o: {title, orientation, showDates, font, uppercase, onNodeClick} */
+    function render(data, o) {
+        const svg = d3.select('#tree-svg'), canvas = document.getElementById('a4-canvas');
+        const sd = o.showDates, up = o.orientation === 'up';
+        const fontFam = o.font || "'EB Garamond', serif";
+        const isUppercase = o.uppercase !== false;
+
+        const nf = 13, df = 10, PH = 10, PV = 8, LG = 4, CW = 210, bw = 180, taw = bw - PH * 2;
+        const DL = sd ? 2 : 0;
+        const bh = PV * 2 + 2 * nf * 1.35 + (sd ? LG : 0) + DL * df * 1.4;
+        const CH = bh + 70;
+
+        const root = d3.hierarchy(data);
+        d3.tree().nodeSize([CW, CH])(root);
+        const Y = d => up ? -d.y : d.y;
+        const xs = root.descendants().map(d => d.x), ys = root.descendants().map(Y);
+        const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+        const sW = Math.round(maxX - minX + CW + 100), sH = Math.round(maxY - minY + CH + 250);
+        v.sW = sW;
+        canvas.style.width = sW + 'px'; canvas.style.height = sH + 'px';
+
+        svg.selectAll('*').remove();
+        svg.attr('width', sW).attr('height', sH);
+        svg.append('rect').attr('width', sW).attr('height', sH).attr('fill', '#fdfbf7');
+        if (o.title) {
+            const titleText = isUppercase ? o.title.toUpperCase() : o.title;
+            svg.append('text').attr('class', 'doc-title').attr('x', sW / 2).attr('y', 60)
+                .attr('text-anchor', 'middle').attr('font-family', fontFam)
+                .attr('font-size', '36px').attr('font-weight', 'bold').attr('fill', '#1a1a1a')
+                .text(titleText);
+        }
+
+        const g = svg.append('g').attr('id', 'main-group');
+        const offX = sW / 2 - (maxX + minX) / 2, offY = up ? sH - 100 : 180;
+        g.attr('transform', `translate(${offX}, ${offY})`);
+
+        const nodes = root.descendants().slice()
+            .sort((a, b) => a.depth !== b.depth ? a.depth - b.depth : a.x - b.x)
+            .map(d => ({ svgX: d.x + offX, svgY: Y(d) + offY, depth: d.depth, data: d.data }));
+
+        g.selectAll('.link').data(root.links()).enter().append('path')
+            .attr('fill', 'none').attr('stroke', '#4a3c31').attr('stroke-width', '2.5px')
+            .attr('d', d3.linkVertical().x(d => d.x).y(Y));
+
+        const node = g.selectAll('.node').data(root.descendants()).enter().append('g')
+            .attr('class', 'node-g').attr('transform', d => `translate(${d.x},${Y(d)})`);
+        if (o.onNodeClick) {
+            node.style('cursor', 'pointer').on('click', (e, d) => { if (!v.moved) o.onNodeClick(d.data); });
+        }
+
+        node.append('rect').attr('class', 'node-box').attr('width', bw).attr('height', bh)
+            .attr('x', -bw / 2).attr('y', -bh / 2).attr('rx', 3).attr('fill', '#fff')
+            .attr('stroke', '#4a3c31').attr('stroke-width', '2.5px');
+
+        node.each(function (d) {
+            const gEl = d3.select(this);
+            let rawName = (d.data.name || '?').replace(/_/g, ' ');
+            let formattedName = isUppercase ? rawName.toUpperCase() : rawName;
+            
+            let lines = wrapText(formattedName, taw, nf, fontFam, true);
+            if (lines.length > 2) lines = [lines[0], lines[1], lines.slice(2).join(' ')];
+            const total = lines.length * nf * 1.35 + (sd ? LG : 0) + (sd ? DL * df * 1.4 : 0);
+            let y = -total / 2 + nf * 0.85;
+            const txt = (s, size, extra) => {
+                const t = gEl.append('text').attr('class', 'node-text').attr('x', 0).attr('y', y)
+                    .attr('text-anchor', 'middle').attr('font-family', fontFam)
+                    .attr('font-size', size + 'px').text(s);
+                Object.entries(extra).forEach(([k, val]) => t.attr(k, val));
+            };
+            lines.forEach(l => { txt(l, nf, { 'font-weight': 'bold', fill: '#1a1a1a' }); y += nf * 1.35; });
+            if (sd) {
+                y += LG;
+                const b = d.data.birth ? `* ${d.data.birth}` : '', t = d.data.death ? `† ${d.data.death}` : '';
+                if (b || t) {
+                    txt(b, df, { 'font-style': 'italic', fill: '#333' }); y += df * 1.4;
+                    txt(t, df, { 'font-style': 'italic', fill: '#333' });
+                }
+            }
+        });
+        // Siblings are shown beside the starting person rather than as another generation.
+        const siblings = data.siblings || [];
+        if (siblings.length) {
+            const rootNode = root.descendants()[0];
+            const siblingY = Y(rootNode) + (up ? 0 : 0);
+            const startX = rootNode.x - ((siblings.length - 1) * 230) / 2;
+            siblings.forEach((sibling, index) => {
+                const sx = startX + index * 230;
+                const siblingYPos = siblingY + (up ? -210 : 210);
+                g.append('path').attr('d',`M${rootNode.x},${siblingY} L${sx},${siblingYPos - (up ? -155 : 155)}`)
+                    .attr('stroke','#8b7770').attr('stroke-width',1.5).attr('fill','none');
+                const sg = g.append('g').attr('class','node-g sibling-node')
+                    .attr('transform',`translate(${sx},${siblingYPos})`)
+                    .style('cursor','pointer')
+                    .on('click', () => { if (o.onNodeClick) o.onNodeClick(sibling); });
+                sg.append('rect').attr('class','node-box').attr('x',-bw/2).attr('y',-bh/2)
+                    .attr('width',bw).attr('height',bh).attr('rx',0).attr('fill','#fff')
+                    .attr('stroke','#8b7770').attr('stroke-width',1.5);
+                sg.append('text').attr('class','node-text').attr('text-anchor','middle')
+                    .attr('font-family',fontFam).attr('font-size',nf+'px').attr('font-weight','bold')
+                    .attr('fill','#1a1a1a').attr('y',4).text(sibling.name || 'New sibling');
+            });
+        }
+        return { nodes, boxW: bw, boxH: bh };
+    }
+
+    function toPng(svgEl, maxPx = 800) {
+        return new Promise((resolve, reject) => {
+            const W = parseInt(svgEl.getAttribute('width')) || 800, H = parseInt(svgEl.getAttribute('height')) || 600;
+            let oW, oH;
+            if (W >= H) { oW = Math.min(W, maxPx); oH = Math.round(oW * H / W); }
+            else { oH = Math.min(H, maxPx); oW = Math.round(oH * W / H); }
+
+            const clone = svgEl.cloneNode(true);
+            clone.querySelectorAll('path').forEach(p => { p.setAttribute('stroke-width', '6px'); p.setAttribute('stroke', '#000'); });
+            clone.querySelectorAll('.node-box').forEach(b => { b.setAttribute('stroke-width', '4px'); b.setAttribute('fill', '#eee'); });
+            clone.querySelectorAll('.node-text').forEach(e => e.remove());
+            const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            bg.setAttribute('width', W); bg.setAttribute('height', H); bg.setAttribute('fill', '#fff');
+            clone.insertBefore(bg, clone.firstChild);
+
+            const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml;charset=utf-8' }));
+            const im = new Image();
+            im.onload = () => {
+                const c = document.createElement('canvas'); c.width = oW; c.height = oH;
+                const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, oW, oH);
+                ctx.drawImage(im, 0, 0, oW, oH); URL.revokeObjectURL(url);
+                try { resolve({ base64: c.toDataURL('image/png').split(',')[1], mimeType: 'image/png' }); }
+                catch (e) { reject(new Error('Failed to convert SVG to PNG: ' + e.message)); }
+            };
+            im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Failed to load SVG as image.')); };
+            im.src = url;
+        });
+    }
+
+    return { toast, init, render, fit, resetView, setImage, toPng, view: v };
+})();
+    </script>
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const $ = id => document.getElementById(id);
+        const MAX_GEN = 4;            // max. generations above the starting person
+        const KEY = 'facidraCustomTree';
+        let uid = 1, root = null, editId = null;
+
+        Facidra.init($('workspace'), $('a4-canvas'));
+        $('reset-view-btn').addEventListener('click', () => Facidra.resetView());
+
+        /* ---------- Data model: each person has up to 2 parents ---------- */
+        const DEFAULT_NAMES = ['Starting Person', 'Father', 'Mother', 'New Person', 'Unknown'];
+        const mk = name => ({ id: uid++, name: name || 'New Person', sex: '', birth: '', death: '', birthPlace: '', deathPlace: '', sources: [], siblings: [], parents: [] });
+        const toH = n => ({ id: n.id, name: n.name, birth: n.birth, death: n.death, siblings: n.siblings || [], children: n.parents.length ? n.parents.map(toH) : null });
+        const count = n => 1 + n.parents.reduce((s, p) => s + count(p), 0) + (n.siblings || []).reduce((s,p)=>s+count(p),0);
+        function find(n, id, parent = null, depth = 0) {
+            if (n.id === id) return { n, parent, depth };
+            for (const p of n.parents) { const r = find(p, id, n, depth + 1); if (r) return r; }
+            for (const sibling of (n.siblings || [])) { const r = find(sibling, id, n, depth); if (r) return r; }
+            return null;
+        }
+
+        function load() {
+            try {
+                const s = JSON.parse(localStorage.getItem(KEY));
+                if (s && s.root) { root = s.root; uid = s.uid; return; }
+            } catch (e) {}
+            root = mk('Starting Person');
+        }
+
+        /* ---------- Strikte & Intelligente Datumsmaske ---------- */
+        const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+
+        // Konvertiert die getippten Ziffern mit Auto-Zero-Padding
+        function processDigitInput(rawDigits) {
+            let digits = rawDigits;
+            
+            // Intelligentes Padding für Tag (Stelle 1)
+            // Wenn erste Stelle 4-9 ist, mache automatisch "0X"
+            if (digits.length === 1 && /[4-9]/.test(digits)) {
+                digits = '0' + digits;
+            }
+
+            // Intelligentes Padding für Monat (Stelle 3)
+            // Wenn nach dem Tag an Stelle 3 eine 2-9 getippt wird, mache "0X"
+            if (digits.length === 3) {
+                const dayPart = digits.substring(0, 2);
+                const monthFirstChar = digits.charAt(2);
+                if (/[2-9]/.test(monthFirstChar)) {
+                    digits = dayPart + '0' + monthFirstChar;
+                }
+            }
+
+            if (digits.length > 8) digits = digits.substring(0, 8);
+
+            let res = '';
+            if (digits.length > 0) {
+                res += digits.substring(0, 2);
+            }
+            if (digits.length >= 2) {
+                res += '. ';
+                if (digits.length > 2) {
+                    res += digits.substring(2, 4);
+                }
+            }
+            if (digits.length >= 4) {
+                res += '. ';
+                if (digits.length > 4) {
+                    res += digits.substring(4, 8);
+                }
+            }
+            return res;
+        }
+
+        function convertToStandardDate(str) {
+            if (!str) return '';
+            const match = str.match(/^(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4})$/);
+            if (match) {
+                const day = parseInt(match[1], 10);
+                const month = parseInt(match[2], 10);
+                const year = match[3];
+
+                if (day > 31 || month > 12 || day < 1 || month < 1) {
+                    return null;
+                }
+                const formattedDay = day < 10 ? '0' + day : '' + day;
+                return `${formattedDay} ${MONTHS[month - 1]} ${year}`;
+            }
+            return str;
+        }
+
+        function convertToNumericDate(str) {
+            if (!str) return '';
+            const parts = str.trim().split(/\s+/);
+            if (parts.length === 3) {
+                const day = parts[0].padStart(2, '0');
+                const mIdx = MONTHS.indexOf(parts[1].toUpperCase());
+                const year = parts[2];
+                if (mIdx !== -1 && !isNaN(day) && !isNaN(year)) {
+                    const month = String(mIdx + 1).padStart(2, '0');
+                    return `${day}. ${month}. ${year}`;
+                }
+            }
+            return str;
+        }
+
+        ['e-birth', 'e-death'].forEach(id => {
+            const input = $(id);
+
+            input.addEventListener('keydown', (e) => {
+                if (e.key.length > 1 || e.ctrlKey || e.metaKey || e.altKey) {
+                    if (e.key === 'Backspace') {
+                        let digits = input.value.replace(/\D/g, '');
+                        if (digits.length > 0) {
+                            e.preventDefault();
+                            digits = digits.substring(0, digits.length - 1);
+                            input.value = processDigitInput(digits);
+                        }
+                    }
+                    return;
+                }
+                if (!/[0-9]/.test(e.key)) {
+                    e.preventDefault();
+                }
+            });
+
+            input.addEventListener('input', () => {
+                let digits = input.value.replace(/\D/g, '');
+                input.value = processDigitInput(digits);
+            });
+
+            input.addEventListener('blur', () => {
+                if (!input.value.trim()) return;
+                const converted = convertToStandardDate(input.value);
+                if (converted === null) {
+                    Facidra.toast('Ungültiges Datum! Tag max. 31, Monat max. 12.');
+                } else {
+                    input.value = converted;
+                }
+            });
+        });
+
+        /* ---------- Rendering ---------- */
+        let state = null;
+        function draw(first) {
+            state = {
+                hierarchy: toH(root), lineageMode: 'ancestors',
+                title: $('doc-title-input').value,
+                orientation: $('tree-orientation').value,
+                font: $('tree-font').value,
+                uppercase: $('font-uppercase').checked,
+                showDates: $('show-dates').checked
+            };
+            Facidra.render(state.hierarchy, { ...state, onNodeClick: d => openEdit(d.id) });
+            if (first) Facidra.fit();
+            try { localStorage.setItem(KEY, JSON.stringify({ root, uid })); } catch (e) {}
+        }
+        $('doc-title-input').addEventListener('input', () => draw());
+        ['tree-orientation', 'tree-font', 'font-uppercase', 'show-dates'].forEach(id => $(id).addEventListener('change', () => draw()));
+
+        /* ---------- Editor ---------- */
+        function renderSources(sources) {
+            const wrap = $('e-sources');
+            wrap.innerHTML = '';
+            (sources || []).forEach((source, index) => {
+                const row = document.createElement('div');
+                row.className = 'source-row';
+                const type = document.createElement('select');
+                type.setAttribute('aria-label', 'Source type');
+                [
+                    ['birth','Birth record'],['marriage','Marriage record'],['death','Death record'],
+                    ['baptism','Baptism record'],['census','Census'],['parish','Parish register'],
+                    ['obituary','Obituary'],['other','Other']
+                ].forEach(([value,label]) => { const o=document.createElement('option'); o.value=value; o.textContent=label; type.appendChild(o); });
+                type.value = source.type || 'other';
+                const url = document.createElement('input');
+                url.type = 'text'; url.placeholder = 'Paste source URL'; url.value = source.url || '';
+                url.setAttribute('aria-label','Source URL');
+                const remove = document.createElement('button');
+                remove.type='button'; remove.className='source-remove'; remove.textContent='×'; remove.title='Remove source';
+                remove.onclick=()=>{ const next=collectSources(); next.splice(index,1); renderSources(next); };
+                row.append(type,url,remove); wrap.appendChild(row);
+            });
+        }
+        function collectSources() {
+            return [...$('e-sources').querySelectorAll('.source-row')].map(row => ({
+                type: row.querySelector('select').value,
+                url: row.querySelector('input').value.trim()
+            })).filter(s => s.url || s.type);
+        }
+        $('e-add-source').addEventListener('click', () => {
+            const current=collectSources(); current.push({type:'birth',url:''}); renderSources(current);
+        });
+
+        function openEdit(id) {
+            const r = find(root, id);
+            if (!r) return;
+            editId = id;
+            
+            if (DEFAULT_NAMES.includes(r.n.name)) {
+                $('e-name').value = '';
+            } else {
+                $('e-name').value = r.n.name;
+            }
+
+            $('e-birth').value = convertToNumericDate(r.n.birth); 
+            $('e-death').value = convertToNumericDate(r.n.death);
+            $('e-sex').value = r.n.sex || '';
+            $('e-birth-place').value = r.n.birthPlace || '';
+            $('e-death-place').value = r.n.deathPlace || '';
+            renderSources(r.n.sources || []);
+
+            const hasFather = r.n.parents.some(p => p.type === 'father' || p.name.startsWith('Father') || (r.n.parents.indexOf(p) === 0 && p.name !== 'Mother'));
+            const hasMother = r.n.parents.some(p => p.type === 'mother' || p.name.startsWith('Mother') || (r.n.parents.indexOf(p) === 1 && p.name !== 'Father'));
+
+            const countParents = r.n.parents.length;
+            const tooDeep = r.depth >= MAX_GEN;
+
+            $('e-add-father').disabled = hasFather || countParents >= 2 || tooDeep;
+            $('e-add-mother').disabled = hasMother || countParents >= 2 || tooDeep;
+            $('e-add-both').disabled = countParents > 0 || tooDeep;
+
+            $('e-hint').textContent = tooDeep ? `Maximum of ${MAX_GEN} generations reached.`
+                : countParents >= 2 ? 'This person already has 2 parents.' : `Parents: ${countParents} / 2`;
+            $('e-del').style.display = r.parent ? '' : 'none';
+            $('edit-modal').style.display = 'flex';
+            $('e-name').focus();
+        }
+        const closeEdit = () => { $('edit-modal').style.display = 'none'; editId = null; };
+
+        function applyFields() {
+            const r = find(root, editId);
+            if (!r) return null;
+
+            const bRaw = $('e-birth').value.trim();
+            const dRaw = $('e-death').value.trim();
+            const bFormatted = convertToStandardDate(bRaw);
+            const dFormatted = convertToStandardDate(dRaw);
+
+            if (bFormatted === null || dFormatted === null) {
+                Facidra.toast('Bitte ein gültiges Datum eingeben (Tag ≤ 31, Monat ≤ 12).');
+                return null;
+            }
+
+            r.n.name = $('e-name').value.trim() || 'Unknown';
+            r.n.sex = $('e-sex').value;
+            r.n.birth = bFormatted;
+            r.n.death = dFormatted;
+            r.n.birthPlace = $('e-birth-place').value.trim();
+            r.n.deathPlace = $('e-death-place').value.trim();
+            r.n.sources = collectSources();
+            return r;
+        }
+
+        $('e-save').onclick = () => { 
+            if (applyFields()) {
+                draw(); 
+                closeEdit(); 
+            }
+        };
+        $('e-cancel').onclick = closeEdit;
+        $('e-cancel-top').onclick = closeEdit;
+        $('edit-modal').addEventListener('mousedown', e => { if (e.target.id === 'edit-modal') closeEdit(); });
+
+        /* Hinzufügen von Vater / Mutter / Beide */
+        $('e-add-father').onclick = () => {
+            const r = applyFields();
+            if (!r || r.n.parents.length >= 2 || r.depth >= MAX_GEN) return;
+            const fatherNode = mk('Father');
+            fatherNode.type = 'father';
+            r.n.parents.unshift(fatherNode);
+            draw();
+            openEdit(r.n.id);
+        };
+
+        $('e-add-mother').onclick = () => {
+            const r = applyFields();
+            if (!r || r.n.parents.length >= 2 || r.depth >= MAX_GEN) return;
+            const motherNode = mk('Mother');
+            motherNode.type = 'mother';
+            r.n.parents.push(motherNode);
+            draw();
+            openEdit(r.n.id);
+        };
+
+        $('e-add-both').onclick = () => {
+            const r = applyFields();
+            if (!r || r.n.parents.length > 0 || r.depth >= MAX_GEN) return;
+            const f = mk('Father'); f.type = 'father';
+            const m = mk('Mother'); m.type = 'mother';
+            r.n.parents.push(f);
+            r.n.parents.push(m);
+            draw();
+            openEdit(r.n.id);
+        };
+
+        $('e-add-sibling').onclick = () => {
+            const r = applyFields();
+            if (!r) return;
+            if (!Array.isArray(r.n.siblings)) r.n.siblings = [];
+            const sibling = mk('New sibling');
+            r.n.siblings.push(sibling);
+            draw();
+            openEdit(sibling.id);
+        };
+
+        $('e-del').onclick = () => {
+            const r = find(root, editId);
+            if (!r || !r.parent) return;
+            const others = count(r.n) - 1;
+            const msg = others ? `Delete ${r.n.name} and all ${others} person(s) above them?` : `Delete ${r.n.name}?`;
+            if (!confirm(msg)) return;
+            r.parent.parents = r.parent.parents.filter(p => p.id !== r.n.id);
+            r.parent.siblings = (r.parent.siblings || []).filter(p => p.id !== r.n.id);
+            closeEdit();
+            draw();
+        };
+
+        $('reset-btn').onclick = () => {
+            if (count(root) > 1 && !confirm('Delete the whole tree and start over?')) return;
+            uid = 1; root = mk('Starting Person'); draw(true);
+        };
+
+        load();
+        draw(true);
+    });
+    </script>
+</body>
+</html>
