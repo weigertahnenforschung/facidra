@@ -143,6 +143,11 @@ button.danger{border-radius:2px}
 .source-row{display:grid;grid-template-columns:minmax(120px,.8fr) minmax(0,1.4fr) 32px;gap:8px;align-items:center}
 .source-row input,.source-row select{min-width:0}
 .source-remove{height:38px;padding:0;background:#fff;border:1px solid var(--border-color);color:#8b514d}
+.builder-tabs{display:flex;gap:22px;border-bottom:1px solid var(--border-color);margin:0 0 2px;padding:0 0 10px}
+.builder-tab{padding:7px 0;background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--text-muted);font-size:.84rem;font-weight:600}
+.builder-tab:hover{background:transparent;color:var(--text-main)}
+.builder-tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+.builder-panel[hidden]{display:none}
 .family-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .modal-actions{padding-top:5px}
 .modal-actions .main{flex:2}
@@ -170,47 +175,31 @@ button.danger{border-radius:2px}
         </div>
         <div id="sidebar-scroll">
             <div id="sidebar-content">
-            <!-- STEP 1: ENTER DATA -->
-            <div class="step-card">
-                <h2>Family tree</h2>
-                <div class="hint">Select a person in the tree to add family members or update their details. Your work is saved in this browser.</div>
-                <button class="secondary" id="reset-btn">Start over</button>
+            <div class="builder-tabs" role="tablist" aria-label="Builder settings">
+                <button type="button" class="builder-tab active" id="tab-tree" role="tab" aria-selected="true" aria-controls="panel-tree">Family tree</button>
+                <button type="button" class="builder-tab" id="tab-view" role="tab" aria-selected="false" aria-controls="panel-view">View</button>
             </div>
 
-            <!-- STEP 2: STRUCTURE & LAYOUT -->
-            <div class="step-card">
-                <h2>Appearance</h2>
+            <section class="step-card builder-panel" id="panel-tree" role="tabpanel" aria-labelledby="tab-tree">
+                <h2>Family tree</h2>
+                <div class="hint">Select a person in the tree to add family members or update their details. Your work is saved in this browser.</div>
                 <div class="control-group">
-                    <label>Document Title</label>
+                    <label for="doc-title-input">Document title</label>
                     <input type="text" id="doc-title-input" placeholder="e.g. Chronicle of the Smith Family">
                 </div>
+            </section>
+
+            <section class="step-card builder-panel" id="panel-view" role="tabpanel" aria-labelledby="tab-view" hidden>
+                <h2>View</h2>
                 <div class="control-group">
-                    <label>Growth Direction</label>
+                    <label for="tree-orientation">Growth direction</label>
                     <select id="tree-orientation">
                         <option value="up">Grow upwards</option>
                         <option value="down">Grow downwards</option>
                     </select>
                 </div>
-                <div class="control-group">
-                    <label>Font Family</label>
-                    <select id="tree-font">
-                        <option value="'EB Garamond', serif">EB Garamond (Classic)</option>
-                        <option value="'Georgia', serif">Georgia (Serif)</option>
-                        <option value="'Times New Roman', serif">Times New Roman</option>
-                        <option value="'UnifrakturMaguntia', cursive">Fraktur (Historic)</option>
-                        <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta Sans (Modern)</option>
-                        <option value="'Arial', sans-serif">Arial (Clean)</option>
-                    </select>
-                </div>
-                <div class="checkbox-row">
-                    <input type="checkbox" id="font-uppercase" checked>
-                    <label for="font-uppercase">UPPERCASE text</label>
-                </div>
-                <div class="checkbox-row">
-                    <input type="checkbox" id="show-dates" checked>
-                    <label for="show-dates">Show life dates (* / †)</label>
-                </div>
-            </div>
+                <p class="hint">Choose the direction in which the family tree extends from the starting person.</p>
+            </section>
             </div>
 
 
@@ -456,7 +445,7 @@ const Facidra = (() => {
 
         node.each(function (d) {
             const gEl = d3.select(this);
-            let rawName = (d.data.name || '?').replace(/_/g, ' ');
+            let rawName = (d.data.name || 'Add first person').replace(/_/g, ' ');
             let formattedName = isUppercase ? rawName.toUpperCase() : rawName;
             
             let lines = wrapText(formattedName, taw, nf, fontFam, true);
@@ -547,6 +536,18 @@ const Facidra = (() => {
         Facidra.init($('workspace'), $('a4-canvas'));
         $('reset-view-btn').addEventListener('click', () => Facidra.resetView());
 
+        // Settings tabs
+        function activateBuilderTab(name) {
+            ['tree', 'view'].forEach(tab => {
+                const active = tab === name;
+                $('tab-' + tab).classList.toggle('active', active);
+                $('tab-' + tab).setAttribute('aria-selected', String(active));
+                $('panel-' + tab).hidden = !active;
+            });
+        }
+        $('tab-tree').addEventListener('click', () => activateBuilderTab('tree'));
+        $('tab-view').addEventListener('click', () => activateBuilderTab('view'));
+
         /* ---------- Data model: each person has up to 2 parents ---------- */
         const DEFAULT_NAMES = ['Starting Person', 'Father', 'Mother', 'New Person', 'Unknown'];
         const mk = name => ({ id: uid++, name: name || 'New Person', sex: '', birth: '', death: '', birthPlace: '', deathPlace: '', sources: [], siblings: [], parents: [] });
@@ -562,9 +563,9 @@ const Facidra = (() => {
         function load() {
             try {
                 const s = JSON.parse(localStorage.getItem(KEY));
-                if (s && s.root) { root = s.root; uid = s.uid; return; }
+                if (s && s.root) { root = s.root; uid = s.uid; if (root.name === 'Starting Person' && !(root.parents || []).length && !(root.siblings || []).length) root.name = ''; return; }
             } catch (e) {}
-            root = mk('Starting Person');
+            root = mk('');
         }
 
         /* ---------- Strikte & Intelligente Datumsmaske ---------- */
@@ -686,16 +687,16 @@ const Facidra = (() => {
                 hierarchy: toH(root), lineageMode: 'ancestors',
                 title: $('doc-title-input').value,
                 orientation: $('tree-orientation').value,
-                font: $('tree-font').value,
-                uppercase: $('font-uppercase').checked,
-                showDates: $('show-dates').checked
+                font: "'EB Garamond', serif",
+                uppercase: false,
+                showDates: true
             };
             Facidra.render(state.hierarchy, { ...state, onNodeClick: d => openEdit(d.id) });
             if (first) Facidra.fit();
             try { localStorage.setItem(KEY, JSON.stringify({ root, uid })); } catch (e) {}
         }
         $('doc-title-input').addEventListener('input', () => draw());
-        ['tree-orientation', 'tree-font', 'font-uppercase', 'show-dates'].forEach(id => $(id).addEventListener('change', () => draw()));
+        $('tree-orientation').addEventListener('change', () => draw());
 
         /* ---------- Editor ---------- */
         function renderSources(sources) {
@@ -853,11 +854,6 @@ const Facidra = (() => {
             r.parent.siblings = (r.parent.siblings || []).filter(p => p.id !== r.n.id);
             closeEdit();
             draw();
-        };
-
-        $('reset-btn').onclick = () => {
-            if (count(root) > 1 && !confirm('Delete the whole tree and start over?')) return;
-            uid = 1; root = mk('Starting Person'); draw(true);
         };
 
         load();
