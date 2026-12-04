@@ -692,14 +692,15 @@ const Facidra = (() => {
                 empty.value = '';
                 empty.textContent = 'Link to family-tree person…';
                 select.appendChild(empty);
+                let linkedTreePersonId = '';
                 treePeople.forEach(treePerson => {
                     const option = document.createElement('option');
                     option.value = String(treePerson.id);
                     option.textContent = getDisplayName(treePerson, 'Person #' + treePerson.id);
-                    if (treePerson.archivePersonId === archivePerson.person_id) select.value = option.value;
                     select.appendChild(option);
+                    if (treePerson.archivePersonId === archivePerson.person_id) linkedTreePersonId = option.value;
                 });
-                if (!select.value) select.value = '';
+                select.value = linkedTreePersonId;
 
                 select.addEventListener('change', () => {
                     const targetId = select.value ? Number(select.value) : null;
