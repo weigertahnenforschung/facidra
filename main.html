@@ -6,58 +6,33 @@
     <title>Family Tree Builder | Facidra</title>
     <script src="https://d3js.org/d3.v7.min.js"></script>
     <style>
-@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600&family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=UnifrakturMaguntia&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=EB+Garamond:wght@400;500;600;700&display=swap');
 :root{--primary:#1e293b;--primary-light:#334155;--accent:#d97706;--accent-hover:#b45309;--apple-blue:#007aff;--bg-main:#f1f5f9;--sidebar-bg:#fff;--text-main:#0f172a;--text-muted:#64748b;--border-color:#e2e8f0;--input-bg:#f8fafc;--parchment:#fdfbf7;--font-title:'Cinzel',serif;--font-body:'Plus Jakarta Sans',sans-serif;--font-canvas:'EB Garamond',serif}
 body{margin:0;font-family:var(--font-body);color:var(--text-main);display:flex;height:100vh;height:100dvh;background:var(--bg-main);overflow:hidden}
-#sidebar{width:360px;min-width:360px;background:var(--sidebar-bg);border-right:1px solid var(--border-color);padding:24px;box-shadow:4px 0 24px rgba(15,23,42,.05);z-index:20;display:flex;flex-direction:column;gap:20px;overflow:hidden;box-sizing:border-box}
+#sidebar{width:370px;min-width:370px;background:var(--sidebar-bg);border-right:1px solid var(--border-color);padding:24px;box-shadow:4px 0 24px rgba(15,23,42,.05);z-index:20;display:flex;flex-direction:column;gap:20px;overflow:hidden;box-sizing:border-box}
 #sidebar-scroll{display:flex;flex-direction:column;gap:20px;flex:1;min-height:0}
-#sidebar-content{display:flex;flex-direction:column;gap:20px;flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#sidebar-content{display:flex;flex-direction:column;gap:18px;flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-right:2px}
 .logo-area{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:0 0 auto}
-.back-btn{display:flex;align-items:center;justify-content:center;width:36px;height:36px;background:var(--input-bg);border:1px solid var(--border-color);border-radius:8px;color:var(--text-main);text-decoration:none;font-size:1.1rem;transition:all .2s;cursor:pointer;padding:0;box-sizing:border-box}
-.back-btn:hover{background:var(--bg-main);border-color:var(--apple-blue);color:var(--apple-blue)}
 .logo-img{height:40px;width:auto;object-fit:contain}
 .step-card{background:#fff;border:1px solid var(--border-color);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:14px;transition:all .2s}
-.step-card:focus-within{border-color:var(--apple-blue);box-shadow:0 4px 12px rgba(0,122,255,.08)}
 .step-card h2{margin:0;font-size:.85rem;text-transform:uppercase;letter-spacing:.05em;color:var(--apple-blue);display:flex;align-items:center;gap:8px}
-.step-card h2 span{background:rgba(0,122,255,.1);width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:600}
 .control-group{display:flex;flex-direction:column;gap:6px;position:relative;width:100%}
 .row{display:flex;gap:10px;width:100%;box-sizing:border-box}
-.row>div{flex:1;display:flex;flex-direction:column;gap:6px}
-.row>button{flex:1;width:50%}
-.checkbox-row{display:flex;align-items:center;gap:8px}
+.row>div{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
 label{font-size:.8rem;color:var(--primary);font-weight:500}
-.hint{font-size:.78rem;color:var(--text-muted);line-height:1.4}
+.hint{font-size:.78rem;color:var(--text-muted);line-height:1.45}
 input[type=text]{width:100%;box-sizing:border-box;padding:10px 14px;border-radius:8px;border:1px solid var(--border-color);background:var(--input-bg);color:var(--text-main);font-size:.9rem;transition:all .2s;font-family:inherit}
 input:focus{border-color:var(--apple-blue);background:#fff;outline:none;box-shadow:0 0 0 3px rgba(0,122,255,.15)}
-select{width:100%;box-sizing:border-box;padding:10px 36px 10px 14px;border-radius:8px;border:1px solid var(--border-color);background-color:var(--input-bg);color:var(--text-main);font-size:.9rem;font-weight:500;transition:all .2s;font-family:inherit;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23007aff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'></polyline></svg>");background-repeat:no-repeat;background-position:right 12px center;cursor:pointer}
+select{width:100%;box-sizing:border-box;padding:10px 36px 10px 14px;border-radius:8px;border:1px solid var(--border-color);background-color:var(--input-bg);color:var(--text-main);font-size:.88rem;font-weight:500;transition:all .2s;font-family:inherit;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23914D4D' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'></polyline></svg>");background-repeat:no-repeat;background-position:right 12px center;cursor:pointer}
 select:hover,select:focus{border-color:var(--apple-blue);background-color:#fff;outline:none}
-select:focus{box-shadow:0 0 0 3px rgba(0,122,255,.15)}
-.file-upload-wrapper{position:relative;border:2px dashed var(--border-color);border-radius:8px;padding:16px;text-align:center;cursor:pointer;background:var(--input-bg);transition:all .2s}
-.file-upload-wrapper:hover{border-color:var(--apple-blue);background:#fff}
-.file-upload-wrapper input[type=file]{position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.file-upload-text{font-size:.85rem;color:var(--text-muted)}
-.file-upload-text strong{color:var(--apple-blue)}
-.custom-dropdown-container{position:relative;width:100%}
-.custom-dropdown-input{padding-right:36px!important;cursor:pointer;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23007aff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'></polyline></svg>");background-repeat:no-repeat;background-position:right 12px center}
-#search-results,#style-results{position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid var(--border-color);box-shadow:0 10px 25px rgba(0,0,0,.1);max-height:200px;overflow-y:auto;display:none;z-index:100;border-radius:8px;margin-top:4px}
-.search-item,.style-item{padding:12px;cursor:pointer;border-bottom:1px solid var(--border-color);font-size:.85rem;display:flex;justify-content:space-between;align-items:center}
-.search-item:last-child,.style-item:last-child{border-bottom:none}
-.search-item:hover,.style-item:hover{background:var(--input-bg);color:var(--apple-blue)}
-.search-item small{color:var(--text-muted);font-size:.75rem}
 button{font-family:var(--font-body);font-weight:600;font-size:.9rem;padding:12px;border-radius:8px;border:none;cursor:pointer;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:8px}
 button.main{background:var(--accent);color:#fff;width:100%}
 button.main:hover{background:var(--accent-hover)}
-button.ai-btn{background:var(--accent-ai);color:#fff;width:100%}
-button.ai-btn:hover{background:var(--accent-ai-hover)}
-button.ai-btn:disabled{background:#a5b4fc;cursor:not-allowed}
 button.secondary{background:var(--bg-main);color:var(--primary-light);font-size:.8rem;padding:10px;width:100%;box-sizing:border-box}
 button.secondary:hover:not(:disabled){background:var(--border-color);color:var(--primary)}
 button.secondary:disabled{opacity:.45;cursor:not-allowed}
 button.danger{background:#fee2e2;color:#b91c1c;font-size:.8rem;padding:10px}
 button.danger:hover{background:#fecaca}
-.next-wrap{flex:0 0 auto;padding-top:10px;border-top:1px solid var(--border-color);background:var(--sidebar-bg)}
-.next-wrap button{background:#10b981;width:100%;color:#fff}
-.next-wrap button:hover{background:#059669}
 #viewport-container{flex-grow:1;position:relative;display:flex;flex-direction:column;overflow:hidden}
 #top-ruler{height:24px;background:#e2e8f0;border-bottom:1px solid #cbd5e1;position:relative;margin-left:24px}
 #main-area{display:flex;flex-grow:1;position:relative;overflow:hidden}
@@ -67,19 +42,12 @@ button.danger:hover{background:#fecaca}
 #a4-canvas{background:var(--parchment);box-shadow:0 20px 50px rgba(15,23,42,.15);position:absolute;transform-origin:0 0;border:1px solid #94a3b8;border-radius:4px}
 .ruler-tick{position:absolute;font-size:9px;color:#64748b;border-left:1px solid #cbd5e1;height:100%;padding-left:3px;pointer-events:none}
 .ruler-tick-v{position:absolute;font-size:9px;color:#64748b;border-top:1px solid #cbd5e1;width:100%;padding-top:3px;pointer-events:none}
-.color-palette{display:flex;gap:10px;margin-top:4px;justify-content:center}
-.color-option{width:36px;height:36px;border-radius:50%;cursor:pointer;border:3px solid transparent;transition:all .2s;box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)}
-.color-option:hover{transform:scale(1.1)}
-
-#canvas-ui{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:12px;flex-wrap:wrap;justify-content:center;z-index:25}
-#canvas-ui:not(:empty){padding:10px;background:rgba(255,255,255,.9);border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,.15)}
-.viewer-btn{position:absolute;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--border-color);background:rgba(255,255,255,.92);box-shadow:0 4px 12px rgba(15,23,42,.15);z-index:30;color:var(--text-main);text-decoration:none;font-size:1.15rem;cursor:pointer;padding:0;transition:all .2s;box-sizing:border-box}
+.viewer-btn{position:absolute;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--border-color);background:rgba(255,255,255,.94);box-shadow:0 4px 12px rgba(15,23,42,.15);z-index:30;color:var(--text-main);text-decoration:none;font-size:1.15rem;cursor:pointer;padding:0;transition:all .2s;box-sizing:border-box}
 .viewer-btn:hover{background:#fff;border-color:var(--apple-blue);color:var(--apple-blue)}
 .viewer-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.viewer-back-btn{display:none}
 .reset-view-btn{bottom:20px;right:20px}
-#wave-overlay{position:absolute;inset:0;pointer-events:none;z-index:18;display:none;background:linear-gradient(45deg,rgba(124,58,237,.1),rgba(217,119,6,.1),rgba(34,197,94,.1),rgba(59,130,246,.1));background-size:400% 400%;animation:wave 3s ease infinite;border-radius:4px}
-@keyframes wave{0%,100%{background-position:0 50%}50%{background-position:100% 50%}}
+.focus-root-pill{position:absolute;top:36px;left:38px;z-index:30;display:none;align-items:center;gap:8px;padding:8px 14px;background:rgba(255,255,255,.96);border:1px solid #d8d2cc;border-radius:2px;color:#292522;font-size:.8rem;font-weight:600;box-shadow:0 4px 14px rgba(41,37,34,.08);cursor:pointer}
+.focus-root-pill:hover{border-color:#914D4D;color:#914D4D;background:#fff}
 .modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;justify-content:center;align-items:center}
 .modal-box{background:#fff;padding:24px;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,.2);width:92%;max-width:400px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
 .modal-box h3{margin:0;font-size:1.05rem}
@@ -88,26 +56,10 @@ button.danger:hover{background:#fecaca}
 #toast-container{position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:10px;pointer-events:none}
 .toast-message{background:#252526;color:#f1f1f1;border-left:4px solid #f14c4c;padding:12px 16px;border-radius:4px;box-shadow:0 4px 12px rgba(0,0,0,.3);font-size:.85rem;display:flex;align-items:center;gap:10px;min-width:280px;max-width:380px;pointer-events:auto;opacity:0;transform:translateY(20px);transition:opacity .3s,transform .3s}
 .toast-message.show{opacity:1;transform:none}
-.generations-control{display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;padding:10px 14px;border-radius:8px;border:1px solid var(--border-color);background:var(--input-bg);font-size:.9rem}
-.generations-arrow{background:none;border:none;color:var(--text-muted);font-size:.8rem;cursor:pointer;padding:0 8px}
-.generations-arrow:hover{color:var(--apple-blue)}
-.generations-value{font-weight:600;color:var(--primary);min-width:20px;text-align:center}
-@media(max-width:768px){
-body{flex-direction:column;height:100vh;height:100dvh}
-#top-ruler,#left-ruler{display:none!important}
-#sidebar{display:contents}
-.logo-area{order:1;flex:0 0 auto;background:var(--sidebar-bg);padding:max(12px,env(safe-area-inset-top)) 16px 12px;border-bottom:1px solid var(--border-color);box-shadow:0 1px 6px rgba(15,23,42,.08);z-index:30}
-#viewport-container{order:2;height:45vh;height:45dvh;width:100%;flex:0 0 auto;border-bottom:2px solid var(--border-color)}
-#sidebar-scroll{order:3;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;background:var(--sidebar-bg)}
-#sidebar-content{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:16px;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
-.next-wrap{flex:0 0 auto;margin-top:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--border-color);background:var(--sidebar-bg);box-shadow:0 -2px 10px rgba(15,23,42,.08)}
-#main-area{height:100%}
-button,input[type=text],select{padding:12px 16px;font-size:1rem}
-#canvas-ui{bottom:10px;flex-direction:column;align-items:center}
-.logo-area .back-btn{display:none}
-.viewer-back-btn{display:flex;top:12px;left:12px}
-.reset-view-btn{top:12px;right:12px;bottom:auto}}
-
+.generations-control{display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;padding:7px 10px;border-radius:2px;border:1px solid #d8d2cc;background:#fff;font-size:.88rem}
+.generations-arrow{background:none;border:none;color:var(--text-muted);font-size:1rem;font-weight:600;cursor:pointer;padding:2px 10px;line-height:1}
+.generations-arrow:hover{color:var(--apple-blue);background:#faf8f6}
+.generations-value{font-weight:600;color:var(--primary);min-width:24px;text-align:center}
 
 /* Facidra editorial interface */
 :root{--primary:#292522;--primary-light:#514943;--accent:#914D4D;--accent-hover:#783E3E;--apple-blue:#914D4D;--bg-main:#f5f3f0;--sidebar-bg:#fff;--text-main:#292522;--text-muted:#77716b;--border-color:#ded9d3;--input-bg:#faf9f7;--parchment:#fdfbf7}
@@ -117,8 +69,7 @@ body{background:var(--bg-main);color:var(--text-main)}
 .step-card{border:0;border-bottom:1px solid var(--border-color);border-radius:0;padding:4px 0 20px;box-shadow:none!important;background:transparent}
 .step-card:focus-within{border-color:var(--border-color);box-shadow:none}
 .step-card h2{color:var(--accent);font-size:.72rem;letter-spacing:.12em}
-.step-card h2 span{display:none}
-input[type=text],select,.generations-control{border-radius:2px;border-color:#d8d2cc;background:#fff;box-shadow:none}
+input[type=text],select{border-radius:2px;border-color:#d8d2cc;background:#fff;box-shadow:none}
 input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(145,77,77,.10)}
 button{border-radius:2px;font-weight:600;letter-spacing:.01em}
 button.main{background:var(--accent);border:1px solid #6A3737}
@@ -134,16 +85,20 @@ button.danger{border-radius:2px}
 .modal-heading,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .modal-heading h3{font-family:var(--font-body);font-size:1.35rem;font-weight:600;margin:2px 0 0}
 .eyebrow{margin:0;color:var(--accent);font-size:.67rem;font-weight:700;letter-spacing:.14em}
-.modal-close{width:32px;height:32px;padding:0;background:#fff;border:1px solid var(--border-color);font-size:1.3rem;color:var(--text-muted)}
+.modal-close{width:32px;height:32px;padding:0;background:#fff;border:1px solid var(--border-color);color:var(--text-muted);display:inline-flex;align-items:center;justify-content:center}
+.modal-close:hover{border-color:var(--accent);color:var(--accent)}
+.modal-close svg{width:16px;height:16px;stroke:currentColor;stroke-width:2;stroke-linecap:round;fill:none}
 .form-section{border-top:1px solid var(--border-color);padding-top:15px;display:flex;flex-direction:column;gap:10px}
 .form-section h4{margin:0;font-size:.9rem;font-weight:600}
 .text-button{padding:3px 0;background:none;color:var(--accent);font-size:.8rem}
 .text-button:hover{text-decoration:underline}
 .source-list{display:flex;flex-direction:column;gap:10px}
-.source-row{display:grid;grid-template-columns:minmax(120px,.8fr) minmax(0,1.4fr) 32px;gap:8px;align-items:center}
-.source-row input,.source-row select{min-width:0}
-.source-remove{height:38px;padding:0;background:#fff;border:1px solid var(--border-color);color:#8b514d}
-.builder-tabs{display:flex;gap:22px;border-bottom:1px solid var(--border-color);margin:0 0 2px;padding:0 0 10px}
+.source-row{display:grid;grid-template-columns:minmax(125px,.85fr) minmax(0,1.4fr) 36px;gap:8px;align-items:center}
+.source-row input,.source-row select{min-width:0;height:38px;box-sizing:border-box}
+.source-remove{width:36px;height:38px;padding:0;background:#fff;border:1px solid #d8d2cc;border-radius:2px;color:#77716b;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.source-remove:hover{background:#fdf2f2;border-color:#c98a8a;color:#914D4D}
+.source-remove svg{width:15px;height:15px;stroke:currentColor;stroke-width:2;stroke-linecap:round;fill:none;display:block}
+.builder-tabs{display:flex;gap:22px;border-bottom:1px solid var(--border-color);margin:0 0 2px;padding:0 0 10px;flex:0 0 auto}
 .builder-tab{padding:7px 0;background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--text-muted);font-size:.84rem;font-weight:600}
 .builder-tab:hover{background:transparent;color:var(--text-main)}
 .builder-tab.active{color:var(--accent);border-bottom-color:var(--accent)}
@@ -153,61 +108,159 @@ button.danger{border-radius:2px}
 .modal-actions .main{flex:2}
 .modal-actions .danger{flex:1}
 .modal-actions button{min-height:42px}
+
+/* View tab controls */
+.view-group{border-top:1px solid var(--border-color);padding-top:14px;display:flex;flex-direction:column;gap:10px}
+.view-group:first-of-type{border-top:0;padding-top:0}
+.view-group-title{margin:0;font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted)}
+.toggle-list{display:flex;flex-direction:column;gap:8px}
+.toggle-item{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.84rem;color:var(--text-main);cursor:pointer;user-select:none;padding:2px 0}
+.toggle-item input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent);cursor:pointer;margin:0}
+.color-picker-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.color-picker-controls{display:flex;align-items:center;gap:6px}
+input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;border-radius:2px;background:#fff;cursor:pointer}
+.color-reset-btn{padding:4px 8px;font-size:.72rem;background:#fff;border:1px solid #d8d2cc;color:var(--text-muted);border-radius:2px}
+.color-reset-btn:hover{border-color:var(--accent);color:var(--accent)}
+.active-person-banner{background:#faf8f6;border:1px solid var(--border-color);padding:12px;display:flex;flex-direction:column;gap:8px}
+.active-person-banner strong{font-size:.9rem;color:var(--text-main)}
+
 @media(max-width:768px){
  body{overflow:hidden}
  #sidebar{display:contents}
  .logo-area{box-shadow:none;padding:12px 16px}
  #viewport-container{border-bottom:1px solid var(--border-color)}
  #sidebar-content{padding:16px}
+ .focus-root-pill{top:12px;left:12px}
+ .reset-view-btn{top:12px;right:12px;bottom:auto}
  .modal{align-items:flex-start}
  .modal-box{max-height:calc(100dvh - 24px);margin:12px 0;padding:20px}
- .source-row{grid-template-columns:1fr 1.2fr 32px}
+ .source-row{grid-template-columns:1fr 1.2fr 36px}
  .row{gap:8px}
 }
-
-</style>
+    </style>
 </head>
 <body>
     <div id="sidebar">
         <div class="logo-area">
-            <img src="facidra-icon.png" alt="Facidra Logo" class="logo-img">
-
+            <img src="facidra-icon.png" alt="Facidra Logo" class="logo-img" onerror="this.style.display='none'">
         </div>
         <div id="sidebar-scroll">
-            <div id="sidebar-content">
             <div class="builder-tabs" role="tablist" aria-label="Builder settings">
                 <button type="button" class="builder-tab active" id="tab-tree" role="tab" aria-selected="true" aria-controls="panel-tree">Family tree</button>
                 <button type="button" class="builder-tab" id="tab-view" role="tab" aria-selected="false" aria-controls="panel-view">View</button>
             </div>
 
-            <section class="step-card builder-panel" id="panel-tree" role="tabpanel" aria-labelledby="tab-tree">
-                <h2>Family tree</h2>
-                <div class="hint">Select a person in the tree to add family members or update their details. Your work is saved in this browser.</div>
-                <div class="control-group">
-                    <label for="doc-title-input">Document title</label>
-                    <input type="text" id="doc-title-input" placeholder="e.g. Chronicle of the Smith Family">
-                </div>
-            </section>
+            <div id="sidebar-content">
+                <section class="step-card builder-panel" id="panel-tree" role="tabpanel" aria-labelledby="tab-tree">
+                    <h2>Family tree</h2>
+                    <div class="hint">Tap any person in the tree to focus on their branch and relatives. Click <strong>Bearbeiten</strong> on the selected box to edit details or add family members.</div>
+                    <div class="control-group">
+                        <label for="doc-title-input">Document title</label>
+                        <input type="text" id="doc-title-input" placeholder="e.g. Chronicle of the Smith Family">
+                    </div>
+                    <div class="active-person-banner" id="sidebar-selected-card">
+                        <span class="eyebrow">SELECTED PERSON</span>
+                        <strong id="sidebar-selected-name">Starting Person</strong>
+                        <div class="row">
+                            <button type="button" class="secondary" id="sidebar-edit-btn">Bearbeiten</button>
+                            <button type="button" class="secondary" id="sidebar-root-btn" hidden>Startperson</button>
+                        </div>
+                    </div>
+                </section>
 
-            <section class="step-card builder-panel" id="panel-view" role="tabpanel" aria-labelledby="tab-view" hidden>
-                <h2>View</h2>
-                <div class="control-group">
-                    <label for="tree-orientation">Growth direction</label>
-                    <select id="tree-orientation">
-                        <option value="up">Grow upwards</option>
-                        <option value="down">Grow downwards</option>
-                    </select>
-                </div>
-                <p class="hint">Choose the direction in which the family tree extends from the starting person.</p>
-            </section>
+                <section class="step-card builder-panel" id="panel-view" role="tabpanel" aria-labelledby="tab-view" hidden>
+                    <h2>View</h2>
+
+                    <div class="view-group">
+                        <h3 class="view-group-title">Structure &amp; Generations</h3>
+                        <div class="control-group">
+                            <label for="tree-orientation">Growth direction</label>
+                            <select id="tree-orientation">
+                                <option value="up">Grow upwards</option>
+                                <option value="down">Grow downwards</option>
+                            </select>
+                        </div>
+                        <div class="row">
+                            <div class="control-group">
+                                <label>Ancestor generations</label>
+                                <div class="generations-control">
+                                    <button type="button" class="generations-arrow" id="anc-gen-dec" aria-label="Decrease ancestor generations">−</button>
+                                    <span class="generations-value" id="anc-gen-val">4</span>
+                                    <button type="button" class="generations-arrow" id="anc-gen-inc" aria-label="Increase ancestor generations">+</button>
+                                </div>
+                            </div>
+                            <div class="control-group">
+                                <label>Descendant generations</label>
+                                <div class="generations-control">
+                                    <button type="button" class="generations-arrow" id="desc-gen-dec" aria-label="Decrease descendant generations">−</button>
+                                    <span class="generations-value" id="desc-gen-val">2</span>
+                                    <button type="button" class="generations-arrow" id="desc-gen-inc" aria-label="Increase descendant generations">+</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="control-group">
+                            <label for="opt-parent-order">Parent position</label>
+                            <select id="opt-parent-order">
+                                <option value="father-left">Father left, mother right</option>
+                                <option value="mother-left">Mother left, father right</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="view-group">
+                        <h3 class="view-group-title">Displayed Information</h3>
+                        <div class="toggle-list">
+                            <label class="toggle-item" for="opt-show-birth-date">
+                                <span>Date of birth</span>
+                                <input type="checkbox" id="opt-show-birth-date" checked>
+                            </label>
+                            <label class="toggle-item" for="opt-show-birth-place">
+                                <span>Place of birth</span>
+                                <input type="checkbox" id="opt-show-birth-place" checked>
+                            </label>
+                            <label class="toggle-item" for="opt-show-death-date">
+                                <span>Date of death</span>
+                                <input type="checkbox" id="opt-show-death-date" checked>
+                            </label>
+                            <label class="toggle-item" for="opt-show-death-place">
+                                <span>Place of death</span>
+                                <input type="checkbox" id="opt-show-death-place" checked>
+                            </label>
+                        </div>
+                        <div class="control-group">
+                            <label for="opt-female-name">Female surname display</label>
+                            <select id="opt-female-name">
+                                <option value="maiden">Maiden / birth name (default)</option>
+                                <option value="married">Married name (if available)</option>
+                                <option value="both">Maiden &amp; married name</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="view-group">
+                        <h3 class="view-group-title">Box Colors</h3>
+                        <div class="color-picker-row">
+                            <label for="opt-male-color">Male box color</label>
+                            <div class="color-picker-controls">
+                                <input type="color" id="opt-male-color" value="#eef4f8">
+                                <button type="button" class="color-reset-btn" id="reset-male-color">Reset</button>
+                            </div>
+                        </div>
+                        <div class="color-picker-row">
+                            <label for="opt-female-color">Female box color</label>
+                            <div class="color-picker-controls">
+                                <input type="color" id="opt-female-color" value="#f9eff1">
+                                <button type="button" class="color-reset-btn" id="reset-female-color">Reset</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
             </div>
-
-
         </div>
     </div>
 
     <div id="viewport-container">
-
+        <button type="button" class="focus-root-pill" id="focus-root-pill">← Back to starting person</button>
         <button class="viewer-btn reset-view-btn" id="reset-view-btn" title="Reset view">
             <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
         </button>
@@ -225,10 +278,39 @@ button.danger{border-radius:2px}
         <div class="modal-box">
             <div class="modal-heading">
                 <div><p class="eyebrow">PERSON DETAILS</p><h3>Edit person</h3></div>
-                <button type="button" class="modal-close" id="e-cancel-top" aria-label="Close">×</button>
+                <button type="button" class="modal-close" id="e-cancel-top" aria-label="Close">
+                    <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
             </div>
-            <div class="control-group"><label for="e-name">Full name</label><input type="text" id="e-name" placeholder="First and last name"></div>
-            <div class="control-group"><label for="e-sex">Sex</label><select id="e-sex"><option value="">Not specified</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></div>
+            <div class="row">
+                <div class="control-group">
+                    <label for="e-first-name">First name</label>
+                    <input type="text" id="e-first-name" placeholder="First name">
+                </div>
+                <div class="control-group" id="e-last-name-group">
+                    <label for="e-last-name">Last name</label>
+                    <input type="text" id="e-last-name" placeholder="Last name">
+                </div>
+            </div>
+            <div class="row" id="e-female-names-row" style="display:none">
+                <div class="control-group">
+                    <label for="e-maiden-name">Birth / Maiden name</label>
+                    <input type="text" id="e-maiden-name" placeholder="Maiden name">
+                </div>
+                <div class="control-group">
+                    <label for="e-married-name">Married name</label>
+                    <input type="text" id="e-married-name" placeholder="Married name">
+                </div>
+            </div>
+            <div class="control-group">
+                <label for="e-sex">Sex</label>
+                <select id="e-sex">
+                    <option value="">Not specified</option>
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                    <option value="other">Other</option>
+                </select>
+            </div>
             <div class="row">
                 <div class="control-group"><label for="e-birth">Date of birth</label><input type="text" id="e-birth" placeholder="DD. MM. YYYY"></div>
                 <div class="control-group"><label for="e-death">Date of death</label><input type="text" id="e-death" placeholder="DD. MM. YYYY"></div>
@@ -249,6 +331,7 @@ button.danger{border-radius:2px}
                     <button class="secondary" id="e-add-mother" type="button">+ Mother</button>
                     <button class="secondary" id="e-add-both" type="button">+ Both parents</button>
                     <button class="secondary" id="e-add-sibling" type="button">+ Sibling</button>
+                    <button class="secondary" id="e-add-child" type="button">+ Child</button>
                 </div>
                 <div class="hint" id="e-hint"></div>
             </div>
@@ -263,10 +346,10 @@ button.danger{border-radius:2px}
     <script>
 const Facidra = (() => {
     const PX = 37.795;
-    const v = { scale: 0.8, pX: 80, pY: 80, moved: false, sW: 0 };
-    let ws, cv, img = null;
+    const v = { scale: 0.85, pX: 80, pY: 80, moved: false, sW: 0, sH: 0 };
+    let ws, cv;
     const mob = () => innerWidth <= 768;
-    if (mob()) { v.scale = 0.35; v.pX = 20; v.pY = 40; }
+    if (mob()) { v.scale = 0.42; v.pX = 20; v.pY = 40; }
 
     function toast(msg, d = 4000) {
         const c = document.getElementById('toast-container'), t = document.createElement('div');
@@ -295,26 +378,22 @@ const Facidra = (() => {
     }
 
     function updateT() {
-        const t = `translate(${v.pX}px, ${v.pY}px) scale(${v.scale})`;
-        cv.style.transform = t;
-        if (img) img.style.transform = t;
+        cv.style.transform = `translate(${v.pX}px, ${v.pY}px) scale(${v.scale})`;
         rulers();
     }
 
     function fit() {
-        const canvasW = v.sW || cv.offsetWidth || 320;
-        const canvasH = parseFloat(cv.style.height) || cv.offsetHeight || 360;
-        v.pX = Math.max(20, (ws.clientWidth - canvasW * v.scale) / 2);
-        v.pY = Math.max(24, (ws.clientHeight - canvasH * v.scale) / 2);
+        const canvasW = v.sW || cv.offsetWidth || 420;
+        const canvasH = v.sH || parseFloat(cv.style.height) || cv.offsetHeight || 420;
+        v.pX = Math.max(24, (ws.clientWidth - canvasW * v.scale) / 2);
+        v.pY = Math.max(28, (ws.clientHeight - canvasH * v.scale) / 2);
         updateT();
     }
 
     function resetView() {
-        v.scale = mob() ? 0.35 : 0.8;
+        v.scale = mob() ? 0.42 : 0.85;
         fit();
     }
-
-    function setImage(el) { img = el; updateT(); }
 
     function init(workspace, canvas) {
         ws = workspace; cv = canvas;
@@ -333,7 +412,7 @@ const Facidra = (() => {
 
         ws.addEventListener('wheel', e => {
             e.preventDefault();
-            const n = Math.min(Math.max(0.05, v.scale - e.deltaY * 0.0015), 5);
+            const n = Math.min(Math.max(0.08, v.scale - e.deltaY * 0.0015), 4.5);
             const r = ws.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
             v.pX = x - (x - v.pX) * (n / v.scale);
             v.pY = y - (y - v.pY) * (n / v.scale);
@@ -349,7 +428,7 @@ const Facidra = (() => {
         ws.addEventListener('touchmove', e => {
             if (e.touches.length === 2 && d0 && m0) {
                 e.preventDefault();
-                const n = Math.min(Math.max(0.05, s0 * dist(e.touches) / d0), 5);
+                const n = Math.min(Math.max(0.08, s0 * dist(e.touches) / d0), 4.5);
                 const m = mid(e.touches);
                 v.pX = m.x - (m0.x - p0.x) * (n / s0);
                 v.pY = m.y - (m0.y - p0.y) * (n / s0);
@@ -361,9 +440,10 @@ const Facidra = (() => {
     }
 
     function wrapText(text, maxWidth, fs, fontFam, bold = false) {
+        if (!text) return [];
         const ctx = document.createElement('canvas').getContext('2d');
-        ctx.font = `${bold ? 'bold ' : ''}${fs}px ${fontFam}`;
-        const words = text.split(' '), lines = [];
+        ctx.font = `${bold ? '700 ' : '500 '}${fs}px ${fontFam}`;
+        const words = text.split(/\s+/), lines = [];
         let cur = '';
         for (let w of words) {
             const test = cur ? cur + ' ' + w : w;
@@ -391,154 +471,42 @@ const Facidra = (() => {
         return { head: word.substring(0, at) + '-', tail: word.substring(at) };
     }
 
-    /* data: {name, birth, death, children:[...]}; o: {title, orientation, showDates, font, uppercase, onNodeClick} */
-    function render(data, o) {
-        const svg = d3.select('#tree-svg'), canvas = document.getElementById('a4-canvas');
-        const sd = o.showDates, up = o.orientation === 'up';
-        const fontFam = o.font || "'EB Garamond', serif";
-        const isUppercase = o.uppercase !== false;
-
-        const nf = 13, df = 10, PH = 10, PV = 8, LG = 4, CW = 210, bw = 180, taw = bw - PH * 2;
-        const DL = sd ? 2 : 0;
-        const bh = PV * 2 + 2 * nf * 1.35 + (sd ? LG : 0) + DL * df * 1.4;
-        const CH = bh + 70;
-
-        const root = d3.hierarchy(data);
-        d3.tree().nodeSize([CW, CH])(root);
-        const Y = d => up ? -d.y : d.y;
-        const xs = root.descendants().map(d => d.x), ys = root.descendants().map(Y);
-        const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-        const sW = Math.round(maxX - minX + CW + 100), sH = Math.round(maxY - minY + CH + 250);
-        v.sW = sW;
-        canvas.style.width = sW + 'px'; canvas.style.height = sH + 'px';
-
-        svg.selectAll('*').remove();
-        svg.attr('width', sW).attr('height', sH);
-        svg.append('rect').attr('width', sW).attr('height', sH).attr('fill', '#fdfbf7');
-        if (o.title) {
-            const titleText = isUppercase ? o.title.toUpperCase() : o.title;
-            svg.append('text').attr('class', 'doc-title').attr('x', sW / 2).attr('y', 60)
-                .attr('text-anchor', 'middle').attr('font-family', fontFam)
-                .attr('font-size', '36px').attr('font-weight', 'bold').attr('fill', '#1a1a1a')
-                .text(titleText);
-        }
-
-        const g = svg.append('g').attr('id', 'main-group');
-        const offX = sW / 2 - (maxX + minX) / 2, offY = up ? sH - 100 : 180;
-        g.attr('transform', `translate(${offX}, ${offY})`);
-
-        const nodes = root.descendants().slice()
-            .sort((a, b) => a.depth !== b.depth ? a.depth - b.depth : a.x - b.x)
-            .map(d => ({ svgX: d.x + offX, svgY: Y(d) + offY, depth: d.depth, data: d.data }));
-
-        g.selectAll('.link').data(root.links()).enter().append('path')
-            .attr('fill', 'none').attr('stroke', '#4a3c31').attr('stroke-width', '2.5px')
-            .attr('d', d3.linkVertical().x(d => d.x).y(Y));
-
-        const node = g.selectAll('.node').data(root.descendants()).enter().append('g')
-            .attr('class', 'node-g').attr('transform', d => `translate(${d.x},${Y(d)})`);
-        if (o.onNodeClick) {
-            node.style('cursor', 'pointer').on('click', (e, d) => { if (!v.moved) o.onNodeClick(d.data); });
-        }
-
-        node.append('rect').attr('class', 'node-box').attr('width', bw).attr('height', bh)
-            .attr('x', -bw / 2).attr('y', -bh / 2).attr('rx', 3).attr('fill', '#fff')
-            .attr('stroke', '#4a3c31').attr('stroke-width', '2.5px');
-
-        node.each(function (d) {
-            const gEl = d3.select(this);
-            let rawName = (d.data.name || 'Add first person').replace(/_/g, ' ');
-            let formattedName = isUppercase ? rawName.toUpperCase() : rawName;
-            
-            let lines = wrapText(formattedName, taw, nf, fontFam, true);
-            if (lines.length > 2) lines = [lines[0], lines[1], lines.slice(2).join(' ')];
-            const total = lines.length * nf * 1.35 + (sd ? LG : 0) + (sd ? DL * df * 1.4 : 0);
-            let y = -total / 2 + nf * 0.85;
-            const txt = (s, size, extra) => {
-                const t = gEl.append('text').attr('class', 'node-text').attr('x', 0).attr('y', y)
-                    .attr('text-anchor', 'middle').attr('font-family', fontFam)
-                    .attr('font-size', size + 'px').text(s);
-                Object.entries(extra).forEach(([k, val]) => t.attr(k, val));
-            };
-            lines.forEach(l => { txt(l, nf, { 'font-weight': 'bold', fill: '#1a1a1a' }); y += nf * 1.35; });
-            if (sd) {
-                y += LG;
-                const b = d.data.birth ? `* ${d.data.birth}` : '', t = d.data.death ? `† ${d.data.death}` : '';
-                if (b || t) {
-                    txt(b, df, { 'font-style': 'italic', fill: '#333' }); y += df * 1.4;
-                    txt(t, df, { 'font-style': 'italic', fill: '#333' });
-                }
-            }
-        });
-        // Siblings are shown beside the starting person rather than as another generation.
-        const siblings = data.siblings || [];
-        if (siblings.length) {
-            const rootNode = root.descendants()[0];
-            const siblingY = Y(rootNode) + (up ? 0 : 0);
-            const startX = rootNode.x - ((siblings.length - 1) * 230) / 2;
-            siblings.forEach((sibling, index) => {
-                const sx = startX + index * 230;
-                const siblingYPos = siblingY + (up ? -210 : 210);
-                g.append('path').attr('d',`M${rootNode.x},${siblingY} L${sx},${siblingYPos - (up ? -155 : 155)}`)
-                    .attr('stroke','#8b7770').attr('stroke-width',1.5).attr('fill','none');
-                const sg = g.append('g').attr('class','node-g sibling-node')
-                    .attr('transform',`translate(${sx},${siblingYPos})`)
-                    .style('cursor','pointer')
-                    .on('click', () => { if (o.onNodeClick) o.onNodeClick(sibling); });
-                sg.append('rect').attr('class','node-box').attr('x',-bw/2).attr('y',-bh/2)
-                    .attr('width',bw).attr('height',bh).attr('rx',0).attr('fill','#fff')
-                    .attr('stroke','#8b7770').attr('stroke-width',1.5);
-                sg.append('text').attr('class','node-text').attr('text-anchor','middle')
-                    .attr('font-family',fontFam).attr('font-size',nf+'px').attr('font-weight','bold')
-                    .attr('fill','#1a1a1a').attr('y',4).text(sibling.name || 'New sibling');
-            });
-        }
-        return { nodes, boxW: bw, boxH: bh };
-    }
-
-    function toPng(svgEl, maxPx = 800) {
-        return new Promise((resolve, reject) => {
-            const W = parseInt(svgEl.getAttribute('width')) || 800, H = parseInt(svgEl.getAttribute('height')) || 600;
-            let oW, oH;
-            if (W >= H) { oW = Math.min(W, maxPx); oH = Math.round(oW * H / W); }
-            else { oH = Math.min(H, maxPx); oW = Math.round(oH * W / H); }
-
-            const clone = svgEl.cloneNode(true);
-            clone.querySelectorAll('path').forEach(p => { p.setAttribute('stroke-width', '6px'); p.setAttribute('stroke', '#000'); });
-            clone.querySelectorAll('.node-box').forEach(b => { b.setAttribute('stroke-width', '4px'); b.setAttribute('fill', '#eee'); });
-            clone.querySelectorAll('.node-text').forEach(e => e.remove());
-            const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-            bg.setAttribute('width', W); bg.setAttribute('height', H); bg.setAttribute('fill', '#fff');
-            clone.insertBefore(bg, clone.firstChild);
-
-            const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml;charset=utf-8' }));
-            const im = new Image();
-            im.onload = () => {
-                const c = document.createElement('canvas'); c.width = oW; c.height = oH;
-                const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, oW, oH);
-                ctx.drawImage(im, 0, 0, oW, oH); URL.revokeObjectURL(url);
-                try { resolve({ base64: c.toDataURL('image/png').split(',')[1], mimeType: 'image/png' }); }
-                catch (e) { reject(new Error('Failed to convert SVG to PNG: ' + e.message)); }
-            };
-            im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Failed to load SVG as image.')); };
-            im.src = url;
-        });
-    }
-
-    return { toast, init, render, fit, resetView, setImage, toPng, view: v };
+    return { toast, init, fit, resetView, wrapText, view: v };
 })();
     </script>
     <script>
     document.addEventListener('DOMContentLoaded', () => {
         const $ = id => document.getElementById(id);
-        const MAX_GEN = 4;            // max. generations above the starting person
-        const KEY = 'facidraCustomTree';
-        let uid = 1, root = null, editId = null;
+        const KEY = 'facidraCustomTreeV2';
+        const LEGACY_KEY = 'facidraCustomTree';
+        const DEFAULT_MALE_COLOR = '#eef4f8';
+        const DEFAULT_FEMALE_COLOR = '#f9eff1';
+
+        let uid = 1;
+        let people = {};
+        let rootId = 1;
+        let focusId = 1;
+        let selectedId = 1;
+        let editId = null;
+
+        let viewOpts = {
+            orientation: 'up',
+            ancestorGenerations: 4,
+            descendantGenerations: 2,
+            parentOrder: 'father-left',
+            showBirthDate: true,
+            showBirthPlace: true,
+            showDeathDate: true,
+            showDeathPlace: true,
+            femaleNameDisplay: 'maiden',
+            maleBoxColor: DEFAULT_MALE_COLOR,
+            femaleBoxColor: DEFAULT_FEMALE_COLOR
+        };
 
         Facidra.init($('workspace'), $('a4-canvas'));
         $('reset-view-btn').addEventListener('click', () => Facidra.resetView());
 
-        // Settings tabs
+        // Tabs
         function activateBuilderTab(name) {
             ['tree', 'view'].forEach(tab => {
                 const active = tab === name;
@@ -550,83 +518,260 @@ const Facidra = (() => {
         $('tab-tree').addEventListener('click', () => activateBuilderTab('tree'));
         $('tab-view').addEventListener('click', () => activateBuilderTab('view'));
 
-        /* ---------- Data model: each person has up to 2 parents ---------- */
-        const DEFAULT_NAMES = ['Starting Person', 'Father', 'Mother', 'New Person', 'Unknown'];
-        const mk = name => ({ id: uid++, name: name ?? 'New Person', sex: '', birth: '', death: '', birthPlace: '', deathPlace: '', sources: [], siblings: [], parents: [] });
-        const toH = n => ({ id: n.id, name: n.name ?? '', birth: n.birth || '', death: n.death || '', siblings: n.siblings || [], children: (n.parents || []).length ? n.parents.map(toH) : null });
-        function normalisePerson(person, fallbackName = '') {
-            if (!person || typeof person !== 'object') return mk(fallbackName);
-            if (!Number.isFinite(Number(person.id))) person.id = uid++;
-            else { person.id = Number(person.id); uid = Math.max(uid, person.id + 1); }
-            person.name = person.name ?? fallbackName;
-            person.parents = Array.isArray(person.parents) ? person.parents.map((p, i) => normalisePerson(p, i === 0 ? 'Father' : 'Mother')) : [];
-            person.siblings = Array.isArray(person.siblings) ? person.siblings.map(p => normalisePerson(p, 'New sibling')) : [];
-            person.sources = Array.isArray(person.sources) ? person.sources : [];
-            ['sex','birth','death','birthPlace','deathPlace'].forEach(k => { if (person[k] == null) person[k] = ''; });
-            return person;
+        /* ---------- Data Model ---------- */
+        function createPerson(overrides = {}) {
+            const id = uid++;
+            const p = {
+                id,
+                firstName: '',
+                lastName: '',
+                maidenName: '',
+                marriedName: '',
+                sex: '',
+                birth: '',
+                death: '',
+                birthPlace: '',
+                deathPlace: '',
+                sources: [],
+                fatherId: null,
+                motherId: null,
+                siblingIds: [],
+                childrenIds: [],
+                ...overrides
+            };
+            people[id] = p;
+            return p;
         }
-        const count = n => 1 + n.parents.reduce((s, p) => s + count(p), 0) + (n.siblings || []).reduce((s,p)=>s+count(p),0);
-        function find(n, id, parent = null, depth = 0) {
-            if (n.id === id) return { n, parent, depth };
-            for (const p of n.parents) { const r = find(p, id, n, depth + 1); if (r) return r; }
-            for (const sibling of (n.siblings || [])) { const r = find(sibling, id, n, depth); if (r) return r; }
-            return null;
+
+        function splitLegacyName(fullName) {
+            const clean = (fullName || '').trim();
+            if (!clean || ['Starting Person', 'Father', 'Mother', 'New Person', 'New sibling', 'Unknown'].includes(clean)) {
+                return { firstName: '', lastName: '' };
+            }
+            const parts = clean.split(/\s+/);
+            if (parts.length === 1) return { firstName: parts[0], lastName: '' };
+            return { firstName: parts.slice(0, -1).join(' '), lastName: parts[parts.length - 1] };
+        }
+
+        function migrateLegacyNode(node, childId = null, role = null) {
+            const { firstName, lastName } = splitLegacyName(node.name);
+            const sex = node.sex || (role === 'father' ? 'male' : role === 'mother' ? 'female' : '');
+            const p = createPerson({
+                firstName,
+                lastName: sex === 'female' ? '' : lastName,
+                maidenName: sex === 'female' ? lastName : '',
+                marriedName: '',
+                sex,
+                birth: node.birth || '',
+                death: node.death || '',
+                birthPlace: node.birthPlace || '',
+                deathPlace: node.deathPlace || '',
+                sources: Array.isArray(node.sources) ? node.sources : [],
+                childrenIds: childId ? [childId] : []
+            });
+            if (Array.isArray(node.parents)) {
+                node.parents.forEach((par, idx) => {
+                    const pRole = par.type || (idx === 0 ? 'father' : 'mother');
+                    const migratedPar = migrateLegacyNode(par, p.id, pRole);
+                    if (pRole === 'mother') p.motherId = migratedPar.id;
+                    else p.fatherId = migratedPar.id;
+                });
+            }
+            if (Array.isArray(node.siblings)) {
+                node.siblings.forEach(sib => {
+                    const ms = migrateLegacyNode(sib, null, null);
+                    ms.fatherId = p.fatherId;
+                    ms.motherId = p.motherId;
+                    if (p.fatherId && people[p.fatherId]) people[p.fatherId].childrenIds.push(ms.id);
+                    if (p.motherId && people[p.motherId]) people[p.motherId].childrenIds.push(ms.id);
+                    if (!p.fatherId && !p.motherId) {
+                        p.siblingIds.push(ms.id);
+                        ms.siblingIds.push(p.id);
+                    }
+                });
+            }
+            return p;
+        }
+
+        function save() {
+            try {
+                localStorage.setItem(KEY, JSON.stringify({
+                    uid,
+                    people,
+                    rootId,
+                    focusId,
+                    viewOpts,
+                    docTitle: $('doc-title-input').value
+                }));
+            } catch (e) {}
         }
 
         function load() {
             try {
-                const s = JSON.parse(localStorage.getItem(KEY));
-                if (s && s.root && typeof s.root === 'object') {
-                    uid = Number.isFinite(Number(s.uid)) ? Number(s.uid) : 1;
-                    root = normalisePerson(s.root, '');
-                    if (root.name === 'Starting Person' && !root.parents.length && !root.siblings.length) root.name = '';
+                const raw = JSON.parse(localStorage.getItem(KEY));
+                if (raw && raw.people && raw.rootId && raw.people[raw.rootId]) {
+                    uid = Number(raw.uid) || 1;
+                    people = raw.people;
+                    Object.values(people).forEach(p => {
+                        uid = Math.max(uid, Number(p.id) + 1);
+                        p.firstName = p.firstName ?? '';
+                        p.lastName = p.lastName ?? '';
+                        p.maidenName = p.maidenName ?? '';
+                        p.marriedName = p.marriedName ?? '';
+                        p.sex = p.sex ?? '';
+                        p.birth = p.birth ?? '';
+                        p.death = p.death ?? '';
+                        p.birthPlace = p.birthPlace ?? '';
+                        p.deathPlace = p.deathPlace ?? '';
+                        p.sources = Array.isArray(p.sources) ? p.sources : [];
+                        p.fatherId = p.fatherId ?? null;
+                        p.motherId = p.motherId ?? null;
+                        p.siblingIds = Array.isArray(p.siblingIds) ? p.siblingIds : [];
+                        p.childrenIds = Array.isArray(p.childrenIds) ? p.childrenIds : [];
+                    });
+                    rootId = raw.rootId;
+                    focusId = people[raw.focusId] ? raw.focusId : rootId;
+                    selectedId = focusId;
+                    if (raw.viewOpts) viewOpts = { ...viewOpts, ...raw.viewOpts };
+                    if (typeof raw.docTitle === 'string') $('doc-title-input').value = raw.docTitle;
                     return;
                 }
-            } catch (e) { /* Start with a clean, usable root if old saved data is malformed. */ }
+                const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY));
+                if (legacy && legacy.root) {
+                    uid = 1;
+                    people = {};
+                    const migratedRoot = migrateLegacyNode(legacy.root);
+                    rootId = migratedRoot.id;
+                    focusId = rootId;
+                    selectedId = rootId;
+                    save();
+                    return;
+                }
+            } catch (e) {}
             uid = 1;
-            root = mk('');
+            people = {};
+            const start = createPerson();
+            rootId = start.id;
+            focusId = rootId;
+            selectedId = rootId;
         }
 
-        /* ---------- Strikte & Intelligente Datumsmaske ---------- */
+        function syncViewControls() {
+            $('tree-orientation').value = viewOpts.orientation;
+            $('anc-gen-val').textContent = viewOpts.ancestorGenerations;
+            $('desc-gen-val').textContent = viewOpts.descendantGenerations;
+            $('opt-parent-order').value = viewOpts.parentOrder;
+            $('opt-show-birth-date').checked = viewOpts.showBirthDate;
+            $('opt-show-birth-place').checked = viewOpts.showBirthPlace;
+            $('opt-show-death-date').checked = viewOpts.showDeathDate;
+            $('opt-show-death-place').checked = viewOpts.showDeathPlace;
+            $('opt-female-name').value = viewOpts.femaleNameDisplay;
+            $('opt-male-color').value = viewOpts.maleBoxColor || DEFAULT_MALE_COLOR;
+            $('opt-female-color').value = viewOpts.femaleBoxColor || DEFAULT_FEMALE_COLOR;
+        }
+
+        /* ---------- Relationship Queries ---------- */
+        function getPersonSurname(p) {
+            if (!p) return '';
+            if (p.sex === 'female') {
+                if (viewOpts.femaleNameDisplay === 'married') {
+                    return p.marriedName || p.maidenName || p.lastName || '';
+                }
+                if (viewOpts.femaleNameDisplay === 'both') {
+                    if (p.maidenName && p.marriedName && p.maidenName !== p.marriedName) {
+                        return `${p.maidenName} (${p.marriedName})`;
+                    }
+                    return p.maidenName || p.marriedName || p.lastName || '';
+                }
+                return p.maidenName || p.marriedName || p.lastName || '';
+            }
+            return p.lastName || p.maidenName || '';
+        }
+
+        function getPersonBaseLastName(p) {
+            if (!p) return '';
+            if (p.sex === 'female') return p.marriedName || p.maidenName || p.lastName || '';
+            return p.lastName || p.maidenName || '';
+        }
+
+        function getDisplayName(p, fallback = 'New Person') {
+            if (!p) return fallback;
+            const surname = getPersonSurname(p);
+            const full = [p.firstName, surname].filter(Boolean).join(' ').trim();
+            if (full) return full;
+            if (p.id === rootId) return 'Add starting person';
+            return fallback;
+        }
+
+        function getChildren(personId) {
+            const p = people[personId];
+            if (!p) return [];
+            const seen = new Set();
+            const out = [];
+            (p.childrenIds || []).forEach(cid => {
+                const c = people[cid];
+                if (c && !seen.has(c.id) && (c.fatherId === personId || c.motherId === personId)) {
+                    seen.add(c.id);
+                    out.push(c);
+                }
+            });
+            Object.values(people).forEach(c => {
+                if (!seen.has(c.id) && (c.fatherId === personId || c.motherId === personId)) {
+                    seen.add(c.id);
+                    out.push(c);
+                }
+            });
+            return out;
+        }
+
+        function getSiblings(personId) {
+            const p = people[personId];
+            if (!p) return [];
+            const seen = new Set([personId]);
+            const out = [];
+            Object.values(people).forEach(other => {
+                if (seen.has(other.id)) return;
+                const shareFather = p.fatherId && other.fatherId === p.fatherId;
+                const shareMother = p.motherId && other.motherId === p.motherId;
+                const directLink = (p.siblingIds || []).includes(other.id) || (other.siblingIds || []).includes(personId);
+                if (shareFather || shareMother || directLink) {
+                    seen.add(other.id);
+                    out.push(other);
+                }
+            });
+            return out.sort((a, b) => a.id - b.id);
+        }
+
+        function getParentsOrdered(personId) {
+            const p = people[personId];
+            if (!p) return [];
+            const father = p.fatherId ? people[p.fatherId] : null;
+            const mother = p.motherId ? people[p.motherId] : null;
+            const list = viewOpts.parentOrder === 'mother-left' ? [mother, father] : [father, mother];
+            return list.filter(Boolean);
+        }
+
+        /* ---------- Date Input Mask ---------- */
         const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
-        // Konvertiert die getippten Ziffern mit Auto-Zero-Padding
         function processDigitInput(rawDigits) {
             let digits = rawDigits;
-            
-            // Intelligentes Padding für Tag (Stelle 1)
-            // Wenn erste Stelle 4-9 ist, mache automatisch "0X"
-            if (digits.length === 1 && /[4-9]/.test(digits)) {
-                digits = '0' + digits;
-            }
-
-            // Intelligentes Padding für Monat (Stelle 3)
-            // Wenn nach dem Tag an Stelle 3 eine 2-9 getippt wird, mache "0X"
+            if (digits.length === 1 && /[4-9]/.test(digits)) digits = '0' + digits;
             if (digits.length === 3) {
                 const dayPart = digits.substring(0, 2);
                 const monthFirstChar = digits.charAt(2);
-                if (/[2-9]/.test(monthFirstChar)) {
-                    digits = dayPart + '0' + monthFirstChar;
-                }
+                if (/[2-9]/.test(monthFirstChar)) digits = dayPart + '0' + monthFirstChar;
             }
-
             if (digits.length > 8) digits = digits.substring(0, 8);
-
             let res = '';
-            if (digits.length > 0) {
-                res += digits.substring(0, 2);
-            }
+            if (digits.length > 0) res += digits.substring(0, 2);
             if (digits.length >= 2) {
                 res += '. ';
-                if (digits.length > 2) {
-                    res += digits.substring(2, 4);
-                }
+                if (digits.length > 2) res += digits.substring(2, 4);
             }
             if (digits.length >= 4) {
                 res += '. ';
-                if (digits.length > 4) {
-                    res += digits.substring(4, 8);
-                }
+                if (digits.length > 4) res += digits.substring(4, 8);
             }
             return res;
         }
@@ -638,10 +783,7 @@ const Facidra = (() => {
                 const day = parseInt(match[1], 10);
                 const month = parseInt(match[2], 10);
                 const year = match[3];
-
-                if (day > 31 || month > 12 || day < 1 || month < 1) {
-                    return null;
-                }
+                if (day > 31 || month > 12 || day < 1 || month < 1) return null;
                 const formattedDay = day < 10 ? '0' + day : '' + day;
                 return `${formattedDay} ${MONTHS[month - 1]} ${year}`;
             }
@@ -665,7 +807,6 @@ const Facidra = (() => {
 
         ['e-birth', 'e-death'].forEach(id => {
             const input = $(id);
-
             input.addEventListener('keydown', (e) => {
                 if (e.key.length > 1 || e.ctrlKey || e.metaKey || e.altKey) {
                     if (e.key === 'Backspace') {
@@ -678,46 +819,557 @@ const Facidra = (() => {
                     }
                     return;
                 }
-                if (!/[0-9]/.test(e.key)) {
-                    e.preventDefault();
-                }
+                if (!/[0-9]/.test(e.key)) e.preventDefault();
             });
-
             input.addEventListener('input', () => {
                 let digits = input.value.replace(/\D/g, '');
                 input.value = processDigitInput(digits);
             });
-
             input.addEventListener('blur', () => {
                 if (!input.value.trim()) return;
                 const converted = convertToStandardDate(input.value);
-                if (converted === null) {
-                    Facidra.toast('Ungültiges Datum! Tag max. 31, Monat max. 12.');
-                } else {
-                    input.value = converted;
-                }
+                if (converted === null) Facidra.toast('Invalid date! Max day 31, max month 12.');
+                else input.value = converted;
             });
         });
 
-        /* ---------- Rendering ---------- */
-        let state = null;
-        function draw(first) {
-            state = {
-                hierarchy: toH(root), lineageMode: 'ancestors',
-                title: $('doc-title-input').value,
-                orientation: $('tree-orientation').value,
-                font: "'EB Garamond', serif",
-                uppercase: false,
-                showDates: true
-            };
-            Facidra.render(state.hierarchy, { ...state, onNodeClick: d => openEdit(d.id) });
-            if (first) Facidra.fit();
-            try { localStorage.setItem(KEY, JSON.stringify({ root, uid })); } catch (e) {}
-        }
-        $('doc-title-input').addEventListener('input', () => draw());
-        $('tree-orientation').addEventListener('change', () => draw());
+        /* ---------- Family-Echo-Style Tree Renderer ---------- */
+        function getDetailLines(p, maxWidth, fontFam) {
+            const lines = [];
+            const detailSize = 12.5;
+            if (viewOpts.showBirthDate && p.birth) {
+                const bText = (viewOpts.showBirthPlace && p.birthPlace) ? `* ${p.birth} · ${p.birthPlace}` : `* ${p.birth}`;
+                lines.push(...Facidra.wrapText(bText, maxWidth, detailSize, fontFam, false));
+            } else if (viewOpts.showBirthPlace && p.birthPlace) {
+                lines.push(...Facidra.wrapText(`* ${p.birthPlace}`, maxWidth, detailSize, fontFam, false));
+            }
 
-        /* ---------- Editor ---------- */
+            if (viewOpts.showDeathDate && p.death) {
+                const dText = (viewOpts.showDeathPlace && p.deathPlace) ? `† ${p.death} · ${p.deathPlace}` : `† ${p.death}`;
+                lines.push(...Facidra.wrapText(dText, maxWidth, detailSize, fontFam, false));
+            } else if (viewOpts.showDeathPlace && p.deathPlace) {
+                lines.push(...Facidra.wrapText(`† ${p.deathPlace}`, maxWidth, detailSize, fontFam, false));
+            }
+            return lines;
+        }
+
+        function draw(fitAfter = false) {
+            const focusPerson = people[focusId] || people[rootId];
+            if (!focusPerson) return;
+            focusId = focusPerson.id;
+            if (!people[selectedId]) selectedId = focusId;
+
+            // Update sidebar & focus pill
+            const selPerson = people[selectedId] || focusPerson;
+            $('sidebar-selected-name').textContent = getDisplayName(selPerson, 'Starting Person');
+            const isAwayFromRoot = focusId !== rootId;
+            $('sidebar-root-btn').hidden = !isAwayFromRoot;
+            $('focus-root-pill').style.display = isAwayFromRoot ? 'inline-flex' : 'none';
+
+            const svg = d3.select('#tree-svg');
+            const canvas = $('a4-canvas');
+            const fontFam = "'EB Garamond', serif";
+            const bw = 224;
+            const padX = 14;
+            const textMaxW = bw - padX * 2;
+            const nameFontSize = 16;
+            const detailFontSize = 12.5;
+            const H_GAP = 34;
+            const V_GAP = 86;
+            const up = viewOpts.orientation === 'up';
+            const dir = up ? -1 : 1; // Ancestor Y direction
+
+            // 1. Collect Focus Row (focus person + siblings in stable ID order)
+            const siblings = getSiblings(focusId);
+            const focusRowPeople = [focusPerson, ...siblings].sort((a, b) => a.id - b.id);
+
+            // 2. Build Descendant Subtrees for Focus Row
+            function buildDescTree(pid, depth, visited) {
+                const person = people[pid];
+                const nextVisited = new Set(visited);
+                nextVisited.add(pid);
+                let childTrees = [];
+                if (depth < viewOpts.descendantGenerations) {
+                    const kids = getChildren(pid).filter(c => !nextVisited.has(c.id));
+                    childTrees = kids.map(k => buildDescTree(k.id, depth + 1, nextVisited));
+                }
+                const width = childTrees.length
+                    ? childTrees.reduce((sum, c) => sum + c.width, 0) + (childTrees.length - 1) * H_GAP
+                    : bw;
+                return { person, children: childTrees, width, x: 0, y: 0 };
+            }
+
+            const focusRowTrees = focusRowPeople.map(p => buildDescTree(p.id, 0, new Set()));
+
+            // 3. Build Ancestor Tree for Focus Person
+            function buildAncTree(pid, depth, visited) {
+                const person = people[pid];
+                const nextVisited = new Set(visited);
+                nextVisited.add(pid);
+                let parentTrees = [];
+                if (depth < viewOpts.ancestorGenerations) {
+                    const pars = getParentsOrdered(pid).filter(par => !nextVisited.has(par.id));
+                    parentTrees = pars.map(par => buildAncTree(par.id, depth + 1, nextVisited));
+                }
+                const width = parentTrees.length
+                    ? parentTrees.reduce((sum, par) => sum + par.width, 0) + (parentTrees.length - 1) * H_GAP
+                    : bw;
+                return { person, parents: parentTrees, width, x: 0, y: 0 };
+            }
+
+            const ancRoot = buildAncTree(focusId, 0, new Set());
+
+            // 4. Gather all visible people to determine crisp uniform box height
+            const visibleNodes = [];
+            function collectDesc(t) { visibleNodes.push(t); t.children.forEach(collectDesc); }
+            focusRowTrees.forEach(collectDesc);
+            function collectAnc(t, isRoot) { if (!isRoot) visibleNodes.push(t); t.parents.forEach(p => collectAnc(p, false)); }
+            collectAnc(ancRoot, true);
+
+            let maxContentH = 54;
+            visibleNodes.forEach(n => {
+                const nLines = Facidra.wrapText(getDisplayName(n.person), textMaxW, nameFontSize, fontFam, true).slice(0, 2);
+                const dLines = getDetailLines(n.person, textMaxW, fontFam).slice(0, 3);
+                const h = nLines.length * (nameFontSize * 1.28) + (dLines.length ? 6 + dLines.length * (detailFontSize * 1.32) : 0);
+                if (h > maxContentH) maxContentH = h;
+            });
+            const bh = Math.max(76, Math.ceil(maxContentH + 24));
+            const LEVEL_H = bh + V_GAP;
+
+            // 5. Assign Coordinates to Focus Row & Descendants
+            const totalFocusW = focusRowTrees.reduce((s, t) => s + t.width, 0) + (focusRowTrees.length - 1) * H_GAP;
+            let cursorX = -totalFocusW / 2;
+
+            function layoutDescSubtree(tree, centerX, y) {
+                tree.x = centerX;
+                tree.y = y;
+                if (!tree.children.length) return;
+                let cx = centerX - tree.width / 2;
+                const childY = y - dir * LEVEL_H;
+                tree.children.forEach(ch => {
+                    layoutDescSubtree(ch, cx + ch.width / 2, childY);
+                    cx += ch.width + H_GAP;
+                });
+            }
+
+            focusRowTrees.forEach(t => {
+                layoutDescSubtree(t, cursorX + t.width / 2, 0);
+                cursorX += t.width + H_GAP;
+            });
+
+            const focusTree = focusRowTrees.find(t => t.person.id === focusId) || focusRowTrees[0];
+            const focusX = focusTree.x;
+
+            // 6. Assign Coordinates to Ancestors centered over focusX
+            function layoutAncSubtree(tree, centerX, y) {
+                tree.x = centerX;
+                tree.y = y;
+                if (!tree.parents.length) return;
+                const totalParW = tree.parents.reduce((s, p) => s + p.width, 0) + (tree.parents.length - 1) * H_GAP;
+                let px = centerX - totalParW / 2;
+                const parY = y + dir * LEVEL_H;
+                tree.parents.forEach(par => {
+                    layoutAncSubtree(par, px + par.width / 2, parY);
+                    px += par.width + H_GAP;
+                });
+            }
+            layoutAncSubtree(ancRoot, focusX, 0);
+
+            // 7. Compute Canvas Bounds with generous free breathing room
+            const title = $('doc-title-input').value.trim();
+            const titleOffset = title ? 90 : 0;
+            const allXs = visibleNodes.map(n => n.x);
+            const allYs = visibleNodes.map(n => n.y);
+            const minX = Math.min(...allXs) - bw / 2;
+            const maxX = Math.max(...allXs) + bw / 2;
+            const minY = Math.min(...allYs) - bh / 2;
+            const maxY = Math.max(...allYs) + bh / 2;
+
+            const padSide = 140;
+            const padTop = 120 + titleOffset;
+            const padBottom = 120;
+            const sW = Math.max(540, Math.round((maxX - minX) + padSide * 2));
+            const sH = Math.max(460, Math.round((maxY - minY) + padTop + padBottom));
+
+            Facidra.view.sW = sW;
+            Facidra.view.sH = sH;
+            canvas.style.width = sW + 'px';
+            canvas.style.height = sH + 'px';
+
+            svg.selectAll('*').remove();
+            svg.attr('width', sW).attr('height', sH);
+            svg.append('rect').attr('width', sW).attr('height', sH).attr('fill', '#fdfbf7');
+
+            if (title) {
+                svg.append('text')
+                    .attr('class', 'doc-title')
+                    .attr('x', sW / 2)
+                    .attr('y', 64)
+                    .attr('text-anchor', 'middle')
+                    .attr('font-family', fontFam)
+                    .attr('font-size', '34px')
+                    .attr('font-weight', '700')
+                    .attr('fill', '#292522')
+                    .text(title);
+            }
+
+            const offX = padSide - minX;
+            const offY = padTop - minY;
+            const g = svg.append('g').attr('id', 'main-group').attr('transform', `translate(${offX}, ${offY})`);
+            const linksLayer = g.append('g').attr('class', 'links-layer');
+            const nodesLayer = g.append('g').attr('class', 'nodes-layer');
+            const overlayLayer = g.append('g').attr('class', 'overlay-layer');
+
+            const lineStroke = '#6d5d53';
+            const drawPath = d => linksLayer.append('path')
+                .attr('d', d)
+                .attr('fill', 'none')
+                .attr('stroke', lineStroke)
+                .attr('stroke-width', '2');
+
+            // 8. Draw Ancestor & Sibling Connectors
+            function drawAncLinks(tree, isRoot) {
+                if (!tree.parents.length) return;
+                const childX = tree.x;
+                const childY = tree.y;
+                const childEdgeY = childY + dir * (bh / 2);
+
+                if (tree.parents.length === 2) {
+                    const p1 = tree.parents[0];
+                    const p2 = tree.parents[1];
+                    const parY = p1.y;
+                    const midX = (p1.x + p2.x) / 2;
+                    const midY = (parY + childY) / 2;
+
+                    // Horizontal marriage bar between parents
+                    drawPath(`M ${p1.x + bw / 2} ${parY} L ${p2.x - bw / 2} ${parY}`);
+                    linksLayer.append('circle')
+                        .attr('cx', midX).attr('cy', parY).attr('r', 4)
+                        .attr('fill', '#914D4D');
+
+                    if (isRoot && focusRowTrees.length > 1) {
+                        const sibXs = focusRowTrees.map(t => t.x);
+                        const railLeft = Math.min(midX, ...sibXs);
+                        const railRight = Math.max(midX, ...sibXs);
+                        drawPath(`M ${midX} ${parY} L ${midX} ${midY}`);
+                        drawPath(`M ${railLeft} ${midY} L ${railRight} ${midY}`);
+                        sibXs.forEach(sx => drawPath(`M ${sx} ${midY} L ${sx} ${childEdgeY}`));
+                    } else {
+                        drawPath(`M ${midX} ${parY} L ${midX} ${midY} L ${childX} ${midY} L ${childX} ${childEdgeY}`);
+                    }
+                } else {
+                    const p1 = tree.parents[0];
+                    const parEdgeY = p1.y - dir * (bh / 2);
+                    const midY = (p1.y + childY) / 2;
+
+                    if (isRoot && focusRowTrees.length > 1) {
+                        const sibXs = focusRowTrees.map(t => t.x);
+                        const railLeft = Math.min(p1.x, ...sibXs);
+                        const railRight = Math.max(p1.x, ...sibXs);
+                        drawPath(`M ${p1.x} ${parEdgeY} L ${p1.x} ${midY}`);
+                        drawPath(`M ${railLeft} ${midY} L ${railRight} ${midY}`);
+                        sibXs.forEach(sx => drawPath(`M ${sx} ${midY} L ${sx} ${childEdgeY}`));
+                    } else {
+                        drawPath(`M ${p1.x} ${parEdgeY} L ${p1.x} ${midY} L ${childX} ${midY} L ${childX} ${childEdgeY}`);
+                    }
+                }
+                tree.parents.forEach(par => drawAncLinks(par, false));
+            }
+            drawAncLinks(ancRoot, true);
+
+            // Sibling bracket when no parents are shown
+            if (ancRoot.parents.length === 0 && focusRowTrees.length > 1) {
+                const sibXs = focusRowTrees.map(t => t.x);
+                const railLeft = Math.min(...sibXs);
+                const railRight = Math.max(...sibXs);
+                const edgeY = dir * (bh / 2);
+                const railY = dir * (bh / 2 + 24);
+                drawPath(`M ${railLeft} ${railY} L ${railRight} ${railY}`);
+                sibXs.forEach(sx => drawPath(`M ${sx} ${railY} L ${sx} ${edgeY}`));
+            }
+
+            // 9. Draw Descendant Connectors
+            function drawDescLinks(tree) {
+                if (!tree.children.length) return;
+                const px = tree.x;
+                const py = tree.y;
+                const parentEdgeY = py - dir * (bh / 2);
+                const childY = tree.children[0].y;
+                const childEdgeY = childY + dir * (bh / 2);
+                const midY = (py + childY) / 2;
+                const kidXs = tree.children.map(c => c.x);
+                const railLeft = Math.min(px, ...kidXs);
+                const railRight = Math.max(px, ...kidXs);
+
+                drawPath(`M ${px} ${parentEdgeY} L ${px} ${midY}`);
+                drawPath(`M ${railLeft} ${midY} L ${railRight} ${midY}`);
+                kidXs.forEach(kx => drawPath(`M ${kx} ${midY} L ${kx} ${childEdgeY}`));
+                tree.children.forEach(drawDescLinks);
+            }
+            focusRowTrees.forEach(drawDescLinks);
+
+            // 10. Draw Person Boxes
+            visibleNodes.forEach(n => {
+                const p = n.person;
+                const isSelected = p.id === selectedId;
+                const isFocused = p.id === focusId;
+
+                let boxFill = '#ffffff';
+                let boxStroke = '#6d5d53';
+                if (p.sex === 'male') {
+                    boxFill = viewOpts.maleBoxColor || DEFAULT_MALE_COLOR;
+                    boxStroke = '#546e82';
+                } else if (p.sex === 'female') {
+                    boxFill = viewOpts.femaleBoxColor || DEFAULT_FEMALE_COLOR;
+                    boxStroke = '#914D4D';
+                }
+
+                const ng = nodesLayer.append('g')
+                    .attr('class', 'node-g')
+                    .attr('transform', `translate(${n.x}, ${n.y})`)
+                    .style('cursor', 'pointer')
+                    .on('click', () => {
+                        if (Facidra.view.moved) return;
+                        selectedId = p.id;
+                        focusId = p.id;
+                        draw(false);
+                    })
+                    .on('dblclick', (e) => {
+                        e.stopPropagation();
+                        openEdit(p.id);
+                    });
+
+                if (isSelected) {
+                    ng.append('rect')
+                        .attr('x', -bw / 2 - 5)
+                        .attr('y', -bh / 2 - 5)
+                        .attr('width', bw + 10)
+                        .attr('height', bh + 10)
+                        .attr('rx', 6)
+                        .attr('fill', 'none')
+                        .attr('stroke', '#914D4D')
+                        .attr('stroke-width', '2');
+                }
+
+                ng.append('rect')
+                    .attr('class', 'node-box')
+                    .attr('x', -bw / 2)
+                    .attr('y', -bh / 2)
+                    .attr('width', bw)
+                    .attr('height', bh)
+                    .attr('rx', 3)
+                    .attr('fill', boxFill)
+                    .attr('stroke', isSelected ? '#914D4D' : boxStroke)
+                    .attr('stroke-width', isSelected || isFocused ? '2.5' : '1.8');
+
+                const nameLines = Facidra.wrapText(getDisplayName(p), textMaxW, nameFontSize, fontFam, true).slice(0, 2);
+                const detailLines = getDetailLines(p, textMaxW, fontFam).slice(0, 3);
+                const totalTextH = nameLines.length * (nameFontSize * 1.28)
+                    + (detailLines.length ? 6 + detailLines.length * (detailFontSize * 1.32) : 0);
+
+                let curY = -totalTextH / 2 + nameFontSize * 0.86;
+                nameLines.forEach(line => {
+                    ng.append('text')
+                        .attr('class', 'node-text')
+                        .attr('x', 0)
+                        .attr('y', curY)
+                        .attr('text-anchor', 'middle')
+                        .attr('font-family', fontFam)
+                        .attr('font-size', nameFontSize + 'px')
+                        .attr('font-weight', '700')
+                        .attr('font-style', 'normal')
+                        .attr('fill', '#1f1b18')
+                        .text(line);
+                    curY += nameFontSize * 1.28;
+                });
+
+                if (detailLines.length) {
+                    curY += 6;
+                    detailLines.forEach(line => {
+                        ng.append('text')
+                            .attr('class', 'node-text')
+                            .attr('x', 0)
+                            .attr('y', curY)
+                            .attr('text-anchor', 'middle')
+                            .attr('font-family', fontFam)
+                            .attr('font-size', detailFontSize + 'px')
+                            .attr('font-weight', '500')
+                            .attr('font-style', 'normal')
+                            .attr('fill', '#3e3731')
+                            .text(line);
+                        curY += detailFontSize * 1.32;
+                    });
+                }
+
+                // 11. Top-Right "Bearbeiten" Pill on Selected Box
+                if (isSelected) {
+                    const btnW = 94;
+                    const btnH = 26;
+                    const btnX = n.x + bw / 2 - btnW + 6;
+                    const btnY = n.y - bh / 2 - 15;
+
+                    const editBtn = overlayLayer.append('g')
+                        .attr('transform', `translate(${btnX}, ${btnY})`)
+                        .style('cursor', 'pointer')
+                        .on('mousedown', e => e.stopPropagation())
+                        .on('touchstart', e => e.stopPropagation())
+                        .on('click', e => {
+                            e.stopPropagation();
+                            openEdit(p.id);
+                        });
+
+                    editBtn.append('rect')
+                        .attr('width', btnW)
+                        .attr('height', btnH)
+                        .attr('rx', 4)
+                        .attr('fill', '#914D4D')
+                        .attr('stroke', '#ffffff')
+                        .attr('stroke-width', '1.5');
+
+                    // Pencil icon
+                    editBtn.append('path')
+                        .attr('d', 'M 11 17.5 L 11 15 L 16.8 9.2 C 17.2 8.8 17.8 8.8 18.2 9.2 L 19.3 10.3 C 19.7 10.7 19.7 11.3 19.3 11.7 L 13.5 17.5 Z')
+                        .attr('fill', 'none')
+                        .attr('stroke', '#ffffff')
+                        .attr('stroke-width', '1.4')
+                        .attr('stroke-linejoin', 'round');
+
+                    editBtn.append('text')
+                        .attr('x', 24)
+                        .attr('y', 17)
+                        .attr('font-family', "'Plus Jakarta Sans', sans-serif")
+                        .attr('font-size', '11.5px')
+                        .attr('font-weight', '600')
+                        .attr('fill', '#ffffff')
+                        .text('Bearbeiten');
+                }
+            });
+
+            if (fitAfter) Facidra.fit();
+            save();
+        }
+
+        /* ---------- Sidebar & View Controls ---------- */
+        $('doc-title-input').addEventListener('input', () => draw(false));
+        $('sidebar-edit-btn').addEventListener('click', () => openEdit(selectedId || focusId));
+        $('sidebar-root-btn').addEventListener('click', () => {
+            focusId = rootId;
+            selectedId = rootId;
+            draw(true);
+        });
+        $('focus-root-pill').addEventListener('click', () => {
+            focusId = rootId;
+            selectedId = rootId;
+            draw(true);
+        });
+
+        $('tree-orientation').addEventListener('change', e => {
+            viewOpts.orientation = e.target.value;
+            draw(true);
+        });
+        $('anc-gen-dec').addEventListener('click', () => {
+            if (viewOpts.ancestorGenerations > 0) {
+                viewOpts.ancestorGenerations--;
+                $('anc-gen-val').textContent = viewOpts.ancestorGenerations;
+                draw(false);
+            }
+        });
+        $('anc-gen-inc').addEventListener('click', () => {
+            if (viewOpts.ancestorGenerations < 8) {
+                viewOpts.ancestorGenerations++;
+                $('anc-gen-val').textContent = viewOpts.ancestorGenerations;
+                draw(false);
+            }
+        });
+        $('desc-gen-dec').addEventListener('click', () => {
+            if (viewOpts.descendantGenerations > 0) {
+                viewOpts.descendantGenerations--;
+                $('desc-gen-val').textContent = viewOpts.descendantGenerations;
+                draw(false);
+            }
+        });
+        $('desc-gen-inc').addEventListener('click', () => {
+            if (viewOpts.descendantGenerations < 8) {
+                viewOpts.descendantGenerations++;
+                $('desc-gen-val').textContent = viewOpts.descendantGenerations;
+                draw(false);
+            }
+        });
+        $('opt-parent-order').addEventListener('change', e => {
+            viewOpts.parentOrder = e.target.value;
+            draw(false);
+        });
+        $('opt-show-birth-date').addEventListener('change', e => {
+            viewOpts.showBirthDate = e.target.checked;
+            draw(false);
+        });
+        $('opt-show-birth-place').addEventListener('change', e => {
+            viewOpts.showBirthPlace = e.target.checked;
+            draw(false);
+        });
+        $('opt-show-death-date').addEventListener('change', e => {
+            viewOpts.showDeathDate = e.target.checked;
+            draw(false);
+        });
+        $('opt-show-death-place').addEventListener('change', e => {
+            viewOpts.showDeathPlace = e.target.checked;
+            draw(false);
+        });
+        $('opt-female-name').addEventListener('change', e => {
+            viewOpts.femaleNameDisplay = e.target.value;
+            draw(false);
+        });
+        $('opt-male-color').addEventListener('input', e => {
+            viewOpts.maleBoxColor = e.target.value;
+            draw(false);
+        });
+        $('reset-male-color').addEventListener('click', () => {
+            viewOpts.maleBoxColor = DEFAULT_MALE_COLOR;
+            $('opt-male-color').value = DEFAULT_MALE_COLOR;
+            draw(false);
+        });
+        $('opt-female-color').addEventListener('input', e => {
+            viewOpts.femaleBoxColor = e.target.value;
+            draw(false);
+        });
+        $('reset-female-color').addEventListener('click', () => {
+            viewOpts.femaleBoxColor = DEFAULT_FEMALE_COLOR;
+            $('opt-female-color').value = DEFAULT_FEMALE_COLOR;
+            draw(false);
+        });
+
+        /* ---------- Person Editor Modal ---------- */
+        function updateNameFieldVisibility() {
+            const isFemale = $('e-sex').value === 'female';
+            $('e-last-name-group').style.display = isFemale ? 'none' : 'flex';
+            $('e-female-names-row').style.display = isFemale ? 'flex' : 'none';
+        }
+
+        $('e-sex').addEventListener('change', () => {
+            const isFemale = $('e-sex').value === 'female';
+            if (isFemale) {
+                if (!$('e-maiden-name').value && $('e-last-name').value) {
+                    $('e-maiden-name').value = $('e-last-name').value;
+                }
+            } else {
+                if (!$('e-last-name').value) {
+                    $('e-last-name').value = $('e-maiden-name').value || $('e-married-name').value;
+                }
+            }
+            updateNameFieldVisibility();
+        });
+
+        function createCloseSvg() {
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            const l1 = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            l1.setAttribute('x1', '18'); l1.setAttribute('y1', '6'); l1.setAttribute('x2', '6'); l1.setAttribute('y2', '18');
+            const l2 = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            l2.setAttribute('x1', '6'); l2.setAttribute('y1', '6'); l2.setAttribute('x2', '18'); l2.setAttribute('y2', '18');
+            svg.append(l1, l2);
+            return svg;
+        }
+
         function renderSources(sources) {
             const wrap = $('e-sources');
             wrap.innerHTML = '';
@@ -727,69 +1379,93 @@ const Facidra = (() => {
                 const type = document.createElement('select');
                 type.setAttribute('aria-label', 'Source type');
                 [
-                    ['birth','Birth record'],['marriage','Marriage record'],['death','Death record'],
-                    ['baptism','Baptism record'],['census','Census'],['parish','Parish register'],
-                    ['obituary','Obituary'],['other','Other']
-                ].forEach(([value,label]) => { const o=document.createElement('option'); o.value=value; o.textContent=label; type.appendChild(o); });
+                    ['birth', 'Birth record'], ['marriage', 'Marriage record'], ['death', 'Death record'],
+                    ['baptism', 'Baptism record'], ['census', 'Census'], ['parish', 'Parish register'],
+                    ['obituary', 'Obituary'], ['other', 'Other']
+                ].forEach(([value, label]) => {
+                    const o = document.createElement('option');
+                    o.value = value;
+                    o.textContent = label;
+                    type.appendChild(o);
+                });
                 type.value = source.type || 'other';
+
                 const url = document.createElement('input');
-                url.type = 'text'; url.placeholder = 'Paste source URL'; url.value = source.url || '';
-                url.setAttribute('aria-label','Source URL');
+                url.type = 'text';
+                url.placeholder = 'Paste source URL';
+                url.value = source.url || '';
+                url.setAttribute('aria-label', 'Source URL');
+
                 const remove = document.createElement('button');
-                remove.type='button'; remove.className='source-remove'; remove.textContent='×'; remove.title='Remove source';
-                remove.onclick=()=>{ const next=collectSources(); next.splice(index,1); renderSources(next); };
-                row.append(type,url,remove); wrap.appendChild(row);
+                remove.type = 'button';
+                remove.className = 'source-remove';
+                remove.title = 'Remove source';
+                remove.setAttribute('aria-label', 'Remove source');
+                remove.appendChild(createCloseSvg());
+                remove.onclick = () => {
+                    const next = collectSources();
+                    next.splice(index, 1);
+                    renderSources(next);
+                };
+                row.append(type, url, remove);
+                wrap.appendChild(row);
             });
         }
+
         function collectSources() {
             return [...$('e-sources').querySelectorAll('.source-row')].map(row => ({
                 type: row.querySelector('select').value,
                 url: row.querySelector('input').value.trim()
             })).filter(s => s.url || s.type);
         }
+
         $('e-add-source').addEventListener('click', () => {
-            const current=collectSources(); current.push({type:'birth',url:''}); renderSources(current);
+            const current = collectSources();
+            current.push({ type: 'birth', url: '' });
+            renderSources(current);
         });
 
         function openEdit(id) {
-            const r = find(root, id);
-            if (!r) return;
+            const p = people[id];
+            if (!p) return;
             editId = id;
-            
-            if (!r.n.name || DEFAULT_NAMES.includes(r.n.name)) {
-                $('e-name').value = '';
-            } else {
-                $('e-name').value = r.n.name;
-            }
+            selectedId = id;
 
-            $('e-birth').value = convertToNumericDate(r.n.birth); 
-            $('e-death').value = convertToNumericDate(r.n.death);
-            $('e-sex').value = r.n.sex || '';
-            $('e-birth-place').value = r.n.birthPlace || '';
-            $('e-death-place').value = r.n.deathPlace || '';
-            renderSources(r.n.sources || []);
+            $('e-first-name').value = p.firstName || '';
+            $('e-last-name').value = p.lastName || '';
+            $('e-maiden-name').value = p.maidenName || '';
+            $('e-married-name').value = p.marriedName || '';
+            $('e-sex').value = p.sex || '';
+            updateNameFieldVisibility();
 
-            const hasFather = r.n.parents.some(p => p.type === 'father' || p.name.startsWith('Father') || (r.n.parents.indexOf(p) === 0 && p.name !== 'Mother'));
-            const hasMother = r.n.parents.some(p => p.type === 'mother' || p.name.startsWith('Mother') || (r.n.parents.indexOf(p) === 1 && p.name !== 'Father'));
+            $('e-birth').value = convertToNumericDate(p.birth);
+            $('e-death').value = convertToNumericDate(p.death);
+            $('e-birth-place').value = p.birthPlace || '';
+            $('e-death-place').value = p.deathPlace || '';
+            renderSources(p.sources || []);
 
-            const countParents = r.n.parents.length;
-            const tooDeep = r.depth >= MAX_GEN;
+            const hasFather = Boolean(p.fatherId && people[p.fatherId]);
+            const hasMother = Boolean(p.motherId && people[p.motherId]);
 
-            $('e-add-father').disabled = hasFather || countParents >= 2 || tooDeep;
-            $('e-add-mother').disabled = hasMother || countParents >= 2 || tooDeep;
-            $('e-add-both').disabled = countParents > 0 || tooDeep;
+            $('e-add-father').disabled = hasFather;
+            $('e-add-mother').disabled = hasMother;
+            $('e-add-both').disabled = hasFather || hasMother;
 
-            $('e-hint').textContent = tooDeep ? `Maximum of ${MAX_GEN} generations reached.`
-                : countParents >= 2 ? 'This person already has 2 parents.' : `Parents: ${countParents} / 2`;
-            $('e-del').style.display = r.parent ? '' : 'none';
+            const parentCount = (hasFather ? 1 : 0) + (hasMother ? 1 : 0);
+            $('e-hint').textContent = `Parents: ${parentCount} / 2 · Siblings: ${getSiblings(p.id).length} · Children: ${getChildren(p.id).length}`;
+            $('e-del').style.display = p.id === rootId ? 'none' : '';
             $('edit-modal').style.display = 'flex';
-            $('e-name').focus();
+            $('e-first-name').focus();
         }
-        const closeEdit = () => { $('edit-modal').style.display = 'none'; editId = null; };
+
+        const closeEdit = () => {
+            $('edit-modal').style.display = 'none';
+            editId = null;
+        };
 
         function applyFields() {
-            const r = find(root, editId);
-            if (!r) return null;
+            const p = people[editId];
+            if (!p) return null;
 
             const bRaw = $('e-birth').value.trim();
             const dRaw = $('e-death').value.trim();
@@ -797,84 +1473,163 @@ const Facidra = (() => {
             const dFormatted = convertToStandardDate(dRaw);
 
             if (bFormatted === null || dFormatted === null) {
-                Facidra.toast('Bitte ein gültiges Datum eingeben (Tag ≤ 31, Monat ≤ 12).');
+                Facidra.toast('Please enter a valid date (Day ≤ 31, Month ≤ 12).');
                 return null;
             }
 
-            r.n.name = $('e-name').value.trim();
-            r.n.sex = $('e-sex').value;
-            r.n.birth = bFormatted;
-            r.n.death = dFormatted;
-            r.n.birthPlace = $('e-birth-place').value.trim();
-            r.n.deathPlace = $('e-death-place').value.trim();
-            r.n.sources = collectSources();
-            return r;
+            p.firstName = $('e-first-name').value.trim();
+            p.sex = $('e-sex').value;
+            if (p.sex === 'female') {
+                p.maidenName = $('e-maiden-name').value.trim();
+                p.marriedName = $('e-married-name').value.trim();
+                p.lastName = '';
+            } else {
+                p.lastName = $('e-last-name').value.trim();
+                p.maidenName = '';
+                p.marriedName = '';
+            }
+            p.birth = bFormatted;
+            p.death = dFormatted;
+            p.birthPlace = $('e-birth-place').value.trim();
+            p.deathPlace = $('e-death-place').value.trim();
+            p.sources = collectSources();
+            return p;
         }
 
-        $('e-save').onclick = () => { 
+        $('e-save').onclick = () => {
             if (applyFields()) {
-                draw(); 
-                closeEdit(); 
+                draw(false);
+                closeEdit();
             }
         };
         $('e-cancel-top').onclick = closeEdit;
-        $('edit-modal').addEventListener('mousedown', e => { if (e.target.id === 'edit-modal') closeEdit(); });
+        $('edit-modal').addEventListener('mousedown', e => {
+            if (e.target.id === 'edit-modal') closeEdit();
+        });
 
-        /* Hinzufügen von Vater / Mutter / Beide */
+        /* ---------- Adding Relatives ---------- */
+        function attachParentToSiblings(person, role, parentId) {
+            const sibs = getSiblings(person.id);
+            sibs.forEach(s => {
+                if (role === 'father' && !s.fatherId) {
+                    s.fatherId = parentId;
+                    if (!people[parentId].childrenIds.includes(s.id)) people[parentId].childrenIds.push(s.id);
+                }
+                if (role === 'mother' && !s.motherId) {
+                    s.motherId = parentId;
+                    if (!people[parentId].childrenIds.includes(s.id)) people[parentId].childrenIds.push(s.id);
+                }
+            });
+        }
+
         $('e-add-father').onclick = () => {
-            const r = applyFields();
-            if (!r || r.n.parents.length >= 2 || r.depth >= MAX_GEN) return;
-            const fatherNode = mk('Father');
-            fatherNode.type = 'father';
-            r.n.parents.unshift(fatherNode);
-            draw();
-            openEdit(r.n.id);
+            const p = applyFields();
+            if (!p || (p.fatherId && people[p.fatherId])) return;
+            const childSurname = getPersonBaseLastName(p);
+            const father = createPerson({
+                sex: 'male',
+                lastName: childSurname,
+                childrenIds: [p.id]
+            });
+            p.fatherId = father.id;
+            attachParentToSiblings(p, 'father', father.id);
+            draw(false);
+            openEdit(father.id);
         };
 
         $('e-add-mother').onclick = () => {
-            const r = applyFields();
-            if (!r || r.n.parents.length >= 2 || r.depth >= MAX_GEN) return;
-            const motherNode = mk('Mother');
-            motherNode.type = 'mother';
-            r.n.parents.push(motherNode);
-            draw();
-            openEdit(r.n.id);
+            const p = applyFields();
+            if (!p || (p.motherId && people[p.motherId])) return;
+            const childSurname = getPersonBaseLastName(p);
+            const mother = createPerson({
+                sex: 'female',
+                maidenName: '',
+                marriedName: childSurname,
+                childrenIds: [p.id]
+            });
+            p.motherId = mother.id;
+            attachParentToSiblings(p, 'mother', mother.id);
+            draw(false);
+            openEdit(mother.id);
         };
 
         $('e-add-both').onclick = () => {
-            const r = applyFields();
-            if (!r || r.n.parents.length > 0 || r.depth >= MAX_GEN) return;
-            const f = mk('Father'); f.type = 'father';
-            const m = mk('Mother'); m.type = 'mother';
-            r.n.parents.push(f);
-            r.n.parents.push(m);
-            draw();
-            openEdit(r.n.id);
+            const p = applyFields();
+            if (!p || p.fatherId || p.motherId) return;
+            const childSurname = getPersonBaseLastName(p);
+            const father = createPerson({
+                sex: 'male',
+                lastName: childSurname,
+                childrenIds: [p.id]
+            });
+            const mother = createPerson({
+                sex: 'female',
+                maidenName: '',
+                marriedName: childSurname,
+                childrenIds: [p.id]
+            });
+            p.fatherId = father.id;
+            p.motherId = mother.id;
+            attachParentToSiblings(p, 'father', father.id);
+            attachParentToSiblings(p, 'mother', mother.id);
+            draw(false);
+            openEdit(father.id);
         };
 
         $('e-add-sibling').onclick = () => {
-            const r = applyFields();
-            if (!r) return;
-            if (!Array.isArray(r.n.siblings)) r.n.siblings = [];
-            const sibling = mk('New sibling');
-            r.n.siblings.push(sibling);
-            draw();
-            openEdit(sibling.id);
+            const p = applyFields();
+            if (!p) return;
+            const sharedSurname = getPersonBaseLastName(p);
+            const sib = createPerson({
+                lastName: sharedSurname,
+                fatherId: p.fatherId || null,
+                motherId: p.motherId || null
+            });
+            if (p.fatherId && people[p.fatherId]) people[p.fatherId].childrenIds.push(sib.id);
+            if (p.motherId && people[p.motherId]) people[p.motherId].childrenIds.push(sib.id);
+            if (!p.fatherId && !p.motherId) {
+                p.siblingIds.push(sib.id);
+                sib.siblingIds.push(p.id);
+            }
+            draw(false);
+            openEdit(sib.id);
+        };
+
+        $('e-add-child').onclick = () => {
+            const p = applyFields();
+            if (!p) return;
+            const childSurname = getPersonBaseLastName(p);
+            const child = createPerson({
+                lastName: childSurname,
+                fatherId: p.sex === 'female' ? null : p.id,
+                motherId: p.sex === 'female' ? p.id : null
+            });
+            p.childrenIds.push(child.id);
+            draw(false);
+            openEdit(child.id);
         };
 
         $('e-del').onclick = () => {
-            const r = find(root, editId);
-            if (!r || !r.parent) return;
-            const others = count(r.n) - 1;
-            const msg = others ? `Delete ${r.n.name} and all ${others} person(s) above them?` : `Delete ${r.n.name}?`;
-            if (!confirm(msg)) return;
-            r.parent.parents = r.parent.parents.filter(p => p.id !== r.n.id);
-            r.parent.siblings = (r.parent.siblings || []).filter(p => p.id !== r.n.id);
+            const p = people[editId];
+            if (!p || p.id === rootId) return;
+            const label = getDisplayName(p, 'this person');
+            if (!confirm(`Delete ${label}?`)) return;
+
+            Object.values(people).forEach(other => {
+                if (other.fatherId === p.id) other.fatherId = null;
+                if (other.motherId === p.id) other.motherId = null;
+                other.siblingIds = (other.siblingIds || []).filter(id => id !== p.id);
+                other.childrenIds = (other.childrenIds || []).filter(id => id !== p.id);
+            });
+            delete people[p.id];
+            if (focusId === p.id) focusId = rootId;
+            selectedId = focusId;
             closeEdit();
-            draw();
+            draw(false);
         };
 
         load();
+        syncViewControls();
         draw(true);
     });
     </script>
