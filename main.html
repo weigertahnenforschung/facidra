@@ -822,38 +822,6 @@ const Facidra = (() => {
                 });
                 linkWrap.append(select, menu);
 
-                select.addEventListener('change', () => {
-                    const targetId = select.value ? Number(select.value) : null;
-                    Object.values(people).forEach(treePerson => {
-                        if (treePerson.archivePersonId === archivePerson.person_id) {
-                            treePerson.archivePersonId = null;
-                            treePerson.photoFaceId = '';
-                            treePerson.photoUser = '';
-                            treePerson.photoApiBase = '';
-                        }
-                    });
-                    if (targetId !== null) {
-                        Object.values(people).forEach(treePerson => {
-                            if (treePerson.id !== targetId && treePerson.archivePersonId === archivePerson.person_id) {
-                                treePerson.archivePersonId = null;
-                                treePerson.photoFaceId = '';
-                                treePerson.photoUser = '';
-                                treePerson.photoApiBase = '';
-                            }
-                        });
-                        const target = people[targetId];
-                        if (target && bestFace) {
-                            target.archivePersonId = archivePerson.person_id;
-                            target.photoFaceId = bestFace.face_id;
-                            target.photoUser = photoArchive.user;
-                            target.photoApiBase = photoArchive.apiBase;
-                        }
-                    }
-                    save();
-                    draw(false);
-                    renderArchivePersons();
-                });
-
                 meta.append(name, count, linkWrap);
                 card.append(image, meta);
                 list.appendChild(card);
