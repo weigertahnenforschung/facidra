@@ -145,7 +145,52 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .photo-person-meta{min-width:0;display:flex;flex-direction:column;gap:4px}
 .photo-person-name{font-size:.8rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .photo-person-count{font-size:.68rem;color:var(--text-muted)}
-.photo-person-meta select{height:32px;padding:5px 28px 5px 8px;font-size:.72rem}
+.photo-link-wrap{position:relative;min-width:0}
+.photo-link-trigger{width:100%;height:34px;padding:0 9px;border:1px solid #d8d0c8;background:#fff;color:#37312d;font:500 .72rem 'Plus Jakarta Sans',sans-serif;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;cursor:pointer}
+.photo-link-trigger:hover,.photo-link-trigger:focus-visible{border-color:#914D4D;outline:none}
+.photo-link-trigger span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.photo-link-chevron{color:#8a7b71;font-size:1rem}
+.photo-link-menu{display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:30;max-height:220px;overflow:auto;background:#fff;border:1px solid #d8d0c8;box-shadow:0 8px 22px rgba(45,34,27,.12)}
+.photo-link-menu.open{display:block}
+.photo-link-option{display:block;width:100%;padding:8px 10px;border:0;background:#fff;text-align:left;color:#37312d;font:500 .72rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+.photo-link-option:hover,.photo-link-option.selected{background:#f4eeea;color:#914D4D}
+.photo-person-open{padding:0;border:0;background:none;text-align:left;cursor:pointer}
+.photo-person-open:hover{color:#914D4D}
+.photo-viewer-backdrop{display:none;position:fixed;inset:0;z-index:300;background:rgba(22,18,16,.72);align-items:center;justify-content:center;padding:24px}
+.photo-viewer-backdrop.open{display:flex}
+.photo-viewer{width:min(980px,100%);max-height:90vh;background:#fdfbf8;border:1px solid #d9d0c7;display:flex;flex-direction:column;overflow:hidden}
+.photo-viewer-header{padding:16px 20px;border-bottom:1px solid #e6dfd8;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.photo-viewer-header h3{margin:0;font:600 1rem 'Plus Jakarta Sans',sans-serif;color:#302923}
+.photo-viewer-close{border:0;background:transparent;color:#655950;font-size:1.35rem;cursor:pointer}
+.photo-viewer-body{padding:18px 20px 22px;overflow:auto}
+.photo-viewer-section-title{font:700 .68rem 'Plus Jakarta Sans',sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#88796e;margin:0 0 10px}
+.photo-face-strip{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 12px}
+.photo-face-choice{position:relative;flex:0 0 88px;width:88px;padding:5px;border:1px solid #ded6ce;background:#fff;cursor:pointer;text-align:left}
+.photo-face-choice.active{border:2px solid #914D4D;padding:4px}
+.photo-face-choice img{width:100%;height:78px;display:block;object-fit:cover;background:#eee8e2}
+.photo-face-choice span{display:block;margin-top:5px;font:500 .62rem 'Plus Jakarta Sans',sans-serif;color:#665a51;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.photo-face-choice em{position:absolute;top:7px;right:7px;background:#914D4D;color:#fff;padding:2px 4px;font:600 .55rem 'Plus Jakarta Sans',sans-serif;font-style:normal}
+.photo-viewer-divider{height:1px;background:#e6dfd8;margin:16px 0}
+.photo-original-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.photo-original-card{border:1px solid #e0d8d0;background:#fff;padding:5px;cursor:pointer;text-align:left}
+.photo-original-card img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#eee8e2}
+.photo-original-card span{display:block;padding:6px 3px 2px;font:500 .68rem 'Plus Jakarta Sans',sans-serif;color:#5f554c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.photo-lightbox{display:none;position:fixed;inset:0;z-index:320;background:rgba(15,13,12,.94);color:#fff;flex-direction:column}
+.photo-lightbox.open{display:flex}
+.photo-lightbox-top{padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.photo-lightbox-title{font:500 .8rem 'Plus Jakarta Sans',sans-serif;color:#eee}
+.photo-lightbox-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative;padding:16px 70px}
+.photo-lightbox-image-wrap{position:relative;max-width:100%;max-height:100%;display:inline-flex}
+.photo-lightbox-image-wrap img{max-width:100%;max-height:calc(90vh - 110px);object-fit:contain;display:block}
+.photo-face-boxes{position:absolute;inset:0;pointer-events:none}
+.photo-face-box{position:absolute;border:2px solid #e7bd53;pointer-events:auto;cursor:pointer;background:rgba(231,189,83,.06);padding:0}
+.photo-face-box.active{border-color:#75c79a;border-width:3px}
+.photo-face-box span{position:absolute;left:-2px;bottom:100%;white-space:nowrap;background:#e7bd53;color:#241e18;padding:3px 6px;font:600 .65rem 'Plus Jakarta Sans',sans-serif}
+.photo-face-box.active span{background:#75c79a}
+.photo-lightbox-nav{position:absolute;top:50%;transform:translateY(-50%);border:1px solid #777;background:rgba(0,0,0,.35);color:white;width:38px;height:44px;font-size:1.6rem;cursor:pointer}
+.photo-lightbox-nav.prev{left:16px}.photo-lightbox-nav.next{right:16px}
+.photo-lightbox-footer{text-align:center;padding:10px 16px 18px;font:500 .68rem 'Plus Jakarta Sans',sans-serif;color:#c9c2bc}
+@media(max-width:640px){.photo-viewer-backdrop{padding:8px}.photo-viewer{max-height:94vh}.photo-viewer-body{padding:14px}.photo-lightbox-stage{padding:12px 42px}.photo-lightbox-nav.prev{left:3px}.photo-lightbox-nav.next{right:3px}}
 .photo-list-heading{font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:4px 0 0}
 .photo-empty{font-size:.76rem;line-height:1.5;color:var(--text-muted);margin:0}
 
@@ -396,6 +441,37 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
         </div>
     </div>
 
+    <div class="photo-viewer-backdrop" id="photo-person-modal" onclick="if(event.target===this) closePhotoPersonModal()">
+        <div class="photo-viewer">
+            <div class="photo-viewer-header">
+                <h3 id="photo-person-title">Person photographs</h3>
+                <button class="photo-viewer-close" type="button" onclick="closePhotoPersonModal()" aria-label="Close">×</button>
+            </div>
+            <div class="photo-viewer-body">
+                <p class="photo-viewer-section-title">Choose portrait · automatically selected by confidence</p>
+                <div class="photo-face-strip" id="photo-face-strip"></div>
+                <div class="photo-viewer-divider"></div>
+                <p class="photo-viewer-section-title">Original photographs containing this person</p>
+                <div class="photo-original-grid" id="photo-original-grid"></div>
+            </div>
+        </div>
+    </div>
+    <div class="photo-lightbox" id="photo-lightbox" onclick="if(event.target===this) closePhotoLightbox()">
+        <div class="photo-lightbox-top">
+            <span class="photo-lightbox-title" id="photo-lightbox-title">Archive photograph</span>
+            <button class="photo-viewer-close" type="button" style="color:#fff" onclick="closePhotoLightbox()">×</button>
+        </div>
+        <div class="photo-lightbox-stage">
+            <button class="photo-lightbox-nav prev" type="button" id="photo-lightbox-prev">‹</button>
+            <div class="photo-lightbox-image-wrap">
+                <img id="photo-lightbox-image" alt="Original archive photograph">
+                <div class="photo-face-boxes" id="photo-lightbox-boxes"></div>
+            </div>
+            <button class="photo-lightbox-nav next" type="button" id="photo-lightbox-next">›</button>
+        </div>
+        <div class="photo-lightbox-footer">Click a marked face to view that person's group · Use ← and → to browse photographs</div>
+    </div>
+
     <div id="toast-container"></div>
     <script>
 const Facidra = (() => {
@@ -545,7 +621,7 @@ const Facidra = (() => {
 
         const PHOTO_CONFIG_KEY = 'facidraImageGroupingConfigV1';
         const PHOTO_API_DEFAULT = 'https://facidra-image-grouping.onrender.com';
-        let photoArchive = { apiBase: PHOTO_API_DEFAULT, user: '', persons: [], connected: false };
+        let photoArchive = { apiBase: PHOTO_API_DEFAULT, user: '', persons: [], photos: [], connected: false };
         try {
             const savedPhotoConfig = JSON.parse(localStorage.getItem(PHOTO_CONFIG_KEY) || '{}');
             if (savedPhotoConfig.apiBase) photoArchive.apiBase = savedPhotoConfig.apiBase;
@@ -784,6 +860,150 @@ const Facidra = (() => {
             });
         }
 
+        let activePhotoPersonId = null;
+        let lightboxPhotoIds = [];
+        let lightboxPhotoIndex = 0;
+        let lightboxActiveMeta = null;
+
+        function openPhotoPersonModal(personId) {
+            const person = photoArchive.persons.find(item => item.person_id === personId);
+            if (!person) return;
+            activePhotoPersonId = personId;
+            $('photo-person-title').textContent = person.name + ' · ' + person.face_count + ' detected face(s)';
+            const strip = $('photo-face-strip');
+            strip.innerHTML = '';
+            const linked = Object.values(people).find(item => item.archivePersonId === personId);
+            const currentFaceId = linked ? linked.photoFaceId : ((person.faces || [])[0] || {}).face_id;
+            (person.faces || []).forEach((face, index) => {
+                const choice = document.createElement('button');
+                choice.type = 'button';
+                choice.className = 'photo-face-choice' + (face.face_id === currentFaceId ? ' active' : '');
+                const img = document.createElement('img');
+                img.src = photoApiUrl('/api/crop/' + encodeURIComponent(face.face_id) + '?viewer_id=' + encodeURIComponent(photoArchive.user));
+                img.alt = 'Detected face';
+                const label = document.createElement('span');
+                label.textContent = face.filename || ('Face ' + (index + 1));
+                choice.append(img, label);
+                if (index === 0) {
+                    const best = document.createElement('em');
+                    best.textContent = 'BEST';
+                    choice.appendChild(best);
+                }
+                choice.addEventListener('click', () => {
+                    const treePerson = Object.values(people).find(item => item.archivePersonId === personId);
+                    if (treePerson) {
+                        treePerson.photoFaceId = face.face_id;
+                        treePerson.photoUser = photoArchive.user;
+                        treePerson.photoApiBase = PHOTO_API_DEFAULT;
+                        save();
+                        draw(false);
+                    }
+                    openPhotoPersonModal(personId);
+                });
+                strip.appendChild(choice);
+            });
+
+            const photoIds = [...new Set((person.faces || []).map(face => face.photo_id))];
+            const grid = $('photo-original-grid');
+            grid.innerHTML = '';
+            photoArchive.photos.filter(photo => photoIds.includes(photo.id)).forEach(photo => {
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = 'photo-original-card';
+                const img = document.createElement('img');
+                img.src = photoApiUrl('/api/photo/' + encodeURIComponent(photo.id) + '?viewer_id=' + encodeURIComponent(photoArchive.user));
+                img.alt = photo.filename || 'Archive photograph';
+                const title = document.createElement('span');
+                title.textContent = photo.filename || 'Archive photograph';
+                card.append(img, title);
+                card.addEventListener('click', () => openPhotoLightbox(photo.id, photoIds, personId));
+                grid.appendChild(card);
+            });
+            $('photo-person-modal').classList.add('open');
+        }
+
+        function closePhotoPersonModal() {
+            $('photo-person-modal').classList.remove('open');
+        }
+
+        async function openPhotoLightbox(photoId, photoIds, personId) {
+            lightboxPhotoIds = photoIds || [photoId];
+            lightboxPhotoIndex = Math.max(0, lightboxPhotoIds.indexOf(photoId));
+            activePhotoPersonId = personId || activePhotoPersonId;
+            closePhotoPersonModal();
+            $('photo-lightbox').classList.add('open');
+            await loadPhotoLightbox();
+        }
+
+        function closePhotoLightbox() {
+            $('photo-lightbox').classList.remove('open');
+            $('photo-lightbox-boxes').innerHTML = '';
+        }
+
+        async function loadPhotoLightbox() {
+            const photoId = lightboxPhotoIds[lightboxPhotoIndex];
+            if (!photoId) return;
+            const response = await fetch(photoApiUrl('/api/photo-meta/' + encodeURIComponent(photoId) + '?viewer_id=' + encodeURIComponent(photoArchive.user)));
+            if (!response.ok) {
+                setPhotoStatus('Could not open this photograph.', true);
+                return;
+            }
+            lightboxActiveMeta = await response.json();
+            $('photo-lightbox-title').textContent = lightboxActiveMeta.filename || 'Archive photograph';
+            $('photo-lightbox-image').src = photoApiUrl('/api/photo/' + encodeURIComponent(photoId) + '?viewer_id=' + encodeURIComponent(photoArchive.user));
+            $('photo-lightbox-prev').disabled = lightboxPhotoIndex <= 0;
+            $('photo-lightbox-next').disabled = lightboxPhotoIndex >= lightboxPhotoIds.length - 1;
+            renderPhotoLightboxBoxes();
+        }
+
+        function renderPhotoLightboxBoxes() {
+            const image = $('photo-lightbox-image');
+            const layer = $('photo-lightbox-boxes');
+            layer.innerHTML = '';
+            if (!lightboxActiveMeta || !image.naturalWidth) {
+                image.onload = renderPhotoLightboxBoxes;
+                return;
+            }
+            const rect = image.getBoundingClientRect();
+            const scaleX = rect.width / (lightboxActiveMeta.width || image.naturalWidth);
+            const scaleY = rect.height / (lightboxActiveMeta.height || image.naturalHeight);
+            (lightboxActiveMeta.faces || []).forEach(face => {
+                const [x, y, w, h] = face.bbox || [];
+                const box = document.createElement('button');
+                box.type = 'button';
+                box.className = 'photo-face-box';
+                box.style.left = (x * scaleX / rect.width * 100) + '%';
+                box.style.top = (y * scaleY / rect.height * 100) + '%';
+                box.style.width = (w * scaleX / rect.width * 100) + '%';
+                box.style.height = (h * scaleY / rect.height * 100) + '%';
+                const label = document.createElement('span');
+                label.textContent = face.person_name || 'Recognized person';
+                box.appendChild(label);
+                if (face.person_id === activePhotoPersonId) box.classList.add('active');
+                box.addEventListener('click', () => {
+                    const archivePerson = photoArchive.persons.find(item => item.person_id === face.person_id);
+                    if (archivePerson) {
+                        closePhotoLightbox();
+                        openPhotoPersonModal(archivePerson.person_id);
+                    }
+                });
+                layer.appendChild(box);
+            });
+        }
+
+        $('photo-lightbox-prev').addEventListener('click', async () => {
+            if (lightboxPhotoIndex > 0) { lightboxPhotoIndex--; await loadPhotoLightbox(); }
+        });
+        $('photo-lightbox-next').addEventListener('click', async () => {
+            if (lightboxPhotoIndex < lightboxPhotoIds.length - 1) { lightboxPhotoIndex++; await loadPhotoLightbox(); }
+        });
+        document.addEventListener('keydown', event => {
+            if (!$('photo-lightbox').classList.contains('open')) return;
+            if (event.key === 'Escape') closePhotoLightbox();
+            if (event.key === 'ArrowLeft' && lightboxPhotoIndex > 0) { lightboxPhotoIndex--; loadPhotoLightbox(); }
+            if (event.key === 'ArrowRight' && lightboxPhotoIndex < lightboxPhotoIds.length - 1) { lightboxPhotoIndex++; loadPhotoLightbox(); }
+        });
+
         async function resizeArchiveImage(file) {
             return new Promise(resolve => {
                 const image = new Image();
@@ -984,7 +1204,7 @@ const Facidra = (() => {
                         p.archivePersonId = p.archivePersonId ?? null;
                         p.photoFaceId = p.photoFaceId ?? '';
                         p.photoUser = p.photoUser ?? '';
-                        p.photoApiBase = p.photoApiBase ?? '';
+                        p.photoApiBase = PHOTO_API_DEFAULT;
                     });
                     rootId = raw.rootId;
                     focusId = people[raw.focusId] ? raw.focusId : rootId;
