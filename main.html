@@ -124,6 +124,31 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .active-person-banner{background:#faf8f6;border:1px solid var(--border-color);padding:12px;display:flex;flex-direction:column;gap:8px}
 .active-person-banner strong{font-size:.9rem;color:var(--text-main)}
 
+/* Compact photo archive panel */
+.photo-panel{display:flex;flex-direction:column;gap:12px}
+.photo-config{display:flex;flex-direction:column;gap:8px}
+.photo-config input{height:36px}
+.photo-connect{width:100%;min-height:38px}
+.photo-status{font-size:.74rem;line-height:1.45;color:var(--text-muted);margin:0}
+.photo-dropzone{border:1px dashed #b9aaa0;background:#faf8f6;padding:14px 12px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:7px;cursor:pointer}
+.photo-dropzone.dragover{border-color:var(--accent);background:#f5ece8}
+.photo-dropzone strong{font-size:.82rem;font-weight:600}
+.photo-dropzone span{font-size:.72rem;color:var(--text-muted)}
+.photo-dropzone button{width:100%;min-height:36px}
+.photo-progress{display:flex;flex-direction:column;gap:5px}
+.photo-progress-track{height:5px;background:#eee8e2;overflow:hidden}
+.photo-progress-fill{height:100%;width:0;background:var(--accent);transition:width .2s}
+.photo-progress-label{font-size:.72rem;color:var(--text-muted)}
+.photo-person-list{display:flex;flex-direction:column;gap:9px;max-height:360px;overflow:auto}
+.photo-person-card{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border-color)}
+.photo-person-card img{width:48px;height:48px;object-fit:cover;background:#eee8e2;border:1px solid var(--border-color)}
+.photo-person-meta{min-width:0;display:flex;flex-direction:column;gap:4px}
+.photo-person-name{font-size:.8rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.photo-person-count{font-size:.68rem;color:var(--text-muted)}
+.photo-person-meta select{height:32px;padding:5px 28px 5px 8px;font-size:.72rem}
+.photo-list-heading{font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:4px 0 0}
+.photo-empty{font-size:.76rem;line-height:1.5;color:var(--text-muted);margin:0}
+
 @media(max-width:768px){
  body{overflow:hidden}
  #sidebar{display:contents}
@@ -148,6 +173,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
             <div class="builder-tabs" role="tablist" aria-label="Builder settings">
                 <button type="button" class="builder-tab active" id="tab-tree" role="tab" aria-selected="true" aria-controls="panel-tree">Family tree</button>
                 <button type="button" class="builder-tab" id="tab-view" role="tab" aria-selected="false" aria-controls="panel-view">View</button>
+                <button type="button" class="builder-tab" id="tab-photos" role="tab" aria-selected="false" aria-controls="panel-photos">Photos</button>
             </div>
 
             <div id="sidebar-content">
@@ -252,6 +278,35 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                                 <input type="color" id="opt-female-color" value="#f9eff1">
                                 <button type="button" class="color-reset-btn" id="reset-female-color">Reset</button>
                             </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="step-card builder-panel" id="panel-photos" role="tabpanel" aria-labelledby="tab-photos" hidden>
+                    <h2>Photos</h2>
+                    <div class="photo-panel">
+                        <p class="hint">Upload family photographs. Facidra groups detected faces into people; link each group to a person in your tree to display their best detected portrait.</p>
+                        <div class="photo-config">
+                            <label for="photo-api-base">Image Grouping API</label>
+                            <input type="text" id="photo-api-base" value="https://facidra-face-archive.onrender.com" autocomplete="url">
+                            <label for="photo-archive-user">Archive ID</label>
+                            <input type="text" id="photo-archive-user" placeholder="Your existing archive ID" autocomplete="username">
+                            <button type="button" class="main photo-connect" id="photo-connect-btn">Connect archive</button>
+                            <p class="photo-status" id="photo-status">Use the same archive ID as in Facidra Image Grouping. The current archive service uses an ID only, not a password.</p>
+                        </div>
+                        <div class="photo-dropzone" id="photo-dropzone">
+                            <strong>Drop photographs here</strong>
+                            <span>or select JPG, PNG and WebP files</span>
+                            <button type="button" class="secondary" id="photo-choose-btn">Choose photographs</button>
+                            <input type="file" id="photo-file-input" accept="image/jpeg,image/png,image/webp" multiple hidden>
+                        </div>
+                        <div class="photo-progress" id="photo-progress" hidden>
+                            <div class="photo-progress-track"><div class="photo-progress-fill" id="photo-progress-fill"></div></div>
+                            <span class="photo-progress-label" id="photo-progress-label">Preparing photographs…</span>
+                        </div>
+                        <div class="photo-list-heading">Detected people</div>
+                        <div class="photo-person-list" id="photo-person-list">
+                            <p class="photo-empty">Connect your archive to see detected people here.</p>
                         </div>
                     </div>
                 </section>
@@ -489,6 +544,15 @@ const Facidra = (() => {
         let selectedId = 1;
         let editId = null;
 
+        const PHOTO_CONFIG_KEY = 'facidraImageGroupingConfigV1';
+        const PHOTO_API_DEFAULT = 'https://facidra-face-archive.onrender.com';
+        let photoArchive = { apiBase: PHOTO_API_DEFAULT, user: '', persons: [], connected: false };
+        try {
+            const savedPhotoConfig = JSON.parse(localStorage.getItem(PHOTO_CONFIG_KEY) || '{}');
+            if (savedPhotoConfig.apiBase) photoArchive.apiBase = savedPhotoConfig.apiBase;
+            if (savedPhotoConfig.user) photoArchive.user = savedPhotoConfig.user;
+        } catch (e) {}
+
         let viewOpts = {
             orientation: 'up',
             ancestorGenerations: 4,
@@ -508,15 +572,253 @@ const Facidra = (() => {
 
         // Tabs
         function activateBuilderTab(name) {
-            ['tree', 'view'].forEach(tab => {
+            ['tree', 'view', 'photos'].forEach(tab => {
                 const active = tab === name;
                 $('tab-' + tab).classList.toggle('active', active);
                 $('tab-' + tab).setAttribute('aria-selected', String(active));
                 $('panel-' + tab).hidden = !active;
             });
+            if (name === 'photos' && photoArchive.connected) loadArchivePersons();
         }
         $('tab-tree').addEventListener('click', () => activateBuilderTab('tree'));
         $('tab-view').addEventListener('click', () => activateBuilderTab('view'));
+        $('tab-photos').addEventListener('click', () => activateBuilderTab('photos'));
+
+        /* ---------- Facidra Image Grouping integration ---------- */
+        function normalizePhotoApiBase(value) {
+            const raw = (value || '').trim().replace(/\/+$/, '');
+            const parsed = new URL(raw);
+            if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Use an HTTP or HTTPS API address.');
+            return raw;
+        }
+
+        function photoApiUrl(path) {
+            return photoArchive.apiBase.replace(/\/+$/, '') + path;
+        }
+
+        function getPersonPhotoUrl(person) {
+            if (!person || !person.photoFaceId || !person.photoUser) return '';
+            const base = (person.photoApiBase || photoArchive.apiBase || PHOTO_API_DEFAULT).replace(/\/+$/, '');
+            return base + '/api/crop/' + encodeURIComponent(person.photoFaceId) + '?viewer_id=' + encodeURIComponent(person.photoUser);
+        }
+
+        function savePhotoArchiveConfig() {
+            localStorage.setItem(PHOTO_CONFIG_KEY, JSON.stringify({
+                apiBase: photoArchive.apiBase,
+                user: photoArchive.user
+            }));
+        }
+
+        function setPhotoStatus(message, isError = false) {
+            const el = $('photo-status');
+            el.textContent = message;
+            el.style.color = isError ? '#a33b35' : 'var(--text-muted)';
+        }
+
+        async function connectPhotoArchive() {
+            try {
+                photoArchive.apiBase = normalizePhotoApiBase($('photo-api-base').value);
+                photoArchive.user = $('photo-archive-user').value.trim().toLowerCase();
+                if (photoArchive.user.length < 2) throw new Error('Enter an archive ID with at least two characters.');
+                setPhotoStatus('Connecting to image archive…');
+                const response = await fetch(photoApiUrl('/api/auth/login'), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: photoArchive.user })
+                });
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({}));
+                    throw new Error(err.detail || 'The image archive could not be reached.');
+                }
+                const account = await response.json();
+                photoArchive.user = account.username;
+                photoArchive.connected = true;
+                savePhotoArchiveConfig();
+                setPhotoStatus('Connected to ' + photoArchive.user + '. ' + (account.cloud_storage && account.cloud_db ? 'Cloud archive active.' : 'Archive storage is running in local mode.'));
+                await loadArchivePersons();
+            } catch (error) {
+                photoArchive.connected = false;
+                setPhotoStatus(error.message || 'Connection failed.', true);
+            }
+        }
+
+        async function loadArchivePersons() {
+            if (!photoArchive.connected || !photoArchive.user) return;
+            try {
+                const response = await fetch(photoApiUrl('/api/persons/' + encodeURIComponent(photoArchive.user)));
+                if (!response.ok) throw new Error('Could not load detected people.');
+                photoArchive.persons = await response.json();
+                renderArchivePersons();
+            } catch (error) {
+                setPhotoStatus(error.message || 'Could not load detected people.', true);
+            }
+        }
+
+        function renderArchivePersons() {
+            const list = $('photo-person-list');
+            if (!list) return;
+            list.innerHTML = '';
+            if (!photoArchive.connected) {
+                list.innerHTML = '<p class="photo-empty">Connect your archive to see detected people here.</p>';
+                return;
+            }
+            if (!photoArchive.persons.length) {
+                list.innerHTML = '<p class="photo-empty">No detected people yet. Upload photographs to start grouping faces.</p>';
+                return;
+            }
+            const treePeople = Object.values(people).sort((a, b) => a.id - b.id);
+            photoArchive.persons.forEach(archivePerson => {
+                const bestFace = (archivePerson.faces || [])[0];
+                const card = document.createElement('div');
+                card.className = 'photo-person-card';
+
+                const image = document.createElement('img');
+                if (bestFace) image.src = photoApiUrl('/api/crop/' + encodeURIComponent(bestFace.face_id) + '?viewer_id=' + encodeURIComponent(photoArchive.user));
+                image.alt = 'Best detected face';
+                image.loading = 'lazy';
+
+                const meta = document.createElement('div');
+                meta.className = 'photo-person-meta';
+                const name = document.createElement('div');
+                name.className = 'photo-person-name';
+                name.textContent = archivePerson.name || 'Unknown person';
+                const count = document.createElement('div');
+                count.className = 'photo-person-count';
+                count.textContent = (archivePerson.face_count || 0) + ' detected face(s)';
+
+                const select = document.createElement('select');
+                select.setAttribute('aria-label', 'Link detected person to family tree');
+                const empty = document.createElement('option');
+                empty.value = '';
+                empty.textContent = 'Link to family-tree person…';
+                select.appendChild(empty);
+                treePeople.forEach(treePerson => {
+                    const option = document.createElement('option');
+                    option.value = String(treePerson.id);
+                    option.textContent = getDisplayName(treePerson, 'Person #' + treePerson.id);
+                    if (treePerson.archivePersonId === archivePerson.person_id) select.value = option.value;
+                    select.appendChild(option);
+                });
+                if (!select.value) select.value = '';
+
+                select.addEventListener('change', () => {
+                    const targetId = select.value ? Number(select.value) : null;
+                    Object.values(people).forEach(treePerson => {
+                        if (treePerson.archivePersonId === archivePerson.person_id) {
+                            treePerson.archivePersonId = null;
+                            treePerson.photoFaceId = '';
+                            treePerson.photoUser = '';
+                            treePerson.photoApiBase = '';
+                        }
+                    });
+                    if (targetId !== null) {
+                        Object.values(people).forEach(treePerson => {
+                            if (treePerson.id !== targetId && treePerson.archivePersonId === archivePerson.person_id) {
+                                treePerson.archivePersonId = null;
+                                treePerson.photoFaceId = '';
+                                treePerson.photoUser = '';
+                                treePerson.photoApiBase = '';
+                            }
+                        });
+                        const target = people[targetId];
+                        if (target && bestFace) {
+                            target.archivePersonId = archivePerson.person_id;
+                            target.photoFaceId = bestFace.face_id;
+                            target.photoUser = photoArchive.user;
+                            target.photoApiBase = photoArchive.apiBase;
+                        }
+                    }
+                    save();
+                    draw(false);
+                    renderArchivePersons();
+                });
+
+                meta.append(name, count, select);
+                card.append(image, meta);
+                list.appendChild(card);
+            });
+        }
+
+        async function resizeArchiveImage(file) {
+            return new Promise(resolve => {
+                const image = new Image();
+                const objectUrl = URL.createObjectURL(file);
+                image.onload = () => {
+                    URL.revokeObjectURL(objectUrl);
+                    const width = image.naturalWidth;
+                    const height = image.naturalHeight;
+                    if (Math.max(width, height) <= 1600 && file.size < 550 * 1024) return resolve(file);
+                    const scale = Math.min(1, 1600 / Math.max(width, height));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.round(width * scale);
+                    canvas.height = Math.round(height * scale);
+                    const context = canvas.getContext('2d');
+                    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                    canvas.toBlob(blob => {
+                        if (!blob) return resolve(file);
+                        const filename = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+                        resolve(new File([blob], filename, { type: 'image/jpeg' }));
+                    }, 'image/jpeg', 0.86);
+                };
+                image.onerror = () => {
+                    URL.revokeObjectURL(objectUrl);
+                    resolve(file);
+                };
+                image.src = objectUrl;
+            });
+        }
+
+        async function uploadArchivePhotos(fileList) {
+            const files = Array.from(fileList || []);
+            if (!files.length) return;
+            if (!photoArchive.connected) {
+                setPhotoStatus('Connect your image archive before uploading photographs.', true);
+                return;
+            }
+            $('photo-file-input').value = '';
+            $('photo-progress').hidden = false;
+            $('photo-progress-fill').style.width = '0%';
+            let completed = 0;
+            let detected = 0;
+            try {
+                for (const rawFile of files) {
+                    const file = await resizeArchiveImage(rawFile);
+                    const form = new FormData();
+                    form.append('user_id', photoArchive.user);
+                    form.append('files', file);
+                    const response = await fetch(photoApiUrl('/api/upload'), { method: 'POST', body: form });
+                    if (!response.ok) {
+                        const err = await response.json().catch(() => ({}));
+                        throw new Error(err.detail || 'Upload failed for ' + file.name);
+                    }
+                    const result = await response.json();
+                    detected += result.detected_faces || 0;
+                    completed++;
+                    $('photo-progress-fill').style.width = Math.round(completed / files.length * 100) + '%';
+                    $('photo-progress-label').textContent = completed + ' / ' + files.length + ' photographs processed · ' + detected + ' faces detected';
+                }
+                setPhotoStatus('Upload complete. ' + detected + ' faces detected and grouped.');
+                await loadArchivePersons();
+            } catch (error) {
+                setPhotoStatus(error.message || 'Upload failed.', true);
+            } finally {
+                if (completed === files.length) $('photo-progress-label').textContent = 'Complete · ' + detected + ' faces detected';
+            }
+        }
+
+        $('photo-api-base').value = photoArchive.apiBase;
+        $('photo-archive-user').value = photoArchive.user;
+        $('photo-connect-btn').addEventListener('click', connectPhotoArchive);
+        $('photo-choose-btn').addEventListener('click', () => $('photo-file-input').click());
+        $('photo-file-input').addEventListener('change', event => uploadArchivePhotos(event.target.files));
+        const photoDropzone = $('photo-dropzone');
+        photoDropzone.addEventListener('dragover', event => { event.preventDefault(); photoDropzone.classList.add('dragover'); });
+        photoDropzone.addEventListener('dragleave', () => photoDropzone.classList.remove('dragover'));
+        photoDropzone.addEventListener('drop', event => {
+            event.preventDefault();
+            photoDropzone.classList.remove('dragover');
+            uploadArchivePhotos(event.dataTransfer.files);
+        });
 
         /* ---------- Data Model ---------- */
         function createPerson(overrides = {}) {
@@ -537,6 +839,10 @@ const Facidra = (() => {
                 motherId: null,
                 siblingIds: [],
                 childrenIds: [],
+                archivePersonId: null,
+                photoFaceId: '',
+                photoUser: '',
+                photoApiBase: '',
                 ...overrides
             };
             people[id] = p;
@@ -628,6 +934,10 @@ const Facidra = (() => {
                         p.motherId = p.motherId ?? null;
                         p.siblingIds = Array.isArray(p.siblingIds) ? p.siblingIds : [];
                         p.childrenIds = Array.isArray(p.childrenIds) ? p.childrenIds : [];
+                        p.archivePersonId = p.archivePersonId ?? null;
+                        p.photoFaceId = p.photoFaceId ?? '';
+                        p.photoUser = p.photoUser ?? '';
+                        p.photoApiBase = p.photoApiBase ?? '';
                     });
                     rootId = raw.rootId;
                     focusId = people[raw.focusId] ? raw.focusId : rootId;
@@ -928,8 +1238,9 @@ const Facidra = (() => {
 
             let maxContentH = 54;
             visibleNodes.forEach(n => {
-                const nLines = Facidra.wrapText(getDisplayName(n.person), textMaxW, nameFontSize, fontFam, true).slice(0, 2);
-                const dLines = getDetailLines(n.person, textMaxW, fontFam).slice(0, 3);
+                const nodeTextWidth = n.person.photoFaceId ? textMaxW - 58 : textMaxW;
+                const nLines = Facidra.wrapText(getDisplayName(n.person), nodeTextWidth, nameFontSize, fontFam, true).slice(0, 2);
+                const dLines = getDetailLines(n.person, nodeTextWidth, fontFam).slice(0, 3);
                 const h = nLines.length * (nameFontSize * 1.28) + (dLines.length ? 6 + dLines.length * (detailFontSize * 1.32) : 0);
                 if (h > maxContentH) maxContentH = h;
             });
@@ -1162,18 +1473,40 @@ const Facidra = (() => {
                     .attr('stroke', isSelected ? '#914D4D' : boxStroke)
                     .attr('stroke-width', isSelected || isFocused ? '2.5' : '1.8');
 
-                const nameLines = Facidra.wrapText(getDisplayName(p), textMaxW, nameFontSize, fontFam, true).slice(0, 2);
-                const detailLines = getDetailLines(p, textMaxW, fontFam).slice(0, 3);
+                const personPhotoUrl = getPersonPhotoUrl(p);
+                const hasPhoto = Boolean(personPhotoUrl);
+                if (hasPhoto) {
+                    const photoX = -bw / 2 + 11;
+                    const photoY = -22;
+                    const clipId = 'person-photo-clip-' + p.id;
+                    ng.append('defs').append('clipPath').attr('id', clipId)
+                        .append('rect').attr('x', photoX).attr('y', photoY).attr('width', 46).attr('height', 46).attr('rx', 2);
+                    ng.append('image')
+                        .attr('href', personPhotoUrl)
+                        .attr('x', photoX).attr('y', photoY)
+                        .attr('width', 46).attr('height', 46)
+                        .attr('preserveAspectRatio', 'xMidYMid slice')
+                        .attr('clip-path', 'url(#' + clipId + ')');
+                    ng.append('rect')
+                        .attr('x', photoX).attr('y', photoY)
+                        .attr('width', 46).attr('height', 46)
+                        .attr('fill', 'none').attr('stroke', '#b9aaa0').attr('stroke-width', 0.8);
+                }
+
+                const nodeTextWidth = hasPhoto ? textMaxW - 58 : textMaxW;
+                const nameLines = Facidra.wrapText(getDisplayName(p), nodeTextWidth, nameFontSize, fontFam, true).slice(0, 2);
+                const detailLines = getDetailLines(p, nodeTextWidth, fontFam).slice(0, 3);
                 const totalTextH = nameLines.length * (nameFontSize * 1.28)
                     + (detailLines.length ? 6 + detailLines.length * (detailFontSize * 1.32) : 0);
 
+                const textX = hasPhoto ? -bw / 2 + 66 : 0;
                 let curY = -totalTextH / 2 + nameFontSize * 0.86;
                 nameLines.forEach(line => {
                     ng.append('text')
                         .attr('class', 'node-text')
-                        .attr('x', 0)
+                        .attr('x', textX)
                         .attr('y', curY)
-                        .attr('text-anchor', 'middle')
+                        .attr('text-anchor', hasPhoto ? 'start' : 'middle')
                         .attr('font-family', fontFam)
                         .attr('font-size', nameFontSize + 'px')
                         .attr('font-weight', '700')
@@ -1188,9 +1521,9 @@ const Facidra = (() => {
                     detailLines.forEach(line => {
                         ng.append('text')
                             .attr('class', 'node-text')
-                            .attr('x', 0)
+                            .attr('x', textX)
                             .attr('y', curY)
-                            .attr('text-anchor', 'middle')
+                            .attr('text-anchor', hasPhoto ? 'start' : 'middle')
                             .attr('font-family', fontFam)
                             .attr('font-size', detailFontSize + 'px')
                             .attr('font-weight', '500')
@@ -1631,6 +1964,7 @@ const Facidra = (() => {
         load();
         syncViewControls();
         draw(true);
+        renderArchivePersons();
     });
     </script>
 </body>
