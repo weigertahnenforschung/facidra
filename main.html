@@ -884,10 +884,10 @@ const Facidra = (() => {
                 const label = document.createElement('span');
                 label.textContent = face.filename || ('Face ' + (index + 1));
                 choice.append(img, label);
-                if (index === 0) {
-                    const best = document.createElement('em');
-                    best.textContent = 'BEST';
-                    choice.appendChild(best);
+                if (face.face_id === currentFaceId) {
+                    const selected = document.createElement('em');
+                    selected.textContent = index === 0 ? 'BEST' : 'SELECTED';
+                    choice.appendChild(selected);
                 }
                 choice.addEventListener('click', () => {
                     const treePerson = Object.values(people).find(item => item.archivePersonId === personId);
@@ -1282,7 +1282,13 @@ const Facidra = (() => {
 
         function getSpouses(personId) {
             const person = people[personId];
-            return person ? (person.spouseIds || []).map(id => people[id]).filter(Boolean) : [];
+            if (!person) return [];
+            const ids = new Set(person.spouseIds || []);
+            Object.values(people).forEach(child => {
+                if (child.fatherId === personId && child.motherId) ids.add(child.motherId);
+                if (child.motherId === personId && child.fatherId) ids.add(child.fatherId);
+            });
+            return [...ids].map(id => people[id]).filter(Boolean);
         }
 
         function getChildren(personId) {
@@ -1472,7 +1478,7 @@ const Facidra = (() => {
                 const nextVisited = new Set(visited);
                 nextVisited.add(pid);
                 let childTrees = [];
-                if (depth < viewOpts.descendantGenerations) {
+                if (depth < viewOpts.descendantGenerations && (!spouse || person.id !== spouse.id)) {
                     const kids = getChildren(pid).filter(c => !nextVisited.has(c.id));
                     childTrees = kids.map(k => buildDescTree(k.id, depth + 1, nextVisited));
                 }
