@@ -358,6 +358,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                                 <button type="button" class="main" id="photo-search-btn">Search</button>
                             </div>
                             <div class="photo-search-results" id="photo-search-results" aria-live="polite"><p class="photo-search-empty">Search by a person's name and visible objects, for example “Georg and Anna on a horse”.</p></div>
+                            <button type="button" class="secondary" id="photo-index-btn">Index existing photographs</button>
                         </div>
                         <div class="photo-dropzone" id="photo-dropzone">
                             <strong>Drop photographs here</strong>
@@ -1112,6 +1113,37 @@ const Facidra = (() => {
             }
         }
 
+        async function reindexArchivePhotos() {
+            if (!photoArchive.connected) {
+                setPhotoStatus('Connect your archive before indexing photographs.', true);
+                return;
+            }
+            const button = $('photo-index-btn');
+            button.disabled = true;
+            let totalProcessed = 0;
+            try {
+                while (true) {
+                    const response = await fetch(photoApiUrl('/api/reindex/' + encodeURIComponent(photoArchive.user) + '?limit=10'), { method: 'POST' });
+                    if (!response.ok) {
+                        const err = await response.json().catch(() => ({}));
+                        throw new Error(err.detail || 'Could not index existing photographs.');
+                    }
+                    const result = await response.json();
+                    totalProcessed += result.processed || 0;
+                    setPhotoStatus('Indexing existing photographs… ' + totalProcessed + ' processed, ' + result.remaining + ' remaining.');
+                    if (!result.remaining || !result.processed) break;
+                }
+                await loadArchivePersons();
+                setPhotoStatus(totalProcessed
+                    ? totalProcessed + ' existing photographs indexed. You can now search by people and detected objects.'
+                    : 'All existing photographs are already indexed.');
+            } catch (error) {
+                setPhotoStatus(error.message || 'Indexing failed.', true);
+            } finally {
+                button.disabled = false;
+            }
+        }
+
         async function searchArchivePhotos() {
             const query = $('photo-search-input').value.trim();
             const resultsEl = $('photo-search-results');
@@ -1133,9 +1165,11 @@ const Facidra = (() => {
                 if (!data.results.length) {
                     const note = document.createElement('p');
                     note.className = 'photo-search-empty';
-                    note.textContent = data.scene_index_available
-                        ? 'No photographs matched all requested people and detected objects.'
-                        : 'No matches. Person search is available; automatic object indexing is not active on the archive service yet.';
+                    note.textContent = data.unindexed_photos > 0
+                        ? data.unindexed_photos + ' existing photographs still need indexing. Use “Index existing photographs” and search again.'
+                        : data.scene_index_available
+                            ? 'No photographs matched all requested people and detected objects.'
+                            : 'No matches. Person search is available; automatic object indexing is not active on the archive service yet.';
                     resultsEl.appendChild(note);
                     return;
                 }
@@ -1199,6 +1233,7 @@ const Facidra = (() => {
             uploadArchivePhotos(event.target.files, targetId);
         });
         $('photo-search-btn').addEventListener('click', searchArchivePhotos);
+        $('photo-index-btn').addEventListener('click', reindexArchivePhotos);
         $('photo-search-input').addEventListener('keydown', event => {
             if (event.key === 'Enter') searchArchivePhotos();
         });
