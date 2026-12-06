@@ -786,7 +786,10 @@ const Facidra = (() => {
         async function syncArchivePersonName(treePerson) {
             if (!treePerson || !treePerson.archivePersonId || !photoArchive.connected) return;
             const archivePerson = photoArchive.persons.find(item => item.person_id === treePerson.archivePersonId);
-            const currentName = getDisplayName(treePerson, 'Person #' + treePerson.id);
+            const archiveSurname = treePerson.sex === 'female'
+                ? (treePerson.maidenName || treePerson.lastName || treePerson.marriedName || '')
+                : (treePerson.lastName || treePerson.maidenName || '');
+            const currentName = [treePerson.firstName, archiveSurname].filter(Boolean).join(' ').trim() || ('Person #' + treePerson.id);
             if (archivePerson && archivePerson.name === currentName) return;
             try {
                 const response = await fetch(photoApiUrl('/api/persons/' + encodeURIComponent(treePerson.archivePersonId)), {
@@ -1574,10 +1577,14 @@ const Facidra = (() => {
             // Update sidebar & focus pill
             const selPerson = people[selectedId] || focusPerson;
             $('sidebar-selected-name').textContent = getDisplayName(selPerson, 'Starting Person');
+            $('sidebar-photo-btn').textContent = selPerson.photoFaceId ? 'Weiteres Bild hinzufügen' : 'Bild hinzufügen';
             const selectedPhotoUrl = getPersonPhotoUrl(selPerson);
             const selectedPhoto = $('sidebar-selected-photo');
             selectedPhoto.hidden = !selectedPhotoUrl;
-            if (selectedPhotoUrl) selectedPhoto.src = selectedPhotoUrl;
+            if (selectedPhotoUrl) {
+                selectedPhoto.src = selectedPhotoUrl;
+                selectedPhoto.alt = 'Portrait of ' + getDisplayName(selPerson, 'selected person');
+            }
             const isAwayFromRoot = focusId !== rootId;
             $('sidebar-root-btn').hidden = !isAwayFromRoot;
             $('focus-root-pill').style.display = isAwayFromRoot ? 'inline-flex' : 'none';
