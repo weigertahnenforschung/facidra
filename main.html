@@ -123,6 +123,18 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .color-reset-btn:hover{border-color:var(--accent);color:var(--accent)}
 .active-person-banner{background:#faf8f6;border:1px solid var(--border-color);padding:12px;display:flex;flex-direction:column;gap:8px}
 .active-person-banner strong{font-size:.9rem;color:var(--text-main)}
+.selected-person-photo{width:72px;height:72px;object-fit:cover;border:1px solid var(--border-color);cursor:pointer;background:#f5f1ed}
+.photo-search{display:flex;flex-direction:column;gap:7px}
+.photo-search-row{display:flex;gap:7px}
+.photo-search-row input{min-width:0;flex:1}
+.photo-search-row button{padding:9px 13px;flex:0 0 auto}
+.photo-search-results{display:flex;flex-direction:column;gap:8px}
+.photo-search-card{display:grid;grid-template-columns:74px minmax(0,1fr);gap:10px;align-items:center;width:100%;padding:7px;border:1px solid var(--border-color);background:#fff;text-align:left;cursor:pointer}
+.photo-search-card:hover{border-color:var(--accent);background:#faf8f6}
+.photo-search-card img{width:74px;height:58px;object-fit:cover;background:#eee8e2}
+.photo-search-card strong{display:block;font-size:.74rem;color:var(--text-main)}
+.photo-search-card span{display:block;margin-top:3px;font-size:.66rem;color:var(--text-muted);line-height:1.4}
+.photo-search-empty{font-size:.74rem;color:var(--text-muted);line-height:1.45;margin:2px 0}
 
 /* Compact photo archive panel */
 .photo-panel{display:flex;flex-direction:column;gap:12px}
@@ -232,10 +244,13 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                     <div class="active-person-banner" id="sidebar-selected-card">
                         <span class="eyebrow">SELECTED PERSON</span>
                         <strong id="sidebar-selected-name">Starting Person</strong>
+                        <img id="sidebar-selected-photo" class="selected-person-photo" alt="Portrait of selected person" hidden>
                         <div class="row">
                             <button type="button" class="secondary" id="sidebar-edit-btn">Bearbeiten</button>
                             <button type="button" class="secondary" id="sidebar-root-btn" hidden>Startperson</button>
                         </div>
+                        <button type="button" class="secondary" id="sidebar-photo-btn">Bild hinzufügen</button>
+                        <input type="file" id="person-photo-input" accept="image/jpeg,image/png,image/webp" hidden>
                     </div>
                 </section>
 
@@ -335,6 +350,14 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <input type="text" id="photo-archive-user" placeholder="Your existing archive ID" autocomplete="username">
                             <button type="button" class="main photo-connect" id="photo-connect-btn">Connect archive</button>
                             <p class="photo-status" id="photo-status">Use the same archive ID as in Facidra Image Grouping. The current archive service uses an ID only, not a password.</p>
+                        </div>
+                        <div class="photo-search">
+                            <label for="photo-search-input">Search photographs</label>
+                            <div class="photo-search-row">
+                                <input type="text" id="photo-search-input" placeholder="e.g. Georg and Anna on a horse">
+                                <button type="button" class="main" id="photo-search-btn">Search</button>
+                            </div>
+                            <div class="photo-search-results" id="photo-search-results" aria-live="polite"><p class="photo-search-empty">Search by a person's name and visible objects, for example “Georg and Anna on a horse”.</p></div>
                         </div>
                         <div class="photo-dropzone" id="photo-dropzone">
                             <strong>Drop photographs here</strong>
@@ -726,6 +749,7 @@ const Facidra = (() => {
                 if (!peopleResponse.ok || !photosResponse.ok) throw new Error('Could not load detected people and photographs.');
                 photoArchive.persons = await peopleResponse.json();
                 photoArchive.photos = await photosResponse.json();
+                await syncLinkedArchiveNames();
                 renderArchivePersons();
             } catch (error) {
                 setPhotoStatus(error.message || 'Could not load detected people.', true);
@@ -756,6 +780,34 @@ const Facidra = (() => {
                 }
             }
             save(); draw(false); renderArchivePersons();
+            if (targetId !== null) syncArchivePersonName(people[targetId]);
+        }
+
+        async function syncArchivePersonName(treePerson) {
+            if (!treePerson || !treePerson.archivePersonId || !photoArchive.connected) return;
+            const archivePerson = photoArchive.persons.find(item => item.person_id === treePerson.archivePersonId);
+            const currentName = getDisplayName(treePerson, 'Person #' + treePerson.id);
+            if (archivePerson && archivePerson.name === currentName) return;
+            try {
+                const response = await fetch(photoApiUrl('/api/persons/' + encodeURIComponent(treePerson.archivePersonId)), {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: currentName })
+                });
+                if (!response.ok) throw new Error('Could not update the linked face-group name.');
+                if (archivePerson) archivePerson.name = currentName;
+                renderArchivePersons();
+            } catch (error) {
+                setPhotoStatus(error.message || 'Could not sync the person\'s name.', true);
+            }
+        }
+
+        async function syncLinkedArchiveNames() {
+            if (!photoArchive.connected) return;
+            for (const treePerson of Object.values(people)) {
+                if (!treePerson.archivePersonId) continue;
+                await syncArchivePersonName(treePerson);
+            }
         }
 
         function renderArchivePersons() {
@@ -1000,14 +1052,16 @@ const Facidra = (() => {
             });
         }
 
-        async function uploadArchivePhotos(fileList) {
+        async function uploadArchivePhotos(fileList, targetPersonId = null) {
             const files = Array.from(fileList || []);
             if (!files.length) return;
             if (!photoArchive.connected) {
                 setPhotoStatus('Connect your image archive before uploading photographs.', true);
                 return;
             }
+            const previousPhotoIds = new Set(photoArchive.photos.map(photo => photo.id));
             $('photo-file-input').value = '';
+            if (targetPersonId !== null) $('person-photo-input').value = '';
             $('photo-progress').hidden = false;
             $('photo-progress-fill').style.width = '0%';
             let completed = 0;
@@ -1031,6 +1085,23 @@ const Facidra = (() => {
                 }
                 setPhotoStatus('Upload complete. ' + detected + ' faces detected and grouped.');
                 await loadArchivePersons();
+                if (targetPersonId !== null) {
+                    const uploadedPhoto = photoArchive.photos.find(photo => !previousPhotoIds.has(photo.id));
+                    const faces = (uploadedPhoto && uploadedPhoto.faces) || [];
+                    const selectedFace = [...faces].sort((a, b) => {
+                        const area = face => (face.bbox?.[2] || 0) * (face.bbox?.[3] || 0);
+                        return area(b) - area(a);
+                    })[0];
+                    const archivePerson = selectedFace && photoArchive.persons.find(item => item.person_id === selectedFace.person_id);
+                    if (!archivePerson || !selectedFace) {
+                        setPhotoStatus('The photograph was uploaded, but no face could be assigned. Try a clearer, front-facing portrait.', true);
+                    } else {
+                        const bestFace = (archivePerson.faces || []).find(face => face.face_id === selectedFace.face_id) || archivePerson.faces[0];
+                        linkArchivePerson(archivePerson, bestFace, targetPersonId);
+                        await syncArchivePersonName(people[targetPersonId]);
+                        setPhotoStatus('Portrait linked to ' + getDisplayName(people[targetPersonId]) + '.');
+                    }
+                }
             } catch (error) {
                 setPhotoStatus(error.message || 'Upload failed.', true);
             } finally {
@@ -1038,10 +1109,96 @@ const Facidra = (() => {
             }
         }
 
+        async function searchArchivePhotos() {
+            const query = $('photo-search-input').value.trim();
+            const resultsEl = $('photo-search-results');
+            resultsEl.innerHTML = '';
+            if (!query) {
+                resultsEl.innerHTML = '<p class="photo-search-empty">Enter names or things you can see in a photograph.</p>';
+                return;
+            }
+            if (!photoArchive.connected) {
+                resultsEl.innerHTML = '<p class="photo-search-empty">Connect your archive first.</p>';
+                return;
+            }
+            resultsEl.innerHTML = '<p class="photo-search-empty">Searching photographs…</p>';
+            try {
+                const response = await fetch(photoApiUrl('/api/search/' + encodeURIComponent(photoArchive.user) + '?q=' + encodeURIComponent(query)));
+                if (!response.ok) throw new Error('Photo search failed.');
+                const data = await response.json();
+                resultsEl.innerHTML = '';
+                if (!data.results.length) {
+                    const note = document.createElement('p');
+                    note.className = 'photo-search-empty';
+                    note.textContent = data.scene_index_available
+                        ? 'No photographs matched all requested people and detected objects.'
+                        : 'No matches. Person search is available; automatic object indexing is not active on the archive service yet.';
+                    resultsEl.appendChild(note);
+                    return;
+                }
+                data.results.forEach(photo => {
+                    const card = document.createElement('button');
+                    card.type = 'button';
+                    card.className = 'photo-search-card';
+                    const image = document.createElement('img');
+                    image.src = photoApiUrl('/api/photo/' + encodeURIComponent(photo.id) + '?viewer_id=' + encodeURIComponent(photoArchive.user));
+                    image.alt = photo.filename || 'Search result';
+                    image.loading = 'lazy';
+                    const meta = document.createElement('div');
+                    const title = document.createElement('strong');
+                    title.textContent = (photo.matched_people || []).join(', ') || photo.filename || 'Photograph';
+                    const tags = (photo.object_tags || []).map(tag => tag.label).join(' · ');
+                    const detail = document.createElement('span');
+                    detail.textContent = [photo.filename, tags].filter(Boolean).join(' · ');
+                    meta.append(title, detail);
+                    card.append(image, meta);
+                    card.addEventListener('click', () => openPhotoLightbox(photo.id, data.results.map(item => item.id), null));
+                    resultsEl.appendChild(card);
+                });
+                if (!data.scene_index_available && data.requested_objects.length) {
+                    const note = document.createElement('p');
+                    note.className = 'photo-search-empty';
+                    note.textContent = 'Object detection is currently unavailable. The search can still filter by recognized people.';
+                    resultsEl.appendChild(note);
+                }
+            } catch (error) {
+                resultsEl.innerHTML = '';
+                const note = document.createElement('p');
+                note.className = 'photo-search-empty';
+                note.textContent = error.message || 'Photo search failed.';
+                resultsEl.appendChild(note);
+            }
+        }
+
+        function addPortraitToSelectedPerson() {
+            const person = people[selectedId] || people[focusId];
+            if (!person) return;
+            if (!photoArchive.connected) {
+                activateBuilderTab('photos');
+                setPhotoStatus('Connect your archive before adding a portrait.');
+                $('photo-archive-user').focus();
+                return;
+            }
+            $('person-photo-input').click();
+        }
+
         photoArchive.apiBase = PHOTO_API_DEFAULT;
         $('photo-archive-user').value = photoArchive.user;
         $('photo-connect-btn').addEventListener('click', connectPhotoArchive);
         $('photo-choose-btn').addEventListener('click', () => $('photo-file-input').click());
+        $('sidebar-photo-btn').addEventListener('click', addPortraitToSelectedPerson);
+        $('sidebar-selected-photo').addEventListener('click', () => {
+            const person = people[selectedId] || people[focusId];
+            if (person && person.archivePersonId) openPhotoPersonModal(person.archivePersonId);
+        });
+        $('person-photo-input').addEventListener('change', event => {
+            const targetId = selectedId || focusId;
+            uploadArchivePhotos(event.target.files, targetId);
+        });
+        $('photo-search-btn').addEventListener('click', searchArchivePhotos);
+        $('photo-search-input').addEventListener('keydown', event => {
+            if (event.key === 'Enter') searchArchivePhotos();
+        });
         $('photo-file-input').addEventListener('change', event => uploadArchivePhotos(event.target.files));
         const photoDropzone = $('photo-dropzone');
         photoDropzone.addEventListener('dragover', event => { event.preventDefault(); photoDropzone.classList.add('dragover'); });
@@ -1417,6 +1574,10 @@ const Facidra = (() => {
             // Update sidebar & focus pill
             const selPerson = people[selectedId] || focusPerson;
             $('sidebar-selected-name').textContent = getDisplayName(selPerson, 'Starting Person');
+            const selectedPhotoUrl = getPersonPhotoUrl(selPerson);
+            const selectedPhoto = $('sidebar-selected-photo');
+            selectedPhoto.hidden = !selectedPhotoUrl;
+            if (selectedPhotoUrl) selectedPhoto.src = selectedPhotoUrl;
             const isAwayFromRoot = focusId !== rootId;
             $('sidebar-root-btn').hidden = !isAwayFromRoot;
             $('focus-root-pill').style.display = isAwayFromRoot ? 'inline-flex' : 'none';
@@ -2135,6 +2296,7 @@ const Facidra = (() => {
             p.birthPlace = $('e-birth-place').value.trim();
             p.deathPlace = $('e-death-place').value.trim();
             p.sources = collectSources();
+            syncArchivePersonName(p);
             return p;
         }
 
