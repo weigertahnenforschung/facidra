@@ -976,6 +976,13 @@ const Facidra = (() => {
         $('photo-lightbox').querySelector('.photo-lightbox-top').addEventListener('click', event => event.stopPropagation());
         $('photo-lightbox').querySelector('.photo-lightbox-stage').addEventListener('click', event => event.stopPropagation());
         $('photo-person-modal').querySelector('.photo-viewer').addEventListener('click', event => event.stopPropagation());
+        // Inline close handlers cannot reliably reach functions scoped inside this app.
+        $('photo-person-modal').querySelector('.photo-viewer-close').addEventListener('click', event => {
+            event.preventDefault(); event.stopPropagation(); closePhotoPersonModal();
+        });
+        $('photo-lightbox').querySelector('.photo-viewer-close').addEventListener('click', event => {
+            event.preventDefault(); event.stopPropagation(); closePhotoLightbox();
+        });
 
         async function loadPhotoLightbox() {
             const photoId = lightboxPhotoIds[lightboxPhotoIndex];
@@ -1905,7 +1912,7 @@ const Facidra = (() => {
                     const partnerTree = focusRowTrees.find(item => item.person.id === spouse.id);
                     if (partnerTree) px = (tree.x + partnerTree.x) / 2;
                 }
-                const parentEdgeY = py - dir * (bh / 2);
+                const parentEdgeY = (tree.person.id === focusId && spouse) ? py : py - dir * (bh / 2);
                 const childY = tree.children[0].y;
                 const childEdgeY = childY + dir * (bh / 2);
                 const midY = (py + childY) / 2;
@@ -1993,7 +2000,7 @@ const Facidra = (() => {
                     const addQuickParent = (role, x, color, label) => {
                         const parentButton = ng.append('g')
                             .attr('class', 'quick-parent-button')
-                            .attr('transform', `translate(${x}, ${-bh / 2 - 15})`)
+                            .attr('transform', `translate(${x}, ${-bh / 2 - 22})`)
                             .style('cursor', 'pointer')
                             .on('mousedown', event => event.stopPropagation())
                             .on('touchstart', event => event.stopPropagation())
