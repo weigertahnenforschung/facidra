@@ -2374,8 +2374,8 @@ const Facidra = (() => {
                 } else if (level === 2) {
                     if (tag === 'GIVN' && individuals[current.xref]) current.firstName = value;
                     else if (tag === 'SURN' && individuals[current.xref]) current.lastName = value;
-                    else if (tag === 'DATE' && event && individuals[current.xref]) current[event.toLowerCase()] = parseGedcomDate(value);
-                    else if (tag === 'PLAC' && event && individuals[current.xref]) current[event.toLowerCase() + 'Place'] = value;
+                    else if (tag === 'DATE' && event && individuals[current.xref]) current[event === 'BIRT' ? 'birth' : 'death'] = parseGedcomDate(value);
+                    else if (tag === 'PLAC' && event && individuals[current.xref]) current[event === 'BIRT' ? 'birthPlace' : 'deathPlace'] = value;
                 }
             }
             const refs = Object.keys(individuals);
