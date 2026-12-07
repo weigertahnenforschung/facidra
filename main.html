@@ -103,7 +103,7 @@ button.danger{border-radius:2px}
 .builder-tab:hover{background:transparent;color:var(--text-main)}
 .builder-tab.active{color:var(--accent);border-bottom-color:var(--accent)}
 .builder-panel[hidden]{display:none}
-.family-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.family-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.other-siblings-control{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto 76px auto;gap:7px;align-items:center}.other-siblings-control label{font-size:.72rem}.other-siblings-control input{height:36px;box-sizing:border-box;border:1px solid #d8d2cc;padding:6px;border-radius:2px}.other-siblings-control button{min-width:0;padding:8px;font-size:.72rem}
 .modal-actions{padding-top:5px}
 .modal-actions .main{flex:2}
 .modal-actions .danger{flex:1}
@@ -123,7 +123,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .color-reset-btn:hover{border-color:var(--accent);color:var(--accent)}
 .active-person-banner{background:#faf8f6;border:1px solid var(--border-color);padding:12px;display:flex;flex-direction:column;gap:8px}
 .active-person-banner strong{font-size:.9rem;color:var(--text-main)}
-.selected-person-photo{width:72px;height:72px;object-fit:cover;border:1px solid var(--border-color);cursor:pointer;background:#f5f1ed}
+.selected-person-photo{width:72px;height:72px;object-fit:cover;border:1px solid var(--border-color);cursor:pointer;background:#f5f1ed}#sidebar-photo-actions{align-items:stretch}#sidebar-photo-actions button{min-width:0}#sidebar-photo-detach-btn{flex:0 0 88px}#e-other-siblings{width:82px;min-width:82px}
 .photo-search{display:flex;flex-direction:column;gap:7px}
 .photo-search-row{display:flex;gap:7px}
 .photo-search-row input{min-width:0;flex:1}
@@ -249,7 +249,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <button type="button" class="secondary" id="sidebar-edit-btn">Bearbeiten</button>
                             <button type="button" class="secondary" id="sidebar-root-btn" hidden>Startperson</button>
                         </div>
-                        <button type="button" class="secondary" id="sidebar-photo-btn">Bild hinzufügen</button>
+                        <div class="row" id="sidebar-photo-actions"><button type="button" class="secondary" id="sidebar-photo-btn">Bild hinzufügen</button><button type="button" class="secondary" id="sidebar-photo-detach-btn" hidden>Trennen</button></div>
                         <input type="file" id="person-photo-input" accept="image/jpeg,image/png,image/webp" hidden>
                     </div>
                 </section>
@@ -451,7 +451,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                     <button class="secondary" id="e-add-father" type="button">+ Father</button>
                     <button class="secondary" id="e-add-mother" type="button">+ Mother</button>
                     <button class="secondary" id="e-add-both" type="button">+ Both parents</button>
-                    <button class="secondary" id="e-add-sibling" type="button">+ Sibling</button>
+                    <div class="other-siblings-control"><button class="secondary" id="e-add-sibling" type="button">+ Sibling</button><label for="e-other-siblings">Other</label><input id="e-other-siblings" type="number" min="1" max="30" value="1"><button class="secondary" id="e-add-other-siblings" type="button">Add</button></div>
                     <button class="secondary" id="e-add-child" type="button">+ Child</button>
                     <button class="secondary" id="e-add-spouse" type="button">+ Spouse / Partner</button>
                 </div>
@@ -955,13 +955,23 @@ const Facidra = (() => {
             activePhotoPersonId = personId || activePhotoPersonId;
             closePhotoPersonModal();
             $('photo-lightbox').classList.add('open');
+            document.body.style.overflow = 'hidden';
             await loadPhotoLightbox();
         }
 
         function closePhotoLightbox() {
             $('photo-lightbox').classList.remove('open');
             $('photo-lightbox-boxes').innerHTML = '';
+            document.body.style.overflow = '';
         }
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            if ($('photo-lightbox').classList.contains('open')) closePhotoLightbox();
+            else if ($('photo-person-modal').classList.contains('open')) closePhotoPersonModal();
+        });
+        $('photo-lightbox').querySelector('.photo-lightbox-top').addEventListener('click', event => event.stopPropagation());
+        $('photo-lightbox').querySelector('.photo-lightbox-stage').addEventListener('click', event => event.stopPropagation());
+        $('photo-person-modal').querySelector('.photo-viewer').addEventListener('click', event => event.stopPropagation());
 
         async function loadPhotoLightbox() {
             const photoId = lightboxPhotoIds[lightboxPhotoIndex];
@@ -1120,13 +1130,14 @@ const Facidra = (() => {
             }
             const button = $('photo-index-btn');
             button.disabled = true;
+            setPhotoStatus('Checking indexing service…');
             let totalProcessed = 0;
             try {
                 while (true) {
                     const response = await fetch(photoApiUrl('/api/reindex/' + encodeURIComponent(photoArchive.user) + '?limit=10'), { method: 'POST' });
                     if (!response.ok) {
                         const err = await response.json().catch(() => ({}));
-                        throw new Error(err.detail || 'Could not index existing photographs.');
+                        throw new Error('Index service (' + response.status + '): ' + (err.detail || 'Could not index existing photographs.'));
                     }
                     const result = await response.json();
                     totalProcessed += result.processed || 0;
@@ -1224,6 +1235,12 @@ const Facidra = (() => {
         $('photo-connect-btn').addEventListener('click', connectPhotoArchive);
         $('photo-choose-btn').addEventListener('click', () => $('photo-file-input').click());
         $('sidebar-photo-btn').addEventListener('click', addPortraitToSelectedPerson);
+        $('sidebar-photo-detach-btn').addEventListener('click', () => {
+            const p = people[selectedId]; if (!p || !p.photoFaceId) return;
+            p.photoFaceId = null; p.photoUser = null; p.photoApiBase = null;
+            save(); draw(false);
+            setPhotoStatus('Portrait link removed. The archive photograph and face group remain unchanged.');
+        });
         $('sidebar-selected-photo').addEventListener('click', () => {
             const person = people[selectedId] || people[focusId];
             if (person && person.archivePersonId) openPhotoPersonModal(person.archivePersonId);
@@ -1613,6 +1630,7 @@ const Facidra = (() => {
             const selPerson = people[selectedId] || focusPerson;
             $('sidebar-selected-name').textContent = getDisplayName(selPerson, 'Starting Person');
             $('sidebar-photo-btn').textContent = selPerson.photoFaceId ? 'Weiteres Bild hinzufügen' : 'Bild hinzufügen';
+            $('sidebar-photo-detach-btn').hidden = !selPerson.photoFaceId;
             const selectedPhotoUrl = getPersonPhotoUrl(selPerson);
             const selectedPhoto = $('sidebar-selected-photo');
             selectedPhoto.hidden = !selectedPhotoUrl;
@@ -1876,7 +1894,22 @@ const Facidra = (() => {
                 drawPath(`M ${px} ${parentEdgeY} L ${px} ${midY}`);
                 drawPath(`M ${railLeft} ${midY} L ${railRight} ${midY}`);
                 kidXs.forEach(kx => drawPath(`M ${kx} ${midY} L ${kx} ${childEdgeY}`));
-                tree.children.forEach(drawDescLinks);
+                tree.children.forEach(childTree => {
+                    const child = childTree.person;
+                    const father = people[child.fatherId], mother = people[child.motherId];
+                    if (father && mother) {
+                        const fn = visibleNodes.find(node => node.person.id === father.id);
+                        const mn = visibleNodes.find(node => node.person.id === mother.id);
+                        if (fn && mn) {
+                            const left = fn.x < mn.x ? fn : mn, right = fn.x < mn.x ? mn : fn;
+                            const midX = (left.x + right.x) / 2, coupleY = (fn.y + mn.y) / 2;
+                            const startY = coupleY - dir * (bh / 2), endY = childTree.y + dir * (bh / 2), railY = (startY + endY) / 2;
+                            drawPath(`M ${left.x + bw/2} ${coupleY} L ${right.x - bw/2} ${coupleY}`);
+                            drawPath(`M ${midX} ${startY} L ${midX} ${railY} L ${childTree.x} ${railY} L ${childTree.x} ${endY}`);
+                        }
+                    }
+                    drawDescLinks(childTree);
+                });
             }
             focusRowTrees.forEach(drawDescLinks);
 
@@ -1938,7 +1971,7 @@ const Facidra = (() => {
                     const addQuickParent = (role, x, color, label) => {
                         const parentButton = ng.append('g')
                             .attr('class', 'quick-parent-button')
-                            .attr('transform', `translate(${x}, ${-bh / 2 - 13})`)
+                            .attr('transform', `translate(${x}, ${-bh / 2 - 15})`)
                             .style('cursor', 'pointer')
                             .on('mousedown', event => event.stopPropagation())
                             .on('touchstart', event => event.stopPropagation())
@@ -1959,11 +1992,13 @@ const Facidra = (() => {
                                     openEdit(parent.id);
                                 }
                             });
-                        parentButton.append('circle')
-                            .attr('r', 12)
+                        parentButton.append('rect')
+                            .attr('x', -10).attr('y', -10)
+                            .attr('width', 20).attr('height', 20)
+                            .attr('rx', 0)
                             .attr('fill', color)
                             .attr('stroke', '#fff')
-                            .attr('stroke-width', 2);
+                            .attr('stroke-width', 1.5);
                         parentButton.append('text')
                             .attr('text-anchor', 'middle')
                             .attr('dominant-baseline', 'central')
@@ -2298,6 +2333,7 @@ const Facidra = (() => {
 
             const parentCount = (hasFather ? 1 : 0) + (hasMother ? 1 : 0);
             $('e-hint').textContent = `Parents: ${parentCount} / 2 · Siblings: ${getSiblings(p.id).length} · Children: ${getChildren(p.id).length}`;
+            $('e-other-siblings').value = '1';
             $('e-del').style.display = p.id === rootId ? 'none' : '';
             $('edit-modal').style.display = 'flex';
             $('e-first-name').focus();
@@ -2460,6 +2496,19 @@ const Facidra = (() => {
             }
             draw(false);
             openEdit(sib.id);
+        };
+
+        $('e-add-other-siblings').onclick = () => {
+            const p = applyFields(); if (!p) return;
+            const count = Math.max(1, Math.min(30, Number.parseInt($('e-other-siblings').value, 10) || 1));
+            const surname = getPersonBaseLastName(p);
+            for (let i = 0; i < count; i++) {
+                const sib = createPerson({lastName:surname, fatherId:p.fatherId || null, motherId:p.motherId || null});
+                if (p.fatherId && people[p.fatherId] && !people[p.fatherId].childrenIds.includes(sib.id)) people[p.fatherId].childrenIds.push(sib.id);
+                if (p.motherId && people[p.motherId] && !people[p.motherId].childrenIds.includes(sib.id)) people[p.motherId].childrenIds.push(sib.id);
+                if (!p.fatherId && !p.motherId) { p.siblingIds.push(sib.id); sib.siblingIds.push(p.id); }
+            }
+            draw(false); openEdit(p.id);
         };
 
         $('e-add-child').onclick = () => {
