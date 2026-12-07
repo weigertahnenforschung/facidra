@@ -219,12 +219,60 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
  .source-row{grid-template-columns:1fr 1.2fr 36px}
  .row{gap:8px}
 }
-    </style>
+    
+/* Multi-tree library */
+.home-screen{position:fixed;inset:0;z-index:500;background:#f5f3f0;overflow:auto;padding:clamp(24px,6vw,76px);box-sizing:border-box}
+.home-shell{max-width:1060px;margin:0 auto}
+.home-header{padding:10px 0 34px;border-bottom:1px solid #ded9d3}
+.home-brand{display:flex;align-items:center;gap:10px;font:700 .72rem 'Plus Jakarta Sans',sans-serif;letter-spacing:.18em;color:#914D4D}
+.home-brand img{width:30px;height:30px;object-fit:contain}
+.home-kicker{margin:48px 0 10px;font:700 .66rem 'Plus Jakarta Sans',sans-serif;letter-spacing:.16em;color:#914D4D}
+.home-header h1{margin:0;font:500 clamp(2.2rem,5vw,3.8rem) 'EB Garamond',serif;color:#292522}
+.home-intro{max-width:520px;margin:12px 0 0;color:#77716b;font-size:.92rem;line-height:1.6}
+.home-actions{display:flex;gap:10px;flex-wrap:wrap;padding:26px 0 34px}
+.home-actions button{min-height:44px;padding:0 18px;font:600 .78rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+.home-primary{background:#914D4D;color:#fff;border:1px solid #914D4D}
+.home-primary:hover{background:#783E3E}
+.home-secondary{background:transparent;color:#514943;border:1px solid #cfc7bf}
+.home-secondary:hover{background:#eee9e4}
+.home-list-heading{display:flex;justify-content:space-between;align-items:center;padding:0 0 12px;border-bottom:1px solid #ded9d3;font:700 .65rem 'Plus Jakarta Sans',sans-serif;letter-spacing:.13em;color:#77716b}
+.home-tree-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;padding-top:16px}
+.home-tree-card{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-height:154px;padding:18px;background:#fff;border:1px solid #e2ddd7;text-align:left;cursor:pointer;transition:border-color .18s,transform .18s,box-shadow .18s}
+.home-tree-card:hover{border-color:#b78a80;transform:translateY(-2px);box-shadow:0 8px 24px rgba(48,38,31,.07)}
+.home-tree-icon{width:34px;height:34px;display:grid;place-items:center;background:#f5eeeb;color:#914D4D;font-size:1.1rem}
+.home-tree-title{font:600 1rem 'EB Garamond',serif;color:#292522;overflow-wrap:anywhere}
+.home-tree-meta{font-size:.68rem;color:#89817a}
+.home-tree-open{margin-top:auto;color:#914D4D;font:600 .67rem 'Plus Jakarta Sans',sans-serif}
+.home-empty{grid-column:1/-1;padding:26px;border:1px dashed #cfc7bf;color:#77716b;font-size:.82rem;text-align:center}
+.home-footnote{margin-top:32px;color:#8b837c;font-size:.68rem;line-height:1.5}
+.photo-person-card img{transition:transform .22s ease,box-shadow .22s ease;transform-origin:center;position:relative}
+.photo-person-card:hover img{transform:scale(1.13);box-shadow:0 5px 16px rgba(45,34,27,.2);z-index:2}
+@media(max-width:640px){.home-screen{padding:24px 18px}.home-kicker{margin-top:34px}.home-actions{padding:20px 0 28px}.home-actions button{flex:1}}
+</style>
 </head>
 <body>
+    <div id="home-screen" class="home-screen">
+        <div class="home-shell">
+            <header class="home-header">
+                <div class="home-brand"><img src="facidra-icon.png" alt="" onerror="this.style.display='none'"><span>FACIDRA</span></div>
+                <p class="home-kicker">YOUR FAMILY ARCHIVE</p>
+                <h1>Your family trees</h1>
+                <p class="home-intro">Create separate family trees, continue your research or import an existing GEDCOM file.</p>
+            </header>
+            <div class="home-actions">
+                <button type="button" class="home-primary" id="home-new-tree">＋ New family tree</button>
+                <button type="button" class="home-secondary" id="home-import-trigger">Import GEDCOM</button>
+                <input type="file" id="home-gedcom-file" accept=".ged,.gedcom,text/plain" hidden>
+            </div>
+            <div class="home-list-heading"><span>YOUR COLLECTION</span><span id="home-tree-count">0 TREES</span></div>
+            <div id="home-tree-list" class="home-tree-list"></div>
+            <p class="home-footnote">Your trees are stored in this browser. Export or back up your GEDCOM files separately.</p>
+        </div>
+    </div>
     <div id="sidebar">
         <div class="logo-area">
             <img src="facidra-icon.png" alt="Facidra Logo" class="logo-img" onerror="this.style.display='none'">
+            <button type="button" class="secondary" id="home-open-btn">⌂ Home</button>
         </div>
         <div id="sidebar-scroll">
             <div class="builder-tabs" role="tablist" aria-label="Builder settings">
@@ -636,6 +684,9 @@ const Facidra = (() => {
         const $ = id => document.getElementById(id);
         const KEY = 'facidraCustomTreeV2';
         const LEGACY_KEY = 'facidraCustomTree';
+        const TREES_KEY = 'facidraTreesCatalogV1';
+        let treeCatalog = [];
+        let activeTreeId = null;
         const DEFAULT_MALE_COLOR = '#eef4f8';
         const DEFAULT_FEMALE_COLOR = '#f9eff1';
 
@@ -1369,17 +1420,30 @@ const Facidra = (() => {
             return p;
         }
 
+        function getTreeSnapshot() {
+            return {
+                uid, people, rootId, focusId,
+                viewOpts,
+                docTitle: $('doc-title-input').value || 'Untitled family tree'
+            };
+        }
+
         function save() {
             try {
-                localStorage.setItem(KEY, JSON.stringify({
-                    uid,
-                    people,
-                    rootId,
-                    focusId,
-                    viewOpts,
-                    docTitle: $('doc-title-input').value
-                }));
-            } catch (e) {}
+                const snapshot = getTreeSnapshot();
+                localStorage.setItem(KEY, JSON.stringify(snapshot));
+                if (activeTreeId) {
+                    const entry = treeCatalog.find(item => item.id === activeTreeId);
+                    if (entry) {
+                        entry.title = snapshot.docTitle || entry.title;
+                        entry.data = snapshot;
+                        entry.updatedAt = new Date().toISOString();
+                    }
+                    localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog));
+                }
+            } catch (e) {
+                console.warn('Could not save family tree:', e);
+            }
         }
 
         function load() {
@@ -2171,6 +2235,209 @@ const Facidra = (() => {
             if (photoArchive.connected && $('panel-photos') && !$('panel-photos').hidden) renderArchivePersons();
         }
 
+
+        /* ---------- Family tree library & GEDCOM import ---------- */
+        function treeId() {
+            return 'tree-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        }
+
+        function initializeTreeLibrary() {
+            try {
+                const stored = JSON.parse(localStorage.getItem(TREES_KEY) || '[]');
+                if (Array.isArray(stored) && stored.length) treeCatalog = stored;
+            } catch (e) { treeCatalog = []; }
+            if (!treeCatalog.length) {
+                const legacySnapshot = JSON.parse(localStorage.getItem(KEY) || 'null') || getTreeSnapshot();
+                activeTreeId = treeId();
+                treeCatalog = [{
+                    id: activeTreeId,
+                    title: legacySnapshot.docTitle || 'My family tree',
+                    data: legacySnapshot,
+                    updatedAt: new Date().toISOString()
+                }];
+                localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog));
+            } else {
+                const current = treeCatalog.find(item => item.data && item.data.people && item.data.rootId && item.data.people[item.data.rootId]);
+                if (current) activeTreeId = current.id;
+            }
+        }
+
+        function renderTreeLibrary() {
+            const list = $('home-tree-list');
+            list.innerHTML = '';
+            $('home-tree-count').textContent = treeCatalog.length + (treeCatalog.length === 1 ? ' TREE' : ' TREES');
+            if (!treeCatalog.length) {
+                list.innerHTML = '<div class="home-empty">No family trees yet. Create your first tree or import a GEDCOM file.</div>';
+                return;
+            }
+            treeCatalog.slice().sort((a,b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))).forEach(entry => {
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = 'home-tree-card';
+                const icon = document.createElement('span'); icon.className = 'home-tree-icon'; icon.textContent = '⌘';
+                const title = document.createElement('span'); title.className = 'home-tree-title'; title.textContent = entry.title || 'Untitled family tree';
+                const count = Object.keys(entry.data && entry.data.people || {}).length;
+                const meta = document.createElement('span'); meta.className = 'home-tree-meta'; meta.textContent = count + (count === 1 ? ' person' : ' people');
+                const open = document.createElement('span'); open.className = 'home-tree-open'; open.textContent = 'Open tree →';
+                card.append(icon, title, meta, open);
+                card.addEventListener('click', () => openFamilyTree(entry.id));
+                list.appendChild(card);
+            });
+        }
+
+        function showHome() {
+            save();
+            renderTreeLibrary();
+            $('home-screen').hidden = false;
+        }
+
+        function openFamilyTree(id) {
+            const entry = treeCatalog.find(item => item.id === id);
+            if (!entry || !entry.data) return;
+            activeTreeId = id;
+            localStorage.setItem(KEY, JSON.stringify(entry.data));
+            load();
+            $('doc-title-input').value = entry.title || entry.data.docTitle || '';
+            $('home-screen').hidden = true;
+            syncViewControls();
+            activateBuilderTab('tree');
+            draw(true);
+            renderArchivePersons();
+        }
+
+        function createEmptyFamilyTree(title) {
+            uid = 1; people = {};
+            const start = createPerson();
+            rootId = start.id; focusId = rootId; selectedId = rootId;
+            $('doc-title-input').value = title || 'New family tree';
+            activeTreeId = treeId();
+            const snapshot = getTreeSnapshot();
+            treeCatalog.push({ id: activeTreeId, title: snapshot.docTitle, data: snapshot, updatedAt: new Date().toISOString() });
+            localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog));
+            $('home-screen').hidden = true;
+            syncViewControls();
+            activateBuilderTab('tree');
+            draw(true);
+        }
+
+        function parseGedcomDate(value) {
+            const raw = String(value || '').replace(/^(ABT|BEF|AFT|CAL|EST)\\s+/i, '$1 ');
+            const months = { JAN:'01', FEB:'02', MAR:'03', APR:'04', MAY:'05', JUN:'06', JUL:'07', AUG:'08', SEP:'09', OCT:'10', NOV:'11', DEC:'12' };
+            const match = raw.match(/^(?:ABT |BEF |AFT |CAL |EST )?(\\d{1,2})?\\s*([A-Z]{3})?\\s*(\\d{3,4})$/i);
+            if (!match) return raw;
+            const prefix = (raw.match(/^(ABT|BEF|AFT|CAL|EST)\\s+/i) || [''])[0];
+            const day = match[1] ? match[1].padStart(2, '0') + '.' : '';
+            const month = match[2] ? (months[match[2].toUpperCase()] || '') + '.' : '';
+            return prefix + day + month + match[3];
+        }
+
+        function parseGedcom(textValue) {
+            const records = String(textValue || '').replace(/^\\uFEFF/, '').split(/\\r?\\n/);
+            const individuals = {};
+            const families = {};
+            let current = null, event = null;
+            for (const line of records) {
+                const m = line.match(/^(\\d+)\\s+(?:(@[^@]+@)\\s+)?([A-Z0-9_]+)(?:\\s+(.*))?$/i);
+                if (!m) continue;
+                const level = Number(m[1]), xref = m[2], tag = m[3].toUpperCase(), value = (m[4] || '').trim();
+                if (level === 0) {
+                    current = null; event = null;
+                    if (tag === 'INDI' && xref) { individuals[xref] = { xref, firstName:'', lastName:'', sex:'', birth:'', death:'', birthPlace:'', deathPlace:'', fatherFamily:null, spouseFamilies:[] }; current = individuals[xref]; }
+                    else if (tag === 'FAM' && xref) { families[xref] = { xref, husband:null, wife:null, children:[] }; current = families[xref]; }
+                    continue;
+                }
+                if (!current) continue;
+                if (level === 1) {
+                    event = null;
+                    if (tag === 'BIRT' || tag === 'DEAT') { event = tag; continue; }
+                    if (tag === 'NAME' && current.firstName === '') {
+                        const clean = value.replace(/\\//g, ' ').replace(/\\s+/g, ' ').trim();
+                        const parts = clean.split(' ');
+                        current.firstName = parts.slice(0, -1).join(' ');
+                        current.lastName = parts.slice(-1)[0] || '';
+                    } else if (tag === 'SEX') current.sex = value.toUpperCase() === 'M' ? 'male' : value.toUpperCase() === 'F' ? 'female' : '';
+                    else if (tag === 'FAMC' && individuals[current.xref]) current.fatherFamily = value;
+                    else if (tag === 'FAMS' && individuals[current.xref]) current.spouseFamilies.push(value);
+                    else if (tag === 'HUSB' && families[current.xref]) current.husband = value;
+                    else if (tag === 'WIFE' && families[current.xref]) current.wife = value;
+                    else if (tag === 'CHIL' && families[current.xref]) current.children.push(value);
+                } else if (level === 2) {
+                    if (tag === 'GIVN' && individuals[current.xref]) current.firstName = value;
+                    else if (tag === 'SURN' && individuals[current.xref]) current.lastName = value;
+                    else if (tag === 'DATE' && event && individuals[current.xref]) current[event.toLowerCase()] = parseGedcomDate(value);
+                    else if (tag === 'PLAC' && event && individuals[current.xref]) current[event.toLowerCase() + 'Place'] = value;
+                }
+            }
+            const refs = Object.keys(individuals);
+            if (!refs.length) throw new Error('The GEDCOM file contains no individual records (INDI).');
+            const imported = {};
+            let nextId = 1;
+            refs.forEach(ref => {
+                const item = individuals[ref];
+                const female = item.sex === 'female';
+                imported[nextId] = {
+                    id: nextId, firstName:item.firstName, lastName:female ? '' : item.lastName,
+                    maidenName:female ? item.lastName : '', marriedName:'', sex:item.sex,
+                    birth:item.birth, death:item.death, birthPlace:item.birthPlace, deathPlace:item.deathPlace,
+                    sources:[], fatherId:null, motherId:null, siblingIds:[], childrenIds:[], spouseIds:[],
+                    otherSiblings:0, archivePersonId:null, photoFaceId:'', photoUser:'', photoApiBase:PHOTO_API_DEFAULT
+                };
+                item.id = nextId++;
+            });
+            Object.values(families).forEach(family => {
+                const husband = individuals[family.husband], wife = individuals[family.wife];
+                if (husband && wife) {
+                    imported[husband.id].spouseIds.push(wife.id);
+                    imported[wife.id].spouseIds.push(husband.id);
+                }
+                family.children.forEach(childRef => {
+                    const child = individuals[childRef];
+                    if (!child) return;
+                    const childPerson = imported[child.id];
+                    if (husband) childPerson.fatherId = husband.id;
+                    if (wife) childPerson.motherId = wife.id;
+                    if (husband && !imported[husband.id].childrenIds.includes(child.id)) imported[husband.id].childrenIds.push(child.id);
+                    if (wife && !imported[wife.id].childrenIds.includes(child.id)) imported[wife.id].childrenIds.push(child.id);
+                });
+            });
+            const root = Object.values(imported).find(p => !p.fatherId && !p.motherId) || Object.values(imported)[0];
+            return { uid:nextId, people:imported, rootId:root.id, focusId:root.id, viewOpts, docTitle:'Imported family tree' };
+        }
+
+        async function importGedcomFile(file) {
+            if (!file) return;
+            try {
+                const contents = await file.text();
+                const snapshot = parseGedcom(contents);
+                const baseName = file.name.replace(/\\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
+                snapshot.docTitle = baseName;
+                activeTreeId = treeId();
+                treeCatalog.push({ id:activeTreeId, title:baseName, data:snapshot, updatedAt:new Date().toISOString() });
+                localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog));
+                localStorage.setItem(KEY, JSON.stringify(snapshot));
+                load();
+                $('doc-title-input').value = baseName;
+                $('home-screen').hidden = true;
+                syncViewControls();
+                activateBuilderTab('tree');
+                draw(true);
+                renderArchivePersons();
+            } catch (error) {
+                alert('Could not import GEDCOM: ' + (error.message || error));
+            } finally {
+                $('home-gedcom-file').value = '';
+            }
+        }
+
+        $('home-open-btn').addEventListener('click', showHome);
+        $('home-new-tree').addEventListener('click', () => {
+            const title = prompt('Name your new family tree:', 'New family tree');
+            if (title === null) return;
+            createEmptyFamilyTree(title.trim() || 'New family tree');
+        });
+        $('home-import-trigger').addEventListener('click', () => $('home-gedcom-file').click());
+        $('home-gedcom-file').addEventListener('change', event => importGedcomFile(event.target.files && event.target.files[0]));
+
         /* ---------- Sidebar & View Controls ---------- */
         $('doc-title-input').addEventListener('input', () => draw(false));
         $('sidebar-edit-btn').addEventListener('click', () => openEdit(selectedId || focusId));
@@ -2590,9 +2857,12 @@ const Facidra = (() => {
         };
 
         load();
+        initializeTreeLibrary();
         syncViewControls();
         draw(true);
         renderArchivePersons();
+        renderTreeLibrary();
+        $('home-screen').hidden = false;
     });
     </script>
 </body>
