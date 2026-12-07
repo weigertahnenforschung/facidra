@@ -870,6 +870,116 @@ const Facidra = (() => {
             }
         }
 
+        async function showRelationshipGraph() {
+            if (!photoArchive.connected || !photoArchive.user) {
+                setPhotoStatus('Connect your photo archive first.', true);
+                return;
+            }
+            const panel = $('photo-graph-panel');
+            panel.hidden = false;
+            $('photo-graph-summary').textContent = 'Calculating co-appearances…';
+            const svg = $('photo-graph-svg');
+            svg.innerHTML = '';
+            try {
+                const response = await fetch(photoApiUrl('/api/relationships/' + encodeURIComponent(photoArchive.user)));
+                if (!response.ok) {
+                    const error = await response.json().catch(() => ({}));
+                    throw new Error(error.detail || 'Could not calculate the relationship graph.');
+                }
+                const data = await response.json();
+                drawRelationshipGraph(data);
+            } catch (error) {
+                $('photo-graph-summary').textContent = error.message || 'Graph unavailable.';
+            }
+        }
+
+        function drawRelationshipGraph(data) {
+            const svg = $('photo-graph-svg');
+            const ns = 'http://www.w3.org/2000/svg';
+            const width = 900, height = 560;
+            svg.innerHTML = '';
+            const nodes = (data.nodes || []).map((node, index) => ({
+                ...node, x:width/2 + Math.cos(index * 2.399) * (90 + (index % 5) * 22),
+                y:height/2 + Math.sin(index * 2.399) * (70 + (index % 7) * 15),
+                vx:0, vy:0
+            }));
+            const byId = new Map(nodes.map(node => [node.id, node]));
+            const edges = (data.edges || []).filter(edge => byId.has(edge.source) && byId.has(edge.target));
+            const adjacency = new Map(nodes.map(node => [node.id, []]));
+            edges.forEach(edge => {
+                adjacency.get(edge.source).push(edge.target);
+                adjacency.get(edge.target).push(edge.source);
+            });
+            const components = [];
+            const visited = new Set();
+            nodes.forEach(node => {
+                if (visited.has(node.id) || !adjacency.get(node.id).length) return;
+                const stack = [node.id], component = [];
+                visited.add(node.id);
+                while (stack.length) {
+                    const id = stack.pop(); component.push(byId.get(id));
+                    adjacency.get(id).forEach(next => { if (!visited.has(next)) { visited.add(next); stack.push(next); } });
+                }
+                components.push(component);
+            });
+            // A compact force layout: shared-photo links attract; unrelated people repel.
+            const maxWeight = Math.max(1, ...edges.map(edge => edge.weight));
+            for (let step = 0; step < 190; step++) {
+                nodes.forEach(node => { node.vx += (width/2 - node.x) * .0009; node.vy += (height/2 - node.y) * .0009; });
+                for (let i=0;i<nodes.length;i++) for (let j=i+1;j<nodes.length;j++) {
+                    const a=nodes[i], b=nodes[j], dx=b.x-a.x, dy=b.y-a.y;
+                    const d2=Math.max(100,dx*dx+dy*dy), force=1800/d2, d=Math.sqrt(d2);
+                    const fx=dx/d*force, fy=dy/d*force;
+                    a.vx-=fx; a.vy-=fy; b.vx+=fx; b.vy+=fy;
+                }
+                edges.forEach(edge => {
+                    const a=byId.get(edge.source), b=byId.get(edge.target);
+                    const dx=b.x-a.x, dy=b.y-a.y, d=Math.max(1,Math.hypot(dx,dy));
+                    const desired=175 - Math.min(75, edge.weight/maxWeight*65);
+                    const force=(d-desired)*.0035;
+                    const fx=dx/d*force, fy=dy/d*force;
+                    a.vx+=fx; a.vy+=fy; b.vx-=fx; b.vy-=fy;
+                });
+                nodes.forEach(node => {
+                    node.vx*=.82; node.vy*=.82;
+                    node.x=Math.max(42,Math.min(width-42,node.x+node.vx));
+                    node.y=Math.max(38,Math.min(height-38,node.y+node.vy));
+                });
+            }
+            const make = (tag, attrs, parent=svg) => {
+                const element=document.createElementNS(ns,tag);
+                Object.entries(attrs||{}).forEach(([key,value])=>element.setAttribute(key,value));
+                parent.appendChild(element); return element;
+            };
+            components.forEach(component => {
+                if (component.length < 2) return;
+                const cx=component.reduce((sum,n)=>sum+n.x,0)/component.length;
+                const cy=component.reduce((sum,n)=>sum+n.y,0)/component.length;
+                const rx=Math.max(58,...component.map(n=>Math.abs(n.x-cx)+34));
+                const ry=Math.max(48,...component.map(n=>Math.abs(n.y-cy)+30));
+                make('ellipse',{cx,cy,rx,ry,class:'photo-graph-cluster'});
+            });
+            edges.forEach(edge => {
+                const a=byId.get(edge.source), b=byId.get(edge.target);
+                const line=make('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,class:'photo-graph-edge','stroke-width':1+Math.min(7,edge.weight/maxWeight*7)});
+                const title=make('title',{} ,line); title.textContent=edge.weight+' shared photograph(s)';
+            });
+            nodes.forEach(node => {
+                const group=make('g',{class:'photo-graph-node',transform:'translate('+node.x+' '+node.y+')'});
+                const radius=7+Math.min(10,Math.sqrt(node.photo_count||1)*1.5);
+                make('circle',{r:radius,fill:node.is_confirmed?'#914D4D':'#9b8a7e'},group);
+                const label=make('text',{x:radius+5,y:4},group);
+                label.textContent=node.name.length>22?node.name.slice(0,20)+'…':node.name;
+                const title=make('title',{},group);
+                title.textContent=node.name+' · '+node.photo_count+' photo(s)';
+            });
+            const connectedPeople=new Set(edges.flatMap(edge=>[edge.source,edge.target])).size;
+            $('photo-graph-summary').textContent =
+                nodes.length+' people · '+data.photo_count+' photos · '+edges.length+' connections · '+connectedPeople+' people connected';
+            if (!nodes.length) $('photo-graph-summary').textContent='No recognized people found yet.';
+            else if (!edges.length) $('photo-graph-summary').textContent=nodes.length+' people found, but no shared photographs connect them yet.';
+        }
+
         function getLinkedFaceId(archivePersonId) {
             const linked = Object.values(people).find(person => person.archivePersonId === archivePersonId);
             return linked ? linked.photoFaceId : '';
@@ -1366,6 +1476,8 @@ const Facidra = (() => {
         photoArchive.apiBase = PHOTO_API_DEFAULT;
         $('photo-archive-user').value = photoArchive.user;
         $('photo-connect-btn').addEventListener('click', connectPhotoArchive);
+        $('photo-graph-btn').addEventListener('click', showRelationshipGraph);
+        $('photo-graph-close').addEventListener('click', () => { $('photo-graph-panel').hidden = true; });
         $('photo-choose-btn').addEventListener('click', () => $('photo-file-input').click());
         $('sidebar-photo-btn').addEventListener('click', addPortraitToSelectedPerson);
         $('sidebar-photo-detach-btn').addEventListener('click', () => {
