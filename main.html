@@ -685,6 +685,7 @@ const Facidra = (() => {
         const KEY = 'facidraCustomTreeV2';
         const LEGACY_KEY = 'facidraCustomTree';
         const TREES_KEY = 'facidraTreesCatalogV1';
+        const ACTIVE_TREE_KEY = 'facidraActiveTreeIdV1';
         let treeCatalog = [];
         let activeTreeId = null;
         const DEFAULT_MALE_COLOR = '#eef4f8';
@@ -1433,6 +1434,7 @@ const Facidra = (() => {
                 const snapshot = getTreeSnapshot();
                 localStorage.setItem(KEY, JSON.stringify(snapshot));
                 if (activeTreeId) {
+                    localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
                     const entry = treeCatalog.find(item => item.id === activeTreeId);
                     if (entry) {
                         entry.title = snapshot.docTitle || entry.title;
@@ -2256,9 +2258,17 @@ const Facidra = (() => {
                     updatedAt: new Date().toISOString()
                 }];
                 localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog));
+                localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
             } else {
-                const current = treeCatalog.find(item => item.data && item.data.people && item.data.rootId && item.data.people[item.data.rootId]);
-                if (current) activeTreeId = current.id;
+                const requestedId = localStorage.getItem(ACTIVE_TREE_KEY);
+                const current = treeCatalog.find(item => item.id === requestedId && item.data && item.data.people && item.data.rootId && item.data.people[item.data.rootId])
+                    || treeCatalog.find(item => item.data && item.data.people && item.data.rootId && item.data.people[item.data.rootId]);
+                if (current) {
+                    activeTreeId = current.id;
+                    localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
+                    localStorage.setItem(KEY, JSON.stringify(current.data));
+                    load();
+                }
             }
         }
 
@@ -2321,23 +2331,23 @@ const Facidra = (() => {
         }
 
         function parseGedcomDate(value) {
-            const raw = String(value || '').replace(/^(ABT|BEF|AFT|CAL|EST)\\s+/i, '$1 ');
+            const raw = String(value || '').trim();
             const months = { JAN:'01', FEB:'02', MAR:'03', APR:'04', MAY:'05', JUN:'06', JUL:'07', AUG:'08', SEP:'09', OCT:'10', NOV:'11', DEC:'12' };
-            const match = raw.match(/^(?:ABT |BEF |AFT |CAL |EST )?(\\d{1,2})?\\s*([A-Z]{3})?\\s*(\\d{3,4})$/i);
+            const match = raw.match(/^(?:(ABT|BEF|AFT|CAL|EST)\s+)?(?:(\d{1,2})\s+)?([A-Z]{3})?\s*(\d{3,4})$/i);
             if (!match) return raw;
-            const prefix = (raw.match(/^(ABT|BEF|AFT|CAL|EST)\\s+/i) || [''])[0];
-            const day = match[1] ? match[1].padStart(2, '0') + '.' : '';
-            const month = match[2] ? (months[match[2].toUpperCase()] || '') + '.' : '';
-            return prefix + day + month + match[3];
+            const prefix = match[1] ? match[1] + ' ' : '';
+            const day = match[2] ? match[2].padStart(2, '0') + '.' : '';
+            const month = match[3] ? (months[match[3].toUpperCase()] || '') + '.' : '';
+            return prefix + day + month + match[4];
         }
 
         function parseGedcom(textValue) {
-            const records = String(textValue || '').replace(/^\\uFEFF/, '').split(/\\r?\\n/);
+            const records = String(textValue || '').replace(/^\uFEFF/, '').split(/\r?\n/);
             const individuals = {};
             const families = {};
             let current = null, event = null;
             for (const line of records) {
-                const m = line.match(/^(\\d+)\\s+(?:(@[^@]+@)\\s+)?([A-Z0-9_]+)(?:\\s+(.*))?$/i);
+                const m = line.match(/^(\d+)\s+(?:(@[^@]+@)\s+)?([A-Z0-9_]+)(?:\s+(.*))?$/i);
                 if (!m) continue;
                 const level = Number(m[1]), xref = m[2], tag = m[3].toUpperCase(), value = (m[4] || '').trim();
                 if (level === 0) {
@@ -2351,7 +2361,7 @@ const Facidra = (() => {
                     event = null;
                     if (tag === 'BIRT' || tag === 'DEAT') { event = tag; continue; }
                     if (tag === 'NAME' && current.firstName === '') {
-                        const clean = value.replace(/\\//g, ' ').replace(/\\s+/g, ' ').trim();
+                        const clean = value.replace(/\//g, ' ').replace(/\s+/g, ' ').trim();
                         const parts = clean.split(' ');
                         current.firstName = parts.slice(0, -1).join(' ');
                         current.lastName = parts.slice(-1)[0] || '';
@@ -2409,7 +2419,7 @@ const Facidra = (() => {
             try {
                 const contents = await file.text();
                 const snapshot = parseGedcom(contents);
-                const baseName = file.name.replace(/\\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
+                const baseName = file.name.replace(/\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
                 snapshot.docTitle = baseName;
                 activeTreeId = treeId();
                 treeCatalog.push({ id:activeTreeId, title:baseName, data:snapshot, updatedAt:new Date().toISOString() });
