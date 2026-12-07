@@ -1046,7 +1046,7 @@ const Facidra = (() => {
                 return;
             }
             if (!photoArchive.persons.length) {
-                list.innerHTML = '<p class="photo-empty">No detected people yet. Upload photographs to start grouping faces.</p>';
+                list.innerHTML = '<p class="photo-empty">No people found yet.</p>';
                 return;
             }
             const treePeople = Object.values(people).sort((a, b) => a.id - b.id);
@@ -2290,8 +2290,10 @@ const Facidra = (() => {
                             .text('+');
                         parentButton.append('title').text(label);
                     };
-                    addQuickParent('father', -bw / 4, '#4D8FC7', 'Vater hinzufügen');
-                    addQuickParent('mother', bw / 4, '#D77C9B', 'Mutter hinzufügen');
+                    // Keep both square shortcuts attached to the upper-left box edge,
+                    // away from the Edit control on the upper-right.
+                    addQuickParent('father', -bw / 2 + 12, '#4D8FC7', 'Vater hinzufügen');
+                    addQuickParent('mother', -bw / 2 + 36, '#D77C9B', 'Mutter hinzufügen');
                 }
 
                 const personPhotoUrl = getPersonPhotoUrl(p);
@@ -2417,7 +2419,8 @@ const Facidra = (() => {
         }
 
         async function initializeTreeLibrary() {
-            const storedMeta = JSON.parse(localStorage.getItem(TREES_KEY) || '[]');
+            let storedMeta = [];
+            try { storedMeta = JSON.parse(localStorage.getItem(TREES_KEY) || '[]'); } catch (e) { storedMeta = []; }
             const records = await getAllTreeRecords();
             const byId = new Map(records.map(record => [record.id, record]));
             treeCatalog = (Array.isArray(storedMeta) ? storedMeta : []).map(meta => {
