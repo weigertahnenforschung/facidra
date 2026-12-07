@@ -247,6 +247,21 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .home-footnote{margin-top:32px;color:#8b837c;font-size:.68rem;line-height:1.5}
 .photo-person-card img{transition:transform .22s ease,box-shadow .22s ease;transform-origin:center;position:relative}
 .photo-person-card:hover img{transform:scale(1.13);box-shadow:0 5px 16px rgba(45,34,27,.2);z-index:2}
+.photo-graph-button{width:100%;margin-top:8px}
+.photo-graph-panel{margin-top:12px;border:1px solid var(--border-color);background:#fff;padding:12px}
+.photo-graph-panel[hidden]{display:none}
+.photo-graph-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.photo-graph-header h3{margin:0;font:600 .92rem 'Plus Jakarta Sans',sans-serif;color:var(--text-main)}
+.photo-graph-header p{margin:4px 0 0;color:var(--text-muted);font-size:.68rem}
+.photo-graph-header button{width:30px;min-width:30px;height:30px;padding:0}
+.photo-graph-legend{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0;color:var(--text-muted);font-size:.65rem}
+#photo-graph-svg{display:block;width:100%;height:auto;min-height:320px;background:#fbfaf8;border:1px solid #eee8e2}
+.photo-graph-edge{stroke:#b7a59a;stroke-opacity:.55;stroke-linecap:round}
+.photo-graph-node circle{stroke:#fff;stroke-width:2}
+.photo-graph-node text{font:11px 'Plus Jakarta Sans',sans-serif;fill:#3e342e;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
+.photo-graph-cluster{fill:#eadfd7;fill-opacity:.24;stroke:#d9c8bd;stroke-opacity:.55;stroke-dasharray:4 5}
+.photo-status:empty{display:none}
+.photo-empty{font-size:.72rem;color:var(--text-muted);margin:8px 0}
 @media(max-width:640px){.home-screen{padding:24px 18px}.home-kicker{margin-top:34px}.home-actions{padding:20px 0 28px}.home-actions button{flex:1}}
 </style>
 </head>
@@ -397,7 +412,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <label for="photo-archive-user">Archive ID</label>
                             <input type="text" id="photo-archive-user" placeholder="Your existing archive ID" autocomplete="username">
                             <button type="button" class="main photo-connect" id="photo-connect-btn">Connect archive</button>
-                            <p class="photo-status" id="photo-status">Use the same archive ID as in Facidra Image Grouping. The current archive service uses an ID only, not a password.</p>
+                            <p class="photo-status" id="photo-status" aria-live="polite"></p>
                         </div>
                         <div class="photo-search">
                             <label for="photo-search-input">Search photographs</label>
@@ -405,12 +420,11 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                                 <input type="text" id="photo-search-input" placeholder="e.g. Georg and Anna on a horse">
                                 <button type="button" class="main" id="photo-search-btn">Search</button>
                             </div>
-                            <div class="photo-search-results" id="photo-search-results" aria-live="polite"><p class="photo-search-empty">Search by a person's name and visible objects, for example “Georg and Anna on a horse”.</p></div>
+                            <div class="photo-search-results" id="photo-search-results" aria-live="polite"></div>
                             <button type="button" class="secondary" id="photo-index-btn">Index existing photographs</button>
                         </div>
                         <div class="photo-dropzone" id="photo-dropzone">
                             <strong>Drop photographs here</strong>
-                            <span>or select JPG, PNG and WebP files</span>
                             <button type="button" class="secondary" id="photo-choose-btn">Choose photographs</button>
                             <input type="file" id="photo-file-input" accept="image/jpeg,image/png,image/webp" multiple hidden>
                         </div>
@@ -419,9 +433,16 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <span class="photo-progress-label" id="photo-progress-label">Preparing photographs…</span>
                         </div>
                         <div class="photo-list-heading">Detected people</div>
-                        <div class="photo-person-list" id="photo-person-list">
-                            <p class="photo-empty">Connect your archive to see detected people here.</p>
-                        </div>
+                        <div class="photo-person-list" id="photo-person-list"></div>
+                        <button type="button" class="secondary photo-graph-button" id="photo-graph-btn">Relationship graph</button>
+                        <section class="photo-graph-panel" id="photo-graph-panel" hidden>
+                            <div class="photo-graph-header">
+                                <div><h3>Social connections</h3><p id="photo-graph-summary"></p></div>
+                                <button type="button" class="secondary" id="photo-graph-close" aria-label="Close graph">×</button>
+                            </div>
+                            <div class="photo-graph-legend"><span>Each line = shared photographs</span><span>Thicker line = more appearances</span></div>
+                            <svg id="photo-graph-svg" viewBox="0 0 900 560" role="img" aria-label="Network graph of people appearing together in photographs"></svg>
+                        </section>
                     </div>
                 </section>
             </div>
@@ -2119,7 +2140,7 @@ const Facidra = (() => {
                     const addQuickParent = (role, x, color, label) => {
                         const parentButton = ng.append('g')
                             .attr('class', 'quick-parent-button')
-                            .attr('transform', `translate(${x}, ${-bh / 2 - 22})`)
+                            .attr('transform', `translate(${x}, ${-bh / 2 - 10})`)
                             .style('cursor', 'pointer')
                             .on('mousedown', event => event.stopPropagation())
                             .on('touchstart', event => event.stopPropagation())
@@ -2294,6 +2315,16 @@ const Facidra = (() => {
             records.forEach(record => {
                 if (!treeCatalog.some(item => item.id === record.id)) treeCatalog.push(record);
             });
+            // Migrate old full-data catalog entries into IndexedDB.
+            for (const entry of treeCatalog) {
+                if (entry.data && !byId.has(entry.id)) {
+                    await putTreeRecord({
+                        id:entry.id, title:entry.title || entry.data.docTitle || 'Family tree',
+                        peopleCount:Object.keys(entry.data.people || {}).length,
+                        updatedAt:entry.updatedAt || new Date().toISOString(), data:entry.data
+                    });
+                }
+            }
 
             // One-time migration of older localStorage-based versions.
             if (!treeCatalog.length) {
@@ -2934,6 +2965,7 @@ const Facidra = (() => {
 
         (async () => {
             try {
+                load();
                 await initializeTreeLibrary();
                 syncViewControls();
                 draw(true);
