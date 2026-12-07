@@ -455,6 +455,10 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                     <button class="secondary" id="e-add-child" type="button">+ Child</button>
                     <button class="secondary" id="e-add-spouse" type="button">+ Spouse / Partner</button>
                 </div>
+                <div class="control-group" style="max-width:180px">
+                    <label for="e-other-siblings">Other siblings (not listed)</label>
+                    <input type="number" id="e-other-siblings" min="0" max="99" step="1" value="0">
+                </div>
                 <div class="hint" id="e-hint"></div>
             </div>
             <div class="modal-actions">
@@ -1269,6 +1273,7 @@ const Facidra = (() => {
             const id = uid++;
             const p = {
                 id,
+                otherSiblings: 0,
                 firstName: '',
                 lastName: '',
                 maidenName: '',
@@ -1667,7 +1672,12 @@ const Facidra = (() => {
                 nextVisited.add(pid);
                 let childTrees = [];
                 if (depth < viewOpts.descendantGenerations && (!spouse || person.id !== spouse.id)) {
-                    const kids = getChildren(pid).filter(c => !nextVisited.has(c.id));
+                    let kids = getChildren(pid);
+                    if (pid === focusId && spouse) {
+                        const partnerKids = getChildren(spouse.id);
+                        kids = [...new Map([...kids, ...partnerKids].map(child => [child.id, child])).values()];
+                    }
+                    kids = kids.filter(c => !nextVisited.has(c.id));
                     childTrees = kids.map(k => buildDescTree(k.id, depth + 1, nextVisited));
                 }
                 const width = childTrees.length
@@ -1855,6 +1865,14 @@ const Facidra = (() => {
                 tree.parents.forEach(par => drawAncLinks(par, false));
             }
             drawAncLinks(ancRoot, true);
+            if ((Number(focusPerson.otherSiblings) || 0) > 0) {
+                const sibXs = siblingTrees.map(t => t.x);
+                const labelX = sibXs.length ? (Math.min(...sibXs) + Math.max(...sibXs)) / 2 : focusX;
+                overlayLayer.append('text').attr('x', labelX).attr('y', dir * (bh / 2 + 42))
+                    .attr('text-anchor', 'middle').attr('font-family', 'Plus Jakarta Sans, sans-serif')
+                    .attr('font-size', '11px').attr('fill', '#77716b')
+                    .text('+ ' + focusPerson.otherSiblings + ' other sibling' + (focusPerson.otherSiblings === 1 ? '' : 's'));
+            }
 
             if (spouse) {
                 const first = focusRowTrees.find(t => t.person.id === focusId);
@@ -1881,8 +1899,12 @@ const Facidra = (() => {
             // 9. Draw Descendant Connectors
             function drawDescLinks(tree) {
                 if (!tree.children.length) return;
-                const px = tree.x;
+                let px = tree.x;
                 const py = tree.y;
+                if (tree.person.id === focusId && spouse) {
+                    const partnerTree = focusRowTrees.find(item => item.person.id === spouse.id);
+                    if (partnerTree) px = (tree.x + partnerTree.x) / 2;
+                }
                 const parentEdgeY = py - dir * (bh / 2);
                 const childY = tree.children[0].y;
                 const childEdgeY = childY + dir * (bh / 2);
@@ -2332,7 +2354,8 @@ const Facidra = (() => {
             $('e-add-both').disabled = hasFather || hasMother;
 
             const parentCount = (hasFather ? 1 : 0) + (hasMother ? 1 : 0);
-            $('e-hint').textContent = `Parents: ${parentCount} / 2 · Siblings: ${getSiblings(p.id).length} · Children: ${getChildren(p.id).length}`;
+            $('e-other-siblings').value = Math.max(0, Math.min(99, Number(p.otherSiblings) || 0));
+            $('e-hint').textContent = `Parents: ${parentCount} / 2 · Known siblings: ${getSiblings(p.id).length} · Children: ${getChildren(p.id).length}`;
             $('e-other-siblings').value = '1';
             $('e-del').style.display = p.id === rootId ? 'none' : '';
             $('edit-modal').style.display = 'flex';
@@ -2374,6 +2397,7 @@ const Facidra = (() => {
             p.birthPlace = $('e-birth-place').value.trim();
             p.deathPlace = $('e-death-place').value.trim();
             p.sources = collectSources();
+            p.otherSiblings = Math.max(0, Math.min(99, parseInt($('e-other-siblings').value, 10) || 0));
             syncArchivePersonName(p);
             return p;
         }
