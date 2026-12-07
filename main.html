@@ -688,6 +688,42 @@ const Facidra = (() => {
         const ACTIVE_TREE_KEY = 'facidraActiveTreeIdV1';
         let treeCatalog = [];
         let activeTreeId = null;
+        let treeDbPromise = null;
+
+        function openTreeDatabase() {
+            if (treeDbPromise) return treeDbPromise;
+            treeDbPromise = new Promise((resolve, reject) => {
+                if (!window.indexedDB) { reject(new Error('IndexedDB is not available in this browser.')); return; }
+                const request = indexedDB.open('FacidraFamilyTrees', 1);
+                request.onupgradeneeded = () => {
+                    const db = request.result;
+                    if (!db.objectStoreNames.contains('trees')) db.createObjectStore('trees', { keyPath: 'id' });
+                };
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error || new Error('Could not open family-tree storage.'));
+            });
+            return treeDbPromise;
+        }
+
+        async function putTreeRecord(record) {
+            const db = await openTreeDatabase();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction('trees', 'readwrite');
+                tx.objectStore('trees').put(record);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || new Error('Could not save family tree.'));
+                tx.onabort = () => reject(tx.error || new Error('Saving family tree was cancelled.'));
+            });
+        }
+
+        async function getAllTreeRecords() {
+            const db = await openTreeDatabase();
+            return new Promise((resolve, reject) => {
+                const request = db.transaction('trees', 'readonly').objectStore('trees').getAll();
+                request.onsuccess = () => resolve(request.result || []);
+                request.onerror = () => reject(request.error || new Error('Could not read family trees.'));
+            });
+        }
         const DEFAULT_MALE_COLOR = '#eef4f8';
         const DEFAULT_FEMALE_COLOR = '#f9eff1';
 
@@ -1431,26 +1467,30 @@ const Facidra = (() => {
 
         function save() {
             try {
+                if (!activeTreeId) return;
                 const snapshot = getTreeSnapshot();
-                localStorage.setItem(KEY, JSON.stringify(snapshot));
-                if (activeTreeId) {
-                    localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
-                    const entry = treeCatalog.find(item => item.id === activeTreeId);
-                    if (entry) {
-                        entry.title = snapshot.docTitle || entry.title;
-                        entry.data = snapshot;
-                        entry.updatedAt = new Date().toISOString();
-                    }
-                    localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog));
+                const entry = treeCatalog.find(item => item.id === activeTreeId);
+                const updatedAt = new Date().toISOString();
+                if (entry) {
+                    entry.title = snapshot.docTitle || entry.title;
+                    entry.data = snapshot;
+                    entry.peopleCount = Object.keys(snapshot.people || {}).length;
+                    entry.updatedAt = updatedAt;
                 }
+                localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
+                localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({
+                    id:item.id, title:item.title, peopleCount:item.peopleCount || 0, updatedAt:item.updatedAt
+                }))));
+                putTreeRecord({ id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot })
+                    .catch(error => console.error('Could not save family tree to IndexedDB:', error));
             } catch (e) {
                 console.warn('Could not save family tree:', e);
             }
         }
 
-        function load() {
+        function load(rawOverride = null) {
             try {
-                const raw = JSON.parse(localStorage.getItem(KEY));
+                const raw = rawOverride || JSON.parse(localStorage.getItem(KEY));
                 if (raw && raw.people && raw.rootId && raw.people[raw.rootId]) {
                     uid = Number(raw.uid) || 1;
                     people = raw.people;
@@ -2243,33 +2283,49 @@ const Facidra = (() => {
             return 'tree-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
         }
 
-        function initializeTreeLibrary() {
-            try {
-                const stored = JSON.parse(localStorage.getItem(TREES_KEY) || '[]');
-                if (Array.isArray(stored) && stored.length) treeCatalog = stored;
-            } catch (e) { treeCatalog = []; }
+        async function initializeTreeLibrary() {
+            const storedMeta = JSON.parse(localStorage.getItem(TREES_KEY) || '[]');
+            const records = await getAllTreeRecords();
+            const byId = new Map(records.map(record => [record.id, record]));
+            treeCatalog = (Array.isArray(storedMeta) ? storedMeta : []).map(meta => {
+                const record = byId.get(meta.id);
+                return record ? { ...meta, ...record } : meta;
+            }).filter(item => item.data && item.data.people);
+            records.forEach(record => {
+                if (!treeCatalog.some(item => item.id === record.id)) treeCatalog.push(record);
+            });
+
+            // One-time migration of older localStorage-based versions.
             if (!treeCatalog.length) {
-                const legacySnapshot = JSON.parse(localStorage.getItem(KEY) || 'null') || getTreeSnapshot();
-                activeTreeId = treeId();
-                treeCatalog = [{
-                    id: activeTreeId,
-                    title: legacySnapshot.docTitle || 'My family tree',
-                    data: legacySnapshot,
-                    updatedAt: new Date().toISOString()
-                }];
-                localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog));
-                localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
-            } else {
-                const requestedId = localStorage.getItem(ACTIVE_TREE_KEY);
-                const current = treeCatalog.find(item => item.id === requestedId && item.data && item.data.people && item.data.rootId && item.data.people[item.data.rootId])
-                    || treeCatalog.find(item => item.data && item.data.people && item.data.rootId && item.data.people[item.data.rootId]);
-                if (current) {
-                    activeTreeId = current.id;
-                    localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
-                    localStorage.setItem(KEY, JSON.stringify(current.data));
-                    load();
+                const legacySnapshot = JSON.parse(localStorage.getItem(KEY) || 'null');
+                if (legacySnapshot && legacySnapshot.people && legacySnapshot.rootId) {
+                    activeTreeId = treeId();
+                    const record = {
+                        id:activeTreeId, title:legacySnapshot.docTitle || 'My family tree',
+                        peopleCount:Object.keys(legacySnapshot.people).length,
+                        updatedAt:new Date().toISOString(), data:legacySnapshot
+                    };
+                    await putTreeRecord(record);
+                    treeCatalog = [record];
+                } else {
+                    activeTreeId = treeId();
+                    const snapshot = getTreeSnapshot();
+                    const record = { id:activeTreeId, title:snapshot.docTitle, peopleCount:1, updatedAt:new Date().toISOString(), data:snapshot };
+                    await putTreeRecord(record);
+                    treeCatalog = [record];
                 }
             }
+
+            const requestedId = localStorage.getItem(ACTIVE_TREE_KEY);
+            const current = treeCatalog.find(item => item.id === requestedId) || treeCatalog[0];
+            if (current && current.data) {
+                activeTreeId = current.id;
+                localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
+                load(current.data);
+            }
+            localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({
+                id:item.id, title:item.title, peopleCount:item.peopleCount || 0, updatedAt:item.updatedAt
+            }))));
         }
 
         function renderTreeLibrary() {
@@ -2286,7 +2342,7 @@ const Facidra = (() => {
                 card.className = 'home-tree-card';
                 const icon = document.createElement('span'); icon.className = 'home-tree-icon'; icon.textContent = '⌘';
                 const title = document.createElement('span'); title.className = 'home-tree-title'; title.textContent = entry.title || 'Untitled family tree';
-                const count = Object.keys(entry.data && entry.data.people || {}).length;
+                const count = entry.peopleCount || Object.keys(entry.data && entry.data.people || {}).length;
                 const meta = document.createElement('span'); meta.className = 'home-tree-meta'; meta.textContent = count + (count === 1 ? ' person' : ' people');
                 const open = document.createElement('span'); open.className = 'home-tree-open'; open.textContent = 'Open tree →';
                 card.append(icon, title, meta, open);
@@ -2301,12 +2357,17 @@ const Facidra = (() => {
             $('home-screen').hidden = false;
         }
 
-        function openFamilyTree(id) {
+        async function openFamilyTree(id) {
             const entry = treeCatalog.find(item => item.id === id);
-            if (!entry || !entry.data) return;
+            if (!entry) return;
+            if (!entry.data) {
+                const record = (await getAllTreeRecords()).find(item => item.id === id);
+                if (!record) return;
+                Object.assign(entry, record);
+            }
             activeTreeId = id;
-            localStorage.setItem(KEY, JSON.stringify(entry.data));
-            load();
+            localStorage.setItem(ACTIVE_TREE_KEY, id);
+            load(entry.data);
             $('doc-title-input').value = entry.title || entry.data.docTitle || '';
             $('home-screen').hidden = true;
             syncViewControls();
@@ -2322,8 +2383,11 @@ const Facidra = (() => {
             $('doc-title-input').value = title || 'New family tree';
             activeTreeId = treeId();
             const snapshot = getTreeSnapshot();
-            treeCatalog.push({ id: activeTreeId, title: snapshot.docTitle, data: snapshot, updatedAt: new Date().toISOString() });
-            localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog));
+            const record = { id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:new Date().toISOString() };
+            treeCatalog.push(record);
+            putTreeRecord(record).catch(error => console.error('Could not create family tree:', error));
+            localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
+            localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({id:item.id,title:item.title,peopleCount:item.peopleCount,updatedAt:item.updatedAt}))));
             $('home-screen').hidden = true;
             syncViewControls();
             activateBuilderTab('tree');
@@ -2422,10 +2486,12 @@ const Facidra = (() => {
                 const baseName = file.name.replace(/\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
                 snapshot.docTitle = baseName;
                 activeTreeId = treeId();
-                treeCatalog.push({ id:activeTreeId, title:baseName, data:snapshot, updatedAt:new Date().toISOString() });
-                localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog));
-                localStorage.setItem(KEY, JSON.stringify(snapshot));
-                load();
+                const record = { id:activeTreeId, title:baseName, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:new Date().toISOString() };
+                await putTreeRecord(record);
+                treeCatalog.push(record);
+                localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
+                localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({id:item.id,title:item.title,peopleCount:item.peopleCount,updatedAt:item.updatedAt}))));
+                load(snapshot);
                 $('doc-title-input').value = baseName;
                 $('home-screen').hidden = true;
                 syncViewControls();
@@ -2866,13 +2932,19 @@ const Facidra = (() => {
             draw(false);
         };
 
-        load();
-        initializeTreeLibrary();
-        syncViewControls();
-        draw(true);
-        renderArchivePersons();
-        renderTreeLibrary();
-        $('home-screen').hidden = false;
+        (async () => {
+            try {
+                await initializeTreeLibrary();
+                syncViewControls();
+                draw(true);
+                renderArchivePersons();
+                renderTreeLibrary();
+                $('home-screen').hidden = false;
+            } catch (error) {
+                console.error('Could not initialize family-tree storage:', error);
+                alert('Could not open family-tree storage. Please use a current browser with IndexedDB enabled.');
+            }
+        })();
     });
     </script>
 </body>
