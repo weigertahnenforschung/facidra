@@ -976,6 +976,13 @@ const Facidra = (() => {
         $('photo-lightbox').querySelector('.photo-lightbox-top').addEventListener('click', event => event.stopPropagation());
         $('photo-lightbox').querySelector('.photo-lightbox-stage').addEventListener('click', event => event.stopPropagation());
         $('photo-person-modal').querySelector('.photo-viewer').addEventListener('click', event => event.stopPropagation());
+        // Wire close controls directly: inline handlers cannot see functions scoped in this script.
+        $('photo-person-modal').querySelector('.photo-viewer-close').addEventListener('click', event => {
+            event.preventDefault(); event.stopPropagation(); closePhotoPersonModal();
+        });
+        $('photo-lightbox').querySelector('.photo-viewer-close').addEventListener('click', event => {
+            event.preventDefault(); event.stopPropagation(); closePhotoLightbox();
+        });
         // Inline close handlers cannot reliably reach functions scoped inside this app.
         $('photo-person-modal').querySelector('.photo-viewer-close').addEventListener('click', event => {
             event.preventDefault(); event.stopPropagation(); closePhotoPersonModal();
@@ -1143,6 +1150,8 @@ const Facidra = (() => {
             button.disabled = true;
             setPhotoStatus('Checking indexing service…');
             let totalProcessed = 0;
+            let totalFailed = 0;
+            let remaining = 0;
             try {
                 while (true) {
                     const response = await fetch(photoApiUrl('/api/reindex/' + encodeURIComponent(photoArchive.user) + '?limit=10'), { method: 'POST' });
@@ -1152,13 +1161,17 @@ const Facidra = (() => {
                     }
                     const result = await response.json();
                     totalProcessed += result.processed || 0;
-                    setPhotoStatus('Indexing existing photographs… ' + totalProcessed + ' processed, ' + result.remaining + ' remaining.');
-                    if (!result.remaining || !result.processed) break;
+                    totalFailed += result.failed || 0;
+                    remaining = Number(result.remaining) || 0;
+                    setPhotoStatus('Indexing existing photographs… ' + totalProcessed + ' processed, ' + remaining + ' remaining.');
+                    if (!remaining || !result.processed) break;
                 }
                 await loadArchivePersons();
-                setPhotoStatus(totalProcessed
-                    ? totalProcessed + ' existing photographs indexed. You can now search by people and detected objects.'
-                    : 'All existing photographs are already indexed.');
+                setPhotoStatus(remaining > 0
+                    ? totalProcessed + ' photographs indexed; ' + remaining + ' remain unindexed (' + totalFailed + ' failed in this run). Check the archive service logs or try again.'
+                    : totalProcessed
+                        ? totalProcessed + ' existing photographs indexed. You can now search by people and detected objects.'
+                        : 'All existing photographs are already indexed.');
             } catch (error) {
                 setPhotoStatus(error.message || 'Indexing failed.', true);
             } finally {
