@@ -53,7 +53,14 @@ function renderTrees(rows){
 }
 function showError(message){const list=document.getElementById('list');list.innerHTML='';const box=document.createElement('div');box.className='status error';box.textContent=message;list.append(box);}
 async function init(){
- await loadSdk();const configResponse=await fetch(API+'/api/config');if(!configResponse.ok)throw new Error('Authentication service is unavailable. Check the Render deployment.');const config=await configResponse.json();
+ await loadSdk();
+ let config=null;
+ try{const cached=JSON.parse(localStorage.getItem('facidraSupabaseConfigV1')||'null');if(cached&&cached.supabase_url&&cached.supabase_publishable_key)config=cached;}catch(error){}
+ if(config){
+  fetch(API+'/api/config').then(r=>r.ok?r.json():null).then(fresh=>{if(fresh&&fresh.supabase_url&&fresh.supabase_publishable_key)localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(fresh));}).catch(()=>{});
+ }else{
+  const configResponse=await fetch(API+'/api/config');if(!configResponse.ok)throw new Error('Authentication service is unavailable. Check the Render deployment.');config=await configResponse.json();localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(config));
+ }
  client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
  const {data,error}=await client.auth.getSession();if(error)throw error;if(!data.session){location.replace('login.html');return;}
  document.getElementById('email').textContent=data.session.user.email||'';
