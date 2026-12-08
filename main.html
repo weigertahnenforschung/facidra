@@ -66,7 +66,6 @@ function renderTrees(rows){
  rows.sort((a,b)=>String(b.updated_at||b.updatedAt||'').localeCompare(String(a.updated_at||a.updatedAt||'')));
  for(const row of rows){
   const card=document.createElement('article');card.className='tree-card';
-  const icon=document.createElement('span');icon.className='tree-icon';icon.textContent='⌘';
   const title=document.createElement('span');title.className='tree-title';title.textContent=row.title||'Untitled family tree';
   const count=Number(row.people_count??row.peopleCount??Object.keys(row.data?.people||{}).length);
   const meta=document.createElement('span');meta.className='tree-meta';meta.textContent=count+(count===1?' person':' people');
@@ -76,7 +75,7 @@ function renderTrees(rows){
   rename.addEventListener('click',()=>renameTree(row));
   const remove=document.createElement('button');remove.type='button';remove.className='delete-tree';remove.textContent='Delete';
   remove.addEventListener('click',()=>deleteTree(row));
-  actions.append(rename,remove);card.append(icon,title,meta,open,actions);list.append(card);
+  actions.append(rename,remove);card.append(title,meta,open,actions);list.append(card);
  }
 }
 async function updateLocalTree(row, remove=false){
