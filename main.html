@@ -78,6 +78,26 @@ function renderTrees(rows){
   actions.append(rename,remove);card.append(title,meta,open,actions);list.append(card);
  }
 }
+async function reconcileLocalTreeCache(remoteRows){
+ const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('FacidraFamilyTrees',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+ if(db.objectStoreNames.contains('trees')){
+  const current=await new Promise((resolve,reject)=>{const req=db.transaction('trees','readonly').objectStore('trees').getAll();req.onsuccess=()=>resolve(req.result||[]);req.onerror=()=>reject(req.error);});
+  const byId=new Map(current.map(row=>[row.id,row]));
+  await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');const store=tx.objectStore('trees');store.clear();remoteRows.forEach(row=>store.put({...byId.get(row.id),...row}));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+ }
+ localStorage.setItem('facidraTreesCatalogV1',JSON.stringify(remoteRows.map(row=>({id:row.id,title:row.title,peopleCount:row.people_count||row.peopleCount||0,updatedAt:row.updated_at||row.updatedAt}))));
+}
+async function refreshTreeList(){
+ const response=await fetch(config.supabase_url+'/rest/v1/family_trees?select=id,title,people_count,updated_at&order=updated_at.desc',{headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token}});
+ if(!response.ok)throw new Error('Could not refresh family trees ('+response.status+'): '+await response.text());
+ const remoteRows=await response.json();
+ const localRows=await getLocalTrees();
+ const localById=new Map(localRows.map(row=>[row.id,row]));
+ const rows=remoteRows.map(row=>({...localById.get(row.id),...row}));
+ await reconcileLocalTreeCache(rows);
+ renderTrees(rows);
+ return rows;
+}
 async function updateLocalTree(row, remove=false){
  const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('FacidraFamilyTrees',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
  if(db.objectStoreNames.contains('trees')){
@@ -124,14 +144,12 @@ async function init(){
  document.getElementById('signout').addEventListener('click',async()=>{await client.auth.signOut();location.replace('login.html');});
  const localRows=await getLocalTrees();
  renderTrees(localRows);
- let response;
- try{response=await fetch(config.supabase_url+'/rest/v1/family_trees?select=id,title,people_count,updated_at&order=updated_at.desc',{headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+data.session.access_token}});}
- catch(error){if(localRows.length)return;throw error;}
- if(!response.ok){if(!localRows.length){const detail=await response.text();throw new Error('Could not load your family trees ('+response.status+'): '+detail);}return;}
- const remoteRows=await response.json();
- const merged=new Map(localRows.map(row=>[row.id,row]));
- remoteRows.forEach(row=>merged.set(row.id,{...(merged.get(row.id)||{}),...row}));
- renderTrees([...merged.values()]);
+ try{await refreshTreeList();}
+ catch(error){if(!localRows.length)throw error;console.warn('Showing cached family trees because cloud refresh failed:',error);}
+ let lastRefresh=Date.now();
+ const refreshIfNeeded=()=>{if(document.visibilityState==='visible'&&Date.now()-lastRefresh>5000){lastRefresh=Date.now();refreshTreeList().catch(error=>console.warn('Family tree refresh failed:',error));}};
+ window.addEventListener('focus',refreshIfNeeded);
+ document.addEventListener('visibilitychange',refreshIfNeeded);
 }
 document.getElementById('import-gedcom-trigger').addEventListener('click',()=>document.getElementById('import-gedcom-file').click());
 document.getElementById('import-gedcom-file').addEventListener('change',async event=>{
