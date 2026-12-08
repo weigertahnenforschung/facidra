@@ -746,6 +746,7 @@ const Facidra = (() => {
         let authMode = 'login';
         let remoteTreeSyncReady = false;
         let activeAuthUserId = null;
+        let authActivationPromise = null;
         const SUPABASE_AUTH_API = 'https://facidra-image-grouping.onrender.com';
         async function initializeSupabaseAuth() {
             const configResponse = await fetch(SUPABASE_AUTH_API + '/api/config');
@@ -812,20 +813,25 @@ const Facidra = (() => {
                 $('facidra-auth-gate').hidden = true;
                 return;
             }
-            const ownerKey = 'facidraLocalTreeOwnerV1';
-            const previousOwner = localStorage.getItem(ownerKey);
-            if (previousOwner && previousOwner !== supabaseUser.id) await clearLocalTreeRecords();
-            localStorage.setItem(ownerKey, supabaseUser.id);
-            activeAuthUserId = supabaseUser.id;
-            if (!previousOwner || previousOwner === supabaseUser.id) load();
-            await loadRemoteTreeRecords();
-            await loadArchivePersons();
-            await initializeTreeLibrary();
-            for (const record of treeCatalog) await syncTreeRecordToCloud(record);
-            remoteTreeSyncReady = true;
-            syncViewControls(); draw(true); renderArchivePersons(); renderTreeLibrary();
-            $('home-screen').hidden = false;
-            $('facidra-auth-gate').hidden = true;
+            if (authActivationPromise) return authActivationPromise;
+            authActivationPromise = (async () => {
+                const ownerKey = 'facidraLocalTreeOwnerV1';
+                const previousOwner = localStorage.getItem(ownerKey);
+                if (previousOwner && previousOwner !== supabaseUser.id) await clearLocalTreeRecords();
+                localStorage.setItem(ownerKey, supabaseUser.id);
+                activeAuthUserId = supabaseUser.id;
+                if (!previousOwner || previousOwner === supabaseUser.id) load();
+                await loadRemoteTreeRecords();
+                await loadArchivePersons();
+                await initializeTreeLibrary();
+                for (const record of treeCatalog) await syncTreeRecordToCloud(record);
+                remoteTreeSyncReady = true;
+                syncViewControls(); draw(true); renderArchivePersons(); renderTreeLibrary();
+                $('home-screen').hidden = false;
+                $('facidra-auth-gate').hidden = true;
+            })();
+            try { await authActivationPromise; }
+            finally { authActivationPromise = null; }
         }
         async function apiFetch(url, options = {}) {
             if (!supabaseSession || !supabaseSession.access_token) throw new Error('Bitte melde dich erneut an.');
