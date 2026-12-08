@@ -745,6 +745,7 @@ const Facidra = (() => {
         let supabaseUser = null;
         let authMode = 'login';
         let remoteTreeSyncReady = false;
+        let activeAuthUserId = null;
         const SUPABASE_AUTH_API = 'https://facidra-image-grouping.onrender.com';
         async function initializeSupabaseAuth() {
             const configResponse = await fetch(SUPABASE_AUTH_API + '/api/config');
@@ -762,8 +763,12 @@ const Facidra = (() => {
             supabaseClient.auth.onAuthStateChange((_event, session) => {
                 supabaseSession = session;
                 supabaseUser = session && session.user;
-                if (supabaseUser) activateAuthenticatedApp().catch(error => console.error(error));
-                else {
+                if (supabaseUser) {
+                    if (activeAuthUserId && activeAuthUserId !== supabaseUser.id) remoteTreeSyncReady = false;
+                    activateAuthenticatedApp().catch(error => console.error(error));
+                } else {
+                    remoteTreeSyncReady = false;
+                    activeAuthUserId = null;
                     photoArchive.connected = false;
                     photoArchive.user = '';
                     $('facidra-auth-gate').hidden = false;
@@ -805,7 +810,12 @@ const Facidra = (() => {
             $('facidra-account-email').textContent = supabaseUser.email || '';
             $('facidra-auth-error').textContent = '';
             if (remoteTreeSyncReady) return;
-            load();
+            const ownerKey = 'facidraLocalTreeOwnerV1';
+            const previousOwner = localStorage.getItem(ownerKey);
+            if (previousOwner && previousOwner !== supabaseUser.id) await clearLocalTreeRecords();
+            localStorage.setItem(ownerKey, supabaseUser.id);
+            activeAuthUserId = supabaseUser.id;
+            if (!previousOwner || previousOwner === supabaseUser.id) load();
             await loadRemoteTreeRecords();
             await loadArchivePersons();
             await initializeTreeLibrary();
@@ -876,6 +886,24 @@ const Facidra = (() => {
                 request.onsuccess = () => resolve(request.result || []);
                 request.onerror = () => reject(request.error || new Error('Could not read family trees.'));
             });
+        }
+        async function clearLocalTreeRecords() {
+            const db = await openTreeDatabase();
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction('trees', 'readwrite');
+                tx.objectStore('trees').clear();
+                tx.oncomplete = resolve;
+                tx.onerror = () => reject(tx.error || new Error('Could not reset local family trees.'));
+            });
+            localStorage.removeItem(KEY);
+            localStorage.removeItem(LEGACY_KEY);
+            localStorage.removeItem(TREES_KEY);
+            localStorage.removeItem(ACTIVE_TREE_KEY);
+            treeCatalog = [];
+            activeTreeId = null;
+            uid = 1; people = {};
+            const start = createPerson();
+            rootId = start.id; focusId = rootId; selectedId = rootId;
         }
         const DEFAULT_MALE_COLOR = '#eef4f8';
         const DEFAULT_FEMALE_COLOR = '#f9eff1';
