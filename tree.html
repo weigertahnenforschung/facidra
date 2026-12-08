@@ -1432,9 +1432,9 @@ const Facidra = (() => {
                 card.className = 'photo-person-card';
 
                 const image = document.createElement('img');
-                if (bestFace) loadProtectedImage(image, photoCropUrl(bestFace.face_id));
                 image.alt = 'Best detected face';
                 image.loading = 'lazy';
+                if (bestFace) loadProtectedImage(image, photoCropUrl(bestFace.face_id));
 
                 const meta = document.createElement('div');
                 meta.className = 'photo-person-meta';
@@ -1523,8 +1523,9 @@ const Facidra = (() => {
                 choice.type = 'button';
                 choice.className = 'photo-face-choice' + (face.face_id === currentFaceId ? ' active' : '');
                 const img = document.createElement('img');
-                loadProtectedImage(img, photoCropUrl(face.face_id));
                 img.alt = 'Detected face';
+                img.loading = 'lazy';
+                loadProtectedImage(img, photoCropUrl(face.face_id));
                 const label = document.createElement('span');
                 label.textContent = face.filename || ('Face ' + (index + 1));
                 choice.append(img, label);
@@ -1555,8 +1556,9 @@ const Facidra = (() => {
                 card.type = 'button';
                 card.className = 'photo-original-card';
                 const img = document.createElement('img');
-                loadProtectedImage(img, photoOriginalUrl(photo.id));
                 img.alt = photo.filename || 'Archive photograph';
+                img.loading = 'lazy';
+                loadProtectedImage(img, photoOriginalUrl(photo.id));
                 const title = document.createElement('span');
                 title.textContent = photo.filename || 'Archive photograph';
                 card.append(img, title);
@@ -1855,9 +1857,9 @@ const Facidra = (() => {
                     card.type = 'button';
                     card.className = 'photo-search-card';
                     const image = document.createElement('img');
-                    loadProtectedImage(image, photoApiUrl('/api/photo/' + encodeURIComponent(photo.id)));
                     image.alt = photo.filename || 'Search result';
                     image.loading = 'lazy';
+                    loadProtectedImage(image, photoApiUrl('/api/photo/' + encodeURIComponent(photo.id)));
                     const meta = document.createElement('div');
                     const title = document.createElement('strong');
                     title.textContent = (photo.matched_people || []).join(', ') || photo.filename || 'Photograph';
