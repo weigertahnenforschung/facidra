@@ -28,7 +28,7 @@
 <p class="footnote">Your family trees are linked to your Facidra account. You can import or export GEDCOM files at any time.</p>
 </main>
 <script>
-const API='https://facidra-image-grouping.onrender.com';let client=null;
+const API='https://facidra-image-grouping.onrender.com';let client=null, session=null, config=null;
 async function loadSdk(){if(window.supabase?.createClient)return;await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js';s.onload=resolve;s.onerror=()=>reject(new Error('Could not load Supabase library.'));document.head.appendChild(s);});if(!window.supabase?.createClient)throw new Error('Supabase library did not initialize.');}
 async function getLocalTrees(){
  try{
@@ -54,15 +54,59 @@ async function getLocalTrees(){
 }
 function renderTrees(rows){
  const list=document.getElementById('list');list.innerHTML='';
+ window.currentTreeRows=rows.slice();
  document.getElementById('count').textContent=rows.length+(rows.length===1?' TREE':' TREES');
  if(!rows.length){const empty=document.createElement('div');empty.className='status';empty.textContent='No family trees yet. Create your first tree to get started.';list.append(empty);return;}
  rows.sort((a,b)=>String(b.updated_at||b.updatedAt||'').localeCompare(String(a.updated_at||a.updatedAt||'')));
- for(const row of rows){const a=document.createElement('a');a.className='tree-card';a.href='tree.html?id='+encodeURIComponent(row.id);const icon=document.createElement('span');icon.className='tree-icon';icon.textContent='⌘';const title=document.createElement('span');title.className='tree-title';title.textContent=row.title||'Untitled family tree';const count=Number(row.people_count??row.peopleCount??Object.keys(row.data?.people||{}).length);const meta=document.createElement('span');meta.className='tree-meta';meta.textContent=count+(count===1?' person':' people');const open=document.createElement('span');open.className='tree-open';open.textContent='Open tree →';a.append(icon,title,meta,open);list.append(a);}
+ for(const row of rows){
+  const card=document.createElement('article');card.className='tree-card';
+  const icon=document.createElement('span');icon.className='tree-icon';icon.textContent='⌘';
+  const title=document.createElement('span');title.className='tree-title';title.textContent=row.title||'Untitled family tree';
+  const count=Number(row.people_count??row.peopleCount??Object.keys(row.data?.people||{}).length);
+  const meta=document.createElement('span');meta.className='tree-meta';meta.textContent=count+(count===1?' person':' people');
+  const open=document.createElement('a');open.className='tree-open';open.href='tree.html?id='+encodeURIComponent(row.id);open.textContent='Open tree →';
+  const actions=document.createElement('div');actions.className='tree-actions';
+  const rename=document.createElement('button');rename.type='button';rename.textContent='Rename';
+  rename.addEventListener('click',()=>renameTree(row));
+  const remove=document.createElement('button');remove.type='button';remove.className='delete-tree';remove.textContent='Delete';
+  remove.addEventListener('click',()=>deleteTree(row));
+  actions.append(rename,remove);card.append(icon,title,meta,open,actions);list.append(card);
+ }
 }
+async function updateLocalTree(row, remove=false){
+ const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('FacidraFamilyTrees',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+ if(db.objectStoreNames.contains('trees')){
+  await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');const store=tx.objectStore('trees');if(remove)store.delete(row.id);else store.put(row);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+ }
+ let meta=[];try{meta=JSON.parse(localStorage.getItem('facidraTreesCatalogV1')||'[]');}catch(error){}
+ meta=remove?meta.filter(item=>item.id!==row.id):meta.map(item=>item.id===row.id?{...item,title:row.title}:item);
+ localStorage.setItem('facidraTreesCatalogV1',JSON.stringify(meta));
+}
+async function renameTree(row){
+ const next=prompt('New family tree name:',row.title||'Untitled family tree');
+ if(next===null)return;
+ const title=next.trim();if(!title){alert('Please enter a name.');return;}
+ try{
+  const response=await fetch(config.supabase_url+'/rest/v1/family_trees?id=eq.'+encodeURIComponent(row.id),{method:'PATCH',headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify({title,updated_at:new Date().toISOString()})});
+  if(!response.ok)throw new Error('Could not rename tree ('+response.status+'): '+await response.text());
+  await updateLocalTree({...row,title,data:row.data?{...row.data,docTitle:title}:row.data,updatedAt:new Date().toISOString()});
+  row.title=title;renderTrees(window.currentTreeRows||[]);
+ }catch(error){alert(error.message||'Rename failed.');}
+}
+async function deleteTree(row){
+ if(!confirm('Permanently delete "'+(row.title||'Untitled family tree')+'"? This cannot be undone.'))return;
+ try{
+  const response=await fetch(config.supabase_url+'/rest/v1/family_trees?id=eq.'+encodeURIComponent(row.id),{method:'DELETE',headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token,Prefer:'return=minimal'}});
+  if(!response.ok)throw new Error('Could not delete tree ('+response.status+'): '+await response.text());
+  await updateLocalTree(row,true);
+  window.currentTreeRows=(window.currentTreeRows||[]).filter(item=>item.id!==row.id);renderTrees(window.currentTreeRows);
+ }catch(error){alert(error.message||'Delete failed.');}
+}
+
 function showError(message){const list=document.getElementById('list');list.innerHTML='';const box=document.createElement('div');box.className='status error';box.textContent=message;list.append(box);}
 async function init(){
  await loadSdk();
- let config=null;
+ config=null;
  try{const cached=JSON.parse(localStorage.getItem('facidraSupabaseConfigV1')||'null');if(cached&&cached.supabase_url&&cached.supabase_publishable_key)config=cached;}catch(error){}
  if(config){
   fetch(API+'/api/config').then(r=>r.ok?r.json():null).then(fresh=>{if(fresh&&fresh.supabase_url&&fresh.supabase_publishable_key)localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(fresh));}).catch(()=>{});
@@ -70,7 +114,7 @@ async function init(){
   const configResponse=await fetch(API+'/api/config');if(!configResponse.ok)throw new Error('Authentication service is unavailable. Check the Render deployment.');config=await configResponse.json();localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(config));
  }
  client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
- const {data,error}=await client.auth.getSession();if(error)throw error;if(!data.session){location.replace('login.html');return;}
+ const {data,error}=await client.auth.getSession();if(error)throw error;if(!data.session){location.replace('login.html');return;}session=data.session;
  document.getElementById('email').textContent=data.session.user.email||'';
  document.getElementById('signout').addEventListener('click',async()=>{await client.auth.signOut();location.replace('login.html');});
  const localRows=await getLocalTrees();
