@@ -320,6 +320,33 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
  .photo-lightbox-nav{width:32px;height:40px}
 }
 
+
+/* Selected person controls and anchored mobile navigation */
+.selected-person-panel{display:flex;flex-direction:column;gap:14px;padding:18px;background:#fff;border:1px solid var(--border-color);border-left:3px solid var(--accent)}
+.selected-person-panel .eyebrow{font-size:.62rem;letter-spacing:.14em;color:var(--text-muted)}
+.selected-person-panel>strong{font:600 1.25rem 'EB Garamond',serif;color:var(--text-main);overflow-wrap:anywhere}
+.selected-edit-button{width:100%;min-height:42px}
+.selected-quick-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.selected-quick-actions button{min-height:40px}
+.selected-root-button{align-self:flex-start;text-align:left}
+.tree-topbar{min-height:54px}
+.tree-back-link{display:flex;align-items:center;gap:9px;min-width:0;color:var(--text-main);text-decoration:none;font-size:.82rem}
+.tree-back-link span{font-size:1.6rem;line-height:1;color:var(--accent)}
+.tree-back-link strong{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:230px}
+@media(max-width:768px){
+ html,body{height:auto;min-height:0;overscroll-behavior-y:none}
+ body{min-height:0;height:auto;overflow-x:hidden;overflow-y:auto;padding-top:62px}
+ #sidebar{order:2;width:100%;min-width:0;height:auto;max-height:none;overflow:visible}
+ #sidebar .tree-topbar{position:fixed;top:0;left:0;right:0;z-index:1000;height:56px;min-height:56px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--border-color);box-shadow:0 2px 8px rgba(35,25,20,.06)}
+ #sidebar-scroll{margin-top:0;overflow:visible}
+ #sidebar-content{overflow:visible;max-height:none;padding:12px 14px 24px}
+ #viewport-container{order:1;height:52dvh;min-height:300px;max-height:560px;flex:none}
+ #main-area{min-height:0}
+ #workspace{min-height:280px}
+ .selected-person-panel{gap:12px}
+ .tree-back-link strong{max-width:42vw}
+}
+
 </style>
 </head>
 <body>
@@ -342,10 +369,9 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
         </div>
     </div>
     <div id="sidebar">
-        <div class="logo-area">
-            <img src="facidra-icon.png" alt="Facidra Logo" class="logo-img" onerror="this.style.display='none'">
+        <div class="logo-area tree-topbar">
+            <a class="tree-back-link" id="tree-back-link" href="main.html"><span aria-hidden="true">‹</span><strong id="active-tree-title">Family tree</strong></a>
             <div class="account-controls">
-                <button type="button" class="sidebar-home-btn" id="home-open-btn" aria-label="Back to family trees">← Home</button>
                 <span class="account-email" id="facidra-account-email"></span>
                 <button type="button" class="account-signout" id="facidra-signout">Sign out</button>
             </div>
@@ -360,27 +386,15 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
             <div id="sidebar-content">
                 <section class="step-card builder-panel" id="panel-tree" role="tabpanel" aria-labelledby="tab-tree">
                     <h2>Family tree</h2>
-                    <div class="hint">Tap any person in the tree to focus on their branch and relatives. Click <strong>Bearbeiten</strong> on the selected box to edit details or add family members.</div>
-                    <div class="control-group">
-                        <label for="doc-title-input">Document title</label>
-                        <input type="text" id="doc-title-input" placeholder="e.g. Chronicle of the Smith Family">
-                    </div>
-                    <div class="active-person-banner" id="sidebar-selected-card">
-                        <span class="eyebrow">SELECTED PERSON</span>
+                    <div class="active-person-banner selected-person-panel" id="sidebar-selected-card">
+                        <span class="eyebrow">AUSGEWÄHLTE PERSON</span>
                         <strong id="sidebar-selected-name">Starting Person</strong>
-                        <div class="sidebar-photo-slot" id="sidebar-photo-slot">
-
-                            <img id="sidebar-selected-photo" class="selected-person-photo" alt="Portrait of selected person" hidden>
-
-                            <button type="button" class="sidebar-photo-pick" id="sidebar-photo-pick" aria-label="Choose an existing face from the archive">+</button>
-
+                        <button type="button" class="main selected-edit-button" id="sidebar-edit-btn">Bearbeiten</button>
+                        <div class="selected-quick-actions">
+                            <button type="button" class="secondary" id="quick-add-father">+ Vater</button>
+                            <button type="button" class="secondary" id="quick-add-mother">+ Mutter</button>
                         </div>
-                        <div class="row">
-                            <button type="button" class="secondary" id="sidebar-edit-btn">Bearbeiten</button>
-                            <button type="button" class="secondary" id="sidebar-root-btn" hidden>Startperson</button>
-                        </div>
-                        <div class="row" id="sidebar-photo-actions"><button type="button" class="secondary" id="sidebar-photo-btn">Bild hinzufügen</button><button type="button" class="secondary" id="sidebar-photo-detach-btn" hidden>Trennen</button></div>
-                        <input type="file" id="person-photo-input" accept="image/jpeg,image/png,image/webp" hidden>
+                        <button type="button" class="text-button selected-root-button" id="sidebar-root-btn" hidden>Als Startperson festlegen</button>
                     </div>
                 </section>
 
@@ -804,6 +818,7 @@ const Facidra = (() => {
         const ACTIVE_TREE_KEY = 'facidraActiveTreeIdV1';
         let treeCatalog = [];
         let activeTreeId = null;
+        let activeTreeTitle = 'Family tree';
         let treeDbPromise = null;
         let supabaseClient = null;
         let supabaseSession = null;
@@ -1843,21 +1858,19 @@ const Facidra = (() => {
         $('photo-graph-btn').addEventListener('click', showRelationshipGraph);
         $('photo-graph-close').addEventListener('click', () => { $('photo-graph-panel').hidden = true; });
         $('photo-choose-btn').addEventListener('click', () => $('photo-file-input').click());
-        $('sidebar-photo-btn').addEventListener('click', addPortraitToSelectedPerson);
-        $('sidebar-photo-pick').addEventListener('click', openUnlinkedFacePicker);
         $('unlinked-face-close').addEventListener('click', () => { $('unlinked-face-modal').style.display = 'none'; });
         $('unlinked-face-modal').addEventListener('mousedown', event => { if (event.target.id === 'unlinked-face-modal') $('unlinked-face-modal').style.display = 'none'; });
-        $('sidebar-photo-detach-btn').addEventListener('click', () => {
+        $('sidebar-photo-detach-btn')?.addEventListener('click', () => {
             const p = people[selectedId]; if (!p || !p.photoFaceId) return;
             p.photoFaceId = null; p.photoUser = null; p.photoApiBase = null;
             save(); draw(false);
             setPhotoStatus('Portrait link removed. The archive photograph and face group remain unchanged.');
         });
-        $('sidebar-selected-photo').addEventListener('click', () => {
+        $('sidebar-selected-photo')?.addEventListener('click', () => {
             const person = people[selectedId] || people[focusId];
             if (person && person.archivePersonId) openPhotoPersonModal(person.archivePersonId);
         });
-        $('person-photo-input').addEventListener('change', event => {
+        $('person-photo-input')?.addEventListener('change', event => {
             const targetId = selectedId || focusId;
             uploadArchivePhotos(event.target.files, targetId);
         });
@@ -1961,7 +1974,7 @@ const Facidra = (() => {
             return {
                 uid, people, rootId, focusId,
                 viewOpts,
-                docTitle: $('doc-title-input').value || 'Untitled family tree'
+                docTitle: activeTreeTitle || 'Untitled family tree'
             };
         }
 
@@ -1972,7 +1985,7 @@ const Facidra = (() => {
                 const entry = treeCatalog.find(item => item.id === activeTreeId);
                 const updatedAt = new Date().toISOString();
                 if (entry) {
-                    entry.title = snapshot.docTitle || entry.title;
+                    entry.title = activeTreeTitle || entry.title;
                     entry.data = snapshot;
                     entry.peopleCount = Object.keys(snapshot.people || {}).length;
                     entry.updatedAt = updatedAt;
@@ -2025,7 +2038,7 @@ const Facidra = (() => {
                     focusId = people[raw.focusId] ? raw.focusId : rootId;
                     selectedId = focusId;
                     if (raw.viewOpts) viewOpts = { ...viewOpts, ...raw.viewOpts };
-                    if (typeof raw.docTitle === 'string') $('doc-title-input').value = raw.docTitle;
+                    if (typeof raw.docTitle === 'string' && !activeTreeTitle) activeTreeTitle = raw.docTitle;
                     return;
                 }
                 const legacy = JSON.parse(localStorage.getItem(LEGACY_KEY));
@@ -2265,17 +2278,7 @@ const Facidra = (() => {
             // Update sidebar & focus pill
             const selPerson = people[selectedId] || focusPerson;
             $('sidebar-selected-name').textContent = getDisplayName(selPerson, 'Starting Person');
-            $('sidebar-photo-btn').textContent = selPerson.photoFaceId ? 'Weiteres Bild hinzufügen' : 'Bild hinzufügen';
-            $('sidebar-photo-detach-btn').hidden = !selPerson.photoFaceId;
-            const selectedPhotoUrl = getPersonPhotoUrl(selPerson);
-            const selectedPhoto = $('sidebar-selected-photo');
-            selectedPhoto.hidden = !selectedPhotoUrl;
-            $('sidebar-photo-pick').hidden = Boolean(selectedPhotoUrl);
-            if (selectedPhotoUrl) {
-                loadProtectedImage(selectedPhoto, selectedPhotoUrl);
-                selectedPhoto.alt = 'Portrait of ' + getDisplayName(selPerson, 'selected person');
-            }
-            const isAwayFromRoot = focusId !== rootId;
+            const isAwayFromRoot = selectedId !== rootId;
             $('sidebar-root-btn').hidden = !isAwayFromRoot;
             $('focus-root-pill').style.display = isAwayFromRoot ? 'inline-flex' : 'none';
 
@@ -2397,7 +2400,7 @@ const Facidra = (() => {
             layoutAncSubtree(ancRoot, focusX, 0);
 
             // 7. Compute Canvas Bounds with generous free breathing room
-            const title = $('doc-title-input').value.trim();
+            const title = (activeTreeTitle || '').trim();
             const titleOffset = title ? 90 : 0;
             const allXs = visibleNodes.map(n => n.x);
             const allYs = visibleNodes.map(n => n.y);
@@ -2889,6 +2892,8 @@ const Facidra = (() => {
             const current = treeCatalog.find(item => item.id === requestedId) || treeCatalog[0];
             if (current && current.data) {
                 activeTreeId = current.id;
+                activeTreeTitle = current.title || current.data.docTitle || 'Family tree';
+                $('active-tree-title').textContent = activeTreeTitle;
                 localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
                 load(current.data);
             }
@@ -2935,9 +2940,11 @@ const Facidra = (() => {
             }
             if (!entry.data || !entry.data.people) return false;
             activeTreeId = id;
+            activeTreeTitle = entry.title || entry.data.docTitle || 'Family tree';
+            $('active-tree-title').textContent = activeTreeTitle;
             localStorage.setItem(ACTIVE_TREE_KEY, id);
             load(entry.data);
-            $('doc-title-input').value = entry.title || entry.data.docTitle || '';
+            activeTreeTitle = entry.title || entry.data.docTitle || 'Family tree';
             $('home-screen').hidden = true;
             syncViewControls();
             activateBuilderTab('tree');
@@ -2949,7 +2956,8 @@ const Facidra = (() => {
             uid = 1; people = {};
             const start = createPerson();
             rootId = start.id; focusId = rootId; selectedId = rootId;
-            $('doc-title-input').value = title || 'New family tree';
+            activeTreeTitle = title || 'New family tree';
+            $('active-tree-title').textContent = activeTreeTitle;
             activeTreeId = treeId();
             const snapshot = getTreeSnapshot();
             const record = { id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:new Date().toISOString() };
@@ -3059,7 +3067,8 @@ const Facidra = (() => {
             localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
             localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({id:item.id,title:item.title,peopleCount:item.peopleCount,updatedAt:item.updatedAt}))));
             load(snapshot);
-            $('doc-title-input').value = baseName;
+            activeTreeTitle = baseName;
+            $('active-tree-title').textContent = activeTreeTitle;
             $('home-screen').hidden = true;
             syncViewControls();
             activateBuilderTab('tree');
@@ -3079,7 +3088,7 @@ const Facidra = (() => {
             }
         }
 
-        $('home-open-btn').addEventListener('click', async () => { try { await save(); } catch (error) {} window.location.replace('main.html'); });
+        $('tree-back-link').addEventListener('click', async event => { event.preventDefault(); try { await save(); } catch (error) {} window.location.href = 'main.html'; });
         $('home-new-tree').addEventListener('click', () => {
             const title = prompt('Name your new family tree:', 'New family tree');
             if (title === null) return;
@@ -3089,12 +3098,25 @@ const Facidra = (() => {
         $('home-gedcom-file').addEventListener('change', event => importGedcomFile(event.target.files && event.target.files[0]));
 
         /* ---------- Sidebar & View Controls ---------- */
-        $('doc-title-input').addEventListener('input', () => draw(false));
         $('sidebar-edit-btn').addEventListener('click', () => openEdit(selectedId || focusId));
         $('sidebar-root-btn').addEventListener('click', () => {
-            focusId = rootId;
-            selectedId = rootId;
+            const person = people[selectedId || focusId];
+            if (!person) return;
+            rootId = person.id;
+            focusId = person.id;
+            selectedId = person.id;
+            save();
             draw(true);
+        });
+        $('quick-add-father').addEventListener('click', () => {
+            const id = selectedId || focusId;
+            openEdit(id);
+            if (!people[id].fatherId || !people[people[id].fatherId]) $('e-add-father').click();
+        });
+        $('quick-add-mother').addEventListener('click', () => {
+            const id = selectedId || focusId;
+            openEdit(id);
+            if (!people[id].motherId || !people[people[id].motherId]) $('e-add-mother').click();
         });
         $('focus-root-pill').addEventListener('click', () => {
             focusId = rootId;
