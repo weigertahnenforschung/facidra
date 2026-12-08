@@ -470,7 +470,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
         </div>
     </div>
 
-    <div id="facidra-auth-gate">
+    <div id="facidra-auth-gate" hidden>
         <form class="auth-panel" id="facidra-auth-form">
             <p class="eyebrow">FACIDRA ARCHIVE</p>
             <h1 id="facidra-auth-title">Sign in</h1>
@@ -787,7 +787,7 @@ const Facidra = (() => {
                     activeAuthUserId = null;
                     photoArchive.connected = false;
                     photoArchive.user = '';
-                    $('facidra-auth-gate').hidden = false;
+                    window.location.replace('login.html');
                     $('facidra-account-email').textContent = '';
                 }
             });
@@ -2937,7 +2937,7 @@ const Facidra = (() => {
             }
         }
 
-        $('home-open-btn').addEventListener('click', showHome);
+        $('home-open-btn').addEventListener('click', () => { save(); window.location.href = 'main.html'; });
         $('home-new-tree').addEventListener('click', () => {
             const title = prompt('Name your new family tree:', 'New family tree');
             if (title === null) return;
