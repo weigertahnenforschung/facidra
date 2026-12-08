@@ -792,9 +792,22 @@ const Facidra = (() => {
         }
         async function initializeSupabaseAuth() {
             await ensureSupabaseSdk();
-            const configResponse = await fetch(SUPABASE_AUTH_API + '/api/config');
-            if (!configResponse.ok) throw new Error('Supabase Auth ist auf dem Server nicht konfiguriert. Prüfe SUPABASE_PUBLISHABLE_KEY in Render.');
-            const config = await configResponse.json();
+            const configCacheKey = 'facidraSupabaseConfigV1';
+            let config = null;
+            try {
+                const cached = JSON.parse(localStorage.getItem(configCacheKey) || 'null');
+                if (cached && cached.supabase_url && cached.supabase_publishable_key) config = cached;
+            } catch (error) {}
+            if (config) {
+                fetch(SUPABASE_AUTH_API + '/api/config').then(response => response.ok ? response.json() : null)
+                    .then(fresh => { if (fresh && fresh.supabase_url && fresh.supabase_publishable_key) localStorage.setItem(configCacheKey, JSON.stringify(fresh)); })
+                    .catch(() => {});
+            } else {
+                const configResponse = await fetch(SUPABASE_AUTH_API + '/api/config');
+                if (!configResponse.ok) throw new Error('Supabase Auth ist auf dem Server nicht konfiguriert. Prüfe SUPABASE_PUBLISHABLE_KEY in Render.');
+                config = await configResponse.json();
+                localStorage.setItem(configCacheKey, JSON.stringify(config));
+            }
             window.__facidraSupabaseUrl = config.supabase_url;
             window.__facidraSupabaseKey = config.supabase_publishable_key;
             if (!window.supabase || !config.supabase_url || !config.supabase_publishable_key) throw new Error('Supabase konnte nicht geladen werden.');
