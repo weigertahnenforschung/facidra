@@ -856,7 +856,7 @@ const Facidra = (() => {
                 let openedRequestedTree = false;
                 if (requestedTree) openedRequestedTree = await openFamilyTree(requestedTree);
                 if (requestedTree && !openedRequestedTree) {
-                    await loadRemoteTreeRecords();
+                    await loadRemoteTreeRecords(requestedTree);
                     await initializeTreeLibrary(false);
                     openedRequestedTree = await openFamilyTree(requestedTree);
                     if (!openedRequestedTree) {
@@ -869,6 +869,10 @@ const Facidra = (() => {
                 draw(true);
                 renderTreeLibrary();
                 $('facidra-auth-gate').hidden = true;
+                // Migrate local-only trees to the account in the background, never blocking the editor.
+                Promise.allSettled(treeCatalog.map(record => syncTreeRecordToCloud(record)))
+                    .then(results => results.filter(result => result.status === 'rejected')
+                        .forEach(result => console.warn('Background tree sync failed:', result.reason)));
                 if (isNewTree) {
                     createEmptyFamilyTree('New family tree');
                 } else if (isImport) {
@@ -2713,10 +2717,13 @@ const Facidra = (() => {
             headers.set('Content-Type', 'application/json');
             return fetch(window.__facidraSupabaseUrl + '/rest/v1/' + path, { ...options, headers });
         }
-        async function loadRemoteTreeRecords() {
+        async function loadRemoteTreeRecords(requestedId = null) {
             if (!supabaseSession) return;
             try {
-                const response = await supabaseRest('family_trees?select=id,title,people_count,updated_at,data&order=updated_at.desc');
+                const query = requestedId
+                    ? 'family_trees?select=id,title,people_count,updated_at,data&id=eq.' + encodeURIComponent(requestedId) + '&limit=1'
+                    : 'family_trees?select=id,title,people_count,updated_at,data&order=updated_at.desc';
+                const response = await supabaseRest(query);
                 if (!response.ok) { const detail = await response.text(); throw new Error('Cloud trees could not be loaded (' + response.status + '): ' + detail); }
                 const rows = await response.json();
                 for (const row of rows) {
