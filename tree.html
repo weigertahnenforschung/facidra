@@ -2934,7 +2934,7 @@ const Facidra = (() => {
 
         async function importGedcomContents(contents, fileName) {
             const snapshot = parseGedcom(contents);
-            const baseName = String(fileName || 'Imported family tree').replace(/\\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
+            const baseName = String(fileName || 'Imported family tree').replace(/\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
             snapshot.docTitle = baseName;
             activeTreeId = treeId();
             const record = { id:activeTreeId, title:baseName, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:new Date().toISOString() };
