@@ -732,6 +732,8 @@ const Facidra = (() => {
             const configResponse = await fetch(SUPABASE_AUTH_API + '/api/config');
             if (!configResponse.ok) throw new Error('Supabase Auth ist auf dem Server nicht konfiguriert. Prüfe SUPABASE_PUBLISHABLE_KEY in Render.');
             const config = await configResponse.json();
+            window.__facidraSupabaseUrl = config.supabase_url;
+            window.__facidraSupabaseKey = config.supabase_publishable_key;
             if (!window.supabase || !config.supabase_url || !config.supabase_publishable_key) throw new Error('Supabase konnte nicht geladen werden.');
             supabaseClient = window.supabase.createClient(config.supabase_url, config.supabase_publishable_key, {
                 auth: { persistSession:true, autoRefreshToken:true, detectSessionInUrl:true }
@@ -1584,12 +1586,6 @@ const Facidra = (() => {
         $('facidra-auth-form').addEventListener('submit', submitAuth);
         $('facidra-auth-switch').addEventListener('click', () => setAuthMode(authMode === 'login' ? 'signup' : 'login'));
         $('facidra-signout').addEventListener('click', async () => { if (supabaseClient) await supabaseClient.auth.signOut(); });
-        window.__facidraSupabaseUrl = '';
-        window.__facidraSupabaseKey = '';
-        fetch(SUPABASE_AUTH_API + '/api/config').then(r => r.json()).then(config => {
-            window.__facidraSupabaseUrl = config.supabase_url;
-            window.__facidraSupabaseKey = config.supabase_publishable_key;
-        }).catch(console.error);
         initializeSupabaseAuth().catch(error => {
             $('facidra-auth-error').textContent = error.message || 'Could not initialize login.';
             $('facidra-auth-gate').hidden = false;
@@ -2425,8 +2421,8 @@ const Facidra = (() => {
                     const clipId = 'person-photo-clip-' + p.id;
                     ng.append('defs').append('clipPath').attr('id', clipId)
                         .append('rect').attr('x', photoX).attr('y', photoY).attr('width', 46).attr('height', 46).attr('rx', 2);
-                    ng.append('image')
-                        .attr('href', personPhotoUrl)
+                    const svgPhoto = ng.append('image')
+                        .attr('href', '')
                         .attr('x', photoX).attr('y', photoY)
                         .attr('width', 46).attr('height', 46)
                         .attr('preserveAspectRatio', 'xMidYMid slice')
@@ -2437,6 +2433,11 @@ const Facidra = (() => {
                             const archivePerson = photoArchive.persons.find(item => item.person_id === p.archivePersonId);
                             if (archivePerson) openPhotoPersonModal(archivePerson.person_id);
                         });
+                    apiFetch(personPhotoUrl).then(async response => {
+                        if (!response.ok) return;
+                        const blob = await response.blob();
+                        svgPhoto.attr('href', URL.createObjectURL(blob));
+                    }).catch(() => {});
                     ng.append('rect')
                         .attr('x', photoX).attr('y', photoY)
                         .attr('width', 46).attr('height', 46)
