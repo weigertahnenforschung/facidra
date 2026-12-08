@@ -283,6 +283,8 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .photo-status:empty{display:none}
 .photo-empty{font-size:.72rem;color:var(--text-muted);margin:8px 0}
 @media(max-width:640px){.home-screen{padding:24px 18px}.home-kicker{margin-top:34px}.home-actions{padding:20px 0 28px}.home-actions button{flex:1}}
+/* The family-tree overview lives exclusively in main.html. */
+.home-screen{display:none!important}
 </style>
 </head>
 <body>
@@ -855,6 +857,11 @@ const Facidra = (() => {
                     createEmptyFamilyTree('New family tree');
                 } else if (requestedTree) {
                     await openFamilyTree(requestedTree);
+                    if (activeTreeId !== requestedTree) {
+                        alert('This family tree could not be found in your account.');
+                        window.location.replace('main.html');
+                        return;
+                    }
                 } else if (isImport) {
                     let pendingImport = null;
                     try { pendingImport = JSON.parse(sessionStorage.getItem('facidraPendingGedcom') || 'null'); } catch (error) {}
