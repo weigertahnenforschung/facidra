@@ -1025,11 +1025,14 @@ const Facidra = (() => {
                 }
                 photoArchive.connected = true;
                 const connectionInfo = await response.json().catch(() => ({}));
+                const setupWarnings = [];
                 if (connectionInfo.cloud_storage === false) {
-                    setPhotoStatus('Connected, but cloud photo storage is not configured. Add SUPABASE_SERVICE_KEY in Render and create the "' + (connectionInfo.storage_bucket || 'facidra-archive') + '" Storage bucket in Supabase. Uploads may be lost when the service restarts.', true);
-                } else {
-                    setPhotoStatus('Photo archive connected. Cloud storage is ready.');
+                    setupWarnings.push('Add SUPABASE_SERVICE_KEY in Render and create the "' + (connectionInfo.storage_bucket || 'facidra-archive') + '" Storage bucket in Supabase; otherwise uploaded image files are stored only on the temporary Render filesystem.');
                 }
+                if (connectionInfo.cloud_database === false) {
+                    setupWarnings.push('DATABASE_URL is not configured; archive records are stored in temporary local SQLite.');
+                }
+                setPhotoStatus(setupWarnings.length ? 'Archive connected, but setup is incomplete. ' + setupWarnings.join(' ') : 'Photo archive connected. Cloud database and storage are ready.', setupWarnings.length > 0);
                 await loadArchivePersons();
             } catch (error) {
                 photoArchive.connected = false;
