@@ -744,7 +744,6 @@ const Facidra = (() => {
         let supabaseClient = null;
         let supabaseSession = null;
         let supabaseUser = null;
-        let authMode = 'login';
         let remoteTreeSyncReady = false;
         let activeAuthUserId = null;
         let authActivationPromise = null;
@@ -793,32 +792,6 @@ const Facidra = (() => {
             });
             if (supabaseUser) await activateAuthenticatedApp();
             else window.location.replace('login.html');
-        }
-        async function submitAuth(event) {
-            event.preventDefault();
-            const email = $('facidra-auth-email').value.trim();
-            const password = $('facidra-auth-password').value;
-            const errorEl = $('facidra-auth-error');
-            errorEl.textContent = '';
-            $('facidra-auth-submit').disabled = true;
-            try {
-                if (!supabaseClient || !supabaseClient.auth) {
-                    throw new Error('Die Anmeldung ist noch nicht initialisiert. Bitte lade die Seite neu. Falls der Fehler bleibt, prüfe die angezeigte Initialisierungsmeldung.');
-                }
-                const result = authMode === 'signup'
-                    ? await supabaseClient.auth.signUp({ email, password })
-                    : await supabaseClient.auth.signInWithPassword({ email, password });
-                if (result.error) throw result.error;
-                if (authMode === 'signup' && !result.data.session) {
-                    errorEl.textContent = 'Check your email to confirm the account, then sign in.';
-                    return;
-                }
-                supabaseSession = result.data.session;
-                supabaseUser = result.data.user;
-                if (supabaseUser) await activateAuthenticatedApp();
-            } catch (error) {
-                errorEl.textContent = error.message || 'Authentication failed.';
-            } finally { $('facidra-auth-submit').disabled = false; }
         }
         async function activateAuthenticatedApp() {
             if (!supabaseUser || !supabaseSession) return;
@@ -876,18 +849,6 @@ const Facidra = (() => {
                 img.src = objectUrl;
             } catch (error) { console.warn('Could not load protected image:', error); }
         }
-        function setAuthMode(mode) {
-            authMode = mode;
-            $('facidra-auth-title').textContent = mode === 'signup' ? 'Create account' : 'Sign in';
-            $('facidra-auth-description').textContent = mode === 'signup' ? 'Create your private Facidra account. Your trees and photo archive will be linked automatically.' : 'Sign in to access your family trees and photograph archive.';
-            $('facidra-auth-submit').textContent = mode === 'signup' ? 'Create account' : 'Sign in';
-            $('facidra-auth-switch-label').textContent = mode === 'signup' ? 'Already have an account?' : 'No account yet?';
-            $('facidra-auth-switch').textContent = mode === 'signup' ? 'Sign in' : 'Create account';
-            $('facidra-auth-password').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
-            $('facidra-auth-error').textContent = '';
-        }
-
-
         function openTreeDatabase() {
             if (treeDbPromise) return treeDbPromise;
             treeDbPromise = new Promise((resolve, reject) => {
@@ -1701,8 +1662,6 @@ const Facidra = (() => {
         }
 
         photoArchive.apiBase = PHOTO_API_DEFAULT;
-        $('facidra-auth-form').addEventListener('submit', submitAuth);
-        $('facidra-auth-switch').addEventListener('click', () => setAuthMode(authMode === 'login' ? 'signup' : 'login'));
         $('facidra-signout').addEventListener('click', async () => { if (supabaseClient) await supabaseClient.auth.signOut(); });
         initializeSupabaseAuth().catch(error => {
             console.error('Facidra editor initialization failed:', error);
