@@ -2310,7 +2310,7 @@ const Facidra = (() => {
             $('sidebar-selected-name').textContent = getDisplayName(selPerson, 'Starting Person');
             const portrait = $('selected-person-portrait');
             const portraitUrl = getPersonPhotoUrl(selPerson);
-            if (portraitUrl) { portrait.hidden = false; portrait.src = portraitUrl; } else { portrait.hidden = true; portrait.removeAttribute('src'); }
+            if (portraitUrl) { portrait.hidden = false; loadProtectedImage(portrait, portraitUrl); } else { portrait.hidden = true; portrait.removeAttribute('src'); }
             $('selected-photo-box').classList.toggle('has-image', Boolean(portraitUrl));
             const detailRows = [
                 ['Born', [selPerson.birth, selPerson.birthPlace].filter(Boolean).join(' · ')],
