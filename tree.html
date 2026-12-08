@@ -1912,7 +1912,7 @@ const Facidra = (() => {
 
         function save() {
             try {
-                if (!activeTreeId) return;
+                if (!activeTreeId) return Promise.resolve();
                 const snapshot = getTreeSnapshot();
                 const entry = treeCatalog.find(item => item.id === activeTreeId);
                 const updatedAt = new Date().toISOString();
@@ -1926,13 +1926,15 @@ const Facidra = (() => {
                 localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({
                     id:item.id, title:item.title, peopleCount:item.peopleCount || 0, updatedAt:item.updatedAt
                 }))));
-                putTreeRecord({ id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot })
-                    .catch(error => console.error('Could not save family tree to IndexedDB:', error));
+                const localSave = putTreeRecord({ id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot })
+                    .catch(error => { console.error('Could not save family tree to IndexedDB:', error); throw error; });
                 if (supabaseUser && supabaseSession) syncTreeRecordToCloud({
                     id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot
                 }).catch(error => console.error('Cloud tree sync failed:', error));
+                return localSave;
             } catch (e) {
                 console.warn('Could not save family tree:', e);
+                return Promise.reject(e);
             }
         }
 
@@ -3022,7 +3024,7 @@ const Facidra = (() => {
             }
         }
 
-        $('home-open-btn').addEventListener('click', () => { save(); window.location.href = 'main.html'; });
+        $('home-open-btn').addEventListener('click', async () => { try { await save(); } catch (error) {} window.location.replace('main.html'); });
         $('home-new-tree').addEventListener('click', () => {
             const title = prompt('Name your new family tree:', 'New family tree');
             if (title === null) return;
