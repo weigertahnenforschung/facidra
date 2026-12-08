@@ -970,7 +970,7 @@ const Facidra = (() => {
             try {
                 const [peopleResponse, photosResponse] = await Promise.all([
                     apiFetch(photoApiUrl('/api/persons/' + encodeURIComponent(photoArchive.user))),
-                    fetch(photoApiUrl('/api/photos/' + encodeURIComponent(photoArchive.user)))
+                    apiFetch(photoApiUrl('/api/photos/' + encodeURIComponent(photoArchive.user)))
                 ]);
                 if (!peopleResponse.ok || !photosResponse.ok) throw new Error('Could not load detected people and photographs.');
                 photoArchive.persons = await peopleResponse.json();
@@ -993,7 +993,7 @@ const Facidra = (() => {
             const svg = $('photo-graph-svg');
             svg.innerHTML = '';
             try {
-                const response = await fetch(photoApiUrl('/api/relationships/' + encodeURIComponent(photoArchive.user)));
+                const response = await apiFetch(photoApiUrl('/api/relationships/' + encodeURIComponent(photoArchive.user)));
                 if (!response.ok) {
                     const error = await response.json().catch(() => ({}));
                     throw new Error(error.detail || 'Could not calculate the relationship graph.');
@@ -1128,7 +1128,7 @@ const Facidra = (() => {
             const currentName = [treePerson.firstName, archiveSurname].filter(Boolean).join(' ').trim() || ('Person #' + treePerson.id);
             if (archivePerson && archivePerson.name === currentName) return;
             try {
-                const response = await fetch(photoApiUrl('/api/persons/' + encodeURIComponent(treePerson.archivePersonId)), {
+                const response = await apiFetch(photoApiUrl('/api/persons/' + encodeURIComponent(treePerson.archivePersonId)), {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ name: currentName })
@@ -1325,7 +1325,7 @@ const Facidra = (() => {
         async function loadPhotoLightbox() {
             const photoId = lightboxPhotoIds[lightboxPhotoIndex];
             if (!photoId) return;
-            const response = await fetch(photoApiUrl('/api/photo-meta/' + encodeURIComponent(photoId) + '?viewer_id=' + encodeURIComponent(photoArchive.user)));
+            const response = await apiFetch(photoApiUrl('/api/photo-meta/' + encodeURIComponent(photoId) + '?viewer_id=' + encodeURIComponent(photoArchive.user)));
             if (!response.ok) {
                 setPhotoStatus('Could not open this photograph.', true);
                 return;
@@ -1434,7 +1434,7 @@ const Facidra = (() => {
                     const file = await resizeArchiveImage(rawFile);
                     const form = new FormData();
                     form.append('files', file);
-                    const response = await fetch(photoApiUrl('/api/upload'), { method: 'POST', body: form });
+                    const response = await apiFetch(photoApiUrl('/api/upload'), { method: 'POST', body: form });
                     if (!response.ok) {
                         const err = await response.json().catch(() => ({}));
                         throw new Error(err.detail || 'Upload failed for ' + file.name);
@@ -1484,7 +1484,7 @@ const Facidra = (() => {
             let remaining = 0;
             try {
                 while (true) {
-                    const response = await fetch(photoApiUrl('/api/reindex/' + encodeURIComponent(photoArchive.user) + '?limit=10'), { method: 'POST' });
+                    const response = await apiFetch(photoApiUrl('/api/reindex/' + encodeURIComponent(photoArchive.user) + '?limit=10'), { method: 'POST' });
                     if (!response.ok) {
                         const err = await response.json().catch(() => ({}));
                         throw new Error('Index service (' + response.status + '): ' + (err.detail || 'Could not index existing photographs.'));
@@ -1523,7 +1523,7 @@ const Facidra = (() => {
             }
             resultsEl.innerHTML = '<p class="photo-search-empty">Searching photographs…</p>';
             try {
-                const response = await fetch(photoApiUrl('/api/search/' + encodeURIComponent(photoArchive.user) + '?q=' + encodeURIComponent(query)));
+                const response = await apiFetch(photoApiUrl('/api/search/' + encodeURIComponent(photoArchive.user) + '?q=' + encodeURIComponent(query)));
                 if (!response.ok) throw new Error('Photo search failed.');
                 const data = await response.json();
                 resultsEl.innerHTML = '';
