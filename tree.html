@@ -347,6 +347,15 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
  .tree-back-link strong{max-width:42vw}
 }
 
+
+.selected-quick-actions button:disabled{opacity:.42;cursor:not-allowed}
+@media(max-width:768px){
+ #sidebar-scroll{flex:0 0 auto;min-height:0}
+ #sidebar-content{flex:0 0 auto;min-height:0}
+ #sidebar{flex:0 0 auto}
+ #viewport-container{flex:0 0 auto}
+ body{padding-bottom:0;margin-bottom:0}
+}
 </style>
 </head>
 <body>
@@ -2278,6 +2287,8 @@ const Facidra = (() => {
             // Update sidebar & focus pill
             const selPerson = people[selectedId] || focusPerson;
             $('sidebar-selected-name').textContent = getDisplayName(selPerson, 'Starting Person');
+            $('quick-add-father').disabled = Boolean(selPerson.fatherId && people[selPerson.fatherId]);
+            $('quick-add-mother').disabled = Boolean(selPerson.motherId && people[selPerson.motherId]);
             const isAwayFromRoot = selectedId !== rootId;
             $('sidebar-root-btn').hidden = !isAwayFromRoot;
             $('focus-root-pill').style.display = isAwayFromRoot ? 'inline-flex' : 'none';
