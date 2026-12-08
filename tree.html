@@ -851,13 +851,13 @@ const Facidra = (() => {
                 if (!previousOwner || previousOwner === supabaseUser.id) load();
                 // Load the browser cache first, then render the requested tree before
                 // waiting for photo services or any background synchronization.
-                await initializeTreeLibrary();
+                await initializeTreeLibrary(false);
                 remoteTreeSyncReady = true;
                 let openedRequestedTree = false;
                 if (requestedTree) openedRequestedTree = await openFamilyTree(requestedTree);
                 if (requestedTree && !openedRequestedTree) {
                     await loadRemoteTreeRecords();
-                    await initializeTreeLibrary();
+                    await initializeTreeLibrary(false);
                     openedRequestedTree = await openFamilyTree(requestedTree);
                     if (!openedRequestedTree) {
                         alert('This family tree could not be found in your account.');
@@ -2747,7 +2747,7 @@ const Facidra = (() => {
             }
         }
 
-        async function initializeTreeLibrary() {
+        async function initializeTreeLibrary(createIfEmpty = true) {
             let storedMeta = [];
             try { storedMeta = JSON.parse(localStorage.getItem(TREES_KEY) || '[]'); } catch (e) { storedMeta = []; }
             const records = await getAllTreeRecords();
@@ -2771,7 +2771,7 @@ const Facidra = (() => {
             }
 
             // One-time migration of older localStorage-based versions.
-            if (!treeCatalog.length) {
+            if (!treeCatalog.length && createIfEmpty) {
                 const legacySnapshot = JSON.parse(localStorage.getItem(KEY) || 'null');
                 if (legacySnapshot && legacySnapshot.people && legacySnapshot.rootId) {
                     activeTreeId = treeId();
