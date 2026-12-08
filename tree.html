@@ -439,6 +439,12 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         <div class="photo-config">
                             <p class="photo-status" id="photo-status" aria-live="polite">Your photographs are automatically saved to your account.</p>
                         </div>
+                        <div class="photo-toolbar">
+                            <button type="button" class="secondary photo-index-button" id="photo-index-btn">Index existing photographs</button>
+                            <button type="button" class="secondary photo-graph-button photo-graph-icon" id="photo-graph-btn" title="Relationship graph" aria-label="Open relationship graph">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 7l7.8-.1M7.3 8l3.5 8M16.8 9l-3.5 7"/></svg>
+                            </button>
+                        </div>
                         <div class="photo-search">
                             <label for="photo-search-input">Search photographs</label>
                             <div class="photo-search-row">
@@ -446,12 +452,6 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                                 <button type="button" class="main" id="photo-search-btn">Search</button>
                             </div>
                             <div class="photo-search-results" id="photo-search-results" aria-live="polite"></div>
-                        </div>
-                        <div class="photo-toolbar">
-                            <button type="button" class="secondary photo-index-button" id="photo-index-btn">Index existing photographs</button>
-                            <button type="button" class="secondary photo-graph-button photo-graph-icon" id="photo-graph-btn" title="Relationship graph" aria-label="Open relationship graph">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 7l7.8-.1M7.3 8l3.5 8M16.8 9l-3.5 7"/></svg>
-                            </button>
                         </div>
                         <div class="photo-dropzone" id="photo-dropzone">
                             <strong>Drop photographs here</strong>
