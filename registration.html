@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Facidra — Create account</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=EB+Garamond:wght@500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#f5f3f0;color:#292522;font-family:'Plus Jakarta Sans',sans-serif;display:grid;place-items:center;padding:24px}.panel{width:min(420px,100%);background:#fff;border:1px solid #ded9d3;padding:34px;display:flex;flex-direction:column;gap:15px}.brand{font-size:.7rem;font-weight:700;letter-spacing:.2em;color:#914d4d}.eyebrow{font-size:.65rem;letter-spacing:.16em;color:#914d4d;margin:22px 0 0}.panel h1{font:500 2.2rem 'EB Garamond',serif;margin:0}.intro{font-size:.82rem;line-height:1.6;color:#77716b;margin:0}.panel input{height:44px;padding:10px 12px;border:1px solid #d8d2cc;background:#fff;font:inherit;width:100%}.panel button{min-height:44px;border:1px solid #914d4d;background:#914d4d;color:#fff;font:600 .8rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}.panel button:disabled{opacity:.55;cursor:wait}.switch{font-size:.78rem;text-align:center;color:#77716b}.switch a{color:#914d4d}.message{font-size:.78rem;line-height:1.5;color:#a33b35;min-height:1em}.message.success{color:#47734d}.small{font-size:.68rem;color:#89817a;line-height:1.5}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body><main class="panel">
+<div class="brand">FACIDRA</div>
+<p class="eyebrow">YOUR FAMILY ARCHIVE</p>
+<h1>Create your account</h1>
+<p class="intro">Create a private Facidra account. Your family trees and photo archive will be linked automatically.</p>
+<form id="auth-form" style="display:flex;flex-direction:column;gap:12px">
+<input id="email" type="email" placeholder="Email address" autocomplete="email" required>
+<input id="password" type="password" placeholder="Password (at least 8 characters)" autocomplete="new-password" minlength="8" required>
+<button id="submit" type="submit">Create account</button>
+</form>
+<p id="message" class="message" role="status"></p>
+<p class="switch">Already have an account? <a href="login.html">Sign in</a></p>
+<p class="small">Your trees and photo archive are linked to your account.</p>
+</main>
+<script>
+const API='https://facidra-image-grouping.onrender.com';
+let client=null;
+async function loadSdk(){
+ if(window.supabase?.createClient)return;
+ await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js';s.onload=resolve;s.onerror=()=>reject(new Error('Could not load Supabase. Check your connection or content blocker.'));document.head.appendChild(s);});
+ if(!window.supabase?.createClient)throw new Error('Supabase library did not initialize.');
+}
+async function init(){
+ await loadSdk();
+ const response=await fetch(API+'/api/config');
+ if(!response.ok)throw new Error('Authentication is not configured on the server. Check Render environment variables.');
+ const config=await response.json();
+ if(!config.supabase_url||!config.supabase_publishable_key)throw new Error('Supabase URL or publishable key is missing.');
+ client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+ const {data}=await client.auth.getSession();
+ if(data.session)location.replace('main.html');
+}
+document.getElementById('auth-form').addEventListener('submit',async e=>{
+ e.preventDefault();const button=document.getElementById('submit'),message=document.getElementById('message');
+ message.textContent='';message.className='message';button.disabled=true;
+ try{
+  if(!client)throw new Error('Authentication is still loading. Please reload this page.');
+  const {data,error}=await client.auth.signUp({email:document.getElementById('email').value.trim(),password:document.getElementById('password').value});if(error)throw error;if(data.session){location.replace('main.html');}else{message.textContent='Account created. Check your email to confirm it, then sign in.';message.className='message success';}
+ }catch(error){message.textContent=error.message||'Authentication failed.';}
+ finally{button.disabled=false;}
+});
+init().catch(error=>{const m=document.getElementById('message');m.textContent=error.message;m.className='message';});
+</script></body></html>
