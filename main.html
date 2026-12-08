@@ -62,7 +62,7 @@ button.danger:hover{background:#fecaca}
 .generations-arrow:hover{color:var(--apple-blue);background:#faf8f6}
 .generations-value{font-weight:600;color:var(--primary);min-width:24px;text-align:center}
 
-#facidra-auth-gate{position:fixed;inset:0;z-index:20000;background:#f5f3f0;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}#facidra-auth-gate[hidden]{display:none}.auth-panel{width:min(420px,100%);background:#fff;border:1px solid #ded9d3;padding:30px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box}.auth-panel h1{font:600 1.45rem 'Plus Jakarta Sans',sans-serif;margin:0;color:#292522}.auth-panel p{font-size:.84rem;line-height:1.5;color:#77716b;margin:0}.auth-panel input{height:42px;padding:10px 12px;border:1px solid #d8d2cc;background:#fff;font:inherit;box-sizing:border-box}.auth-panel button{min-height:42px}.auth-error{color:#a33b35!important;min-height:1em}.auth-switch{display:flex;gap:6px;align-items:center;justify-content:center;font-size:.78rem!important}.auth-switch button{padding:0;background:none;color:#914D4D;border:0;text-decoration:underline;font-size:.78rem}.account-controls{display:flex;align-items:center;gap:8px}.account-email{font-size:.68rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;max-width:145px;white-space:nowrap}.account-signout{padding:6px 9px!important;font-size:.68rem!important;width:auto!important;min-height:0!important;background:#fff!important;border:1px solid var(--border-color)!important;color:var(--text-muted)!important}
+#facidra-auth-gate{position:fixed;inset:0;z-index:20000;background:#f5f3f0;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}#facidra-auth-gate[hidden]{display:none}.auth-panel{width:min(420px,100%);background:#fff;border:1px solid #ded9d3;padding:30px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box}.auth-panel h1{font:600 1.45rem 'Plus Jakarta Sans',sans-serif;margin:0;color:#292522}.auth-panel p{font-size:.84rem;line-height:1.5;color:#77716b;margin:0}.auth-panel input{height:42px;padding:10px 12px;border:1px solid #d8d2cc;background:#fff;font:inherit;box-sizing:border-box}.auth-panel button{min-height:42px}.auth-error{color:#a33b35!important;min-height:1em}.auth-switch{display:flex;gap:6px;align-items:center;justify-content:center;font-size:.78rem!important}.auth-switch button{padding:0;background:none;color:#914D4D;border:0;text-decoration:underline;font-size:.78rem}.account-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0}.account-email{font-size:.68rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;max-width:145px;white-space:nowrap}.account-signout{padding:6px 9px!important;font-size:.68rem!important;width:auto!important;min-height:0!important;background:#fff!important;border:1px solid var(--border-color)!important;color:var(--text-muted)!important;white-space:nowrap}.sidebar-home-row{display:flex;justify-content:flex-start;flex:0 0 auto;margin-top:-12px}.sidebar-home-btn{padding:5px 0!important;width:auto!important;min-height:0!important;background:transparent!important;color:var(--text-muted)!important;font-size:.75rem!important;font-weight:500!important;border:0!important;border-radius:0!important}.sidebar-home-btn:hover{color:var(--accent)!important;text-decoration:underline}
 .sidebar-photo-slot{width:72px;height:72px;position:relative;border:1px solid var(--border-color);background:#faf8f6;display:flex;align-items:center;justify-content:center}.sidebar-photo-slot .selected-person-photo{width:100%;height:100%;border:0;object-fit:cover}.sidebar-photo-pick{width:100%;height:100%;padding:0;background:transparent;color:var(--accent);font:400 1.8rem 'Plus Jakarta Sans',sans-serif;border:0}.sidebar-photo-pick:hover{background:#f3eeea}.unlinked-face-list{display:flex;flex-direction:column;gap:8px;max-height:55vh;overflow:auto}.unlinked-face-option{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;width:100%;padding:8px;border:1px solid var(--border-color);background:#fff;text-align:left;cursor:pointer}.unlinked-face-option:hover{border-color:var(--accent);background:#faf8f6}.unlinked-face-option img{width:64px;height:64px;object-fit:cover;background:#eee8e2}.unlinked-face-option strong{display:block;font-size:.8rem;color:var(--text-main)}.unlinked-face-option span{display:block;margin-top:4px;font-size:.68rem;color:var(--text-muted)}
 /* Facidra editorial interface */
 :root{--primary:#292522;--primary-light:#514943;--accent:#914D4D;--accent-hover:#783E3E;--apple-blue:#914D4D;--bg-main:#f5f3f0;--sidebar-bg:#fff;--text-main:#292522;--text-muted:#77716b;--border-color:#ded9d3;--input-bg:#faf9f7;--parchment:#fdfbf7}
@@ -290,8 +290,9 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
     <div id="sidebar">
         <div class="logo-area">
             <img src="facidra-icon.png" alt="Facidra Logo" class="logo-img" onerror="this.style.display='none'">
-            <button type="button" class="secondary" id="home-open-btn">⌂ Home</button>
-        <div class="account-controls"><span class="account-email" id="facidra-account-email"></span><button type="button" class="account-signout" id="facidra-signout">Sign out</button></div></div>
+            <div class="account-controls"><span class="account-email" id="facidra-account-email"></span><button type="button" class="account-signout" id="facidra-signout">Sign out</button></div>
+        </div>
+        <div class="sidebar-home-row"><button type="button" class="sidebar-home-btn" id="home-open-btn">Home</button></div>
         <div id="sidebar-scroll">
             <div class="builder-tabs" role="tablist" aria-label="Builder settings">
                 <button type="button" class="builder-tab active" id="tab-tree" role="tab" aria-selected="true" aria-controls="panel-tree">Family tree</button>
@@ -2648,7 +2649,7 @@ const Facidra = (() => {
             if (!supabaseSession) return;
             try {
                 const response = await supabaseRest('family_trees?select=id,title,people_count,updated_at,data&order=updated_at.desc');
-                if (!response.ok) throw new Error('Cloud trees table is not ready. Run the SQL setup in Supabase first.');
+                if (!response.ok) { const detail = await response.text(); throw new Error('Cloud trees could not be loaded (' + response.status + '): ' + detail); }
                 const rows = await response.json();
                 for (const row of rows) {
                     const record = { id:row.id, title:row.title, peopleCount:row.people_count || 0, updatedAt:row.updated_at, data:row.data };
@@ -2656,8 +2657,9 @@ const Facidra = (() => {
                 }
                 const local = await getAllTreeRecords();
                 treeCatalog = local;
-                remoteTreeSyncReady = false;
+                remoteTreeSyncReady = true;
             } catch (error) {
+                remoteTreeSyncReady = false;
                 console.error('Could not load cloud trees:', error);
                 throw error;
             }
