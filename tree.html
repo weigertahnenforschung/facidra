@@ -285,13 +285,48 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 @media(max-width:640px){.home-screen{padding:24px 18px}.home-kicker{margin-top:34px}.home-actions{padding:20px 0 28px}.home-actions button{flex:1}}
 /* The family-tree overview lives exclusively in main.html. */
 .home-screen{display:none!important}
+
+/* Mobile-first editor layout */
+@media(max-width:768px){
+ body{display:flex;flex-direction:column;height:auto;min-height:100dvh;overflow-x:hidden;overflow-y:auto}
+ #sidebar{display:flex;width:100%;min-width:0;height:auto;max-height:none;overflow:visible;padding:0;gap:0;border-right:0;border-bottom:1px solid var(--border-color);box-shadow:none;order:2}
+ .logo-area{width:100%;box-sizing:border-box;min-height:56px;padding:10px 14px;gap:8px;flex-wrap:wrap}
+ .logo-img{height:30px;max-width:92px}
+ .account-controls{gap:6px;flex-wrap:wrap}
+ .account-email{max-width:100px}
+ #sidebar-scroll{width:100%;overflow:visible;gap:0}
+ #sidebar-content{overflow:visible;max-height:none;padding:12px 14px 28px}
+ #viewport-container{order:1;width:100%;height:54dvh;min-height:320px;max-height:620px;flex:none}
+ #main-area{min-height:0}
+ #workspace{min-height:300px;touch-action:pan-x pan-y}
+ #top-ruler,#left-ruler{display:none}
+ .builder-tabs{position:sticky;top:0;z-index:40;background:var(--bg-main);padding:8px 12px}
+ .photo-viewer-backdrop{align-items:flex-start;overflow-y:auto}
+ .photo-viewer{width:100%;max-height:calc(100dvh - 16px);overflow:auto}
+ .photo-viewer-body{overflow-y:auto;-webkit-overflow-scrolling:touch}
+ .photo-lightbox{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+ .photo-lightbox-stage{min-height:0;padding:10px 38px}
+ .photo-lightbox-image-wrap{max-width:100%;max-height:100%}
+ .photo-lightbox-image-wrap img{max-width:100%;max-height:calc(100dvh - 170px);width:auto;height:auto}
+ .photo-lightbox-footer{font-size:.62rem}
+ .modal{overflow-y:auto}
+ input,select,textarea,button{max-width:100%;touch-action:manipulation}
+}
+@media(max-width:420px){
+ .logo-area{align-items:flex-start}
+ .account-email{display:none}
+ .sidebar-home-btn,.account-signout{font-size:.65rem!important;padding:7px 8px!important}
+ .photo-original-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .photo-lightbox-nav{width:32px;height:40px}
+}
+
 </style>
 </head>
 <body>
     <div id="home-screen" class="home-screen">
         <div class="home-shell">
             <header class="home-header">
-                <div class="home-brand"><img src="facidra-icon.png" alt="" onerror="this.style.display='none'"><span>FACIDRA</span></div>
+                <div class="home-brand"><img src="facidra-icon.png" alt="" onerror="this.style.display='none'"></div>
                 <p class="home-kicker">YOUR FAMILY ARCHIVE</p>
                 <h1>Your family trees</h1>
                 <p class="home-intro">Create separate family trees, continue your research or import an existing GEDCOM file.</p>
@@ -934,7 +969,8 @@ const Facidra = (() => {
                 img.src = objectUrl;
             } catch (error) {
                 protectedImageCache.delete(url);
-                console.warn('Could not load protected image:', error);
+                console.warn('Could not load protected image:', url, error);
+                img.dataset.loadError = 'true';
             }
         }
         function openTreeDatabase() {
@@ -1053,6 +1089,8 @@ const Facidra = (() => {
         function photoApiUrl(path) {
             return photoArchive.apiBase.replace(/\/+$/, '') + path;
         }
+        function photoOriginalUrl(photoId, viewerId = photoArchive.user) { return photoApiUrl('/api/photo/' + encodeURIComponent(photoId) + '?viewer_id=' + encodeURIComponent(viewerId || '')); }
+
         function photoCropUrl(faceId, viewerId = photoArchive.user) {
             return photoApiUrl('/api/crop/' + encodeURIComponent(faceId) + '?viewer_id=' + encodeURIComponent(viewerId || ''));
         }
@@ -1418,7 +1456,7 @@ const Facidra = (() => {
                 card.type = 'button';
                 card.className = 'photo-original-card';
                 const img = document.createElement('img');
-                loadProtectedImage(img, photoApiUrl('/api/photo/' + encodeURIComponent(photo.id)));
+                loadProtectedImage(img, photoOriginalUrl(photo.id));
                 img.alt = photo.filename || 'Archive photograph';
                 const title = document.createElement('span');
                 title.textContent = photo.filename || 'Archive photograph';
@@ -1481,7 +1519,7 @@ const Facidra = (() => {
             }
             lightboxActiveMeta = await response.json();
             $('photo-lightbox-title').textContent = lightboxActiveMeta.filename || 'Archive photograph';
-            loadProtectedImage($('photo-lightbox-image'), photoApiUrl('/api/photo/' + encodeURIComponent(photoId)));
+            loadProtectedImage($('photo-lightbox-image'), photoOriginalUrl(photoId));
             $('photo-lightbox-prev').disabled = lightboxPhotoIndex <= 0;
             $('photo-lightbox-next').disabled = lightboxPhotoIndex >= lightboxPhotoIds.length - 1;
             renderPhotoLightboxBoxes();
@@ -1585,14 +1623,31 @@ const Facidra = (() => {
                     const file = await resizeArchiveImage(rawFile);
                     $('photo-progress-label').textContent = 'Uploading and analysing ' + (completed + 1) + ' of ' + files.length + ': ' + rawFile.name;
                     setPhotoStatus('Uploading and analysing ' + (completed + 1) + ' of ' + files.length + '. This can take a little while.');
-                    const form = new FormData();
-                    form.append('files', file);
-                    const response = await apiFetch(photoApiUrl('/api/upload'), { method: 'POST', body: form });
-                    if (!response.ok) {
-                        const err = await response.json().catch(() => ({}));
-                        throw new Error(err.detail || 'Upload failed for ' + file.name);
+                    let result = null;
+                    let lastUploadError = null;
+                    for (let attempt = 0; attempt < 3; attempt++) {
+                        try {
+                            const form = new FormData();
+                            form.append('files', file, file.name);
+                            const response = await apiFetch(photoApiUrl('/api/upload'), { method: 'POST', body: form });
+                            if (!response.ok) {
+                                const err = await response.json().catch(() => ({}));
+                                const detail = err.detail || response.statusText || 'Unknown server error';
+                                const uploadError = new Error('Upload failed (' + response.status + ') for ' + file.name + ': ' + detail);
+                                if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) throw uploadError;
+                                lastUploadError = uploadError;
+                            } else {
+                                result = await response.json();
+                                break;
+                            }
+                        } catch (error) {
+                            lastUploadError = error;
+                            const transient = error instanceof TypeError || /network|fetch|timeout/i.test(error.message || '');
+                            if (!transient || attempt === 2) throw error;
+                        }
+                        await new Promise(resolve => setTimeout(resolve, 900 * (attempt + 1)));
                     }
-                    const result = await response.json();
+                    if (!result) throw lastUploadError || new Error('Upload failed for ' + file.name);
                     detected += result.detected_faces || 0;
                     completed++;
                     $('photo-progress-fill').style.width = Math.round(completed / files.length * 100) + '%';
