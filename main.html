@@ -28,6 +28,29 @@
 <script>
 const API='https://facidra-image-grouping.onrender.com';let client=null;
 async function loadSdk(){if(window.supabase?.createClient)return;await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js';s.onload=resolve;s.onerror=()=>reject(new Error('Could not load Supabase library.'));document.head.appendChild(s);});if(!window.supabase?.createClient)throw new Error('Supabase library did not initialize.');}
+async function getLocalTrees(){
+ try{
+  const db=await new Promise((resolve,reject)=>{
+   const request=indexedDB.open('FacidraFamilyTrees',1);
+   request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains('trees'))request.result.createObjectStore('trees',{keyPath:'id'});};
+   request.onsuccess=()=>resolve(request.result);
+   request.onerror=()=>reject(request.error);
+  });
+  if(!db.objectStoreNames.contains('trees'))return [];
+  return await new Promise((resolve,reject)=>{
+   const request=db.transaction('trees','readonly').objectStore('trees').getAll();
+   request.onsuccess=()=>resolve(request.result||[]);
+   request.onerror=()=>reject(request.error);
+  });
+ }catch(error){console.warn('Could not read local tree cache:',error);return [];}
+}
+function renderTrees(rows){
+ const list=document.getElementById('list');list.innerHTML='';
+ document.getElementById('count').textContent=rows.length+(rows.length===1?' TREE':' TREES');
+ if(!rows.length){const empty=document.createElement('div');empty.className='status';empty.textContent='No family trees yet. Create your first tree to get started.';list.append(empty);return;}
+ rows.sort((a,b)=>String(b.updated_at||b.updatedAt||'').localeCompare(String(a.updated_at||a.updatedAt||'')));
+ for(const row of rows){const a=document.createElement('a');a.className='tree-card';a.href='tree.html?id='+encodeURIComponent(row.id);const icon=document.createElement('span');icon.className='tree-icon';icon.textContent='⌘';const title=document.createElement('span');title.className='tree-title';title.textContent=row.title||'Untitled family tree';const count=Number(row.people_count??row.peopleCount??Object.keys(row.data?.people||{}).length);const meta=document.createElement('span');meta.className='tree-meta';meta.textContent=count+(count===1?' person':' people');const open=document.createElement('span');open.className='tree-open';open.textContent='Open tree →';a.append(icon,title,meta,open);list.append(a);}
+}
 function showError(message){const list=document.getElementById('list');list.innerHTML='';const box=document.createElement('div');box.className='status error';box.textContent=message;list.append(box);}
 async function init(){
  await loadSdk();const configResponse=await fetch(API+'/api/config');if(!configResponse.ok)throw new Error('Authentication service is unavailable. Check the Render deployment.');const config=await configResponse.json();
@@ -35,11 +58,14 @@ async function init(){
  const {data,error}=await client.auth.getSession();if(error)throw error;if(!data.session){location.replace('login.html');return;}
  document.getElementById('email').textContent=data.session.user.email||'';
  document.getElementById('signout').addEventListener('click',async()=>{await client.auth.signOut();location.replace('login.html');});
+ const localRows=await getLocalTrees();
+ renderTrees(localRows);
  const response=await fetch(config.supabase_url+'/rest/v1/family_trees?select=id,title,people_count,updated_at&order=updated_at.desc',{headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+data.session.access_token}});
- if(!response.ok){const detail=await response.text();throw new Error('Could not load your family trees ('+response.status+'): '+detail);}
- const rows=await response.json();const list=document.getElementById('list');list.innerHTML='';document.getElementById('count').textContent=rows.length+(rows.length===1?' TREE':' TREES');
- if(!rows.length){const empty=document.createElement('div');empty.className='status';empty.textContent='No family trees yet. Create your first tree to get started.';list.append(empty);return;}
- for(const row of rows){const a=document.createElement('a');a.className='tree-card';a.href='tree.html?id='+encodeURIComponent(row.id);const icon=document.createElement('span');icon.className='tree-icon';icon.textContent='⌘';const title=document.createElement('span');title.className='tree-title';title.textContent=row.title||'Untitled family tree';const meta=document.createElement('span');meta.className='tree-meta';meta.textContent=(row.people_count||0)+((row.people_count||0)===1?' person':' people');const open=document.createElement('span');open.className='tree-open';open.textContent='Open tree →';a.append(icon,title,meta,open);list.append(a);}
+ if(!response.ok){if(!localRows.length){const detail=await response.text();throw new Error('Could not load your family trees ('+response.status+'): '+detail);}return;}
+ const remoteRows=await response.json();
+ const merged=new Map(localRows.map(row=>[row.id,row]));
+ remoteRows.forEach(row=>merged.set(row.id,{...(merged.get(row.id)||{}),...row}));
+ renderTrees([...merged.values()]);
 }
 document.getElementById('import-gedcom-trigger').addEventListener('click',()=>document.getElementById('import-gedcom-file').click());
 document.getElementById('import-gedcom-file').addEventListener('change',async event=>{
