@@ -141,10 +141,9 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 
 /* Compact photo archive panel */
 .photo-panel{display:flex;flex-direction:column;gap:12px}
-.photo-toolbar{display:flex;align-items:center;gap:8px}
-.photo-index-button{flex:1;min-width:0;text-align:left}
-.photo-graph-icon{width:40px;height:38px;min-width:40px;padding:8px;display:inline-flex;align-items:center;justify-content:center}
-.photo-graph-icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.photo-toolbar{display:flex;align-items:center;justify-content:flex-start;gap:8px}
+.photo-tool-button{width:42px;height:42px;min-width:42px;max-width:42px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:0 0 42px}
+.photo-tool-button svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .photo-dropzone{width:100%;min-width:0;box-sizing:border-box}
 .photo-dropzone button{max-width:100%}
 .photo-progress-label{overflow-wrap:anywhere}
@@ -152,8 +151,8 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
  .photo-panel{gap:10px}
  .photo-search-row{align-items:stretch}
  .photo-search-row button{padding-inline:10px}
- .photo-toolbar{position:relative}
- .photo-index-button{font-size:.72rem;padding-inline:10px}
+ .photo-toolbar{position:relative;gap:8px}
+ .photo-tool-button{width:42px;height:42px;min-width:42px;flex-basis:42px}
  .photo-dropzone{padding:18px 12px}
  .photo-person-list{max-height:300px}
  .photo-graph-panel{max-width:100%;overflow:hidden}
@@ -439,9 +438,11 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         <div class="photo-config">
                             <p class="photo-status" id="photo-status" aria-live="polite">Your photographs are automatically saved to your account.</p>
                         </div>
-                        <div class="photo-toolbar">
-                            <button type="button" class="secondary photo-index-button" id="photo-index-btn">Index existing photographs</button>
-                            <button type="button" class="secondary photo-graph-button photo-graph-icon" id="photo-graph-btn" title="Relationship graph" aria-label="Open relationship graph">
+                        <div class="photo-toolbar" role="group" aria-label="Photo archive tools">
+                            <button type="button" class="secondary photo-tool-button" id="photo-index-btn" title="Index existing photographs" aria-label="Index existing photographs">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="9" cy="10" r="1.7"/><path d="m5 17 4.5-4 3 2.5 2.5-2 4 3.5"/></svg>
+                            </button>
+                            <button type="button" class="secondary photo-tool-button" id="photo-graph-btn" title="Relationship graph" aria-label="Open relationship graph">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 7l7.8-.1M7.3 8l3.5 8M16.8 9l-3.5 7"/></svg>
                             </button>
                         </div>
@@ -818,6 +819,14 @@ const Facidra = (() => {
         }
         async function activateAuthenticatedApp() {
             if (!supabaseUser || !supabaseSession) return;
+            const route = new URLSearchParams(window.location.search);
+            const requestedTree = route.get('id');
+            const isNewTree = route.get('new') === '1';
+            const isImport = route.get('import') === '1';
+            if (!requestedTree && !isNewTree && !isImport) {
+                window.location.replace('main.html');
+                return;
+            }
             photoArchive.apiBase = PHOTO_API_DEFAULT;
             photoArchive.user = supabaseUser.id;
             photoArchive.connected = true;
@@ -842,14 +851,20 @@ const Facidra = (() => {
                 remoteTreeSyncReady = true;
                 syncViewControls(); draw(true); renderArchivePersons(); renderTreeLibrary();
                 $('facidra-auth-gate').hidden = true;
-                const route = new URLSearchParams(window.location.search);
-                const requestedTree = route.get('id');
-                if (route.get('new') === '1') {
+                if (isNewTree) {
                     createEmptyFamilyTree('New family tree');
                 } else if (requestedTree) {
                     await openFamilyTree(requestedTree);
-                } else {
-                    $('home-screen').hidden = false;
+                } else if (isImport) {
+                    let pendingImport = null;
+                    try { pendingImport = JSON.parse(sessionStorage.getItem('facidraPendingGedcom') || 'null'); } catch (error) {}
+                    if (!pendingImport || !pendingImport.contents || !pendingImport.name) {
+                        alert('The GEDCOM import could not be opened. Please choose the file again.');
+                        window.location.replace('main.html');
+                        return;
+                    }
+                    sessionStorage.removeItem('facidraPendingGedcom');
+                    await importGedcomContents(pendingImport.contents, pendingImport.name);
                 }
             })();
             try { await authActivationPromise; }
@@ -2917,26 +2932,30 @@ const Facidra = (() => {
             return { uid:nextId, people:imported, rootId:root.id, focusId:root.id, viewOpts, docTitle:'Imported family tree' };
         }
 
+        async function importGedcomContents(contents, fileName) {
+            const snapshot = parseGedcom(contents);
+            const baseName = String(fileName || 'Imported family tree').replace(/\\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
+            snapshot.docTitle = baseName;
+            activeTreeId = treeId();
+            const record = { id:activeTreeId, title:baseName, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:new Date().toISOString() };
+            await putTreeRecord(record);
+            treeCatalog.push(record);
+            localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
+            localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({id:item.id,title:item.title,peopleCount:item.peopleCount,updatedAt:item.updatedAt}))));
+            load(snapshot);
+            $('doc-title-input').value = baseName;
+            $('home-screen').hidden = true;
+            syncViewControls();
+            activateBuilderTab('tree');
+            draw(true);
+            renderArchivePersons();
+            await syncTreeRecordToCloud(record);
+        }
+
         async function importGedcomFile(file) {
             if (!file) return;
             try {
-                const contents = await file.text();
-                const snapshot = parseGedcom(contents);
-                const baseName = file.name.replace(/\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
-                snapshot.docTitle = baseName;
-                activeTreeId = treeId();
-                const record = { id:activeTreeId, title:baseName, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:new Date().toISOString() };
-                await putTreeRecord(record);
-                treeCatalog.push(record);
-                localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
-                localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({id:item.id,title:item.title,peopleCount:item.peopleCount,updatedAt:item.updatedAt}))));
-                load(snapshot);
-                $('doc-title-input').value = baseName;
-                $('home-screen').hidden = true;
-                syncViewControls();
-                activateBuilderTab('tree');
-                draw(true);
-                renderArchivePersons();
+                await importGedcomContents(await file.text(), file.name);
             } catch (error) {
                 alert('Could not import GEDCOM: ' + (error.message || error));
             } finally {
