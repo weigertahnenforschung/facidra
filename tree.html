@@ -1377,7 +1377,8 @@ const Facidra = (() => {
                     target.photoApiBase = PHOTO_API_DEFAULT;
                 }
             }
-            await save();
+            try { await save(); }
+            catch (error) { setPhotoStatus('The link is saved on this device but could not be synchronized: ' + (error.message || 'Cloud save failed.'), true); }
             draw(false);
             renderArchivePersons();
             if (targetId !== null) await syncArchivePersonName(people[targetId]);
@@ -1470,13 +1471,13 @@ const Facidra = (() => {
                     const shown = normalized ? matches.slice(0, 60) : matches.slice(0, 30);
                     const none = document.createElement('button');
                     none.type = 'button'; none.className = 'photo-link-option'; none.textContent = 'No link';
-                    none.addEventListener('click', () => linkArchivePerson(archivePerson, bestFace, null));
+                    none.addEventListener('click', () => linkArchivePerson(archivePerson, bestFace, null).catch(error => setPhotoStatus(error.message || 'Could not save this link.', true)));
                     options.appendChild(none);
                     shown.forEach(({treePerson,name}) => {
                         const option = document.createElement('button');
                         option.type = 'button'; option.className = 'photo-link-option'; option.textContent = name;
                         if (treePerson.archivePersonId === archivePerson.person_id) option.classList.add('selected');
-                        option.addEventListener('click', () => linkArchivePerson(archivePerson, bestFace, treePerson.id));
+                        option.addEventListener('click', () => linkArchivePerson(archivePerson, bestFace, treePerson.id).catch(error => setPhotoStatus(error.message || 'Could not save this link.', true)));
                         options.appendChild(option);
                     });
                     if (!normalized && matches.length > shown.length) {
