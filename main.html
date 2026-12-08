@@ -37,11 +37,17 @@ async function getLocalTrees(){
    request.onerror=()=>reject(request.error);
   });
   if(!db.objectStoreNames.contains('trees'))return [];
-  return await new Promise((resolve,reject)=>{
+  const records=await new Promise((resolve,reject)=>{
    const request=db.transaction('trees','readonly').objectStore('trees').getAll();
    request.onsuccess=()=>resolve(request.result||[]);
    request.onerror=()=>reject(request.error);
   });
+  const byId=new Map(records.map(row=>[row.id,row]));
+  try{
+   const metadata=JSON.parse(localStorage.getItem('facidraTreesCatalogV1')||'[]');
+   if(Array.isArray(metadata))metadata.forEach(row=>{if(row&&row.id&&!byId.has(row.id))byId.set(row.id,row);});
+  }catch(error){}
+  return [...byId.values()];
  }catch(error){console.warn('Could not read local tree cache:',error);return [];}
 }
 function renderTrees(rows){
