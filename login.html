@@ -8,11 +8,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=EB+Garamond:wght@500;600&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#f5f3f0;color:#292522;font-family:'Plus Jakarta Sans',sans-serif;display:grid;place-items:center;padding:24px}.panel{visibility:hidden;width:min(420px,100%);background:#fff;border:1px solid #ded9d3;padding:34px;display:flex;flex-direction:column;gap:15px}.brand{font-size:.7rem;font-weight:700;letter-spacing:.2em;color:#914d4d}.eyebrow{font-size:.65rem;letter-spacing:.16em;color:#914d4d;margin:22px 0 0}.panel h1{font:500 2.2rem 'EB Garamond',serif;margin:0}.intro{font-size:.82rem;line-height:1.6;color:#77716b;margin:0}.panel input{height:44px;padding:10px 12px;border:1px solid #d8d2cc;background:#fff;font:inherit;width:100%}.panel button{min-height:44px;border:1px solid #914d4d;background:#914d4d;color:#fff;font:600 .8rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}.panel button:disabled{opacity:.55;cursor:wait}.switch{font-size:.78rem;text-align:center;color:#77716b}.switch a{color:#914d4d}.message{font-size:.78rem;line-height:1.5;color:#a33b35;min-height:1em}.message.success{color:#47734d}.small{font-size:.68rem;color:#89817a;line-height:1.5}
+.brand{display:flex;align-items:center;min-height:38px}.brand img{display:block;width:auto;height:38px;max-width:150px;object-fit:contain}
+@media(max-width:600px){body{padding:18px}.panel{padding:24px 20px}.brand img{height:34px}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body><main class="panel">
-<div class="brand">FACIDRA</div>
+<div class="brand"><img src="facidra-icon.png" alt="Facidra"></div>
 <p class="eyebrow">YOUR FAMILY ARCHIVE</p>
 <h1>Welcome back</h1>
 <p class="intro">Sign in to continue to your family trees and photograph archive.</p>
