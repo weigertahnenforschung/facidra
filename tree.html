@@ -2818,6 +2818,7 @@ const Facidra = (() => {
             const record = { id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:new Date().toISOString() };
             treeCatalog.push(record);
             putTreeRecord(record).catch(error => console.error('Could not create family tree:', error));
+            if (supabaseUser && supabaseSession) syncTreeRecordToCloud(record).catch(error => console.error('Could not sync new family tree:', error));
             localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
             localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({id:item.id,title:item.title,peopleCount:item.peopleCount,updatedAt:item.updatedAt}))));
             $('home-screen').hidden = true;
