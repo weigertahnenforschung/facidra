@@ -786,16 +786,15 @@ const Facidra = (() => {
             $('facidra-auth-gate').hidden = true;
             $('facidra-account-email').textContent = supabaseUser.email || '';
             $('facidra-auth-error').textContent = '';
+            if (remoteTreeSyncReady) return;
             load();
             await loadRemoteTreeRecords();
             await loadArchivePersons();
-            if (!remoteTreeSyncReady) {
-                await initializeTreeLibrary();
-                for (const record of treeCatalog) await syncTreeRecordToCloud(record);
-                remoteTreeSyncReady = true;
-                syncViewControls(); draw(true); renderArchivePersons(); renderTreeLibrary();
-                $('home-screen').hidden = false;
-            }
+            await initializeTreeLibrary();
+            for (const record of treeCatalog) await syncTreeRecordToCloud(record);
+            remoteTreeSyncReady = true;
+            syncViewControls(); draw(true); renderArchivePersons(); renderTreeLibrary();
+            $('home-screen').hidden = false;
         }
         async function apiFetch(url, options = {}) {
             if (!supabaseSession || !supabaseSession.access_token) throw new Error('Bitte melde dich erneut an.');
