@@ -35,9 +35,15 @@ async function loadSdk(){
 }
 async function init(){
  await loadSdk();
- const response=await fetch(API+'/api/config');
- if(!response.ok)throw new Error('Authentication is not configured on the server. Check Render environment variables.');
- const config=await response.json();
+ let config=null;
+ try{const cached=JSON.parse(localStorage.getItem('facidraSupabaseConfigV1')||'null');if(cached&&cached.supabase_url&&cached.supabase_publishable_key)config=cached;}catch(error){}
+ if(config){
+  fetch(API+'/api/config').then(r=>r.ok?r.json():null).then(fresh=>{if(fresh&&fresh.supabase_url&&fresh.supabase_publishable_key)localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(fresh));}).catch(()=>{});
+ }else{
+  const response=await fetch(API+'/api/config');
+  if(!response.ok)throw new Error('Authentication is not configured on the server. Check Render environment variables.');
+  config=await response.json();localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(config));
+ }
  if(!config.supabase_url||!config.supabase_publishable_key)throw new Error('Supabase URL or publishable key is missing.');
  client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
  const {data}=await client.auth.getSession();
