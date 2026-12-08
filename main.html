@@ -7,7 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=EB+Garamond:wght@500;600&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f5f3f0;color:#292522;font-family:'Plus Jakarta Sans',sans-serif;min-height:100vh;padding:clamp(24px,6vw,76px)}.shell{max-width:1060px;margin:0 auto}.header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:10px 0 28px;border-bottom:1px solid #ded9d3}.brand{font-size:.72rem;font-weight:700;letter-spacing:.18em;color:#914d4d}.account{display:flex;align-items:center;gap:12px;color:#77716b;font-size:.72rem}.account button{padding:7px 11px;background:#fff;border:1px solid #d8d2cc;color:#77716b;font:inherit;cursor:pointer}.kicker{margin:48px 0 10px;font-size:.66rem;font-weight:700;letter-spacing:.16em;color:#914d4d}.title{margin:0;font:500 clamp(2.2rem,5vw,3.8rem) 'EB Garamond',serif}.intro{max-width:520px;margin:12px 0 0;color:#77716b;font-size:.92rem;line-height:1.6}.actions{display:flex;gap:10px;flex-wrap:wrap;padding:26px 0 34px}.actions a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;text-decoration:none;font-size:.78rem;font-weight:600}.primary{background:#914d4d;color:#fff;border:1px solid #914d4d}.secondary{background:transparent;color:#514943;border:1px solid #cfc7bf}.list-heading{display:flex;justify-content:space-between;align-items:center;padding:0 0 12px;border-bottom:1px solid #ded9d3;font-size:.65rem;font-weight:700;letter-spacing:.13em;color:#77716b}.tree-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;padding-top:16px}.tree-card{display:flex;flex-direction:column;gap:12px;min-height:154px;padding:18px;background:#fff;border:1px solid #e2ddd7;text-decoration:none;transition:border-color .18s,transform .18s}.tree-card:hover{border-color:#b78a80;transform:translateY(-2px)}.tree-icon{width:34px;height:34px;display:grid;place-items:center;background:#f5eeeb;color:#914d4d}.tree-title{font:600 1rem 'EB Garamond',serif;color:#292522;overflow-wrap:anywhere}.tree-meta{font-size:.68rem;color:#89817a}.tree-open{margin-top:auto;color:#914d4d;font-size:.67rem;font-weight:600}.status{padding:22px;border:1px dashed #cfc7bf;color:#77716b;font-size:.82rem;line-height:1.5}.status.error{color:#a33b35;border-color:#d7aaa5}.footnote{margin-top:32px;color:#8b837c;font-size:.68rem;line-height:1.5}@media(max-width:600px){.header{align-items:flex-start;flex-direction:column}.account{width:100%;justify-content:space-between}}
+*{box-sizing:border-box}body{margin:0;background:#f5f3f0;color:#292522;font-family:'Plus Jakarta Sans',sans-serif;min-height:100vh;padding:clamp(24px,6vw,76px)}.shell{max-width:1060px;margin:0 auto}.header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:10px 0 28px;border-bottom:1px solid #ded9d3}.brand{font-size:.72rem;font-weight:700;letter-spacing:.18em;color:#914d4d}.account{display:flex;align-items:center;gap:12px;color:#77716b;font-size:.72rem}.account button{padding:7px 11px;background:#fff;border:1px solid #d8d2cc;color:#77716b;font:inherit;cursor:pointer}.kicker{margin:48px 0 10px;font-size:.66rem;font-weight:700;letter-spacing:.16em;color:#914d4d}.title{margin:0;font:500 clamp(2.2rem,5vw,3.8rem) 'EB Garamond',serif}.intro{max-width:520px;margin:12px 0 0;color:#77716b;font-size:.92rem;line-height:1.6}.actions{display:flex;gap:10px;flex-wrap:wrap;padding:26px 0 34px}.actions a,.actions button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;text-decoration:none;font-size:.78rem;font-weight:600;font-family:inherit;cursor:pointer}
+.actions button{background:transparent;color:#514943;border:1px solid #cfc7bf}.primary{background:#914d4d;color:#fff;border:1px solid #914d4d}.secondary{background:transparent;color:#514943;border:1px solid #cfc7bf}.list-heading{display:flex;justify-content:space-between;align-items:center;padding:0 0 12px;border-bottom:1px solid #ded9d3;font-size:.65rem;font-weight:700;letter-spacing:.13em;color:#77716b}.tree-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;padding-top:16px}.tree-card{display:flex;flex-direction:column;gap:12px;min-height:154px;padding:18px;background:#fff;border:1px solid #e2ddd7;text-decoration:none;transition:border-color .18s,transform .18s}.tree-card:hover{border-color:#b78a80;transform:translateY(-2px)}.tree-icon{width:34px;height:34px;display:grid;place-items:center;background:#f5eeeb;color:#914d4d}.tree-title{font:600 1rem 'EB Garamond',serif;color:#292522;overflow-wrap:anywhere}.tree-meta{font-size:.68rem;color:#89817a}.tree-open{margin-top:auto;color:#914d4d;font-size:.67rem;font-weight:600}.status{padding:22px;border:1px dashed #cfc7bf;color:#77716b;font-size:.82rem;line-height:1.5}.status.error{color:#a33b35;border-color:#d7aaa5}.footnote{margin-top:32px;color:#8b837c;font-size:.68rem;line-height:1.5}@media(max-width:600px){.header{align-items:flex-start;flex-direction:column}.account{width:100%;justify-content:space-between}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -15,10 +16,14 @@
 <header class="header"><div class="brand">FACIDRA</div><div class="account"><span id="email"></span><button id="signout" type="button">Sign out</button></div></header>
 <p class="kicker">YOUR FAMILY ARCHIVE</p><h1 class="title">Your family trees</h1>
 <p class="intro">Create separate family trees, continue your research or import an existing GEDCOM file.</p>
-<div class="actions"><a class="primary" href="tree.html?new=1">＋ New family tree</a></div>
+<div class="actions">
+ <a class="primary" href="tree.html?new=1">＋ New family tree</a>
+ <button class="secondary" id="import-gedcom-trigger" type="button">Import GEDCOM</button>
+ <input id="import-gedcom-file" type="file" accept=".ged,.gedcom,text/plain" hidden>
+</div>
 <div class="list-heading"><span>YOUR COLLECTION</span><span id="count">—</span></div>
 <div id="list" class="tree-list"><div class="status">Loading your family trees…</div></div>
-<p class="footnote">Your family trees are linked to your Facidra account. Export or back up your GEDCOM files separately.</p>
+<p class="footnote">Your family trees are linked to your Facidra account. You can import or export GEDCOM files at any time.</p>
 </main>
 <script>
 const API='https://facidra-image-grouping.onrender.com';let client=null;
@@ -36,5 +41,14 @@ async function init(){
  if(!rows.length){const empty=document.createElement('div');empty.className='status';empty.textContent='No family trees yet. Create your first tree to get started.';list.append(empty);return;}
  for(const row of rows){const a=document.createElement('a');a.className='tree-card';a.href='tree.html?id='+encodeURIComponent(row.id);const icon=document.createElement('span');icon.className='tree-icon';icon.textContent='⌘';const title=document.createElement('span');title.className='tree-title';title.textContent=row.title||'Untitled family tree';const meta=document.createElement('span');meta.className='tree-meta';meta.textContent=(row.people_count||0)+((row.people_count||0)===1?' person':' people');const open=document.createElement('span');open.className='tree-open';open.textContent='Open tree →';a.append(icon,title,meta,open);list.append(a);}
 }
+document.getElementById('import-gedcom-trigger').addEventListener('click',()=>document.getElementById('import-gedcom-file').click());
+document.getElementById('import-gedcom-file').addEventListener('change',async event=>{
+ const file=event.target.files&&event.target.files[0];if(!file)return;
+ try{
+  const contents=await file.text();
+  sessionStorage.setItem('facidraPendingGedcom',JSON.stringify({name:file.name,contents}));
+  location.href='tree.html?import=1';
+ }catch(error){showError('Could not read GEDCOM file: '+(error.message||error));}
+});
 init().catch(error=>{console.error(error);showError(error.message||'Could not load Facidra.');});
 </script></body></html>
