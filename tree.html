@@ -1927,14 +1927,14 @@ const Facidra = (() => {
                     id:item.id, title:item.title, peopleCount:item.peopleCount || 0, updatedAt:item.updatedAt
                 }))));
                 const localSave = putTreeRecord({ id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot })
-                    .catch(error => { console.error('Could not save family tree to IndexedDB:', error); throw error; });
+                    .catch(error => { console.error('Could not save family tree to IndexedDB:', error); return false; });
                 if (supabaseUser && supabaseSession) syncTreeRecordToCloud({
                     id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot
                 }).catch(error => console.error('Cloud tree sync failed:', error));
                 return localSave;
             } catch (e) {
                 console.warn('Could not save family tree:', e);
-                return Promise.reject(e);
+                return Promise.resolve(false);
             }
         }
 
