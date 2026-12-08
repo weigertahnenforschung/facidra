@@ -141,6 +141,24 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 
 /* Compact photo archive panel */
 .photo-panel{display:flex;flex-direction:column;gap:12px}
+.photo-toolbar{display:flex;align-items:center;gap:8px}
+.photo-index-button{flex:1;min-width:0;text-align:left}
+.photo-graph-icon{width:40px;height:38px;min-width:40px;padding:8px;display:inline-flex;align-items:center;justify-content:center}
+.photo-graph-icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.photo-dropzone{width:100%;min-width:0;box-sizing:border-box}
+.photo-dropzone button{max-width:100%}
+.photo-progress-label{overflow-wrap:anywhere}
+@media(max-width:600px){
+ .photo-panel{gap:10px}
+ .photo-search-row{align-items:stretch}
+ .photo-search-row button{padding-inline:10px}
+ .photo-toolbar{position:relative}
+ .photo-index-button{font-size:.72rem;padding-inline:10px}
+ .photo-dropzone{padding:18px 12px}
+ .photo-person-list{max-height:300px}
+ .photo-graph-panel{max-width:100%;overflow:hidden}
+ #photo-graph-svg{width:100%;height:auto;min-height:260px}
+}
 .photo-config{display:flex;flex-direction:column;gap:8px}
 .photo-config input{height:36px}
 .photo-connect{width:100%;min-height:38px}
@@ -428,10 +446,16 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                                 <button type="button" class="main" id="photo-search-btn">Search</button>
                             </div>
                             <div class="photo-search-results" id="photo-search-results" aria-live="polite"></div>
-                            <button type="button" class="secondary" id="photo-index-btn">Index existing photographs</button>
+                        </div>
+                        <div class="photo-toolbar">
+                            <button type="button" class="secondary photo-index-button" id="photo-index-btn">Index existing photographs</button>
+                            <button type="button" class="secondary photo-graph-button photo-graph-icon" id="photo-graph-btn" title="Relationship graph" aria-label="Open relationship graph">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 7l7.8-.1M7.3 8l3.5 8M16.8 9l-3.5 7"/></svg>
+                            </button>
                         </div>
                         <div class="photo-dropzone" id="photo-dropzone">
                             <strong>Drop photographs here</strong>
+                            <span>JPG, PNG or WebP · multiple files supported</span>
                             <button type="button" class="secondary" id="photo-choose-btn">Choose photographs</button>
                             <input type="file" id="photo-file-input" accept="image/jpeg,image/png,image/webp" multiple hidden>
                         </div>
@@ -441,7 +465,6 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         </div>
                         <div class="photo-list-heading">Detected people</div>
                         <div class="photo-person-list" id="photo-person-list"></div>
-                        <button type="button" class="secondary photo-graph-button" id="photo-graph-btn">Relationship graph</button>
                         <section class="photo-graph-panel" id="photo-graph-panel" hidden>
                             <div class="photo-graph-header">
                                 <div><h3>Social connections</h3><p id="photo-graph-summary"></p></div>
@@ -945,7 +968,10 @@ const Facidra = (() => {
                 $('tab-' + tab).setAttribute('aria-selected', String(active));
                 $('panel-' + tab).hidden = !active;
             });
-            if (name === 'photos' && photoArchive.connected) loadArchivePersons();
+            if (name === 'photos') {
+                if (photoArchive.connected) loadArchivePersons();
+                else connectPhotoArchive();
+            }
         }
         $('tab-tree').addEventListener('click', () => activateBuilderTab('tree'));
         $('tab-view').addEventListener('click', () => activateBuilderTab('view'));
@@ -1013,7 +1039,11 @@ const Facidra = (() => {
                     apiFetch(photoApiUrl('/api/persons/' + encodeURIComponent(photoArchive.user))),
                     apiFetch(photoApiUrl('/api/photos/' + encodeURIComponent(photoArchive.user)))
                 ]);
-                if (!peopleResponse.ok || !photosResponse.ok) throw new Error('Could not load detected people and photographs.');
+                if (!peopleResponse.ok || !photosResponse.ok) {
+                    const failed = !peopleResponse.ok ? peopleResponse : photosResponse;
+                    const detail = await failed.json().catch(() => ({}));
+                    throw new Error('Archive load failed (' + failed.status + '): ' + (detail.detail || failed.statusText || 'The archive service could not return your photographs.'));
+                }
                 photoArchive.persons = await peopleResponse.json();
                 photoArchive.photos = await photosResponse.json();
                 await syncLinkedArchiveNames();
@@ -1472,7 +1502,11 @@ const Facidra = (() => {
             let detected = 0;
             try {
                 for (const rawFile of files) {
+                    $('photo-progress-label').textContent = 'Preparing ' + (completed + 1) + ' of ' + files.length + ': ' + rawFile.name;
+                    setPhotoStatus('Preparing photograph ' + (completed + 1) + ' of ' + files.length + '…');
                     const file = await resizeArchiveImage(rawFile);
+                    $('photo-progress-label').textContent = 'Uploading and analysing ' + (completed + 1) + ' of ' + files.length + ': ' + rawFile.name;
+                    setPhotoStatus('Uploading and analysing ' + (completed + 1) + ' of ' + files.length + '. This can take a little while.');
                     const form = new FormData();
                     form.append('files', file);
                     const response = await apiFetch(photoApiUrl('/api/upload'), { method: 'POST', body: form });
@@ -1508,7 +1542,12 @@ const Facidra = (() => {
             } catch (error) {
                 setPhotoStatus(error.message || 'Upload failed.', true);
             } finally {
-                if (completed === files.length) $('photo-progress-label').textContent = 'Complete · ' + detected + ' faces detected';
+                if (completed === files.length) {
+                    $('photo-progress-label').textContent = 'Complete · ' + detected + ' faces detected';
+                    $('photo-progress-fill').style.width = '100%';
+                } else {
+                    $('photo-progress-label').textContent = 'Stopped after ' + completed + ' of ' + files.length + ' photographs. See the message above.';
+                }
             }
         }
 
