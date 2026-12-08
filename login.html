@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=EB+Garamond:wght@500;600&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#f5f3f0;color:#292522;font-family:'Plus Jakarta Sans',sans-serif;display:grid;place-items:center;padding:24px}.panel{width:min(420px,100%);background:#fff;border:1px solid #ded9d3;padding:34px;display:flex;flex-direction:column;gap:15px}.brand{font-size:.7rem;font-weight:700;letter-spacing:.2em;color:#914d4d}.eyebrow{font-size:.65rem;letter-spacing:.16em;color:#914d4d;margin:22px 0 0}.panel h1{font:500 2.2rem 'EB Garamond',serif;margin:0}.intro{font-size:.82rem;line-height:1.6;color:#77716b;margin:0}.panel input{height:44px;padding:10px 12px;border:1px solid #d8d2cc;background:#fff;font:inherit;width:100%}.panel button{min-height:44px;border:1px solid #914d4d;background:#914d4d;color:#fff;font:600 .8rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}.panel button:disabled{opacity:.55;cursor:wait}.switch{font-size:.78rem;text-align:center;color:#77716b}.switch a{color:#914d4d}.message{font-size:.78rem;line-height:1.5;color:#a33b35;min-height:1em}.message.success{color:#47734d}.small{font-size:.68rem;color:#89817a;line-height:1.5}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#f5f3f0;color:#292522;font-family:'Plus Jakarta Sans',sans-serif;display:grid;place-items:center;padding:24px}.panel{visibility:hidden;width:min(420px,100%);background:#fff;border:1px solid #ded9d3;padding:34px;display:flex;flex-direction:column;gap:15px}.brand{font-size:.7rem;font-weight:700;letter-spacing:.2em;color:#914d4d}.eyebrow{font-size:.65rem;letter-spacing:.16em;color:#914d4d;margin:22px 0 0}.panel h1{font:500 2.2rem 'EB Garamond',serif;margin:0}.intro{font-size:.82rem;line-height:1.6;color:#77716b;margin:0}.panel input{height:44px;padding:10px 12px;border:1px solid #d8d2cc;background:#fff;font:inherit;width:100%}.panel button{min-height:44px;border:1px solid #914d4d;background:#914d4d;color:#fff;font:600 .8rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}.panel button:disabled{opacity:.55;cursor:wait}.switch{font-size:.78rem;text-align:center;color:#77716b}.switch a{color:#914d4d}.message{font-size:.78rem;line-height:1.5;color:#a33b35;min-height:1em}.message.success{color:#47734d}.small{font-size:.68rem;color:#89817a;line-height:1.5}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -42,6 +42,7 @@ async function init(){
  client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
  const {data}=await client.auth.getSession();
  if(data.session)location.replace('main.html');
+ document.querySelector('.panel').style.visibility='visible';
 }
 document.getElementById('auth-form').addEventListener('submit',async e=>{
  e.preventDefault();const button=document.getElementById('submit'),message=document.getElementById('message');
@@ -52,5 +53,5 @@ document.getElementById('auth-form').addEventListener('submit',async e=>{
  }catch(error){message.textContent=error.message||'Authentication failed.';}
  finally{button.disabled=false;}
 });
-init().catch(error=>{const m=document.getElementById('message');m.textContent=error.message;m.className='message';});
+init().catch(error=>{document.querySelector('.panel').style.visibility='visible';const m=document.getElementById('message');m.textContent=error.message;m.className='message';});
 </script></body></html>
