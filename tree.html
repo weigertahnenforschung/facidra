@@ -959,10 +959,13 @@ const Facidra = (() => {
                 await initializeTreeLibrary(false);
                 remoteTreeSyncReady = true;
                 let openedRequestedTree = false;
-                if (requestedTree) openedRequestedTree = await openFamilyTree(requestedTree);
-                if (requestedTree && !openedRequestedTree) {
-                    await loadRemoteTreeRecords(requestedTree);
-                    await initializeTreeLibrary(false);
+                if (requestedTree) {
+                    try {
+                        await loadRemoteTreeRecords(requestedTree);
+                        await initializeTreeLibrary(false);
+                    } catch (error) {
+                        console.warn('Using the locally cached tree because cloud refresh failed:', error);
+                    }
                     openedRequestedTree = await openFamilyTree(requestedTree);
                     if (!openedRequestedTree) {
                         alert('This family tree could not be found in your account.');
