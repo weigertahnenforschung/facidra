@@ -63,6 +63,7 @@ button.danger:hover{background:#fecaca}
 .generations-value{font-weight:600;color:var(--primary);min-width:24px;text-align:center}
 
 #facidra-auth-gate{position:fixed;inset:0;z-index:20000;background:#f5f3f0;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}#facidra-auth-gate[hidden]{display:none}.auth-panel{width:min(420px,100%);background:#fff;border:1px solid #ded9d3;padding:30px;display:flex;flex-direction:column;gap:14px;box-sizing:border-box}.auth-panel h1{font:600 1.45rem 'Plus Jakarta Sans',sans-serif;margin:0;color:#292522}.auth-panel p{font-size:.84rem;line-height:1.5;color:#77716b;margin:0}.auth-panel input{height:42px;padding:10px 12px;border:1px solid #d8d2cc;background:#fff;font:inherit;box-sizing:border-box}.auth-panel button{min-height:42px}.auth-error{color:#a33b35!important;min-height:1em}.auth-switch{display:flex;gap:6px;align-items:center;justify-content:center;font-size:.78rem!important}.auth-switch button{padding:0;background:none;color:#914D4D;border:0;text-decoration:underline;font-size:.78rem}.account-controls{display:flex;align-items:center;gap:8px}.account-email{font-size:.68rem;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;max-width:145px;white-space:nowrap}.account-signout{padding:6px 9px!important;font-size:.68rem!important;width:auto!important;min-height:0!important;background:#fff!important;border:1px solid var(--border-color)!important;color:var(--text-muted)!important}
+.sidebar-photo-slot{width:72px;height:72px;position:relative;border:1px solid var(--border-color);background:#faf8f6;display:flex;align-items:center;justify-content:center}.sidebar-photo-slot .selected-person-photo{width:100%;height:100%;border:0;object-fit:cover}.sidebar-photo-pick{width:100%;height:100%;padding:0;background:transparent;color:var(--accent);font:400 1.8rem 'Plus Jakarta Sans',sans-serif;border:0}.sidebar-photo-pick:hover{background:#f3eeea}.unlinked-face-list{display:flex;flex-direction:column;gap:8px;max-height:55vh;overflow:auto}.unlinked-face-option{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;width:100%;padding:8px;border:1px solid var(--border-color);background:#fff;text-align:left;cursor:pointer}.unlinked-face-option:hover{border-color:var(--accent);background:#faf8f6}.unlinked-face-option img{width:64px;height:64px;object-fit:cover;background:#eee8e2}.unlinked-face-option strong{display:block;font-size:.8rem;color:var(--text-main)}.unlinked-face-option span{display:block;margin-top:4px;font-size:.68rem;color:var(--text-muted)}
 /* Facidra editorial interface */
 :root{--primary:#292522;--primary-light:#514943;--accent:#914D4D;--accent-hover:#783E3E;--apple-blue:#914D4D;--bg-main:#f5f3f0;--sidebar-bg:#fff;--text-main:#292522;--text-muted:#77716b;--border-color:#ded9d3;--input-bg:#faf9f7;--parchment:#fdfbf7}
 body{background:var(--bg-main);color:var(--text-main)}
@@ -309,7 +310,13 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                     <div class="active-person-banner" id="sidebar-selected-card">
                         <span class="eyebrow">SELECTED PERSON</span>
                         <strong id="sidebar-selected-name">Starting Person</strong>
-                        <img id="sidebar-selected-photo" class="selected-person-photo" alt="Portrait of selected person" hidden>
+                        <div class="sidebar-photo-slot" id="sidebar-photo-slot">
+
+                            <img id="sidebar-selected-photo" class="selected-person-photo" alt="Portrait of selected person" hidden>
+
+                            <button type="button" class="sidebar-photo-pick" id="sidebar-photo-pick" aria-label="Choose an existing face from the archive">+</button>
+
+                        </div>
                         <div class="row">
                             <button type="button" class="secondary" id="sidebar-edit-btn">Bearbeiten</button>
                             <button type="button" class="secondary" id="sidebar-root-btn" hidden>Startperson</button>
@@ -473,6 +480,17 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
             <p class="auth-error" id="facidra-auth-error" aria-live="polite"></p>
             <p class="auth-switch"><span id="facidra-auth-switch-label">No account yet?</span><button type="button" id="facidra-auth-switch">Create account</button></p>
         </form>
+    </div>
+
+    <div id="unlinked-face-modal" class="modal">
+        <div class="modal-box">
+            <div class="modal-heading">
+                <div><p class="eyebrow">PHOTO ARCHIVE</p><h3>Choose a detected face</h3></div>
+                <button type="button" class="modal-close" id="unlinked-face-close" aria-label="Close">×</button>
+            </div>
+            <p class="hint">Only face groups that are not yet assigned to a person in this family tree are shown.</p>
+            <div class="unlinked-face-list" id="unlinked-face-list"></div>
+        </div>
     </div>
 
     <!-- Person editor -->
@@ -1571,6 +1589,42 @@ const Facidra = (() => {
             }
         }
 
+        function openUnlinkedFacePicker() {
+            if (!photoArchive.connected) { setPhotoStatus('Sign in to access your photo archive.', true); return; }
+            const target = people[selectedId] || people[focusId];
+            if (!target) return;
+            const used = new Set(Object.values(people).map(person => person.archivePersonId).filter(Boolean));
+            const available = photoArchive.persons.filter(person => !used.has(person.person_id));
+            const list = $('unlinked-face-list');
+            list.innerHTML = '';
+            if (!available.length) {
+                const empty = document.createElement('p');
+                empty.className = 'photo-search-empty';
+                empty.textContent = 'There are no unassigned face groups in your archive.';
+                list.appendChild(empty);
+            } else {
+                available.forEach(person => {
+                    const bestFace = (person.faces || [])[0];
+                    if (!bestFace) return;
+                    const option = document.createElement('button');
+                    option.type = 'button'; option.className = 'unlinked-face-option';
+                    const image = document.createElement('img'); image.alt = 'Detected face';
+                    loadProtectedImage(image, photoApiUrl('/api/crop/' + encodeURIComponent(bestFace.face_id)));
+                    const details = document.createElement('div');
+                    const name = document.createElement('strong'); name.textContent = person.name || 'Unknown person';
+                    const count = document.createElement('span'); count.textContent = (person.face_count || 0) + ' detected face(s) · ' + (bestFace.filename || 'Archive photo');
+                    details.append(name, count); option.append(image, details);
+                    option.addEventListener('click', () => {
+                        linkArchivePerson(person, bestFace, target.id);
+                        $('unlinked-face-modal').style.display = 'none';
+                        setPhotoStatus('Face group linked to ' + getDisplayName(target) + '.');
+                    });
+                    list.appendChild(option);
+                });
+            }
+            $('unlinked-face-modal').style.display = 'flex';
+        }
+
         function addPortraitToSelectedPerson() {
             const person = people[selectedId] || people[focusId];
             if (!person) return;
@@ -1595,6 +1649,9 @@ const Facidra = (() => {
         $('photo-graph-close').addEventListener('click', () => { $('photo-graph-panel').hidden = true; });
         $('photo-choose-btn').addEventListener('click', () => $('photo-file-input').click());
         $('sidebar-photo-btn').addEventListener('click', addPortraitToSelectedPerson);
+        $('sidebar-photo-pick').addEventListener('click', openUnlinkedFacePicker);
+        $('unlinked-face-close').addEventListener('click', () => { $('unlinked-face-modal').style.display = 'none'; });
+        $('unlinked-face-modal').addEventListener('mousedown', event => { if (event.target.id === 'unlinked-face-modal') $('unlinked-face-modal').style.display = 'none'; });
         $('sidebar-photo-detach-btn').addEventListener('click', () => {
             const p = people[selectedId]; if (!p || !p.photoFaceId) return;
             p.photoFaceId = null; p.photoUser = null; p.photoApiBase = null;
@@ -2016,6 +2073,7 @@ const Facidra = (() => {
             const selectedPhotoUrl = getPersonPhotoUrl(selPerson);
             const selectedPhoto = $('sidebar-selected-photo');
             selectedPhoto.hidden = !selectedPhotoUrl;
+            $('sidebar-photo-pick').hidden = Boolean(selectedPhotoUrl);
             if (selectedPhotoUrl) {
                 loadProtectedImage(selectedPhoto, selectedPhotoUrl);
                 selectedPhoto.alt = 'Portrait of ' + getDisplayName(selPerson, 'selected person');
