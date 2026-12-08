@@ -786,10 +786,12 @@ const Facidra = (() => {
             $('facidra-auth-gate').hidden = true;
             $('facidra-account-email').textContent = supabaseUser.email || '';
             $('facidra-auth-error').textContent = '';
+            load();
             await loadRemoteTreeRecords();
             await loadArchivePersons();
             if (!remoteTreeSyncReady) {
                 await initializeTreeLibrary();
+                for (const record of treeCatalog) await syncTreeRecordToCloud(record);
                 remoteTreeSyncReady = true;
                 syncViewControls(); draw(true); renderArchivePersons(); renderTreeLibrary();
                 $('home-screen').hidden = false;
@@ -967,7 +969,7 @@ const Facidra = (() => {
             if (!photoArchive.connected || !photoArchive.user) return;
             try {
                 const [peopleResponse, photosResponse] = await Promise.all([
-                    fetch(photoApiUrl('/api/persons/' + encodeURIComponent(photoArchive.user))),
+                    apiFetch(photoApiUrl('/api/persons/' + encodeURIComponent(photoArchive.user))),
                     fetch(photoApiUrl('/api/photos/' + encodeURIComponent(photoArchive.user)))
                 ]);
                 if (!peopleResponse.ok || !photosResponse.ok) throw new Error('Could not load detected people and photographs.');
