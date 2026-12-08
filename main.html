@@ -67,7 +67,9 @@ async function init(){
  document.getElementById('signout').addEventListener('click',async()=>{await client.auth.signOut();location.replace('login.html');});
  const localRows=await getLocalTrees();
  renderTrees(localRows);
- const response=await fetch(config.supabase_url+'/rest/v1/family_trees?select=id,title,people_count,updated_at&order=updated_at.desc',{headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+data.session.access_token}});
+ let response;
+ try{response=await fetch(config.supabase_url+'/rest/v1/family_trees?select=id,title,people_count,updated_at&order=updated_at.desc',{headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+data.session.access_token}});}
+ catch(error){if(localRows.length)return;throw error;}
  if(!response.ok){if(!localRows.length){const detail=await response.text();throw new Error('Could not load your family trees ('+response.status+'): '+detail);}return;}
  const remoteRows=await response.json();
  const merged=new Map(localRows.map(row=>[row.id,row]));
