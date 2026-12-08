@@ -288,15 +288,15 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 
 /* Mobile-first editor layout */
 @media(max-width:768px){
- body{display:flex;flex-direction:column;height:auto;min-height:100dvh;overflow-x:hidden;overflow-y:auto}
- #sidebar{display:flex;width:100%;min-width:0;height:auto;max-height:none;overflow:visible;padding:0;gap:0;border-right:0;border-bottom:1px solid var(--border-color);box-shadow:none;order:2}
+ body{display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:hidden;overscroll-behavior:none}
+ #sidebar{display:flex;width:100%;min-width:0;height:auto;min-height:0;flex:1 1 0;max-height:none;overflow:hidden;padding:0;gap:0;border-right:0;border-bottom:0;box-shadow:none;order:2}
  .logo-area{width:100%;box-sizing:border-box;min-height:56px;padding:10px 14px;gap:8px;flex-wrap:wrap}
  .logo-img{height:30px;max-width:92px}
  .account-controls{gap:6px;flex-wrap:wrap}
  .account-email{max-width:100px}
- #sidebar-scroll{width:100%;overflow:visible;gap:0}
- #sidebar-content{overflow:visible;max-height:none;padding:12px 14px 28px}
- #viewport-container{order:1;width:100%;height:54dvh;min-height:320px;max-height:620px;flex:none}
+ #sidebar-scroll{width:100%;min-height:0;flex:1 1 auto;overflow:hidden;display:flex;flex-direction:column;gap:0}
+ #sidebar-content{overflow-y:auto;overscroll-behavior:contain;min-height:0;max-height:none;flex:1 1 auto;padding:12px 14px 16px}
+ #viewport-container{order:1;width:100%;height:44dvh;min-height:220px;max-height:44dvh;flex:0 0 44dvh}
  #main-area{min-height:0}
  #workspace{min-height:300px;touch-action:pan-x pan-y}
  #top-ruler,#left-ruler{display:none}
@@ -325,6 +325,16 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .selected-person-panel{display:flex;flex-direction:column;gap:14px;padding:18px;background:#fff;border:1px solid var(--border-color);border-left:3px solid var(--accent)}
 .selected-person-panel .eyebrow{font-size:.62rem;letter-spacing:.14em;color:var(--text-muted)}
 .selected-person-panel>strong{font:600 1.25rem 'EB Garamond',serif;color:var(--text-main);overflow-wrap:anywhere}
+.selected-photo-box{width:100%;height:190px;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;border:1px dashed #b9aaa0;background:#faf8f6;color:var(--accent);cursor:pointer;padding:0}
+.selected-photo-box:hover{border-color:var(--accent);background:#f5ece8}
+.selected-photo-box .selected-photo-plus{font:300 3rem/1 'Plus Jakarta Sans',sans-serif}
+.selected-photo-box .selected-photo-label{font:500 .72rem 'Plus Jakarta Sans',sans-serif;color:var(--text-muted)}
+.selected-photo-box img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.selected-photo-box.has-image .selected-photo-plus,.selected-photo-box.has-image .selected-photo-label{display:none}
+.selected-person-details{display:flex;flex-direction:column;gap:8px}
+.selected-detail-row{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--border-color);padding-top:7px}
+.selected-detail-row span{font-size:.62rem;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+.selected-detail-row strong{font:500 .85rem 'Plus Jakarta Sans',sans-serif;line-height:1.4;overflow-wrap:anywhere}
 .selected-edit-button{width:100%;min-height:42px}
 .selected-quick-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .selected-quick-actions button{min-height:40px}
@@ -338,9 +348,9 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
  body{min-height:0;height:auto;overflow-x:hidden;overflow-y:auto;padding-top:62px}
  #sidebar{order:2;width:100%;min-width:0;height:auto;max-height:none;overflow:visible}
  #sidebar .tree-topbar{position:fixed;top:0;left:0;right:0;z-index:1000;height:56px;min-height:56px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--border-color);box-shadow:0 2px 8px rgba(35,25,20,.06)}
- #sidebar-scroll{margin-top:0;overflow:visible}
- #sidebar-content{overflow:visible;max-height:none;padding:12px 14px 24px}
- #viewport-container{order:1;height:52dvh;min-height:300px;max-height:560px;flex:none}
+ #sidebar-scroll{margin-top:0;min-height:0;overflow:hidden;flex:1 1 auto}
+ #sidebar-content{overflow-y:auto;overscroll-behavior:contain;max-height:none;min-height:0;padding:12px 14px 16px}
+ #viewport-container{order:1;height:44dvh;min-height:220px;max-height:44dvh;flex:0 0 44dvh}
  #main-area{min-height:0}
  #workspace{min-height:280px}
  .selected-person-panel{gap:12px}
@@ -396,14 +406,21 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                 <section class="step-card builder-panel" id="panel-tree" role="tabpanel" aria-labelledby="tab-tree">
                     <h2>Family tree</h2>
                     <div class="active-person-banner selected-person-panel" id="sidebar-selected-card">
-                        <span class="eyebrow">AUSGEWÄHLTE PERSON</span>
+                        <span class="eyebrow">SELECTED PERSON</span>
+                        <button type="button" class="selected-photo-box" id="selected-photo-box" aria-label="Add portrait">
+                            <img id="selected-person-portrait" alt="Portrait" hidden>
+                            <span class="selected-photo-plus" aria-hidden="true">+</span>
+                            <span class="selected-photo-label">Add image</span>
+                        </button>
+                        <input type="file" id="person-photo-input" accept="image/jpeg,image/png,image/webp" hidden>
                         <strong id="sidebar-selected-name">Starting Person</strong>
-                        <button type="button" class="main selected-edit-button" id="sidebar-edit-btn">Bearbeiten</button>
+                        <div class="selected-person-details" id="selected-person-details"></div>
+                        <button type="button" class="main selected-edit-button" id="sidebar-edit-btn">Edit</button>
                         <div class="selected-quick-actions">
-                            <button type="button" class="secondary" id="quick-add-father">+ Vater</button>
-                            <button type="button" class="secondary" id="quick-add-mother">+ Mutter</button>
+                            <button type="button" class="secondary" id="quick-add-father">+ Father</button>
+                            <button type="button" class="secondary" id="quick-add-mother">+ Mother</button>
                         </div>
-                        <button type="button" class="text-button selected-root-button" id="sidebar-root-btn" hidden>Als Startperson festlegen</button>
+                        <button type="button" class="text-button selected-root-button" id="sidebar-root-btn" hidden>Set as starting person</button>
                     </div>
                 </section>
 
@@ -627,12 +644,16 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                 <div class="control-group"><label for="e-birth-place">Place of birth</label><input type="text" id="e-birth-place" placeholder="Town, country"></div>
                 <div class="control-group"><label for="e-death-place">Place of death</label><input type="text" id="e-death-place" placeholder="Town, country"></div>
             </div>
+            <div class="row">
+                <div class="control-group"><label for="e-marriage">Date of marriage</label><input type="text" id="e-marriage" placeholder="DD. MM. YYYY"></div>
+                <div class="control-group"><label for="e-marriage-place">Place of marriage</label><input type="text" id="e-marriage-place" placeholder="Town, country"></div>
+            </div>
             <div class="form-section">
                 <div class="section-heading"><h4>Sources</h4><button type="button" class="text-button" id="e-add-source">+ Add source</button></div>
                 <p class="hint">Add a record or document that supports this person's details.</p>
                 <div id="e-sources" class="source-list"></div>
             </div>
-            <div class="form-section">
+            <div class="form-section" hidden>
                 <div class="section-heading"><h4>Family members</h4></div>
                 <div class="family-actions">
                     <button class="secondary" id="e-add-father" type="button">+ Father</button>
@@ -1879,10 +1900,6 @@ const Facidra = (() => {
             const person = people[selectedId] || people[focusId];
             if (person && person.archivePersonId) openPhotoPersonModal(person.archivePersonId);
         });
-        $('person-photo-input')?.addEventListener('change', event => {
-            const targetId = selectedId || focusId;
-            uploadArchivePhotos(event.target.files, targetId);
-        });
         $('photo-search-btn').addEventListener('click', searchArchivePhotos);
         $('photo-index-btn').addEventListener('click', reindexArchivePhotos);
         $('photo-search-input').addEventListener('keydown', event => {
@@ -1913,6 +1930,8 @@ const Facidra = (() => {
                 death: '',
                 birthPlace: '',
                 deathPlace: '',
+                marriage: '',
+                marriagePlace: '',
                 sources: [],
                 fatherId: null,
                 motherId: null,
@@ -2032,6 +2051,8 @@ const Facidra = (() => {
                         p.death = p.death ?? '';
                         p.birthPlace = p.birthPlace ?? '';
                         p.deathPlace = p.deathPlace ?? '';
+                        p.marriage = p.marriage ?? '';
+                        p.marriagePlace = p.marriagePlace ?? '';
                         p.sources = Array.isArray(p.sources) ? p.sources : [];
                         p.fatherId = p.fatherId ?? null;
                         p.motherId = p.motherId ?? null;
@@ -2287,6 +2308,17 @@ const Facidra = (() => {
             // Update sidebar & focus pill
             const selPerson = people[selectedId] || focusPerson;
             $('sidebar-selected-name').textContent = getDisplayName(selPerson, 'Starting Person');
+            const portrait = $('selected-person-portrait');
+            const portraitUrl = getPersonPhotoUrl(selPerson);
+            if (portraitUrl) { portrait.hidden = false; portrait.src = portraitUrl; } else { portrait.hidden = true; portrait.removeAttribute('src'); }
+            $('selected-photo-box').classList.toggle('has-image', Boolean(portraitUrl));
+            const detailRows = [
+                ['Born', [selPerson.birth, selPerson.birthPlace].filter(Boolean).join(' · ')],
+                ['Died', [selPerson.death, selPerson.deathPlace].filter(Boolean).join(' · ')],
+                ['Married', [selPerson.marriage, selPerson.marriagePlace].filter(Boolean).join(' · ')]
+            ].filter(item => item[1]);
+            $('selected-person-details').innerHTML = '';
+            detailRows.forEach(([label, value]) => { const row=document.createElement('div'); row.className='selected-detail-row'; const key=document.createElement('span'); key.textContent=label; const val=document.createElement('strong'); val.textContent=value; row.append(key,val); $('selected-person-details').append(row); });
             $('quick-add-father').disabled = Boolean(selPerson.fatherId && people[selPerson.fatherId]);
             $('quick-add-mother').disabled = Boolean(selPerson.motherId && people[selPerson.motherId]);
             const isAwayFromRoot = selectedId !== rootId;
@@ -3110,6 +3142,8 @@ const Facidra = (() => {
 
         /* ---------- Sidebar & View Controls ---------- */
         $('sidebar-edit-btn').addEventListener('click', () => openEdit(selectedId || focusId));
+        $('selected-photo-box').addEventListener('click', () => addPortraitToSelectedPerson());
+        $('person-photo-input').addEventListener('change', event => uploadArchivePhotos(event.target.files, selectedId || focusId));
         $('sidebar-root-btn').addEventListener('click', () => {
             const person = people[selectedId || focusId];
             if (!person) return;
@@ -3314,6 +3348,8 @@ const Facidra = (() => {
             $('e-death').value = convertToNumericDate(p.death);
             $('e-birth-place').value = p.birthPlace || '';
             $('e-death-place').value = p.deathPlace || '';
+            $('e-marriage').value = convertToNumericDate(p.marriage);
+            $('e-marriage-place').value = p.marriagePlace || '';
             renderSources(p.sources || []);
 
             const hasFather = Boolean(p.fatherId && people[p.fatherId]);
@@ -3329,7 +3365,6 @@ const Facidra = (() => {
             $('e-other-siblings').value = '1';
             $('e-del').style.display = p.id === rootId ? 'none' : '';
             $('edit-modal').style.display = 'flex';
-            $('e-first-name').focus();
         }
 
         const closeEdit = () => {
@@ -3343,10 +3378,12 @@ const Facidra = (() => {
 
             const bRaw = $('e-birth').value.trim();
             const dRaw = $('e-death').value.trim();
+            const mRaw = $('e-marriage').value.trim();
             const bFormatted = convertToStandardDate(bRaw);
             const dFormatted = convertToStandardDate(dRaw);
+            const mFormatted = convertToStandardDate(mRaw);
 
-            if (bFormatted === null || dFormatted === null) {
+            if (bFormatted === null || dFormatted === null || mFormatted === null) {
                 Facidra.toast('Please enter a valid date (Day ≤ 31, Month ≤ 12).');
                 return null;
             }
@@ -3366,6 +3403,8 @@ const Facidra = (() => {
             p.death = dFormatted;
             p.birthPlace = $('e-birth-place').value.trim();
             p.deathPlace = $('e-death-place').value.trim();
+            p.marriage = mFormatted;
+            p.marriagePlace = $('e-marriage-place').value.trim();
             p.sources = collectSources();
             p.otherSiblings = Math.max(0, Math.min(99, parseInt($('e-other-siblings').value, 10) || 0));
             syncArchivePersonName(p);
