@@ -11,6 +11,12 @@
 .actions button{background:transparent;color:#514943;border:1px solid #cfc7bf}.primary{background:#914d4d;color:#fff;border:1px solid #914d4d}.secondary{background:transparent;color:#514943;border:1px solid #cfc7bf}.list-heading{display:flex;justify-content:space-between;align-items:center;padding:0 0 12px;border-bottom:1px solid #ded9d3;font-size:.65rem;font-weight:700;letter-spacing:.13em;color:#77716b}.tree-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;padding-top:16px}.tree-card{display:flex;flex-direction:column;gap:12px;min-height:154px;padding:18px;background:#fff;border:1px solid #e2ddd7;text-decoration:none;transition:border-color .18s,transform .18s}.tree-card:hover{border-color:#b78a80;transform:translateY(-2px)}.tree-icon{width:34px;height:34px;display:grid;place-items:center;background:#f5eeeb;color:#914d4d}.tree-title{font:600 1rem 'EB Garamond',serif;color:#292522;overflow-wrap:anywhere}.tree-meta{font-size:.68rem;color:#89817a}.tree-open{margin-top:auto;color:#914d4d;font-size:.67rem;font-weight:600}.status{padding:22px;border:1px dashed #cfc7bf;color:#77716b;font-size:.82rem;line-height:1.5}.status.error{color:#a33b35;border-color:#d7aaa5}.footnote{margin-top:32px;color:#8b837c;font-size:.68rem;line-height:1.5}@media(max-width:600px){.header{align-items:flex-start;flex-direction:column}.account{width:100%;justify-content:space-between}}
 .brand{display:flex;align-items:center;min-height:38px}.brand img{display:block;width:auto;height:38px;max-width:150px;object-fit:contain}
 @media(max-width:600px){body{padding:18px}.panel{padding:24px 20px}.brand img{height:34px}}
+
+.tree-actions{display:flex;gap:8px;margin-top:8px}
+.tree-actions button{padding:7px 10px;background:#fff;border:1px solid #d8d2cc;color:#514943;font:600 .68rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+.tree-actions .delete-tree{color:#914d4d;border-color:#d9b8b4}
+.tree-actions button:hover{border-color:#914d4d;background:#faf6f4}
+@media(max-width:600px){.tree-list{grid-template-columns:1fr}.tree-card{min-height:0}.tree-actions button{min-height:38px;flex:1}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
