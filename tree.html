@@ -899,8 +899,7 @@ const Facidra = (() => {
                     sessionStorage.removeItem('facidraPendingGedcom');
                     await importGedcomContents(pendingImport.contents, pendingImport.name);
                 }
-                // Photo data must never delay opening the family tree.
-                loadArchivePersons().catch(error => console.warn('Photo archive refresh failed:', error));
+                // Photo archive data is fetched on demand when the Photos tab or face picker is opened.
             })();
             try { await authActivationPromise; }
             finally { authActivationPromise = null; }
@@ -911,16 +910,32 @@ const Facidra = (() => {
             headers.set('Authorization', 'Bearer ' + supabaseSession.access_token);
             return fetch(url, { ...options, headers });
         }
+        const protectedImageCache = new Map();
         async function loadProtectedImage(img, url) {
             try {
-                const response = await apiFetch(url);
-                if (!response.ok) throw new Error('Image request failed');
-                const blob = await response.blob();
-                if (img.dataset.objectUrl) URL.revokeObjectURL(img.dataset.objectUrl);
-                const objectUrl = URL.createObjectURL(blob);
+                let imagePromise = protectedImageCache.get(url);
+                if (!imagePromise) {
+                    imagePromise = (async () => {
+                        const response = await apiFetch(url);
+                        if (!response.ok) throw new Error('Image request failed (' + response.status + ')');
+                        return URL.createObjectURL(await response.blob());
+                    })();
+                    protectedImageCache.set(url, imagePromise);
+                    if (protectedImageCache.size > 180) {
+                        const oldestKey = protectedImageCache.keys().next().value;
+                        const oldestPromise = protectedImageCache.get(oldestKey);
+                        protectedImageCache.delete(oldestKey);
+                        oldestPromise.then(objectUrl => URL.revokeObjectURL(objectUrl)).catch(() => {});
+                    }
+                }
+                const objectUrl = await imagePromise;
+                if (img.dataset.objectUrl && img.dataset.objectUrl !== objectUrl) URL.revokeObjectURL(img.dataset.objectUrl);
                 img.dataset.objectUrl = objectUrl;
                 img.src = objectUrl;
-            } catch (error) { console.warn('Could not load protected image:', error); }
+            } catch (error) {
+                protectedImageCache.delete(url);
+                console.warn('Could not load protected image:', error);
+            }
         }
         function openTreeDatabase() {
             if (treeDbPromise) return treeDbPromise;
@@ -1356,7 +1371,8 @@ const Facidra = (() => {
         let lightboxPhotoIndex = 0;
         let lightboxActiveMeta = null;
 
-        function openPhotoPersonModal(personId) {
+        async function openPhotoPersonModal(personId) {
+            if (!photoArchive.persons.length) await loadArchivePersons();
             const person = photoArchive.persons.find(item => item.person_id === personId);
             if (!person) return;
             activePhotoPersonId = personId;
@@ -1714,10 +1730,11 @@ const Facidra = (() => {
             }
         }
 
-        function openUnlinkedFacePicker() {
+        async function openUnlinkedFacePicker() {
             if (!photoArchive.connected) { setPhotoStatus('Sign in to access your photo archive.', true); return; }
             const target = people[selectedId] || people[focusId];
             if (!target) return;
+            if (!photoArchive.persons.length) await loadArchivePersons();
             const used = new Set(Object.values(people).map(person => person.archivePersonId).filter(Boolean));
             const available = photoArchive.persons.filter(person => !used.has(person.person_id));
             const list = $('unlinked-face-list');
