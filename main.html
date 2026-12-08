@@ -749,7 +749,21 @@ const Facidra = (() => {
         let activeAuthUserId = null;
         let authActivationPromise = null;
         const SUPABASE_AUTH_API = 'https://facidra-image-grouping.onrender.com';
+        async function ensureSupabaseSdk() {
+            if (window.supabase && typeof window.supabase.createClient === 'function') return;
+            await new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = 'https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js';
+                script.onload = resolve;
+                script.onerror = () => reject(new Error('Supabase-Bibliothek konnte nicht geladen werden. Bitte prüfe deine Internetverbindung oder Content-Blocker.'));
+                document.head.appendChild(script);
+            });
+            if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+                throw new Error('Supabase-Bibliothek wurde geladen, stellt aber keinen gültigen Client bereit.');
+            }
+        }
         async function initializeSupabaseAuth() {
+            await ensureSupabaseSdk();
             const configResponse = await fetch(SUPABASE_AUTH_API + '/api/config');
             if (!configResponse.ok) throw new Error('Supabase Auth ist auf dem Server nicht konfiguriert. Prüfe SUPABASE_PUBLISHABLE_KEY in Render.');
             const config = await configResponse.json();
@@ -788,6 +802,9 @@ const Facidra = (() => {
             errorEl.textContent = '';
             $('facidra-auth-submit').disabled = true;
             try {
+                if (!supabaseClient || !supabaseClient.auth) {
+                    throw new Error('Die Anmeldung ist noch nicht initialisiert. Bitte lade die Seite neu. Falls der Fehler bleibt, prüfe die angezeigte Initialisierungsmeldung.');
+                }
                 const result = authMode === 'signup'
                     ? await supabaseClient.auth.signUp({ email, password })
                     : await supabaseClient.auth.signInWithPassword({ email, password });
