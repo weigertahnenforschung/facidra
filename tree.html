@@ -1180,7 +1180,10 @@ const Facidra = (() => {
                 if (photoArchive.connected) loadArchivePersons();
                 else connectPhotoArchive();
             }
-            if (name === 'design') loadDesignStyles();
+            if (name === 'design') {
+                warmDesignBackend();
+                loadDesignStyles();
+            }
         }
         $('tab-tree').addEventListener('click', () => activateBuilderTab('tree'));
         $('tab-view').addEventListener('click', () => activateBuilderTab('view'));
@@ -1205,6 +1208,15 @@ const Facidra = (() => {
             $('tree-svg').style.display = '';
             designWave.style.display = 'none';
             designPrintButton.hidden = true;
+        }
+
+        let designBackendWarmup = null;
+        function warmDesignBackend() {
+            if (!designBackendWarmup) {
+                designBackendWarmup = fetch(HERITAGEPRINT_API + '/api/health', { cache: 'no-store' })
+                    .catch(error => { console.warn('HeritagePrint warm-up failed:', error); });
+            }
+            return designBackendWarmup;
         }
 
         async function loadDesignStyles() {
@@ -1253,9 +1265,26 @@ const Facidra = (() => {
                     node.querySelectorAll('text,image,defs,.quick-parent-button').forEach(element => element.remove());
                 });
                 clone.querySelectorAll('.node-box').forEach(box => {
-                    box.setAttribute('fill', '#FF0000');
-                    box.setAttribute('stroke', '#FF0000');
-                    box.setAttribute('stroke-width', '1');
+                    // Two adjacent marker halves make false positives from red coats of arms
+                    // extremely unlikely. The backend treats both colours as one box.
+                    const x = Number(box.getAttribute('x') || 0);
+                    const width = Number(box.getAttribute('width') || 0);
+                    if (!width) return;
+                    const left = box.cloneNode(true);
+                    const right = box.cloneNode(true);
+                    [left, right].forEach(marker => {
+                        marker.setAttribute('stroke', 'none');
+                        marker.setAttribute('stroke-width', '0');
+                        marker.setAttribute('rx', '0');
+                        marker.setAttribute('ry', '0');
+                    });
+                    left.setAttribute('x', String(x));
+                    left.setAttribute('width', String(width / 2));
+                    left.setAttribute('fill', '#FF0000');
+                    right.setAttribute('x', String(x + width / 2));
+                    right.setAttribute('width', String(width - width / 2));
+                    right.setAttribute('fill', '#00FFFF');
+                    box.replaceWith(left, right);
                 });
                 clone.querySelectorAll('.node-g > rect:not(.node-box)').forEach(rect => rect.remove());
                 const svgString = new XMLSerializer().serializeToString(clone);
@@ -1280,11 +1309,13 @@ const Facidra = (() => {
         }
 
         async function postDesignStep(path, body, label) {
+            const startedAt = performance.now();
             const response = await fetch(HERITAGEPRINT_API + path, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
             });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.error || label);
+            data._elapsedSeconds = ((performance.now() - startedAt) / 1000).toFixed(1);
             return data;
         }
 
@@ -1301,17 +1332,19 @@ const Facidra = (() => {
             designPrintButton.hidden = true;
             designWave.style.display = 'block';
             try {
+                await warmDesignBackend();
                 const image = await svgToPngBase64($('tree-svg'));
                 designStatus.textContent = 'Creating the artistic design…';
                 const generated = await postDesignStep('/api/generate-ai-tree', {
                     svgBase64: image.base64, mimeType: image.mimeType, stylePrompt: style.prompt
                 }, 'The design could not be generated.');
-                designStatus.textContent = 'Identifying family-tree boxes…';
+                designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Identifying the marked boxes…';
                 const detection = await postDesignStep('/api/detect-red-boxes', { aiImageUrl: generated.aiImageUrl }, 'Could not identify the name boxes in the design.');
                 if (!Array.isArray(detection.deduped) || detection.deduped.length !== designNodes.length) {
-                    throw new Error('The design engine could not match every person box. Please try this style again.');
+                    const found = Array.isArray(detection.deduped) ? detection.deduped.length : 0;
+                    throw new Error('Only ' + found + ' of ' + designNodes.length + ' name boxes were recognised. The AI did not preserve the red/cyan markers reliably. Please try generating this style again.');
                 }
-                designStatus.textContent = 'Restoring names and life dates…';
+                designStatus.textContent = detection.deduped.length + ' boxes recognised in ' + detection._elapsedSeconds + 's. Restoring names and life dates…';
                 const composite = await postDesignStep('/api/composite-text', {
                     aiImageUrl: generated.aiImageUrl,
                     detection,
@@ -1329,7 +1362,7 @@ const Facidra = (() => {
                 $('a4-canvas').appendChild(resultImage);
                 $('tree-svg').style.display = 'none';
                 designPrintButton.hidden = false;
-                designStatus.textContent = style.name + ' design created successfully.';
+                designStatus.textContent = style.name + ' design created successfully. Text restored in ' + composite._elapsedSeconds + 's.';
             } catch (error) {
                 designStatus.textContent = error.message || 'The design could not be generated.';
             } finally {
