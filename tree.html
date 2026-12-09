@@ -373,6 +373,22 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
  #viewport-container{flex:0 0 auto}
  body{padding-bottom:0;margin-bottom:0}
 }
+
+/* HeritagePrint design integration */
+.design-panel{display:flex;flex-direction:column;gap:14px}
+.design-intro{margin:0;color:var(--text-muted);font-size:.76rem;line-height:1.5}
+.design-style-list{display:flex;flex-direction:column;gap:7px}
+.design-style-option{width:100%;min-height:42px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;background:#fff;border:1px solid var(--border-color);color:var(--text-main);font:600 .8rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+.design-style-option:hover,.design-style-option.selected{border-color:var(--accent);background:#faf6f3;color:var(--accent)}
+.design-style-option:disabled{opacity:.5;cursor:wait}
+.design-style-option span:last-child{font-size:.7rem;color:var(--text-muted);font-weight:400}
+.design-status{min-height:1.3em;margin:0;color:var(--text-muted);font-size:.72rem;line-height:1.45}
+.design-print-button{width:100%;min-height:42px;background:#292522;color:#fff;border:1px solid #292522}
+.design-print-button:hover{background:#514943}
+.design-print-button[hidden]{display:none}
+.design-wave-overlay{position:absolute;inset:0;z-index:18;pointer-events:none;display:none;background:linear-gradient(45deg,rgba(124,58,237,.1),rgba(217,119,6,.1),rgba(34,197,94,.1),rgba(59,130,246,.1));background-size:400% 400%;animation:designWaveGradient 3s ease infinite}
+@keyframes designWaveGradient{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+.design-result-image{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:fill;z-index:16;pointer-events:none}
 </style>
 </head>
 <body>
@@ -407,6 +423,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                 <button type="button" class="builder-tab active" id="tab-tree" role="tab" aria-selected="true" aria-controls="panel-tree">Family tree</button>
                 <button type="button" class="builder-tab" id="tab-view" role="tab" aria-selected="false" aria-controls="panel-view">View</button>
                 <button type="button" class="builder-tab" id="tab-photos" role="tab" aria-selected="false" aria-controls="panel-photos">Photos</button>
+                <button type="button" class="builder-tab" id="tab-design" role="tab" aria-selected="false" aria-controls="panel-design">Design</button>
             </div>
 
             <div id="sidebar-content">
@@ -565,6 +582,16 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <div class="photo-graph-legend"><span>Each line = shared photographs</span><span>Thicker line = more appearances</span></div>
                             <svg id="photo-graph-svg" viewBox="0 0 900 560" role="img" aria-label="Network graph of people appearing together in photographs"></svg>
                         </section>
+                    </div>
+                </section>
+
+                <section class="step-card builder-panel" id="panel-design" role="tabpanel" aria-labelledby="tab-design" hidden>
+                    <h2>Design</h2>
+                    <div class="design-panel">
+                        <p class="design-intro">Choose an artistic style to transform the current family tree. The names and life dates will be added back into the generated design.</p>
+                        <div class="design-style-list" id="design-style-list"><p class="photo-empty">Loading styles…</p></div>
+                        <p class="design-status" id="design-status" aria-live="polite"></p>
+                        <button type="button" class="design-print-button" id="design-print-button" hidden>Buy or print</button>
                     </div>
                 </section>
             </div>
@@ -1110,6 +1137,10 @@ const Facidra = (() => {
         let focusId = 1;
         let selectedId = 1;
         let editId = null;
+        let designNodes = [];
+        let generatedDesignUrl = null;
+        let designIsGenerating = false;
+        let selectedDesignStyle = null;
 
         const PHOTO_CONFIG_KEY = 'facidraImageGroupingConfigV1';
         const PHOTO_API_DEFAULT = 'https://facidra-image-grouping.onrender.com';
@@ -1139,7 +1170,7 @@ const Facidra = (() => {
 
         // Tabs
         function activateBuilderTab(name) {
-            ['tree', 'view', 'photos'].forEach(tab => {
+            ['tree', 'view', 'photos', 'design'].forEach(tab => {
                 const active = tab === name;
                 $('tab-' + tab).classList.toggle('active', active);
                 $('tab-' + tab).setAttribute('aria-selected', String(active));
@@ -1149,10 +1180,174 @@ const Facidra = (() => {
                 if (photoArchive.connected) loadArchivePersons();
                 else connectPhotoArchive();
             }
+            if (name === 'design') loadDesignStyles();
         }
         $('tab-tree').addEventListener('click', () => activateBuilderTab('tree'));
         $('tab-view').addEventListener('click', () => activateBuilderTab('view'));
         $('tab-photos').addEventListener('click', () => activateBuilderTab('photos'));
+        $('tab-design').addEventListener('click', () => activateBuilderTab('design'));
+
+        /* ---------- HeritagePrint design engine integration ---------- */
+        const HERITAGEPRINT_API = 'https://heritageprint-backend.onrender.com';
+        let designStylesLoaded = false;
+        let designStyles = [];
+        const designStyleList = $('design-style-list');
+        const designStatus = $('design-status');
+        const designPrintButton = $('design-print-button');
+        const designWave = document.createElement('div');
+        designWave.className = 'design-wave-overlay';
+        $('a4-canvas').appendChild(designWave);
+
+        function clearDesignResult() {
+            generatedDesignUrl = null;
+            const image = $('a4-canvas').querySelector('.design-result-image');
+            if (image) image.remove();
+            $('tree-svg').style.display = '';
+            designWave.style.display = 'none';
+            designPrintButton.hidden = true;
+        }
+
+        async function loadDesignStyles() {
+            if (designStylesLoaded) return;
+            designStyleList.innerHTML = '<p class="photo-empty">Loading styles…</p>';
+            try {
+                const response = await fetch('design-styles.json');
+                if (!response.ok) throw new Error('Could not load design styles.');
+                designStyles = await response.json();
+                if (!Array.isArray(designStyles) || !designStyles.length) throw new Error('No design styles are available.');
+                designStylesLoaded = true;
+                renderDesignStyles();
+            } catch (error) {
+                designStyleList.innerHTML = '<p class="photo-empty">Design styles could not be loaded. Please reload the page.</p>';
+                designStatus.textContent = error.message || 'Could not load styles.';
+            }
+        }
+
+        function renderDesignStyles() {
+            designStyleList.innerHTML = '';
+            designStyles.forEach(style => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'design-style-option' + (selectedDesignStyle === style.name ? ' selected' : '');
+                button.disabled = designIsGenerating;
+                const name = document.createElement('span');
+                name.textContent = style.name;
+                const action = document.createElement('span');
+                action.textContent = selectedDesignStyle === style.name && generatedDesignUrl ? 'Applied ✓' : 'Generate →';
+                button.append(name, action);
+                button.addEventListener('click', () => generateHeritageDesign(style));
+                designStyleList.appendChild(button);
+            });
+        }
+
+        function svgToPngBase64(svgElement) {
+            return new Promise((resolve, reject) => {
+                const clone = svgElement.cloneNode(true);
+                const width = Number(svgElement.getAttribute('width')) || Facidra.view.sW;
+                const height = Number(svgElement.getAttribute('height')) || Facidra.view.sH;
+                if (!width || !height) return reject(new Error('The family tree has no renderable dimensions.'));
+                clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+                clone.setAttribute('width', width);
+                clone.setAttribute('height', height);
+                clone.querySelectorAll('.node-g').forEach(node => {
+                    node.querySelectorAll('text,image,defs,.quick-parent-button').forEach(element => element.remove());
+                });
+                clone.querySelectorAll('.node-box').forEach(box => {
+                    box.setAttribute('fill', '#FF0000');
+                    box.setAttribute('stroke', '#FF0000');
+                    box.setAttribute('stroke-width', '1');
+                });
+                clone.querySelectorAll('.node-g > rect:not(.node-box)').forEach(rect => rect.remove());
+                const svgString = new XMLSerializer().serializeToString(clone);
+                const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+                const blobUrl = URL.createObjectURL(blob);
+                const image = new Image();
+                image.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.round(width * 1.5);
+                    canvas.height = Math.round(height * 1.5);
+                    const context = canvas.getContext('2d');
+                    context.fillStyle = '#fdfbf7';
+                    context.fillRect(0, 0, canvas.width, canvas.height);
+                    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                    URL.revokeObjectURL(blobUrl);
+                    try { resolve({ base64: canvas.toDataURL('image/png').split(',')[1], mimeType: 'image/png' }); }
+                    catch (error) { reject(new Error('Could not export the family tree image: ' + error.message)); }
+                };
+                image.onerror = () => { URL.revokeObjectURL(blobUrl); reject(new Error('Could not render the family tree for the design engine.')); };
+                image.src = blobUrl;
+            });
+        }
+
+        async function postDesignStep(path, body, label) {
+            const response = await fetch(HERITAGEPRINT_API + path, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || label);
+            return data;
+        }
+
+        async function generateHeritageDesign(style) {
+            if (designIsGenerating) return;
+            if (!designNodes.length) {
+                designStatus.textContent = 'Add at least one person to the family tree first.';
+                return;
+            }
+            selectedDesignStyle = style.name;
+            designIsGenerating = true;
+            renderDesignStyles();
+            designStatus.textContent = 'Preparing family tree…';
+            designPrintButton.hidden = true;
+            designWave.style.display = 'block';
+            try {
+                const image = await svgToPngBase64($('tree-svg'));
+                designStatus.textContent = 'Creating the artistic design…';
+                const generated = await postDesignStep('/api/generate-ai-tree', {
+                    svgBase64: image.base64, mimeType: image.mimeType, stylePrompt: style.prompt
+                }, 'The design could not be generated.');
+                designStatus.textContent = 'Identifying family-tree boxes…';
+                const detection = await postDesignStep('/api/detect-red-boxes', { aiImageUrl: generated.aiImageUrl }, 'Could not identify the name boxes in the design.');
+                if (!Array.isArray(detection.deduped) || detection.deduped.length !== designNodes.length) {
+                    throw new Error('The design engine could not match every person box. Please try this style again.');
+                }
+                designStatus.textContent = 'Restoring names and life dates…';
+                const composite = await postDesignStep('/api/composite-text', {
+                    aiImageUrl: generated.aiImageUrl,
+                    detection,
+                    currentNodes: designNodes,
+                    showDates: true,
+                    lineageMode: 'descendants'
+                }, 'Could not restore the names and life dates.');
+                if (!composite.compositedImageUrl) throw new Error('The design engine returned no finished image.');
+                clearDesignResult();
+                generatedDesignUrl = composite.compositedImageUrl;
+                const resultImage = document.createElement('img');
+                resultImage.className = 'design-result-image';
+                resultImage.alt = 'Generated family tree design';
+                resultImage.src = generatedDesignUrl;
+                $('a4-canvas').appendChild(resultImage);
+                $('tree-svg').style.display = 'none';
+                designPrintButton.hidden = false;
+                designStatus.textContent = style.name + ' design created successfully.';
+            } catch (error) {
+                designStatus.textContent = error.message || 'The design could not be generated.';
+            } finally {
+                designWave.style.display = 'none';
+                designIsGenerating = false;
+                renderDesignStyles();
+            }
+        }
+
+        designPrintButton.addEventListener('click', () => {
+            if (!generatedDesignUrl) return;
+            sessionStorage.setItem('facidraPendingPrintDesign', JSON.stringify({
+                image: generatedDesignUrl,
+                style: selectedDesignStyle,
+                treeTitle: activeTreeTitle || 'Family tree'
+            }));
+            window.location.href = 'design-checkout.html';
+        });
 
         /* ---------- Facidra Image Grouping integration ---------- */
         function normalizePhotoApiBase(value) {
@@ -2359,6 +2554,7 @@ const Facidra = (() => {
         }
 
         function draw(fitAfter = false) {
+            if (generatedDesignUrl) clearDesignResult();
             const focusPerson = people[focusId] || people[rootId];
             if (!focusPerson) return;
             focusId = focusPerson.id;
@@ -2541,6 +2737,16 @@ const Facidra = (() => {
 
             const offX = padSide - minX;
             const offY = padTop - minY;
+            const designRowYs = [...new Set(visibleNodes.map(node => Math.round(node.y * 100) / 100))].sort((a, b) => a - b);
+            designNodes = visibleNodes.map(node => ({
+                svgX: node.x + offX,
+                depth: designRowYs.indexOf(Math.round(node.y * 100) / 100),
+                data: {
+                    name: getDisplayName(node.person),
+                    birth: [node.person.birth, node.person.birthPlace].filter(Boolean).join(' · '),
+                    death: [node.person.death, node.person.deathPlace].filter(Boolean).join(' · ')
+                }
+            }));
             const g = svg.append('g').attr('id', 'main-group').attr('transform', `translate(${offX}, ${offY})`);
             const linksLayer = g.append('g').attr('class', 'links-layer');
             const nodesLayer = g.append('g').attr('class', 'nodes-layer');
