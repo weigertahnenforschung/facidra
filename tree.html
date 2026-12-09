@@ -1341,11 +1341,6 @@ const Facidra = (() => {
 
         designPrintButton.addEventListener('click', () => {
             if (!generatedDesignUrl) return;
-            sessionStorage.setItem('facidraPendingPrintDesign', JSON.stringify({
-                image: generatedDesignUrl,
-                style: selectedDesignStyle,
-                treeTitle: activeTreeTitle || 'Family tree'
-            }));
             window.location.href = 'design-checkout.html';
         });
 
