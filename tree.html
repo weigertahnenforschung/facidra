@@ -390,6 +390,13 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-debug p{margin:0;font-size:.7rem;line-height:1.4;color:#66563c}
 .design-debug a{display:block;max-height:60vh;overflow:auto;background:#eee;border:1px solid #ddd}
 .design-debug img{display:block;width:100%;height:auto;object-fit:contain}
+.design-debug-stages{display:flex;flex-direction:column;gap:12px}
+.design-debug-stage{border-top:1px solid #e6d9c4;padding-top:9px;display:flex;flex-direction:column;gap:5px}
+.design-debug-stage strong{font-size:.72rem;color:#493b25}
+.design-debug-stage small{font-size:.65rem;color:#806a45}
+.design-debug-stage a{display:block;max-height:260px;overflow:auto;background:#eee;border:1px solid #ddd}
+.design-debug-stage img{display:block;width:100%;height:auto;object-fit:contain}
+
 .design-print-button{width:100%;min-height:42px;background:#292522;color:#fff;border:1px solid #292522}
 .design-print-button:hover{background:#514943}
 .design-print-button[hidden]{display:none}
@@ -600,14 +607,9 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         <div class="design-style-list" id="design-style-list"><p class="photo-empty">Loading styles…</p></div>
                         <p class="design-status" id="design-status" aria-live="polite"></p>
                         <section class="design-debug" id="design-debug" hidden>
-                            <div class="design-debug-heading">
-                                <strong>Debug · Raw AI image</strong>
-                                <span id="design-debug-meta">Before box detection</span>
-                            </div>
-                            <p>The image returned by Gemini, before marker detection or text replacement:</p>
-                            <a id="design-debug-open" href="#" target="_blank" rel="noopener">
-                                <img id="design-debug-image" alt="Raw AI-generated family tree image for debugging">
-                            </a>
+                            <div class="design-debug-heading"><strong>Pipeline debug · Every stage</strong><span id="design-debug-meta">Live previews</span></div>
+                            <p>Compare the images in order. The first stage where the boxes turn black identifies where the change happens.</p>
+                            <div id="design-debug-stages" class="design-debug-stages"></div>
                         </section>
                         <button type="button" class="design-print-button" id="design-print-button" hidden>Buy or print</button>
                     </div>
@@ -1356,6 +1358,59 @@ const Facidra = (() => {
             return data;
         }
 
+        function addDesignDebugStage(title, imageUrl, detail = '') {
+            const panel = $('design-debug');
+            const list = $('design-debug-stages');
+            panel.hidden = false;
+            const item = document.createElement('div');
+            item.className = 'design-debug-stage';
+            const heading = document.createElement('strong');
+            heading.textContent = title;
+            const note = document.createElement('small');
+            note.textContent = detail;
+            const link = document.createElement('a');
+            link.href = imageUrl;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            const img = document.createElement('img');
+            img.src = imageUrl;
+            img.alt = title;
+            link.appendChild(img);
+            item.append(heading, note, link);
+            list.appendChild(item);
+        }
+
+        function makeDetectionDebugImage(imageUrl, boxes, width, height) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = img.naturalWidth || width;
+                    canvas.height = img.naturalHeight || height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    ctx.lineWidth = Math.max(2, canvas.width / 700);
+                    ctx.strokeStyle = '#00ff55';
+                    ctx.fillStyle = 'rgba(0,255,85,.12)';
+                    (boxes || []).forEach((box, index) => {
+                        const sx = canvas.width / (width || canvas.width);
+                        const sy = canvas.height / (height || canvas.height);
+                        const x = Number(box.x) * sx, y = Number(box.y) * sy;
+                        const w = Number(box.w) * sx, h = Number(box.h) * sy;
+                        ctx.fillRect(x, y, w, h);
+                        ctx.strokeRect(x, y, w, h);
+                        ctx.fillStyle = '#00ff55';
+                        ctx.font = 'bold 16px sans-serif';
+                        ctx.fillText(String(index + 1), x + 3, y + 18);
+                        ctx.fillStyle = 'rgba(0,255,85,.12)';
+                    });
+                    resolve(canvas.toDataURL('image/png'));
+                };
+                img.onerror = () => reject(new Error('Could not create detection debug preview.'));
+                img.src = imageUrl;
+            });
+        }
+
         async function generateHeritageDesign(style) {
             if (designIsGenerating) return;
             if (!designNodes.length) {
@@ -1367,19 +1422,22 @@ const Facidra = (() => {
             renderDesignStyles();
             designStatus.textContent = 'Preparing family tree…';
             designPrintButton.hidden = true;
-            $('design-debug').hidden = true;
-            $('design-debug-image').removeAttribute('src');
+            $('design-debug').hidden = false;
+            $('design-debug-stages').innerHTML = '';
+            $('design-debug-meta').textContent = 'Running…';
             let rawAiImageUrl = null;
             designWave.style.display = 'block';
             try {
                 await warmDesignBackend();
                 const image = await svgToPngBase64($('tree-svg'));
+                addDesignDebugStage('1 · Source image sent to Gemini', 'data:image/png;base64,' + image.base64, image.expectedBoxes.length + ' original SVG boxes · ' + image.sourceWidth + ' × ' + image.sourceHeight);
                 designStatus.textContent = 'Creating the artistic design…';
                 const generated = await postDesignStep('/api/generate-ai-tree', {
                     svgBase64: image.base64, mimeType: image.mimeType, stylePrompt: style.prompt
                 }, 'The design could not be generated.');
                 rawAiImageUrl = generated.aiImageUrl || null;
                 if (!rawAiImageUrl) throw new Error('The design engine returned no raw AI image.');
+                addDesignDebugStage('2 · Raw Gemini output', rawAiImageUrl, 'Before detection and before any compositing · ' + generated._elapsedSeconds + 's');
                 designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Identifying the marked boxes…';
                 const detection = await postDesignStep('/api/detect-red-boxes', {
                     aiImageUrl: generated.aiImageUrl,
@@ -1387,6 +1445,8 @@ const Facidra = (() => {
                     sourceWidth: image.sourceWidth,
                     sourceHeight: image.sourceHeight
                 }, 'Could not identify the name boxes in the design.');
+                const detectionPreview = await makeDetectionDebugImage(generated.aiImageUrl, detection.deduped, detection.aiW, detection.aiH);
+                addDesignDebugStage('3 · Detection result', detectionPreview, (detection.deduped || []).length + ' boxes returned · ' + (detection.detectionMode || 'marker detection') + ' · green outlines show backend coordinates');
                 if (!Array.isArray(detection.deduped) || detection.deduped.length !== designNodes.length) {
                     const found = Array.isArray(detection.deduped) ? detection.deduped.length : 0;
                     throw new Error('Only ' + found + ' of ' + designNodes.length + ' name boxes were recognised. The AI did not preserve the red/cyan markers reliably. Please try generating this style again.');
@@ -1400,6 +1460,8 @@ const Facidra = (() => {
                     lineageMode: 'descendants'
                 }, 'Could not restore the names and life dates.');
                 if (!composite.compositedImageUrl) throw new Error('The design engine returned no finished image.');
+                addDesignDebugStage('4 · Composite output', composite.compositedImageUrl, 'After backend white coverage and text restoration · ' + composite._elapsedSeconds + 's');
+                $('design-debug-meta').textContent = 'All stages completed';
                 clearDesignResult();
                 generatedDesignUrl = composite.compositedImageUrl;
                 const resultImage = document.createElement('img');
@@ -1412,17 +1474,14 @@ const Facidra = (() => {
                 designStatus.textContent = style.name + ' design created successfully. Text restored in ' + composite._elapsedSeconds + 's.';
             } catch (error) {
                 designStatus.textContent = error.message || 'The design could not be generated.';
-                if (rawAiImageUrl) {
-                    $('design-debug-image').src = rawAiImageUrl;
-                    $('design-debug-open').href = rawAiImageUrl;
-                    $('design-debug-meta').textContent = 'Raw output · ' + style.name;
-                    $('design-debug').hidden = false;
+                $('design-debug-meta').textContent = 'Stopped at failed stage · ' + (error.message || 'unknown error');
+                if (rawAiImageUrl && !$('a4-canvas').querySelector('.design-result-image')) {
                     const canvas = $('a4-canvas');
                     const previousDebugImage = canvas.querySelector('.design-debug-canvas-image');
                     if (previousDebugImage) previousDebugImage.remove();
                     const rawPreview = document.createElement('img');
                     rawPreview.className = 'design-debug-canvas-image';
-                    rawPreview.alt = 'Raw AI-generated family tree image (before marker detection)';
+                    rawPreview.alt = 'Raw AI-generated family tree image';
                     rawPreview.src = rawAiImageUrl;
                     canvas.appendChild(rawPreview);
                 }
