@@ -1279,22 +1279,8 @@ const Facidra = (() => {
 
         function svgToPngBase64(svgElement) {
             return new Promise((resolve, reject) => {
-                // Put the black registration rectangles into the live SVG itself,
-                // then clone it so the same markers are included in Gemini's input.
-                svgElement.querySelectorAll('.node-box').forEach(box => {
-                    if (box.nextElementSibling?.classList.contains('facidra-center-marker')) return;
-                    const bbox = box.getBBox();
-                    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                    anchor.setAttribute('x', bbox.x + bbox.width * 0.35);
-                    anchor.setAttribute('y', bbox.y + bbox.height * 0.35);
-                    anchor.setAttribute('width', bbox.width * 0.30);
-                    anchor.setAttribute('height', bbox.height * 0.30);
-                    anchor.setAttribute('fill', '#000000');
-                    anchor.setAttribute('class', 'facidra-center-marker');
-                    anchor.setAttribute('pointer-events', 'none');
-                    if (box.hasAttribute('transform')) anchor.setAttribute('transform', box.getAttribute('transform'));
-                    box.parentNode.insertBefore(anchor, box.nextSibling);
-                });
+                // The live family tree stays untouched. Registration markers are
+                // added only to this temporary export clone for Gemini.
                 const clone = svgElement.cloneNode(true);
                 // Exact source box geometry is the fallback if the image model repaints markers.
                 const sourceBoxes = Array.from(svgElement.querySelectorAll('.node-box')).map(box => {
@@ -1318,12 +1304,23 @@ const Facidra = (() => {
                 clone.querySelectorAll('.node-g').forEach(node => {
                     node.querySelectorAll('text,image,defs,.quick-parent-button').forEach(element => element.remove());
                 });
-                // Recolour the boxes for Gemini and preserve the black markers
-                // already inserted into the live SVG above.
+                // Recolour each placeholder red and add its black center marker
+                // only to the exported SVG, never to the visible family tree.
                 clone.querySelectorAll('.node-box').forEach(box => {
                     box.setAttribute('fill', '#FF0000');
                     box.style.setProperty('fill', '#FF0000', 'important');
                     box.removeAttribute('filter');
+                    const bbox = box.getBBox();
+                    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                    anchor.setAttribute('x', bbox.x + bbox.width * 0.35);
+                    anchor.setAttribute('y', bbox.y + bbox.height * 0.35);
+                    anchor.setAttribute('width', bbox.width * 0.30);
+                    anchor.setAttribute('height', bbox.height * 0.30);
+                    anchor.setAttribute('fill', '#000000');
+                    anchor.setAttribute('class', 'facidra-center-marker');
+                    anchor.setAttribute('pointer-events', 'none');
+                    if (box.hasAttribute('transform')) anchor.setAttribute('transform', box.getAttribute('transform'));
+                    box.parentNode.insertBefore(anchor, box.nextSibling);
                 });
                 // Remove decorative secondary rectangles, retaining the marked node boxes.
                 clone.querySelectorAll('.node-g > rect:not(.node-box):not(.facidra-center-marker)').forEach(rect => rect.remove());
