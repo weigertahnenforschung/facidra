@@ -396,6 +396,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-wave-overlay{position:absolute;inset:0;z-index:18;pointer-events:none;display:none;background:linear-gradient(45deg,rgba(124,58,237,.1),rgba(217,119,6,.1),rgba(34,197,94,.1),rgba(59,130,246,.1));background-size:400% 400%;animation:designWaveGradient 3s ease infinite}
 @keyframes designWaveGradient{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
 .design-result-image{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:fill;z-index:16;pointer-events:none}
+.design-debug-canvas-image{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain;z-index:17;background:#f4f1eb}
 </style>
 </head>
 <body>
@@ -1226,6 +1227,8 @@ const Facidra = (() => {
             $('design-debug-meta').textContent = 'Before box detection';
             const image = $('a4-canvas').querySelector('.design-result-image');
             if (image) image.remove();
+            const debugImage = $('a4-canvas').querySelector('.design-debug-canvas-image');
+            if (debugImage) debugImage.remove();
             $('tree-svg').style.display = '';
             designWave.style.display = 'none';
             designPrintButton.hidden = true;
@@ -1396,6 +1399,14 @@ const Facidra = (() => {
                     $('design-debug-open').href = rawAiImageUrl;
                     $('design-debug-meta').textContent = 'Raw output · ' + style.name;
                     $('design-debug').hidden = false;
+                    const canvas = $('a4-canvas');
+                    const previousDebugImage = canvas.querySelector('.design-debug-canvas-image');
+                    if (previousDebugImage) previousDebugImage.remove();
+                    const rawPreview = document.createElement('img');
+                    rawPreview.className = 'design-debug-canvas-image';
+                    rawPreview.alt = 'Raw AI-generated family tree image (before marker detection)';
+                    rawPreview.src = rawAiImageUrl;
+                    canvas.appendChild(rawPreview);
                 }
             } finally {
                 designWave.style.display = 'none';
