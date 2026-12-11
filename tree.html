@@ -1340,7 +1340,11 @@ const Facidra = (() => {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
             });
             const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.error || label);
+            if (!response.ok) {
+                const error = new Error(data.error || label);
+                error.responseData = data;
+                throw error;
+            }
             data._elapsedSeconds = ((performance.now() - startedAt) / 1000).toFixed(1);
             return data;
         }
@@ -1377,19 +1381,19 @@ const Facidra = (() => {
                     const ctx = canvas.getContext('2d');
                     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
                     ctx.lineWidth = Math.max(2, canvas.width / 700);
-                    ctx.strokeStyle = '#00ff55';
-                    ctx.fillStyle = 'rgba(0,255,85,.12)';
                     (boxes || []).forEach((box, index) => {
                         const sx = canvas.width / (width || canvas.width);
                         const sy = canvas.height / (height || canvas.height);
                         const x = Number(box.x) * sx, y = Number(box.y) * sy;
                         const w = Number(box.w) * sx, h = Number(box.h) * sy;
+                        const accepted = box.uniform !== false;
+                        ctx.strokeStyle = accepted ? '#00ff55' : '#ff9d00';
+                        ctx.fillStyle = accepted ? 'rgba(0,255,85,.10)' : 'rgba(255,157,0,.10)';
                         ctx.fillRect(x, y, w, h);
                         ctx.strokeRect(x, y, w, h);
-                        ctx.fillStyle = '#00ff55';
+                        ctx.fillStyle = accepted ? '#00ff55' : '#ff9d00';
                         ctx.font = 'bold 16px sans-serif';
                         ctx.fillText(String(index + 1), x + 3, y + 18);
-                        ctx.fillStyle = 'rgba(0,255,85,.12)';
                     });
                     resolve(canvas.toDataURL('image/png'));
                 };
@@ -1463,6 +1467,26 @@ const Facidra = (() => {
             } catch (error) {
                 designStatus.textContent = error.message || 'The design could not be generated.';
                 $('design-debug-meta').textContent = 'Stopped at failed stage · ' + (error.message || 'unknown error');
+                const failedData = error.responseData || {};
+                if (rawAiImageUrl && Array.isArray(failedData.detectedBoxes)) {
+                    try {
+                        const candidatePreview = await makeDetectionDebugImage(
+                            rawAiImageUrl,
+                            failedData.detectedBoxes,
+                            failedData.aiW || 1,
+                            failedData.aiH || 1
+                        );
+                        addDesignDebugStage(
+                            '3 · All detected candidates',
+                            candidatePreview,
+                            (failedData.candidateCount ?? failedData.detectedBoxes.length) +
+                            ' candidates · green = uniform box size accepted · orange = rejected by size filter · ' +
+                            (failedData.detectedCount ?? 0) + ' accepted · expected ' + (failedData.expectedCount ?? 0)
+                        );
+                    } catch (previewError) {
+                        console.warn('[Design] Could not render candidate preview:', previewError);
+                    }
+                }
                 if (rawAiImageUrl && !$('a4-canvas').querySelector('.design-result-image')) {
                     const canvas = $('a4-canvas');
                     const previousDebugImage = canvas.querySelector('.design-debug-canvas-image');
