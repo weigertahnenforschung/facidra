@@ -383,6 +383,13 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-style-option:disabled{opacity:.5;cursor:wait}
 .design-style-option span:last-child{font-size:.7rem;color:var(--text-muted);font-weight:400}
 .design-status{min-height:1.3em;margin:0;color:var(--text-muted);font-size:.72rem;line-height:1.45}
+.design-debug{padding:12px;border:1px solid #d6a34a;background:#fffaf0;display:flex;flex-direction:column;gap:8px;min-width:0}
+.design-debug[hidden]{display:none}
+.design-debug-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.75rem;color:#493b25}
+.design-debug-heading span{font-size:.65rem;color:#806a45}
+.design-debug p{margin:0;font-size:.7rem;line-height:1.4;color:#66563c}
+.design-debug a{display:block;max-height:60vh;overflow:auto;background:#eee;border:1px solid #ddd}
+.design-debug img{display:block;width:100%;height:auto;object-fit:contain}
 .design-print-button{width:100%;min-height:42px;background:#292522;color:#fff;border:1px solid #292522}
 .design-print-button:hover{background:#514943}
 .design-print-button[hidden]{display:none}
@@ -591,6 +598,16 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         <p class="design-intro">Choose an artistic style to transform the current family tree. The names and life dates will be added back into the generated design.</p>
                         <div class="design-style-list" id="design-style-list"><p class="photo-empty">Loading styles…</p></div>
                         <p class="design-status" id="design-status" aria-live="polite"></p>
+                        <section class="design-debug" id="design-debug" hidden>
+                            <div class="design-debug-heading">
+                                <strong>Debug · Raw AI image</strong>
+                                <span id="design-debug-meta">Before box detection</span>
+                            </div>
+                            <p>The image returned by Gemini, before marker detection or text replacement:</p>
+                            <a id="design-debug-open" href="#" target="_blank" rel="noopener">
+                                <img id="design-debug-image" alt="Raw AI-generated family tree image for debugging">
+                            </a>
+                        </section>
                         <button type="button" class="design-print-button" id="design-print-button" hidden>Buy or print</button>
                     </div>
                 </section>
@@ -1203,6 +1220,10 @@ const Facidra = (() => {
 
         function clearDesignResult() {
             generatedDesignUrl = null;
+            $('design-debug').hidden = true;
+            $('design-debug-image').removeAttribute('src');
+            $('design-debug-open').removeAttribute('href');
+            $('design-debug-meta').textContent = 'Before box detection';
             const image = $('a4-canvas').querySelector('.design-result-image');
             if (image) image.remove();
             $('tree-svg').style.display = '';
@@ -1330,6 +1351,9 @@ const Facidra = (() => {
             renderDesignStyles();
             designStatus.textContent = 'Preparing family tree…';
             designPrintButton.hidden = true;
+            $('design-debug').hidden = true;
+            $('design-debug-image').removeAttribute('src');
+            let rawAiImageUrl = null;
             designWave.style.display = 'block';
             try {
                 await warmDesignBackend();
@@ -1338,6 +1362,8 @@ const Facidra = (() => {
                 const generated = await postDesignStep('/api/generate-ai-tree', {
                     svgBase64: image.base64, mimeType: image.mimeType, stylePrompt: style.prompt
                 }, 'The design could not be generated.');
+                rawAiImageUrl = generated.aiImageUrl || null;
+                if (!rawAiImageUrl) throw new Error('The design engine returned no raw AI image.');
                 designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Identifying the marked boxes…';
                 const detection = await postDesignStep('/api/detect-red-boxes', { aiImageUrl: generated.aiImageUrl }, 'Could not identify the name boxes in the design.');
                 if (!Array.isArray(detection.deduped) || detection.deduped.length !== designNodes.length) {
@@ -1365,6 +1391,12 @@ const Facidra = (() => {
                 designStatus.textContent = style.name + ' design created successfully. Text restored in ' + composite._elapsedSeconds + 's.';
             } catch (error) {
                 designStatus.textContent = error.message || 'The design could not be generated.';
+                if (rawAiImageUrl) {
+                    $('design-debug-image').src = rawAiImageUrl;
+                    $('design-debug-open').href = rawAiImageUrl;
+                    $('design-debug-meta').textContent = 'Raw output · ' + style.name;
+                    $('design-debug').hidden = false;
+                }
             } finally {
                 designWave.style.display = 'none';
                 designIsGenerating = false;
