@@ -1422,9 +1422,6 @@ const Facidra = (() => {
                 if (!expectedBoxes.length || expectedBoxes.length !== designNodes.length) {
                     throw new Error('The original SVG geometry is incomplete: ' + expectedBoxes.length + ' boxes for ' + designNodes.length + ' people.');
                 }
-                const geometryPreview = await makeDetectionDebugImage(generated.aiImageUrl, expectedBoxes, image.sourceWidth, image.sourceHeight);
-                addDesignDebugStage('3 · Original SVG geometry', geometryPreview,
-                    expectedBoxes.length + ' exact source boxes mapped onto the AI image · no pixel detection');
                 const composite = await postDesignStep('/api/composite-text', {
                     aiImageUrl: generated.aiImageUrl,
                     expectedBoxes,
@@ -1435,6 +1432,14 @@ const Facidra = (() => {
                     lineageMode: 'descendants'
                 }, 'Could not cover the original name boxes and restore the text.');
                 if (!composite.compositedImageUrl) throw new Error('The design engine returned no finished image.');
+                const detectedPreview = await makeDetectionDebugImage(
+                    generated.aiImageUrl,
+                    composite.detectedBoxes || [],
+                    composite.aiW || image.sourceWidth,
+                    composite.aiH || image.sourceHeight
+                );
+                addDesignDebugStage('3 · Detected box positions', detectedPreview,
+                    (composite.detectedCount ?? 0) + ' marker detections · ' + (composite.detectionMode || 'unknown mode') + ' · expected ' + expectedBoxes.length);
                 addDesignDebugStage('4 · Composite output', composite.compositedImageUrl, 'After backend white coverage and text restoration · ' + composite._elapsedSeconds + 's');
                 $('design-debug-meta').textContent = 'All stages completed';
                 generatedDesignUrl = composite.compositedImageUrl;
