@@ -1399,6 +1399,7 @@ const Facidra = (() => {
             designIsGenerating = true;
             renderDesignStyles();
             designStatus.textContent = 'Preparing family tree…';
+            clearDesignResult();
             designPrintButton.hidden = true;
             $('design-debug').hidden = false;
             $('design-debug-stages').innerHTML = '';
@@ -1436,7 +1437,6 @@ const Facidra = (() => {
                 if (!composite.compositedImageUrl) throw new Error('The design engine returned no finished image.');
                 addDesignDebugStage('4 · Composite output', composite.compositedImageUrl, 'After backend white coverage and text restoration · ' + composite._elapsedSeconds + 's');
                 $('design-debug-meta').textContent = 'All stages completed';
-                clearDesignResult();
                 generatedDesignUrl = composite.compositedImageUrl;
                 const resultImage = document.createElement('img');
                 resultImage.className = 'design-result-image';
