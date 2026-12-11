@@ -1279,6 +1279,19 @@ const Facidra = (() => {
         function svgToPngBase64(svgElement) {
             return new Promise((resolve, reject) => {
                 const clone = svgElement.cloneNode(true);
+                // Exact source box geometry is the fallback if the image model repaints markers.
+                const sourceBoxes = Array.from(svgElement.querySelectorAll('.node-box')).map(box => {
+                    const bbox = box.getBBox();
+                    const matrix = box.getCTM();
+                    if (!matrix) return null;
+                    const points = [[bbox.x,bbox.y],[bbox.x+bbox.width,bbox.y],[bbox.x,bbox.y+bbox.height],[bbox.x+bbox.width,bbox.y+bbox.height]].map(([x,y]) => {
+                        const p = svgElement.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(matrix);
+                    });
+                    const xs = points.map(p => p.x), ys = points.map(p => p.y);
+                    const x = Math.min(...xs) * 1.5, y = Math.min(...ys) * 1.5;
+                    const w = (Math.max(...xs) - Math.min(...xs)) * 1.5, h = (Math.max(...ys) - Math.min(...ys)) * 1.5;
+                    return w > 0 && h > 0 ? { x, y, w, h, cx:x+w/2, cy:y+h/2, area:w*h, aspectRatio:w/h } : null;
+                }).filter(Boolean);
                 const width = Number(svgElement.getAttribute('width')) || Facidra.view.sW;
                 const height = Number(svgElement.getAttribute('height')) || Facidra.view.sH;
                 if (!width || !height) return reject(new Error('The family tree has no renderable dimensions.'));
@@ -1324,7 +1337,7 @@ const Facidra = (() => {
                     context.fillRect(0, 0, canvas.width, canvas.height);
                     context.drawImage(image, 0, 0, canvas.width, canvas.height);
                     URL.revokeObjectURL(blobUrl);
-                    try { resolve({ base64: canvas.toDataURL('image/png').split(',')[1], mimeType: 'image/png' }); }
+                    try { resolve({ base64: canvas.toDataURL('image/png').split(',')[1], mimeType: 'image/png', expectedBoxes: sourceBoxes, sourceWidth: canvas.width, sourceHeight: canvas.height }); }
                     catch (error) { reject(new Error('Could not export the family tree image: ' + error.message)); }
                 };
                 image.onerror = () => { URL.revokeObjectURL(blobUrl); reject(new Error('Could not render the family tree for the design engine.')); };
@@ -1368,7 +1381,12 @@ const Facidra = (() => {
                 rawAiImageUrl = generated.aiImageUrl || null;
                 if (!rawAiImageUrl) throw new Error('The design engine returned no raw AI image.');
                 designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Identifying the marked boxes…';
-                const detection = await postDesignStep('/api/detect-red-boxes', { aiImageUrl: generated.aiImageUrl }, 'Could not identify the name boxes in the design.');
+                const detection = await postDesignStep('/api/detect-red-boxes', {
+                    aiImageUrl: generated.aiImageUrl,
+                    expectedBoxes: image.expectedBoxes,
+                    sourceWidth: image.sourceWidth,
+                    sourceHeight: image.sourceHeight
+                }, 'Could not identify the name boxes in the design.');
                 if (!Array.isArray(detection.deduped) || detection.deduped.length !== designNodes.length) {
                     const found = Array.isArray(detection.deduped) ? detection.deduped.length : 0;
                     throw new Error('Only ' + found + ' of ' + designNodes.length + ' name boxes were recognised. The AI did not preserve the red/cyan markers reliably. Please try generating this style again.');
