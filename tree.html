@@ -1224,8 +1224,7 @@ const Facidra = (() => {
         function clearDesignResult() {
             generatedDesignUrl = null;
             $('design-debug').hidden = true;
-            $('design-debug-image').removeAttribute('src');
-            $('design-debug-open').removeAttribute('href');
+            $('design-debug-stages').innerHTML = '';
             $('design-debug-meta').textContent = 'Before box detection';
             const image = $('a4-canvas').querySelector('.design-result-image');
             if (image) image.remove();
