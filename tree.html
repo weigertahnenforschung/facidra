@@ -1302,7 +1302,34 @@ const Facidra = (() => {
                 clone.querySelectorAll('.node-g').forEach(node => {
                     node.querySelectorAll('text,image,defs,.quick-parent-button').forEach(element => element.remove());
                 });
-                // Keep original box shapes; no artificial marker colours are added.
+                // Add machine-readable split-colour markers to the SVG sent to Gemini.
+                // This only modifies the cloned export, never the visible family tree.
+                const svgNS = 'http://www.w3.org/2000/svg';
+                let markerDefs = clone.querySelector('defs');
+                if (!markerDefs) {
+                    markerDefs = document.createElementNS(svgNS, 'defs');
+                    clone.insertBefore(markerDefs, clone.firstChild);
+                }
+                const markerGradient = document.createElementNS(svgNS, 'linearGradient');
+                markerGradient.setAttribute('id', 'facidra-detection-marker');
+                markerGradient.setAttribute('x1', '0');
+                markerGradient.setAttribute('y1', '0');
+                markerGradient.setAttribute('x2', '1');
+                markerGradient.setAttribute('y2', '0');
+                markerGradient.setAttribute('gradientUnits', 'objectBoundingBox');
+                const redStop = document.createElementNS(svgNS, 'stop');
+                redStop.setAttribute('offset', '50%');
+                redStop.setAttribute('stop-color', '#FF0000');
+                const cyanStop = document.createElementNS(svgNS, 'stop');
+                cyanStop.setAttribute('offset', '50%');
+                cyanStop.setAttribute('stop-color', '#00FFFF');
+                markerGradient.append(redStop, cyanStop);
+                markerDefs.appendChild(markerGradient);
+                clone.querySelectorAll('.node-box').forEach(box => {
+                    box.setAttribute('fill', 'url(#facidra-detection-marker)');
+                    box.removeAttribute('filter');
+                });
+                // Remove decorative secondary rectangles, retaining the marked node boxes.
                 clone.querySelectorAll('.node-g > rect:not(.node-box)').forEach(rect => rect.remove());
                 const svgString = new XMLSerializer().serializeToString(clone);
                 const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
