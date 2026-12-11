@@ -1302,28 +1302,7 @@ const Facidra = (() => {
                 clone.querySelectorAll('.node-g').forEach(node => {
                     node.querySelectorAll('text,image,defs,.quick-parent-button').forEach(element => element.remove());
                 });
-                clone.querySelectorAll('.node-box').forEach(box => {
-                    // Two adjacent marker halves make false positives from red coats of arms
-                    // extremely unlikely. The backend treats both colours as one box.
-                    const x = Number(box.getAttribute('x') || 0);
-                    const width = Number(box.getAttribute('width') || 0);
-                    if (!width) return;
-                    const left = box.cloneNode(true);
-                    const right = box.cloneNode(true);
-                    [left, right].forEach(marker => {
-                        marker.setAttribute('stroke', 'none');
-                        marker.setAttribute('stroke-width', '0');
-                        marker.setAttribute('rx', '0');
-                        marker.setAttribute('ry', '0');
-                    });
-                    left.setAttribute('x', String(x));
-                    left.setAttribute('width', String(width / 2));
-                    left.setAttribute('fill', '#FF0000');
-                    right.setAttribute('x', String(x + width / 2));
-                    right.setAttribute('width', String(width - width / 2));
-                    right.setAttribute('fill', '#00FFFF');
-                    box.replaceWith(left, right);
-                });
+                // Keep original box shapes; no artificial marker colours are added.
                 clone.querySelectorAll('.node-g > rect:not(.node-box)').forEach(rect => rect.remove());
                 const svgString = new XMLSerializer().serializeToString(clone);
                 const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
@@ -1437,27 +1416,23 @@ const Facidra = (() => {
                 rawAiImageUrl = generated.aiImageUrl || null;
                 if (!rawAiImageUrl) throw new Error('The design engine returned no raw AI image.');
                 addDesignDebugStage('2 · Raw Gemini output', rawAiImageUrl, 'Before detection and before any compositing · ' + generated._elapsedSeconds + 's');
-                designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Identifying the marked boxes…';
-                const detection = await postDesignStep('/api/detect-red-boxes', {
-                    aiImageUrl: generated.aiImageUrl,
-                    expectedBoxes: image.expectedBoxes,
-                    sourceWidth: image.sourceWidth,
-                    sourceHeight: image.sourceHeight
-                }, 'Could not identify the name boxes in the design.');
-                const detectionPreview = await makeDetectionDebugImage(generated.aiImageUrl, detection.deduped, detection.aiW, detection.aiH);
-                addDesignDebugStage('3 · Detection result', detectionPreview, (detection.deduped || []).length + ' boxes returned · ' + (detection.detectionMode || 'marker detection') + ' · green outlines show backend coordinates');
-                if (!Array.isArray(detection.deduped) || detection.deduped.length !== designNodes.length) {
-                    const found = Array.isArray(detection.deduped) ? detection.deduped.length : 0;
-                    throw new Error('Only ' + found + ' of ' + designNodes.length + ' name boxes were recognised. The AI did not preserve the red/cyan markers reliably. Please try generating this style again.');
+                designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Mapping original box positions…';
+                const expectedBoxes = image.expectedBoxes || [];
+                if (!expectedBoxes.length || expectedBoxes.length !== designNodes.length) {
+                    throw new Error('The original SVG geometry is incomplete: ' + expectedBoxes.length + ' boxes for ' + designNodes.length + ' people.');
                 }
-                designStatus.textContent = detection.deduped.length + ' boxes recognised in ' + detection._elapsedSeconds + 's. Restoring names and life dates…';
+                const geometryPreview = await makeDetectionDebugImage(generated.aiImageUrl, expectedBoxes, image.sourceWidth, image.sourceHeight);
+                addDesignDebugStage('3 · Original SVG geometry', geometryPreview,
+                    expectedBoxes.length + ' exact source boxes mapped onto the AI image · no pixel detection');
                 const composite = await postDesignStep('/api/composite-text', {
                     aiImageUrl: generated.aiImageUrl,
-                    detection,
+                    expectedBoxes,
+                    sourceWidth: image.sourceWidth,
+                    sourceHeight: image.sourceHeight,
                     currentNodes: designNodes,
                     showDates: true,
                     lineageMode: 'descendants'
-                }, 'Could not restore the names and life dates.');
+                }, 'Could not cover the original name boxes and restore the text.');
                 if (!composite.compositedImageUrl) throw new Error('The design engine returned no finished image.');
                 addDesignDebugStage('4 · Composite output', composite.compositedImageUrl, 'After backend white coverage and text restoration · ' + composite._elapsedSeconds + 's');
                 $('design-debug-meta').textContent = 'All stages completed';
