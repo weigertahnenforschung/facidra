@@ -1314,12 +1314,13 @@ const Facidra = (() => {
                     anchor.setAttribute('width', bbox.width * 0.30);
                     anchor.setAttribute('height', bbox.height * 0.30);
                     anchor.setAttribute('fill', '#000000');
+                    anchor.setAttribute('class', 'facidra-center-marker');
                     anchor.setAttribute('pointer-events', 'none');
                     if (box.hasAttribute('transform')) anchor.setAttribute('transform', box.getAttribute('transform'));
                     box.parentNode.insertBefore(anchor, box.nextSibling);
                 });
                 // Remove decorative secondary rectangles, retaining the marked node boxes.
-                clone.querySelectorAll('.node-g > rect:not(.node-box)').forEach(rect => rect.remove());
+                clone.querySelectorAll('.node-g > rect:not(.node-box):not(.facidra-center-marker)').forEach(rect => rect.remove());
                 const svgString = new XMLSerializer().serializeToString(clone);
                 const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
                 const blobUrl = URL.createObjectURL(blob);
