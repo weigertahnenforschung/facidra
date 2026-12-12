@@ -382,6 +382,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-style-option:hover,.design-style-option.selected{border-color:var(--accent);background:#faf6f3;color:var(--accent)}
 .design-style-option:disabled{opacity:.5;cursor:wait}
 .design-style-option span:last-child{font-size:.7rem;color:var(--text-muted);font-weight:400}
+.design-color-section{display:flex;flex-direction:column;gap:8px}.design-color-section>label{font-size:.72rem;font-weight:600;color:var(--text-muted)}.design-color-palette{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:30px}.design-color-swatch{width:34px;height:34px;padding:0;border:2px solid rgba(41,37,34,.18);border-radius:2px;cursor:pointer;position:relative;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}.design-color-swatch.selected{outline:2px solid var(--accent);outline-offset:2px;border-color:#fff}.design-color-swatch:disabled{opacity:.45;cursor:wait}.design-color-palette .photo-empty{font-size:.68rem;color:var(--text-muted);margin:0}
 .design-status{min-height:1.3em;margin:0;color:var(--text-muted);font-size:.72rem;line-height:1.45}
 .design-debug{padding:12px;border:1px solid #d6a34a;background:#fffaf0;display:flex;flex-direction:column;gap:8px;min-width:0}
 .design-debug[hidden]{display:none}
@@ -605,6 +606,10 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                     <div class="design-panel">
                         <p class="design-intro">Choose an artistic style to transform the current family tree. The names and life dates will be added back into the generated design.</p>
                         <div class="design-style-list" id="design-style-list"><p class="photo-empty">Loading styles…</p></div>
+                        <div class="design-color-section">
+                            <label>Box colour</label>
+                            <div class="design-color-palette" id="design-color-palette"><span class="photo-empty">Colours from the generated image will appear here.</span></div>
+                        </div>
                         <p class="design-status" id="design-status" aria-live="polite"></p>
                         <section class="design-debug" id="design-debug" hidden>
                             <div class="design-debug-heading"><strong>Pipeline debug · Every stage</strong><span id="design-debug-meta">Live previews</span></div>
@@ -1214,7 +1219,11 @@ const Facidra = (() => {
         const HERITAGEPRINT_API = 'https://heritageprint-backend.onrender.com';
         let designStylesLoaded = false;
         let designStyles = [];
+        let designPaletteColors = [];
+        let selectedDesignFillColor = '#eee7d9';
+        let lastCompositeRequest = null;
         const designStyleList = $('design-style-list');
+        const designColorPalette = $('design-color-palette');
         const designStatus = $('design-status');
         const designPrintButton = $('design-print-button');
         const designWave = document.createElement('div');
@@ -1223,6 +1232,10 @@ const Facidra = (() => {
 
         function clearDesignResult() {
             generatedDesignUrl = null;
+            lastCompositeRequest = null;
+            designPaletteColors = [];
+            selectedDesignFillColor = '#eee7d9';
+            renderDesignColorPalette([]);
             $('design-debug').hidden = true;
             $('design-debug-stages').innerHTML = '';
             $('design-debug-meta').textContent = 'Before box detection';
@@ -1275,6 +1288,67 @@ const Facidra = (() => {
                 button.addEventListener('click', () => generateHeritageDesign(style));
                 designStyleList.appendChild(button);
             });
+        }
+
+        function renderDesignColorPalette(colors) {
+            if (!designColorPalette) return;
+            designColorPalette.innerHTML = '';
+            const safeColors = (colors || []).filter(color => /^#[0-9a-f]{6}$/i.test(String(color)));
+            if (!safeColors.length) {
+                const note = document.createElement('span');
+                note.className = 'photo-empty';
+                note.textContent = 'Colours from the generated image will appear here.';
+                designColorPalette.appendChild(note);
+                return;
+            }
+            safeColors.forEach(color => {
+                const swatch = document.createElement('button');
+                swatch.type = 'button';
+                swatch.className = 'design-color-swatch' + (color.toLowerCase() === selectedDesignFillColor.toLowerCase() ? ' selected' : '');
+                swatch.style.backgroundColor = color;
+                swatch.title = color.toUpperCase();
+                swatch.setAttribute('aria-label', 'Use box colour ' + color);
+                swatch.setAttribute('aria-pressed', String(color.toLowerCase() === selectedDesignFillColor.toLowerCase()));
+                swatch.disabled = designIsGenerating;
+                swatch.addEventListener('click', () => applyDesignFillColor(color));
+                designColorPalette.appendChild(swatch);
+            });
+        }
+
+        async function applyDesignFillColor(color) {
+            if (!/^#[0-9a-f]{6}$/i.test(String(color)) || !lastCompositeRequest || designIsGenerating) return;
+            selectedDesignFillColor = color;
+            renderDesignColorPalette(designPaletteColors);
+            designIsGenerating = true;
+            renderDesignStyles();
+            renderDesignColorPalette(designPaletteColors);
+            designStatus.textContent = 'Repainting boxes…';
+            try {
+                const composite = await postDesignStep('/api/composite-text', {
+                    ...lastCompositeRequest,
+                    fillColor: selectedDesignFillColor
+                }, 'Could not apply the selected box colour.');
+                if (!composite.compositedImageUrl) throw new Error('The design engine returned no recoloured image.');
+                generatedDesignUrl = composite.compositedImageUrl;
+                const resultImage = $('a4-canvas').querySelector('.design-result-image');
+                if (resultImage) resultImage.src = generatedDesignUrl;
+                const stage = $('design-debug-stages').children[3];
+                if (stage) {
+                    const note = stage.querySelector('small');
+                    const link = stage.querySelector('a');
+                    const preview = stage.querySelector('img');
+                    if (note) note.textContent = 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · ' + composite._elapsedSeconds + 's';
+                    if (link) link.href = generatedDesignUrl;
+                    if (preview) preview.src = generatedDesignUrl;
+                }
+                designStatus.textContent = 'Box colour changed to ' + selectedDesignFillColor.toUpperCase() + '.';
+            } catch (error) {
+                designStatus.textContent = error.message || 'Could not change the box colour.';
+            } finally {
+                designIsGenerating = false;
+                renderDesignStyles();
+                renderDesignColorPalette(designPaletteColors);
+            }
         }
 
         function svgToPngBase64(svgElement) {
@@ -1446,7 +1520,21 @@ const Facidra = (() => {
                 if (!expectedBoxes.length || expectedBoxes.length !== designNodes.length) {
                     throw new Error('The original SVG geometry is incomplete: ' + expectedBoxes.length + ' boxes for ' + designNodes.length + ' people.');
                 }
-                const composite = await postDesignStep('/api/composite-text', {
+                // Build a palette from colours actually present in Gemini's image.
+                // The backend filters red hues so marker red is never offered.
+                try {
+                    const palette = await postDesignStep('/api/extract-dominant-colors', {
+                        imageUrl: generated.aiImageUrl
+                    }, 'Could not extract colours from the generated image.');
+                    designPaletteColors = (palette.colors || []).filter(color => /^#[0-9a-f]{6}$/i.test(String(color)));
+                } catch (paletteError) {
+                    console.warn('[Design] Image colour extraction failed:', paletteError);
+                    designPaletteColors = [];
+                }
+                if (!designPaletteColors.length) designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae'];
+                selectedDesignFillColor = designPaletteColors[0];
+                renderDesignColorPalette(designPaletteColors);
+                lastCompositeRequest = {
                     aiImageUrl: generated.aiImageUrl,
                     expectedBoxes,
                     sourceWidth: image.sourceWidth,
@@ -1454,6 +1542,10 @@ const Facidra = (() => {
                     currentNodes: designNodes,
                     showDates: true,
                     lineageMode: 'descendants'
+                };
+                const composite = await postDesignStep('/api/composite-text', {
+                    ...lastCompositeRequest,
+                    fillColor: selectedDesignFillColor
                 }, 'Could not cover the original name boxes and restore the text.');
                 if (!composite.compositedImageUrl) throw new Error('The design engine returned no finished image.');
                 const detectedPreview = await makeDetectionDebugImage(
@@ -1464,7 +1556,7 @@ const Facidra = (() => {
                 );
                 addDesignDebugStage('3 · Detected box positions', detectedPreview,
                     (composite.detectedCount ?? 0) + ' marker detections · ' + (composite.detectionMode || 'unknown mode') + ' · expected ' + expectedBoxes.length);
-                addDesignDebugStage('4 · Composite output', composite.compositedImageUrl, 'After backend white coverage and text restoration · ' + composite._elapsedSeconds + 's');
+                addDesignDebugStage('4 · Composite output', composite.compositedImageUrl, 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · text restored · ' + composite._elapsedSeconds + 's');
                 $('design-debug-meta').textContent = 'All stages completed';
                 generatedDesignUrl = composite.compositedImageUrl;
                 const resultImage = document.createElement('img');
@@ -1512,6 +1604,7 @@ const Facidra = (() => {
                 designWave.style.display = 'none';
                 designIsGenerating = false;
                 renderDesignStyles();
+                renderDesignColorPalette(designPaletteColors);
             }
         }
 
