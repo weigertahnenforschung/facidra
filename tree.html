@@ -1167,6 +1167,7 @@ const Facidra = (() => {
         let generatedDesignUrl = null;
         let designOverlayActive = false;
         let designOverlayBoxes = [];
+        let designOverlayPersonIds = [];
         let designOverlaySvg = null;
         let designOverlayShowBirth = true;
         let designOverlayShowDeath = true;
@@ -1250,6 +1251,7 @@ const Facidra = (() => {
             if (designOverlaySvg) designOverlaySvg.remove();
             designOverlaySvg = null;
             designOverlayBoxes = [];
+            designOverlayPersonIds = [];
             designOverlayActive = false;
             const overlayControls = $('design-overlay-controls');
             if (overlayControls) overlayControls.hidden = true;
@@ -1511,10 +1513,8 @@ const Facidra = (() => {
             designOverlaySvg.setAttribute('viewBox', '0 0 ' + aiW + ' ' + aiH);
             designOverlaySvg.innerHTML = '';
             const ns = 'http://www.w3.org/2000/svg';
-            const orderedNodes = [...designNodes].sort((a,b) => Number(a.depth || 0)-Number(b.depth || 0) || Number(a.svgX || 0)-Number(b.svgX || 0));
             designOverlayBoxes.forEach((box, index) => {
-                const node = orderedNodes[index];
-                const personId = node && node.personId || box.personId;
+                const personId = designOverlayPersonIds[index] || box.personId;
                 const person = people[personId];
                 if (!person || !box) return;
                 const group = document.createElementNS(ns, 'g');
@@ -1553,8 +1553,8 @@ const Facidra = (() => {
                     text.setAttribute('font-size', detailSize); text.setAttribute('fill', '#45413b');
                     text.textContent = details; group.appendChild(text);
                 }
-                group.addEventListener('click', event => { event.stopPropagation(); selectedId = person.id; focusId = person.id; draw(false); });
-                group.addEventListener('dblclick', event => { event.stopPropagation(); selectedId = person.id; openEdit(person.id); });
+                group.addEventListener('click', event => { event.stopPropagation(); selectedId = person.id; draw(false); });
+                group.addEventListener('dblclick', event => { event.stopPropagation(); selectedId = person.id; draw(false); openEdit(person.id); });
                 const title = document.createElementNS(ns, 'title');
                 title.textContent = getDisplayName(person) + ' · double-click to edit'; group.appendChild(title);
                 designOverlaySvg.appendChild(group);
@@ -1671,6 +1671,9 @@ const Facidra = (() => {
                 $('design-debug-meta').textContent = 'All stages completed';
                 generatedDesignUrl = composite.compositedImageUrl;
                 designOverlayBoxes = composite.detectedBoxes || [];
+                designOverlayPersonIds = [...designNodes]
+                    .sort((a,b) => Number(a.depth || 0)-Number(b.depth || 0) || Number(a.svgX || 0)-Number(b.svgX || 0))
+                    .map(node => node.personId);
                 designOverlayActive = true;
                 const resultImage = document.createElement('img');
                 resultImage.className = 'design-result-image';
