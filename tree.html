@@ -1357,6 +1357,7 @@ const Facidra = (() => {
             designAddButton.hidden = true;
             designStyleList.hidden = false;
             await loadDesignStyles();
+            if (!designStylesLoaded) { designAddButton.hidden = false; designStyleList.hidden = true; }
         });
 
         function renderDesignColorPalette(colors) {
@@ -1364,9 +1365,7 @@ const Facidra = (() => {
             designColorPalette.innerHTML = '';
             const safeColors = (colors || []).filter(color => /^#[0-9a-f]{6}$/i.test(String(color)));
             if (!safeColors.length) {
-                const note = document.createElement('span');
-                note.className = 'photo-empty';
-                designCanvasColorControls.hidden = !designOverlayActive;
+                designCanvasColorControls.hidden = true;
                 return;
             }
             designCanvasColorControls.hidden = !designOverlayActive || !safeColors.length;
@@ -1745,7 +1744,7 @@ const Facidra = (() => {
                 designSaveButton.hidden = false;
                 designPrintButton.hidden = false;
                 designSaveButton.textContent = 'Save';
-                designStatus.textContent = style.name + ' design created successfully. Save it to keep it in your account.';
+                designStatus.textContent = '';
             } catch (error) {
                 designStatus.textContent = error.message || 'The design could not be generated.';
                 $('design-debug-meta').textContent = 'Stopped at failed stage · ' + (error.message || 'unknown error');
@@ -1786,6 +1785,8 @@ const Facidra = (() => {
             } finally {
                 designWave.style.display = 'none';
                 designIsGenerating = false;
+                designStyleList.hidden = true;
+                designAddButton.hidden = false;
                 renderDesignStyles();
                 renderDesignColorPalette(designPaletteColors);
             }
@@ -1820,7 +1821,7 @@ const Facidra = (() => {
             });
             if (error) { await supabaseClient.storage.from('family-tree-designs').remove([imagePath, previewPath]); throw error; }
             currentSavedDesignId = designId;
-            designStatus.textContent = 'Design saved to your account.';
+            designStatus.textContent = '';
             designSaveButton.textContent = 'Saved ✓';
             return designId;
         }
@@ -1913,7 +1914,7 @@ const Facidra = (() => {
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
             designActions.hidden = false; designSaveButton.hidden = false; designPrintButton.hidden = false; designSaveButton.textContent = 'Saved ✓';
             designStatus.textContent = '';
-            designCanvasColorControls.hidden = false;
+            designCanvasColorControls.hidden = !designPaletteColors.length;
             designGalleryPage.hidden = true;
             designWorkspace.hidden = false;
             designAddButton.hidden = true;
