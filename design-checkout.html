@@ -1,24 +1,128 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Buy or print | Facidra</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=EB+Garamond:wght@500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#f5f3f0;color:#292522;font-family:'Plus Jakarta Sans',sans-serif;display:grid;place-items:center;padding:24px}.panel{width:min(520px,100%);background:#fff;border:1px solid #ded9d3;padding:34px}.eyebrow{margin:0 0 12px;color:#914D4D;font-size:.68rem;font-weight:700;letter-spacing:.14em}.panel h1{margin:0 0 12px;font:600 2rem 'EB Garamond',serif}.panel p:not(.eyebrow){margin:0;color:#77716b;font-size:.88rem;line-height:1.6}.actions{display:flex;gap:10px;margin-top:26px;flex-wrap:wrap}a{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 16px;text-decoration:none;font-size:.8rem;font-weight:600}a.primary{background:#914D4D;color:#fff;border:1px solid #783E3E}a.secondary{background:#fff;color:#514943;border:1px solid #ded9d3}
+*{box-sizing:border-box}
+:root{--ink:#292522;--muted:#77716b;--line:#ded9d3;--paper:#f5f3f0;--accent:#914d4d}
+body{margin:0;min-height:100vh;background:var(--paper);color:var(--ink);font-family:'Plus Jakarta Sans',sans-serif;padding:clamp(18px,5vw,56px)}
+.shell{width:min(980px,100%);margin:0 auto}
+.header{display:flex;justify-content:space-between;align-items:center;padding:8px 0 22px;border-bottom:1px solid var(--line)}
+.brand img{height:36px;width:auto;display:block}
+.back{color:var(--muted);font-size:.76rem;text-decoration:none}.back:hover{color:var(--accent)}
+.kicker{margin:42px 0 8px;color:var(--accent);font-size:.66rem;font-weight:700;letter-spacing:.16em}
+h1{margin:0;font:500 clamp(2.2rem,5vw,3.3rem) 'EB Garamond',serif}
+.intro{margin:10px 0 28px;color:var(--muted);font-size:.85rem;line-height:1.6}
+.layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);gap:18px;align-items:start}
+.panel{background:#fff;border:1px solid var(--line);padding:22px}
+.preview{display:flex;align-items:center;justify-content:center;min-height:260px;background:#f0ede8;border:1px solid var(--line);padding:16px}
+.preview img{display:block;width:100%;height:auto;max-height:520px;object-fit:contain}
+.preview-note{color:var(--muted);font-size:.75rem;text-align:center}
+.field{display:flex;flex-direction:column;gap:8px;margin-bottom:24px}
+label,.section-label{font-size:.68rem;font-weight:700;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+.select-wrap{position:relative}
+select{appearance:none;-webkit-appearance:none;width:100%;padding:13px 42px 13px 14px;border:1px solid #cfc7bf;border-radius:0;background:#fff;color:var(--ink);font:500 .82rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+.select-wrap:after{content:'⌄';position:absolute;right:14px;top:50%;transform:translateY(-58%);pointer-events:none;color:var(--accent);font-size:1.1rem}
+.options{display:grid;gap:10px;margin-top:12px}
+.option{width:100%;display:flex;align-items:center;gap:13px;text-align:left;padding:15px;background:#fff;border:1px solid var(--line);cursor:pointer;color:var(--ink);font:inherit}
+.option:hover{border-color:#b78a80}
+.option.selected{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent);background:#fcf9f7}
+.option-icon{width:38px;height:38px;display:grid;place-items:center;background:#f5eeeb;color:var(--accent);font-size:1.1rem;flex:none}
+.option strong{display:block;font-size:.82rem;font-weight:600}.option small{display:block;margin-top:4px;color:var(--muted);font-size:.68rem;line-height:1.45}
+.status{margin-top:16px;padding:12px;background:#f8f6f3;border:1px solid var(--line);color:var(--muted);font-size:.72rem;line-height:1.5}
+.status.error{color:#a33b35;border-color:#d7aaa5;background:#fff8f7}
+@media(max-width:720px){.layout{grid-template-columns:1fr}.kicker{margin-top:30px}.panel{padding:16px}.preview{min-height:180px}}
 </style>
 </head>
 <body>
-<main class="panel">
-<p class="eyebrow">FACIDRA · PRINT</p>
+<main class="shell">
+<header class="header"><a class="brand" href="main.html"><img src="facidra-icon.png" alt="Facidra"></a><a class="back" id="back-link" href="main.html">← Back to family tree</a></header>
+<p class="kicker">FACIDRA · PRINT</p>
 <h1>Buy or print</h1>
-<p>The print and checkout experience is not available yet. Your generated design remains in the family-tree editor.</p>
-<div class="actions">
-<a class="primary" href="javascript:history.back()">Back to design</a>
-<a class="secondary" href="main.html">My family trees</a>
+<p class="intro">Choose the family tree for this order and select the format you want.</p>
+<div class="layout">
+<section class="panel">
+<div class="preview" id="preview"><p class="preview-note">Loading saved design…</p></div>
+</section>
+<section class="panel">
+<div class="field">
+<label for="tree-select">Family tree</label>
+<div class="select-wrap"><select id="tree-select" disabled><option>Loading your family trees…</option></select></div>
+</div>
+<p class="section-label">Choose your format</p>
+<div class="options">
+<button class="option" type="button" data-kind="print" aria-pressed="false">
+<span class="option-icon">▤</span><span><strong>Physical print</strong><small>A professionally produced print, delivered to your address.</small></span>
+</button>
+<button class="option" type="button" data-kind="digital" aria-pressed="false">
+<span class="option-icon">↓</span><span><strong>Buy digital print</strong><small>A high-resolution digital file, ready to download and print.</small></span>
+</button>
+</div>
+<div class="status" id="status" role="status">Select a format to continue. Checkout and payment will be connected in the next step.</div>
+</section>
 </div>
 </main>
+<script>
+const AUTH_API='https://facidra-image-grouping.onrender.com';
+const params=new URLSearchParams(location.search);
+const designId=params.get('designId');
+const requestedTreeId=params.get('treeId');
+const statusEl=document.getElementById('status');
+const selectEl=document.getElementById('tree-select');
+const previewEl=document.getElementById('preview');
+let selectedFormat=null;
+let selectedTreeId=requestedTreeId;
+let design=null;
+function setError(message){statusEl.classList.add('error');statusEl.textContent=message;}
+function setFormat(kind){
+ selectedFormat=kind;
+ document.querySelectorAll('.option').forEach(button=>{
+  const active=button.dataset.kind===kind;
+  button.classList.toggle('selected',active);
+  button.setAttribute('aria-pressed',String(active));
+ });
+ statusEl.classList.remove('error');
+ statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected for '+(selectEl.selectedOptions[0]?.textContent||'the selected family tree')+'. Checkout and payment will be connected in the next step.';
+}
+document.querySelectorAll('.option').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
+selectEl.addEventListener('change',()=>{selectedTreeId=selectEl.value;if(selectedFormat)setFormat(selectedFormat);});
+async function init(){
+ if(!designId)throw new Error('No saved design was selected. Return to your family tree and save a design first.');
+ if(!window.supabase?.createClient)throw new Error('Could not load the account service.');
+ let config=null;
+ try{config=JSON.parse(localStorage.getItem('facidraSupabaseConfigV1')||'null');}catch(e){}
+ if(!config?.supabase_url||!config?.supabase_publishable_key){
+  const response=await fetch(AUTH_API+'/api/config');if(!response.ok)throw new Error('Authentication service is unavailable.');
+  config=await response.json();
+ }
+ const client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+ const {data:sessionData,error:sessionError}=await client.auth.getSession();
+ if(sessionError)throw sessionError;
+ if(!sessionData.session){location.replace('login.html');return;}
+ const user=sessionData.session.user;
+ const [{data:trees,error:treeError},{data:savedDesign,error:designError}]=await Promise.all([
+  client.from('family_trees').select('id,title').order('title'),
+  client.from('family_tree_designs').select('id,tree_id,title,image_url').eq('id',designId).single()
+ ]);
+ if(treeError)throw treeError;if(designError)throw designError;
+ design=savedDesign;
+ if(!design||!design.image_url)throw new Error('The saved design could not be found.');
+ const img=document.createElement('img');img.src=design.image_url;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
+ const options=(trees||[]).map(tree=>({id:tree.id,title:tree.title||'Untitled family tree'}));
+ if(!options.some(tree=>tree.id===selectedTreeId))selectedTreeId=design.tree_id;
+ selectEl.innerHTML='';
+ options.forEach(tree=>{const option=document.createElement('option');option.value=tree.id;option.textContent=tree.title;option.selected=tree.id===selectedTreeId;selectEl.appendChild(option);});
+ selectEl.disabled=!options.length;
+ if(!options.length)throw new Error('No family trees were found in this account.');
+ document.getElementById('back-link').href='tree.html?id='+encodeURIComponent(design.tree_id);
+ statusEl.textContent='Saved design loaded. Select a family tree and a format. Checkout and payment will be connected in the next step.';
+}
+init().catch(error=>{console.error(error);setError(error.message||'Could not load the saved design.');previewEl.innerHTML='<p class="preview-note">The saved design could not be loaded.</p>';});
+</script>
 </body>
 </html>
