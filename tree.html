@@ -1251,6 +1251,8 @@ const Facidra = (() => {
             designOverlaySvg = null;
             designOverlayBoxes = [];
             designOverlayActive = false;
+            const overlayControls = $('design-overlay-controls');
+            if (overlayControls) overlayControls.hidden = true;
             const debugImage = $('a4-canvas').querySelector('.design-debug-canvas-image');
             if (debugImage) debugImage.remove();
             $('tree-svg').style.display = '';
@@ -1342,6 +1344,7 @@ const Facidra = (() => {
                 generatedDesignUrl = composite.compositedImageUrl;
                 const resultImage = $('a4-canvas').querySelector('.design-result-image');
                 if (resultImage) resultImage.src = generatedDesignUrl;
+                if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
                 const stage = $('design-debug-stages').children[3];
                 if (stage) {
                     const note = stage.querySelector('small');
@@ -1475,6 +1478,28 @@ const Facidra = (() => {
             list.appendChild(item);
         }
 
+        function ensureDesignOverlayControls() {
+            let controls = $('design-overlay-controls');
+            if (!controls) {
+                controls = document.createElement('div');
+                controls.id = 'design-overlay-controls';
+                controls.style.cssText = 'display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:10px 0;font-size:.78rem;color:#514943';
+                const makeToggle = (id, label, key) => {
+                    const wrap = document.createElement('label');
+                    wrap.style.cssText = 'display:inline-flex;align-items:center;gap:6px;cursor:pointer';
+                    const input = document.createElement('input'); input.type = 'checkbox'; input.id = id; input.checked = key === 'birth' ? designOverlayShowBirth : designOverlayShowDeath;
+                    input.addEventListener('change', () => {
+                        if (key === 'birth') designOverlayShowBirth = input.checked; else designOverlayShowDeath = input.checked;
+                        if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
+                    });
+                    const text = document.createElement('span'); text.textContent = label; wrap.append(input, text); return wrap;
+                };
+                controls.append(makeToggle('design-show-birth', 'Show birth dates', 'birth'), makeToggle('design-show-death', 'Show death dates', 'death'));
+                $('design-status').insertAdjacentElement('afterend', controls);
+            }
+            controls.hidden = false;
+        }
+
         function renderInteractiveDesignOverlay(aiW, aiH) {
             if (!designOverlayActive || !designOverlayBoxes.length) return;
             if (!designOverlaySvg) {
@@ -1499,12 +1524,11 @@ const Facidra = (() => {
                 const rect = document.createElementNS(ns, 'rect');
                 rect.setAttribute('x', box.x); rect.setAttribute('y', box.y);
                 rect.setAttribute('width', box.w); rect.setAttribute('height', box.h);
-                const fillRatio = Number(box.fillRatio || 0.9);
-                const cornerRatio = Math.max(0.035, Math.min(0.13, 0.13 * (1 - fillRatio) / 0.1));
-                rect.setAttribute('rx', Math.max(2, Math.min(box.w, box.h) * cornerRatio));
+                const fillRatio = Math.max(0.5, Math.min(1, Number(box.fillRatio || 0.9)));
+                const inferredRadius = Math.sqrt((1 - fillRatio) * box.w * box.h / (4 - Math.PI));
+                rect.setAttribute('rx', Math.max(2, Math.min(inferredRadius, Math.min(box.w, box.h) * 0.45)));
                 rect.setAttribute('fill', selectedDesignFillColor || '#eee7d9');
-                rect.setAttribute('stroke', person.id === selectedId ? '#914D4D' : 'rgba(45,37,32,.48)');
-                rect.setAttribute('stroke-width', person.id === selectedId ? Math.max(3, aiW / 500) : Math.max(1.2, aiW / 1200));
+                rect.setAttribute('stroke', 'none');
                 group.appendChild(rect);
                 const name = getDisplayName(person) || 'Unknown';
                 const birth = designOverlayShowBirth && person.birth ? '* ' + person.birth : '';
@@ -1654,6 +1678,7 @@ const Facidra = (() => {
                 resultImage.src = generatedDesignUrl;
                 $('a4-canvas').appendChild(resultImage);
                 $('tree-svg').style.display = 'none';
+                ensureDesignOverlayControls();
                 renderInteractiveDesignOverlay(composite.aiW || image.sourceWidth, composite.aiH || image.sourceHeight);
                 designPrintButton.hidden = false;
                 designStatus.textContent = style.name + ' design created successfully. Text restored in ' + composite._elapsedSeconds + 's.';
