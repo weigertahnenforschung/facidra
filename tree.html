@@ -405,6 +405,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 @keyframes designWaveGradient{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
 .design-result-image{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:fill;z-index:16;pointer-events:none}
 .design-debug-canvas-image{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain;z-index:17;background:#f4f1eb}
+.design-interactive-overlay{position:absolute;inset:0;width:100%;height:100%;z-index:19;overflow:visible;pointer-events:none}.design-interactive-node{pointer-events:all}.design-interactive-node rect{vector-effect:non-scaling-stroke}.design-interactive-node.selected rect{filter:drop-shadow(0 0 2px rgba(145,77,77,.55))}
 </style>
 </head>
 <body>
@@ -1164,6 +1165,11 @@ const Facidra = (() => {
         let editId = null;
         let designNodes = [];
         let generatedDesignUrl = null;
+        let designOverlayActive = false;
+        let designOverlayBoxes = [];
+        let designOverlaySvg = null;
+        let designOverlayShowBirth = true;
+        let designOverlayShowDeath = true;
         let designIsGenerating = false;
         let selectedDesignStyle = null;
 
@@ -1241,6 +1247,10 @@ const Facidra = (() => {
             $('design-debug-meta').textContent = 'Before box detection';
             const image = $('a4-canvas').querySelector('.design-result-image');
             if (image) image.remove();
+            if (designOverlaySvg) designOverlaySvg.remove();
+            designOverlaySvg = null;
+            designOverlayBoxes = [];
+            designOverlayActive = false;
             const debugImage = $('a4-canvas').querySelector('.design-debug-canvas-image');
             if (debugImage) debugImage.remove();
             $('tree-svg').style.display = '';
@@ -1381,7 +1391,8 @@ const Facidra = (() => {
                     const xs = points.map(p => p.x), ys = points.map(p => p.y);
                     const x = Math.min(...xs) * 1.5, y = Math.min(...ys) * 1.5;
                     const w = (Math.max(...xs) - Math.min(...xs)) * 1.5, h = (Math.max(...ys) - Math.min(...ys)) * 1.5;
-                    return w > 0 && h > 0 ? { x, y, w, h, cx:x+w/2, cy:y+h/2, area:w*h, aspectRatio:w/h } : null;
+                    const personId = box.closest('.node-g')?.getAttribute('data-person-id') || null;
+                    return w > 0 && h > 0 ? { x, y, w, h, cx:x+w/2, cy:y+h/2, area:w*h, aspectRatio:w/h, personId } : null;
                 }).filter(Boolean);
                 const width = Number(svgElement.getAttribute('width')) || Facidra.view.sW;
                 const height = Number(svgElement.getAttribute('height')) || Facidra.view.sH;
@@ -1462,6 +1473,68 @@ const Facidra = (() => {
             link.appendChild(img);
             item.append(heading, note, link);
             list.appendChild(item);
+        }
+
+        function renderInteractiveDesignOverlay(aiW, aiH) {
+            if (!designOverlayActive || !designOverlayBoxes.length) return;
+            if (!designOverlaySvg) {
+                designOverlaySvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                designOverlaySvg.setAttribute('class', 'design-interactive-overlay');
+                designOverlaySvg.setAttribute('preserveAspectRatio', 'none');
+                $('a4-canvas').appendChild(designOverlaySvg);
+            }
+            designOverlaySvg.setAttribute('viewBox', '0 0 ' + aiW + ' ' + aiH);
+            designOverlaySvg.innerHTML = '';
+            const ns = 'http://www.w3.org/2000/svg';
+            const orderedNodes = [...designNodes].sort((a,b) => Number(a.depth || 0)-Number(b.depth || 0) || Number(a.svgX || 0)-Number(b.svgX || 0));
+            designOverlayBoxes.forEach((box, index) => {
+                const node = orderedNodes[index];
+                const personId = node && node.personId || box.personId;
+                const person = people[personId];
+                if (!person || !box) return;
+                const group = document.createElementNS(ns, 'g');
+                group.setAttribute('class', 'design-interactive-node' + (person.id === selectedId ? ' selected' : ''));
+                group.setAttribute('data-person-id', String(person.id));
+                group.style.cursor = 'pointer';
+                const rect = document.createElementNS(ns, 'rect');
+                rect.setAttribute('x', box.x); rect.setAttribute('y', box.y);
+                rect.setAttribute('width', box.w); rect.setAttribute('height', box.h);
+                const fillRatio = Number(box.fillRatio || 0.9);
+                const cornerRatio = Math.max(0.035, Math.min(0.13, 0.13 * (1 - fillRatio) / 0.1));
+                rect.setAttribute('rx', Math.max(2, Math.min(box.w, box.h) * cornerRatio));
+                rect.setAttribute('fill', selectedDesignFillColor || '#eee7d9');
+                rect.setAttribute('stroke', person.id === selectedId ? '#914D4D' : 'rgba(45,37,32,.48)');
+                rect.setAttribute('stroke-width', person.id === selectedId ? Math.max(3, aiW / 500) : Math.max(1.2, aiW / 1200));
+                group.appendChild(rect);
+                const name = getDisplayName(person) || 'Unknown';
+                const birth = designOverlayShowBirth && person.birth ? '* ' + person.birth : '';
+                const death = designOverlayShowDeath && person.death ? '† ' + person.death : '';
+                const details = [birth, death].filter(Boolean).join('   ');
+                const lines = name.toUpperCase().split(/\s+/).slice(0, 3);
+                const fontSize = Math.max(8, Math.min(box.h * (details ? 0.19 : 0.24), box.w * 0.075));
+                const lineGap = fontSize * 1.12, detailSize = fontSize * 0.48;
+                const totalHeight = lines.length * lineGap + (details ? detailSize * 1.25 : 0);
+                let y = box.y + (box.h - totalHeight) / 2 + fontSize * 0.82;
+                lines.forEach(line => {
+                    const text = document.createElementNS(ns, 'text');
+                    text.setAttribute('x', box.x + box.w/2); text.setAttribute('y', y);
+                    text.setAttribute('text-anchor', 'middle'); text.setAttribute('font-family', 'Georgia, serif');
+                    text.setAttribute('font-size', fontSize); text.setAttribute('font-weight', 'bold');
+                    text.setAttribute('fill', '#211d19'); text.textContent = line; group.appendChild(text); y += lineGap;
+                });
+                if (details) {
+                    const text = document.createElementNS(ns, 'text');
+                    text.setAttribute('x', box.x + box.w/2); text.setAttribute('y', y + detailSize * 0.1);
+                    text.setAttribute('text-anchor', 'middle'); text.setAttribute('font-family', 'Georgia, serif');
+                    text.setAttribute('font-size', detailSize); text.setAttribute('fill', '#45413b');
+                    text.textContent = details; group.appendChild(text);
+                }
+                group.addEventListener('click', event => { event.stopPropagation(); selectedId = person.id; focusId = person.id; draw(false); });
+                group.addEventListener('dblclick', event => { event.stopPropagation(); selectedId = person.id; openEdit(person.id); });
+                const title = document.createElementNS(ns, 'title');
+                title.textContent = getDisplayName(person) + ' · double-click to edit'; group.appendChild(title);
+                designOverlaySvg.appendChild(group);
+            });
         }
 
         function makeDetectionDebugImage(imageUrl, boxes, width, height) {
@@ -1573,12 +1646,15 @@ const Facidra = (() => {
                 addDesignDebugStage('5 · Composite output', composite.compositedImageUrl, 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · text restored · ' + composite._elapsedSeconds + 's');
                 $('design-debug-meta').textContent = 'All stages completed';
                 generatedDesignUrl = composite.compositedImageUrl;
+                designOverlayBoxes = composite.detectedBoxes || [];
+                designOverlayActive = true;
                 const resultImage = document.createElement('img');
                 resultImage.className = 'design-result-image';
                 resultImage.alt = 'Generated family tree design';
                 resultImage.src = generatedDesignUrl;
                 $('a4-canvas').appendChild(resultImage);
                 $('tree-svg').style.display = 'none';
+                renderInteractiveDesignOverlay(composite.aiW || image.sourceWidth, composite.aiH || image.sourceHeight);
                 designPrintButton.hidden = false;
                 designStatus.textContent = style.name + ' design created successfully. Text restored in ' + composite._elapsedSeconds + 's.';
             } catch (error) {
@@ -2836,7 +2912,7 @@ const Facidra = (() => {
         }
 
         function draw(fitAfter = false) {
-            if (generatedDesignUrl) clearDesignResult();
+            if (generatedDesignUrl && !designOverlayActive) clearDesignResult();
             const focusPerson = people[focusId] || people[rootId];
             if (!focusPerson) return;
             focusId = focusPerson.id;
@@ -3021,6 +3097,7 @@ const Facidra = (() => {
             const offY = padTop - minY;
             const designRowYs = [...new Set(visibleNodes.map(node => Math.round(node.y * 100) / 100))].sort((a, b) => a - b);
             designNodes = visibleNodes.map(node => ({
+                personId: node.person.id,
                 svgX: node.x + offX,
                 depth: designRowYs.indexOf(Math.round(node.y * 100) / 100),
                 data: {
@@ -3178,6 +3255,7 @@ const Facidra = (() => {
 
                 const ng = nodesLayer.append('g')
                     .attr('class', 'node-g')
+                    .attr('data-person-id', String(p.id))
                     .attr('transform', `translate(${n.x}, ${n.y})`)
                     .style('cursor', 'pointer')
                     .on('click', () => {
@@ -3336,6 +3414,7 @@ const Facidra = (() => {
 
             });
 
+            if (designOverlayActive && designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
             if (fitAfter) Facidra.fit();
             save();
             if (photoArchive.connected && $('panel-photos') && !$('panel-photos').hidden) renderArchivePersons();
