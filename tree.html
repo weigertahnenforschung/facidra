@@ -1356,6 +1356,20 @@ const Facidra = (() => {
                 // The live family tree stays untouched. Registration markers are
                 // added only to this temporary export clone for Gemini.
                 const clone = svgElement.cloneNode(true);
+                // Strengthen all visible genealogy strokes in the export sent to
+                // Gemini only; the interactive SVG remains visually unchanged.
+                const liveStrokeElements = Array.from(svgElement.querySelectorAll('path,line,polyline,polygon,rect,circle,ellipse'));
+                const cloneStrokeElements = Array.from(clone.querySelectorAll('path,line,polyline,polygon,rect,circle,ellipse'));
+                cloneStrokeElements.forEach((element, index) => {
+                    const liveElement = liveStrokeElements[index];
+                    if (!liveElement) return;
+                    const style = getComputedStyle(liveElement);
+                    if (style.stroke === 'none' || style.stroke === 'rgba(0, 0, 0, 0)') return;
+                    const width = parseFloat(style.strokeWidth) || 1;
+                    const thicker = Math.max(width * 1.8, width + 0.8);
+                    element.setAttribute('stroke-width', String(thicker));
+                    element.style.setProperty('stroke-width', String(thicker), 'important');
+                });
                 // Exact source box geometry is the fallback if the image model repaints markers.
                 const sourceBoxes = Array.from(svgElement.querySelectorAll('.node-box')).map(box => {
                     const bbox = box.getBBox();
