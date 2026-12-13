@@ -98,7 +98,7 @@ function setFormat(kind){
   button.setAttribute('aria-pressed',String(active));
  });
  statusEl.classList.remove('error');
- statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected.';
+ statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected. Payment is skipped for now; the high-resolution file will be emailed.';
  buyButton.disabled=!design;
 }
 document.querySelectorAll('.option').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
@@ -165,7 +165,7 @@ async function init(){
  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
  document.getElementById('back-link').href='tree.html?id='+encodeURIComponent(selectedTreeId);
  buyButton.disabled=true;
- statusEl.textContent='Select a format and press Buy to receive the high-resolution file by email.';
+ statusEl.textContent='Select a format and press Buy. The high-resolution file will be emailed; payment is not active yet.';
 }
 
 async function getDeliveryBoxes(){
