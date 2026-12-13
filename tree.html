@@ -398,7 +398,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-debug-stage a{display:block;max-height:260px;overflow:auto;background:#eee;border:1px solid #ddd}
 .design-debug-stage img{display:block;width:100%;height:auto;object-fit:contain}
 
-.design-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.design-save-button,.design-view-button{width:100%;min-height:42px;background:#fff;color:#514943;border:1px solid #cfc7bf}.design-save-button:hover,.design-view-button:hover{border-color:#914d4d}.design-save-button:disabled{opacity:.55;cursor:wait}.design-print-button{width:100%;min-height:42px;background:#292522;color:#fff;border:1px solid #292522;grid-column:1/-1}
+.design-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.design-save-button,.design-view-button{width:100%;min-height:42px;background:#fff;color:#514943;border:1px solid #cfc7bf}.design-save-button:hover,.design-view-button:hover{border-color:#914d4d}.design-save-button:disabled{opacity:.55;cursor:wait}.design-save-button[hidden]{display:none}.design-print-button{width:100%;min-height:42px;background:#292522;color:#fff;border:1px solid #292522;grid-column:1/-1}
 .design-print-button:hover{background:#514943}
 .design-print-button[hidden]{display:none}
 .design-wave-overlay{position:absolute;inset:0;z-index:18;pointer-events:none;display:none;background:linear-gradient(45deg,rgba(124,58,237,.1),rgba(217,119,6,.1),rgba(34,197,94,.1),rgba(59,130,246,.1));background-size:400% 400%;animation:designWaveGradient 3s ease infinite}
@@ -617,10 +617,10 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <p>Compare the images in order. The first stage where the boxes turn black identifies where the change happens.</p>
                             <div id="design-debug-stages" class="design-debug-stages"></div>
                         </details>
-                        <div class="design-actions" id="design-actions" hidden>
-                            <button type="button" class="design-save-button" id="design-save-button">Save</button>
+                        <div class="design-actions" id="design-actions">
+                            <button type="button" class="design-save-button" id="design-save-button" hidden>Save</button>
                             <button type="button" class="design-view-button" id="design-view-button">View designs</button>
-                            <button type="button" class="design-print-button" id="design-print-button">Buy or print</button>
+                            <button type="button" class="design-print-button" id="design-print-button" hidden>Buy or print</button>
                         </div>
                         <div class="design-gallery" id="design-gallery" hidden></div>
                     </div>
@@ -1252,7 +1252,9 @@ const Facidra = (() => {
         function clearDesignResult() {
             generatedDesignUrl = null;
             currentSavedDesignId = null;
-            if (designActions) designActions.hidden = true;
+            if (designActions) designActions.hidden = false;
+            if (designSaveButton) designSaveButton.hidden = true;
+            if (designPrintButton) designPrintButton.hidden = true;
             if (designGallery) { designGallery.hidden = true; designGallery.innerHTML = ''; }
             lastCompositeRequest = null;
             designPaletteColors = [];
@@ -1702,6 +1704,8 @@ const Facidra = (() => {
                 ensureDesignOverlayControls();
                 renderInteractiveDesignOverlay(composite.aiW || image.sourceWidth, composite.aiH || image.sourceHeight);
                 designActions.hidden = false;
+                designSaveButton.hidden = false;
+                designPrintButton.hidden = false;
                 designSaveButton.textContent = 'Save';
                 designStatus.textContent = style.name + ' design created successfully. Save it to keep it in your account.';
             } catch (error) {
@@ -1814,7 +1818,7 @@ const Facidra = (() => {
             const img = document.createElement('img'); img.className = 'design-result-image'; img.alt = item.title || 'Saved design'; img.src = item.image_url;
             $('a4-canvas').appendChild(img); $('tree-svg').style.display = 'none';
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
-            designActions.hidden = false; designSaveButton.textContent = 'Saved ✓';
+            designActions.hidden = false; designSaveButton.hidden = false; designPrintButton.hidden = false; designSaveButton.textContent = 'Saved ✓';
             designStatus.textContent = 'Saved design loaded. Its box positions are restored proportionally.';
             designGallery.hidden = true;
         }
