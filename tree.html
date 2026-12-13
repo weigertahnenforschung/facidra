@@ -1516,6 +1516,10 @@ const Facidra = (() => {
                 controls.append(makeToggle('design-show-birth', 'Show birth dates', 'birth'), makeToggle('design-show-death', 'Show death dates', 'death'));
                 $('design-status').insertAdjacentElement('afterend', controls);
             }
+            const birthToggle = $('design-show-birth');
+            const deathToggle = $('design-show-death');
+            if (birthToggle) birthToggle.checked = designOverlayShowBirth;
+            if (deathToggle) deathToggle.checked = designOverlayShowDeath;
             controls.hidden = false;
         }
 
