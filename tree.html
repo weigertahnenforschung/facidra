@@ -128,9 +128,10 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .active-person-banner strong{font-size:.9rem;color:var(--text-main)}
 .selected-person-photo{width:72px;height:72px;object-fit:cover;border:1px solid var(--border-color);cursor:pointer;background:#f5f1ed}#sidebar-photo-actions{align-items:stretch}#sidebar-photo-actions button{min-width:0}#sidebar-photo-detach-btn{flex:0 0 88px}
 .photo-search{display:flex;flex-direction:column;gap:7px}
-.photo-search-row{display:flex;gap:7px}
-.photo-search-row input{min-width:0;flex:1}
+.photo-search-row{display:flex;align-items:center;gap:7px;width:100%}
+.photo-search-row input{min-width:0;flex:1 1 auto;width:0}
 .photo-search-row button{padding:9px 13px;flex:0 0 auto;width:auto}
+.photo-search-row .photo-tool-button{flex:0 0 42px;padding:0}
 .photo-search-results{display:flex;flex-direction:column;gap:8px}
 .photo-search-card{display:grid;grid-template-columns:74px minmax(0,1fr);gap:10px;align-items:center;width:100%;padding:7px;border:1px solid var(--border-color);background:#fff;text-align:left;cursor:pointer}
 .photo-search-card:hover{border-color:var(--accent);background:#faf8f6}
@@ -149,8 +150,9 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .photo-progress-label{overflow-wrap:anywhere}
 @media(max-width:600px){
  .photo-panel{gap:10px}
- .photo-search-row{align-items:stretch}
- .photo-search-row button{padding-inline:10px}
+ .photo-search-row{align-items:center;gap:5px}
+ .photo-search-row button{padding-inline:9px}
+ .photo-search-row .photo-tool-button{width:36px;height:36px;min-width:36px;flex-basis:36px}
  .photo-toolbar{position:relative;gap:8px}
  .photo-tool-button{width:42px;height:42px;min-width:42px;flex-basis:42px}
  .photo-dropzone{padding:18px 12px}
@@ -461,7 +463,6 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 
             <div id="sidebar-content">
                 <section class="step-card builder-panel" id="panel-tree" role="tabpanel" aria-labelledby="tab-tree">
-                    <h2>Family tree</h2>
                     <div class="active-person-banner selected-person-panel" id="sidebar-selected-card">
                         <span class="eyebrow">SELECTED PERSON</span>
                         <button type="button" class="selected-photo-box" id="selected-photo-box" aria-label="Add portrait">
@@ -486,7 +487,6 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                 </section>
 
                 <section class="step-card builder-panel" id="panel-view" role="tabpanel" aria-labelledby="tab-view" hidden>
-                    <h2>View</h2>
 
                     <div class="view-group">
                         <h3 class="view-group-title">Structure &amp; Generations</h3>
@@ -574,27 +574,8 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                 </section>
 
                 <section class="step-card builder-panel" id="panel-photos" role="tabpanel" aria-labelledby="tab-photos" hidden>
-                    <h2>Photos</h2>
                     <div class="photo-panel">
-                        <div class="photo-config">
-                            <p class="photo-status" id="photo-status" aria-live="polite">Your photographs are automatically saved to your account.</p>
-                        </div>
-                        <div class="photo-toolbar" role="group" aria-label="Photo archive tools">
-                            <button type="button" class="secondary photo-tool-button" id="photo-index-btn" title="Index existing photographs" aria-label="Index existing photographs">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="9" cy="10" r="1.7"/><path d="m5 17 4.5-4 3 2.5 2.5-2 4 3.5"/></svg>
-                            </button>
-                            <button type="button" class="secondary photo-tool-button" id="photo-graph-btn" title="Relationship graph" aria-label="Open relationship graph">
-                                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 7l7.8-.1M7.3 8l3.5 8M16.8 9l-3.5 7"/></svg>
-                            </button>
-                        </div>
-                        <div class="photo-search">
-                            <label for="photo-search-input">Search photographs</label>
-                            <div class="photo-search-row">
-                                <input type="text" id="photo-search-input" placeholder="e.g. Georg and Anna on a horse">
-                                <button type="button" class="main" id="photo-search-btn">Search</button>
-                            </div>
-                            <div class="photo-search-results" id="photo-search-results" aria-live="polite"></div>
-                        </div>
+                        <p class="photo-status" id="photo-status" aria-live="polite"></p>
                         <div class="photo-dropzone" id="photo-dropzone">
                             <strong>Drop photographs here</strong>
                             <span>JPG, PNG or WebP · multiple files supported</span>
@@ -603,7 +584,20 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         </div>
                         <div class="photo-progress" id="photo-progress" hidden>
                             <div class="photo-progress-track"><div class="photo-progress-fill" id="photo-progress-fill"></div></div>
-                            <span class="photo-progress-label" id="photo-progress-label">Preparing photographs…</span>
+                            <span class="photo-progress-label" id="photo-progress-label"></span>
+                        </div>
+                        <div class="photo-search">
+                            <div class="photo-search-row">
+                                <input type="text" id="photo-search-input" aria-label="Search photographs" placeholder="Search photographs">
+                                <button type="button" class="main" id="photo-search-btn">Search</button>
+                                <button type="button" class="secondary photo-tool-button" id="photo-index-btn" title="Index existing photographs" aria-label="Index existing photographs">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="9" cy="10" r="1.7"/><path d="m5 17 4.5-4 3 2.5 2.5-2 4 3.5"/></svg>
+                                </button>
+                                <button type="button" class="secondary photo-tool-button" id="photo-graph-btn" title="Relationship graph" aria-label="Open relationship graph">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="7" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 7l7.8-.1M7.3 8l3.5 8M16.8 9l-3.5-7"/></svg>
+                                </button>
+                            </div>
+                            <div class="photo-search-results" id="photo-search-results" aria-live="polite"></div>
                         </div>
                         <div class="photo-list-heading">Detected people</div>
                         <div class="photo-person-list" id="photo-person-list"></div>
@@ -619,7 +613,6 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                 </section>
 
                 <section class="step-card builder-panel" id="panel-design" role="tabpanel" aria-labelledby="tab-design" hidden>
-                    <h2>Design</h2>
                     <div class="design-panel">
                         <div id="design-workspace">
                             <button type="button" class="design-add-button" id="design-add-button" aria-label="Choose a design">＋</button>
@@ -2230,10 +2223,7 @@ const Facidra = (() => {
                 list.innerHTML = '<p class="photo-empty">Sign in to view detected people here.</p>';
                 return;
             }
-            if (!photoArchive.persons.length) {
-                list.innerHTML = '<p class="photo-empty">No people found yet.</p>';
-                return;
-            }
+            if (!photoArchive.persons.length) return;
             const treePeople = Object.values(people).sort((a, b) => a.id - b.id);
             photoArchive.persons.forEach(archivePerson => {
                 const bestFace = (archivePerson.faces || []).find(face => face.face_id === getLinkedFaceId(archivePerson.person_id)) || (archivePerson.faces || [])[0];
@@ -2588,9 +2578,8 @@ const Facidra = (() => {
                 if (completed === files.length) {
                     $('photo-progress-label').textContent = 'Complete · ' + detected + ' faces detected';
                     $('photo-progress-fill').style.width = '100%';
-                } else {
-                    $('photo-progress-label').textContent = 'Stopped after ' + completed + ' of ' + files.length + ' photographs. See the message above.';
                 }
+                $('photo-progress').hidden = true;
             }
         }
 
