@@ -2784,7 +2784,6 @@ const Facidra = (() => {
             const id = uid++;
             const p = {
                 id,
-                otherSiblings: 0,
                 firstName: '',
                 lastName: '',
                 maidenName: '',
@@ -3905,7 +3904,6 @@ const Facidra = (() => {
                     maidenName:female ? item.lastName : '', marriedName:'', sex:item.sex,
                     birth:item.birth, death:item.death, birthPlace:item.birthPlace, deathPlace:item.deathPlace,
                     sources:[], fatherId:null, motherId:null, siblingIds:[], childrenIds:[], spouseIds:[],
-                    otherSiblings:0, archivePersonId:null, photoFaceId:'', photoUser:'', photoApiBase:PHOTO_API_DEFAULT
                 };
                 item.id = nextId++;
             });
