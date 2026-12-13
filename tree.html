@@ -1765,7 +1765,7 @@ const Facidra = (() => {
             const imagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '.png';
             const upload = await supabaseClient.storage.from('family-tree-designs').upload(imagePath, blob, { contentType:'image/png', upsert:false });
             if (upload.error) throw upload.error;
-            const imageUrl = supabaseClient.storage.from('family-tree-designs').getPublicUrl(imagePath).data.publicUrl;
+            
             const boxes = designOverlayBoxes.map((box, index) => ({
                 personId: designOverlayPersonIds[index] || box.personId || null,
                 x: Number(box.x) / designImageWidth, y: Number(box.y) / designImageHeight,
@@ -1776,7 +1776,7 @@ const Facidra = (() => {
                 id:designId, user_id:supabaseUser.id, tree_id:activeTreeId,
                 title:(activeTreeTitle || 'Family tree') + ' · ' + (selectedDesignStyle || 'Design'),
                 style_name:selectedDesignStyle || 'Design', image_path:imagePath,
-                image_url:imageUrl, image_width:designImageWidth, image_height:designImageHeight,
+                image_url:null, image_width:designImageWidth, image_height:designImageHeight,
                 boxes, show_birth:designOverlayShowBirth, show_death:designOverlayShowDeath,
                 fill_color:selectedDesignFillColor || '#eee7d9'
             });
@@ -1790,25 +1790,30 @@ const Facidra = (() => {
         async function loadSavedDesigns() {
             if (!supabaseClient || !supabaseUser || !activeTreeId) throw new Error('Open a family tree to view its saved designs.');
             const { data, error } = await supabaseClient.from('family_tree_designs')
-                .select('id,title,image_url,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name,created_at')
+                .select('id,title,image_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name,created_at')
                 .eq('tree_id', activeTreeId).order('created_at', { ascending:false });
             if (error) throw error;
             designGallery.innerHTML = '';
             if (!data || !data.length) {
                 const empty = document.createElement('p'); empty.className = 'photo-empty'; empty.textContent = 'No saved designs for this family tree yet.';
                 designGallery.appendChild(empty);
-            } else data.forEach(item => {
-                const card = document.createElement('button'); card.type = 'button'; card.className = 'design-gallery-card';
-                const img = document.createElement('img'); img.src = item.image_url; img.alt = item.title || 'Saved family tree design';
-                const label = document.createElement('span'); label.textContent = (item.title || 'Family tree design') + ' · ' + new Date(item.created_at).toLocaleDateString();
-                card.append(img,label); card.addEventListener('click', () => restoreSavedDesign(item)); designGallery.appendChild(card);
-            });
+            } else {
+                for (const item of data) {
+                    const signed = await supabaseClient.storage.from('family-tree-designs').createSignedUrl(item.image_path, 3600);
+                    if (signed.error) throw signed.error;
+                    item.signedUrl = signed.data.signedUrl;
+                    const card = document.createElement('button'); card.type = 'button'; card.className = 'design-gallery-card';
+                    const img = document.createElement('img'); img.src = item.signedUrl; img.alt = item.title || 'Saved family tree design';
+                    const label = document.createElement('span'); label.textContent = (item.title || 'Family tree design') + ' · ' + new Date(item.created_at).toLocaleDateString();
+                    card.append(img,label); card.addEventListener('click', () => restoreSavedDesign(item)); designGallery.appendChild(card);
+                }
+            }
             designGallery.hidden = false;
         }
 
         function restoreSavedDesign(item) {
             clearDesignResult();
-            generatedDesignUrl = item.image_url; currentSavedDesignId = item.id;
+            generatedDesignUrl = item.signedUrl; currentSavedDesignId = item.id;
             designImageWidth = Number(item.image_width); designImageHeight = Number(item.image_height);
             designOverlayBoxes = (item.boxes || []).map(box => ({
                 x:Number(box.x) * designImageWidth, y:Number(box.y) * designImageHeight,
@@ -1819,7 +1824,7 @@ const Facidra = (() => {
             designOverlayShowBirth = item.show_birth !== false; designOverlayShowDeath = item.show_death !== false;
             selectedDesignFillColor = item.fill_color || '#eee7d9'; selectedDesignStyle = item.style_name || item.title || 'Saved design';
             designOverlayActive = true;
-            const img = document.createElement('img'); img.className = 'design-result-image'; img.alt = item.title || 'Saved design'; img.src = item.image_url;
+            const img = document.createElement('img'); img.className = 'design-result-image'; img.alt = item.title || 'Saved design'; img.src = item.signedUrl;
             $('a4-canvas').appendChild(img); $('tree-svg').style.display = 'none';
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
             designActions.hidden = false; designSaveButton.hidden = false; designPrintButton.hidden = false; designSaveButton.textContent = 'Saved ✓';
