@@ -401,6 +401,17 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-print-button{width:100%;min-height:42px;background:#292522;color:#fff;border:1px solid #292522}
 .design-print-button:hover{background:#514943}
 .design-print-button[hidden]{display:none}
+body.design-generating-lock #workspace,
+body.design-generating-lock #panel-tree,
+body.design-generating-lock #panel-view,
+body.design-result-lock #workspace,
+body.design-result-lock #panel-tree,
+body.design-result-lock #panel-view{
+    pointer-events:none!important;
+    touch-action:none!important;
+}
+body.design-generating-lock #workspace,
+body.design-result-lock #workspace{cursor:default!important}
 .design-wave-overlay{position:absolute;inset:0;z-index:18;pointer-events:none;display:none;background:linear-gradient(45deg,rgba(124,58,237,.1),rgba(217,119,6,.1),rgba(34,197,94,.1),rgba(59,130,246,.1));background-size:400% 400%;animation:designWaveGradient 3s ease infinite}
 @keyframes designWaveGradient{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
 .design-result-image{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:fill;z-index:16;pointer-events:none}
@@ -1195,6 +1206,12 @@ const Facidra = (() => {
 
         // Tabs
         function activateBuilderTab(name) {
+            if (designIsGenerating && name !== 'design') return;
+            if (generatedDesignUrl && (name === 'tree' || name === 'view')) {
+                const proceed = window.confirm('Update the family tree? The generated design image will be removed and you can edit the tree again.');
+                if (!proceed) return;
+                clearDesignResult();
+            }
             ['tree', 'view', 'photos', 'design'].forEach(tab => {
                 const active = tab === name;
                 $('tab-' + tab).classList.toggle('active', active);
@@ -1230,7 +1247,15 @@ const Facidra = (() => {
         designWave.className = 'design-wave-overlay';
         $('a4-canvas').appendChild(designWave);
 
+        function setDesignInteractionLock(mode) {
+            document.body.classList.toggle('design-generating-lock', mode === 'generating');
+            document.body.classList.toggle('design-result-lock', mode === 'result');
+            $('tab-tree').disabled = mode === 'generating';
+            $('tab-view').disabled = mode === 'generating';
+        }
+
         function clearDesignResult() {
+            setDesignInteractionLock('none');
             generatedDesignUrl = null;
             lastCompositeRequest = null;
             designPaletteColors = [];
@@ -1320,6 +1345,7 @@ const Facidra = (() => {
             selectedDesignFillColor = color;
             renderDesignColorPalette(designPaletteColors);
             designIsGenerating = true;
+            setDesignInteractionLock('generating');
             renderDesignStyles();
             renderDesignColorPalette(designPaletteColors);
             designStatus.textContent = 'Repainting boxes…';
@@ -1346,6 +1372,7 @@ const Facidra = (() => {
                 designStatus.textContent = error.message || 'Could not change the box colour.';
             } finally {
                 designIsGenerating = false;
+                setDesignInteractionLock(generatedDesignUrl ? 'result' : 'none');
                 renderDesignStyles();
                 renderDesignColorPalette(designPaletteColors);
             }
@@ -1507,11 +1534,16 @@ const Facidra = (() => {
                 designStatus.textContent = 'Add at least one person to the family tree first.';
                 return;
             }
+            if (generatedDesignUrl) {
+                const proceed = window.confirm('Generate an updated design? The current generated image will be replaced.');
+                if (!proceed) return;
+            }
+            clearDesignResult();
             selectedDesignStyle = style.name;
             designIsGenerating = true;
+            setDesignInteractionLock('generating');
             renderDesignStyles();
             designStatus.textContent = 'Preparing family tree…';
-            clearDesignResult();
             designPrintButton.hidden = true;
             $('design-debug').hidden = false;
             $('design-debug-stages').innerHTML = '';
@@ -1617,6 +1649,7 @@ const Facidra = (() => {
             } finally {
                 designWave.style.display = 'none';
                 designIsGenerating = false;
+                setDesignInteractionLock(generatedDesignUrl ? 'result' : 'none');
                 renderDesignStyles();
                 renderDesignColorPalette(designPaletteColors);
             }
@@ -2832,7 +2865,12 @@ const Facidra = (() => {
         }
 
         function draw(fitAfter = false) {
-            if (generatedDesignUrl) clearDesignResult();
+            if (designIsGenerating) return;
+            if (generatedDesignUrl) {
+                const proceed = window.confirm('Update the family tree? The generated design image will be removed.');
+                if (!proceed) return;
+                clearDesignResult();
+            }
             const focusPerson = people[focusId] || people[rootId];
             if (!focusPerson) return;
             focusId = focusPerson.id;
