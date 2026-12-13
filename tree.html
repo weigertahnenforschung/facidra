@@ -1529,7 +1529,7 @@ const Facidra = (() => {
                     throw new Error('The expected marker count is invalid: ' + expectedBoxes.length + ' markers for ' + designNodes.length + ' people.');
                 }
                 // Build a palette from colours actually present in Gemini's image.
-                // The backend filters red hues so marker red is never offered.
+                // The backend filters near-black marker pixels so they are never offered.
                 try {
                     const palette = await postDesignStep('/api/extract-dominant-colors', {
                         imageUrl: generated.aiImageUrl
