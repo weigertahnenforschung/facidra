@@ -1556,15 +1556,20 @@ const Facidra = (() => {
                     fillColor: selectedDesignFillColor
                 }, 'Could not cover the original name boxes and restore the text.');
                 if (!composite.compositedImageUrl) throw new Error('The design engine returned no finished image.');
+                if (composite.detectionMaskUrl) {
+                    addDesignDebugStage('3 · Pure-black detection mask', composite.detectionMaskUrl,
+                        'Black pixels = detected marker material · white = everything else');
+                }
+                const debugCandidates = composite.detectionCandidates || composite.detectedBoxes || [];
                 const detectedPreview = await makeDetectionDebugImage(
                     generated.aiImageUrl,
-                    composite.detectedBoxes || [],
+                    debugCandidates,
                     composite.aiW || image.sourceWidth,
                     composite.aiH || image.sourceHeight
                 );
-                if (composite.detectionMaskUrl) addDesignDebugStage('3 · Pure-black detection mask', composite.detectionMaskUrl, 'White = background · black = detected marker pixels');
-                addDesignDebugStage('4 · Detected box positions', detectedPreview,
-                    (composite.detectedCount ?? 0) + ' marker detections · ' + (composite.detectionMode || 'unknown mode') + ' · expected ' + expectedBoxes.length);
+                addDesignDebugStage('4 · Black-box detection result', detectedPreview,
+                    (composite.detectedCount ?? 0) + ' accepted / ' + expectedBoxes.length +
+                    ' expected · ' + debugCandidates.length + ' candidates · green = detected box · orange = ignored');
                 addDesignDebugStage('5 · Composite output', composite.compositedImageUrl, 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · text restored · ' + composite._elapsedSeconds + 's');
                 $('design-debug-meta').textContent = 'All stages completed';
                 generatedDesignUrl = composite.compositedImageUrl;
