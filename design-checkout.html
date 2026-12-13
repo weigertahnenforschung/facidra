@@ -144,7 +144,7 @@ async function init(){
  selectEl.disabled=!options.length;
  if(!options.length)throw new Error('No family trees were found in this account.');
  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
- document.getElementById('back-link').href='tree.html?id='+encodeURIComponent(design.tree_id);
+ document.getElementById('back-link').href='tree.html?id='+encodeURIComponent(selectedTreeId);
  statusEl.textContent='Saved design loaded. Select a family tree and a format. Checkout and payment will be connected in the next step.';
 }
 init().catch(error=>{console.error(error);setError(error.message||'Could not load the saved design.');previewEl.innerHTML='<p class="preview-note">The saved design could not be loaded.</p>';});
