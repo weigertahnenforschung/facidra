@@ -38,7 +38,10 @@ select{appearance:none;-webkit-appearance:none;width:100%;padding:13px 42px 13px
 h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:400}
 .kicker{margin-top:30px}
 .intro{margin:7px 0 22px}
-.status{margin-top:16px;padding:12px;background:#f8f6f3;border:1px solid var(--line);color:var(--muted);font-size:.72rem;line-height:1.5}
+.buy-button{width:100%;min-height:48px;margin-top:18px;background:#292522;color:#fff;border:1px solid #292522;font:600 .85rem 'Plus Jakarta Sans',sans-serif;letter-spacing:.04em}
+.buy-button:hover:not(:disabled){background:#514943}
+.buy-button:disabled{opacity:.42;cursor:not-allowed}
+.status{margin-top:12px;padding:12px;background:#f8f6f3;border:1px solid var(--line);color:var(--muted);font-size:.72rem;line-height:1.5}
 .status.error{color:#a33b35;border-color:#d7aaa5;background:#fff8f7}
 @media(max-width:720px){.layout{grid-template-columns:1fr}.kicker{margin-top:30px}.panel{padding:16px}.preview{min-height:180px}}
 </style>
@@ -67,18 +70,22 @@ h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:400}
 <span><strong>Buy digital print</strong><small>A high-resolution digital file, ready to download and print.</small></span>
 </button>
 </div>
-<div class="status" id="status" role="status">Select a format to continue. Checkout and payment will be connected in the next step.</div>
+<button class="buy-button" id="buy-button" type="button" disabled>Buy</button>
+<div class="status" id="status" role="status">Select a format to continue.</div>
 </section>
 </div>
 </main>
 <script>
 const AUTH_API='https://facidra-image-grouping.onrender.com';
+const HERITAGEPRINT_API='https://heritageprint-backend.onrender.com';
 const params=new URLSearchParams(location.search);
 const designId=params.get('designId');
 const requestedTreeId=params.get('treeId');
 const statusEl=document.getElementById('status');
 const selectEl=document.getElementById('tree-select');
 const previewEl=document.getElementById('preview');
+const buyButton=document.getElementById('buy-button');
+let currentUser=null;
 let selectedFormat=null;
 let selectedTreeId=requestedTreeId;
 let design=null;
@@ -91,7 +98,8 @@ function setFormat(kind){
   button.setAttribute('aria-pressed',String(active));
  });
  statusEl.classList.remove('error');
- statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected for '+(selectEl.selectedOptions[0]?.textContent||'the selected family tree')+'. Checkout and payment will be connected in the next step.';
+ statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected.';
+ buyButton.disabled=!design;
 }
 document.querySelectorAll('.option').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
 async function loadTreeDesign(treeId){
@@ -99,10 +107,10 @@ async function loadTreeDesign(treeId){
  statusEl.textContent='Loading a saved design for the selected family tree…';
  document.querySelectorAll('.option').forEach(button=>button.disabled=true);
  const {data,error}=await clientRef.from('family_tree_designs')
-  .select('id,tree_id,title,image_path,preview_path').eq('tree_id',treeId).order('created_at',{ascending:false}).limit(1).maybeSingle();
+  .select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name').eq('tree_id',treeId).order('created_at',{ascending:false}).limit(1).maybeSingle();
  if(error)throw error;
  if(!data){
-  design=null;selectedFormat=null;previewEl.innerHTML='<p class="preview-note">This family tree has no saved designs yet.</p>';
+  design=null;selectedFormat=null;buyButton.disabled=true;previewEl.innerHTML='<p class="preview-note">This family tree has no saved designs yet.</p>';
   statusEl.textContent='Save a design for this family tree in the editor before continuing.';
   return;
  }
@@ -112,11 +120,12 @@ async function loadTreeDesign(treeId){
  const img=document.createElement('img');img.src=design.signedUrl;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
  const next=new URL(location.href);next.searchParams.set('designId',design.id);next.searchParams.set('treeId',treeId);history.replaceState(null,'',next);
  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
- statusEl.textContent='Saved design loaded for '+(selectEl.selectedOptions[0]?.textContent||'the selected family tree')+'. Select a format.';
+ buyButton.disabled=!selectedFormat;
+ statusEl.textContent='Saved design loaded. Select a format and press Buy.';
 }
 let clientRef=null;
 selectEl.addEventListener('change',async()=>{
- selectedTreeId=selectEl.value;selectedFormat=null;
+ selectedTreeId=selectEl.value;selectedFormat=null;buyButton.disabled=true;
  document.querySelectorAll('.option').forEach(button=>{button.classList.remove('selected');button.setAttribute('aria-pressed','false');});
  try{await loadTreeDesign(selectedTreeId);}catch(error){setError(error.message||'Could not load a design for this family tree.');}
 });
@@ -135,9 +144,10 @@ async function init(){
  if(sessionError)throw sessionError;
  if(!sessionData.session){location.replace('login.html');return;}
  const user=sessionData.session.user;
+ currentUser=user;
  const [{data:trees,error:treeError},{data:savedDesign,error:designError}]=await Promise.all([
   client.from('family_trees').select('id,title').order('title'),
-  client.from('family_tree_designs').select('id,tree_id,title,image_path,preview_path').eq('id',designId).single()
+  client.from('family_tree_designs').select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name').eq('id',designId).single()
  ]);
  if(treeError)throw treeError;if(designError)throw designError;
  design=savedDesign;
@@ -154,9 +164,81 @@ async function init(){
  if(!options.length)throw new Error('No family trees were found in this account.');
  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
  document.getElementById('back-link').href='tree.html?id='+encodeURIComponent(selectedTreeId);
- statusEl.textContent='Saved design loaded. Select a family tree and a format. Checkout and payment will be connected in the next step.';
+ buyButton.disabled=true;
+ statusEl.textContent='Select a format and press Buy to receive the high-resolution file by email.';
 }
-init().catch(error=>{console.error(error);setError(error.message||'Could not load the saved design.');previewEl.innerHTML='<p class="preview-note">The saved design could not be loaded.</p>';});
+
+async function getDeliveryBoxes(){
+ const boxes=Array.isArray(design?.boxes)?design.boxes:[];
+ if(!boxes.length)throw new Error('This saved design has no stored box positions. Open it in the editor and save it again.');
+ let peopleById={};
+ if(boxes.some(box=>!box.name)){
+  const {data,error}=await clientRef.from('family_trees').select('data').eq('id',design.tree_id).single();
+  if(error)throw error;
+  peopleById=data?.data?.people||{};
+ }
+ return boxes.map(box=>{
+  const person=peopleById[String(box.personId)]||peopleById[box.personId]||{};
+  const surname=person.sex==='female'?(person.maidenName||person.marriedName||person.lastName||''):(person.lastName||person.maidenName||'');
+  const name=box.name||[person.firstName,surname].filter(Boolean).join(' ').trim();
+  if(!name)throw new Error('A person name is missing from this saved design. Save the design again from the editor.');
+  return {
+   x:Number(box.x),y:Number(box.y),w:Number(box.w),h:Number(box.h),
+   fillRatio:Number(box.fillRatio||0.9),name,
+   birth:box.birth||[person.birth,person.birthPlace].filter(Boolean).join(' · '),
+   death:box.death||[person.death,person.deathPlace].filter(Boolean).join(' · ')
+  };
+ });
+}
+async function waitForDelivery(jobId){
+ for(let attempt=0;attempt<180;attempt++){
+  await new Promise(resolve=>setTimeout(resolve,3000));
+  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery/'+encodeURIComponent(jobId));
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||'Could not check the delivery status.');
+  if(data.status==='completed')return data;
+  if(data.status==='failed')throw new Error(data.error||'The high-resolution file could not be created.');
+  statusEl.textContent=data.status==='processing'?'Upscaling the family tree and restoring the name boxes…':'Preparing your high-resolution file…';
+ }
+ throw new Error('The processing is taking longer than expected. The email may still arrive once processing finishes.');
+}
+buyButton.addEventListener('click',async()=>{
+ if(!design||!selectedFormat||!currentUser?.email)return;
+ buyButton.disabled=true;
+ document.querySelectorAll('.option').forEach(button=>button.disabled=true);
+ statusEl.classList.remove('error');
+ statusEl.textContent='Preparing your high-resolution family tree…';
+ try{
+  const boxes=await getDeliveryBoxes();
+  const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(design.image_path,3600);
+  if(signed.error)throw signed.error;
+  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery',{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({
+    imageUrl:signed.data.signedUrl,email:currentUser.email,
+    title:design.title||'Facidra family tree',format:selectedFormat,
+    imageWidth:Number(design.image_width),imageHeight:Number(design.image_height),
+    boxes,fillColor:design.fill_color||'#eee7d9',
+    showBirth:design.show_birth!==false,showDeath:design.show_death!==false
+   })
+  });
+  const start=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(start.error||'Could not start the high-resolution export.');
+  const result=await waitForDelivery(start.jobId);
+  statusEl.textContent='Your high-resolution family tree has been sent to '+currentUser.email+'.';
+  if(result.downloadUrl){
+   const link=document.createElement('a');link.href=result.downloadUrl;link.target='_blank';link.rel='noopener';link.textContent='Download high-resolution file';
+   link.style.display='block';link.style.marginTop='8px';link.style.color='var(--accent)';
+   statusEl.appendChild(document.createElement('br'));statusEl.appendChild(link);
+  }
+ }catch(error){
+  setError(error.message||'The order could not be processed.');
+  buyButton.disabled=false;
+  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
+ }
+});
+
+init().catch(error=>{console.error(error);setError(error.message||'Could not load the saved design.');previewEl.innerHTML='<p class="preview-note">The saved design could not be loaded.</p>';buyButton.disabled=true;});
 </script>
 </body>
 </html>
