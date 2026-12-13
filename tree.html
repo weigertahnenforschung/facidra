@@ -1392,23 +1392,17 @@ const Facidra = (() => {
                 clone.querySelectorAll('.node-g').forEach(node => {
                     node.querySelectorAll('text,image,defs,.quick-parent-button').forEach(element => element.remove());
                 });
-                // Recolour each placeholder red and add its black center marker
-                // only to the exported SVG, never to the visible family tree.
+                // Export-only machine markers: each node face is a solid pure-black
+                // rectangle. A thin white separator keeps it disconnected from tree
+                // connectors and surrounding dark artwork. The live tree is untouched.
                 clone.querySelectorAll('.node-box').forEach(box => {
-                    box.setAttribute('fill', '#FF0000');
-                    box.style.setProperty('fill', '#FF0000', 'important');
+                    box.setAttribute('fill', '#000000');
+                    box.style.setProperty('fill', '#000000', 'important');
+                    box.setAttribute('stroke', '#FFFFFF');
+                    box.style.setProperty('stroke', '#FFFFFF', 'important');
+                    box.setAttribute('stroke-width', '3');
+                    box.style.setProperty('stroke-width', '3', 'important');
                     box.removeAttribute('filter');
-                    const bbox = box.getBBox();
-                    const anchor = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                    anchor.setAttribute('x', bbox.x + bbox.width * 0.35);
-                    anchor.setAttribute('y', bbox.y + bbox.height * 0.35);
-                    anchor.setAttribute('width', bbox.width * 0.30);
-                    anchor.setAttribute('height', bbox.height * 0.30);
-                    anchor.setAttribute('fill', '#000000');
-                    anchor.setAttribute('class', 'facidra-center-marker');
-                    anchor.setAttribute('pointer-events', 'none');
-                    if (box.hasAttribute('transform')) anchor.setAttribute('transform', box.getAttribute('transform'));
-                    box.parentNode.insertBefore(anchor, box.nextSibling);
                 });
                 // Remove decorative secondary rectangles, retaining the marked node boxes.
                 clone.querySelectorAll('.node-g > rect:not(.node-box):not(.facidra-center-marker)').forEach(rect => rect.remove());
@@ -1529,13 +1523,13 @@ const Facidra = (() => {
                 rawAiImageUrl = generated.aiImageUrl || null;
                 if (!rawAiImageUrl) throw new Error('The design engine returned no raw AI image.');
                 addDesignDebugStage('2 · Raw Gemini output', rawAiImageUrl, 'Before detection and before any compositing · ' + generated._elapsedSeconds + 's');
-                designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Finding red/black markers across the full image…';
+                designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Detecting pure-black boxes across the full image…';
                 const expectedBoxes = image.expectedBoxes || [];
                 if (!expectedBoxes.length || expectedBoxes.length !== designNodes.length) {
                     throw new Error('The expected marker count is invalid: ' + expectedBoxes.length + ' markers for ' + designNodes.length + ' people.');
                 }
                 // Build a palette from colours actually present in Gemini's image.
-                // The backend filters red hues so marker red is never offered.
+                // The backend filters near-black marker pixels so they are never offered.
                 try {
                     const palette = await postDesignStep('/api/extract-dominant-colors', {
                         imageUrl: generated.aiImageUrl
@@ -1568,9 +1562,10 @@ const Facidra = (() => {
                     composite.aiW || image.sourceWidth,
                     composite.aiH || image.sourceHeight
                 );
-                addDesignDebugStage('3 · Detected box positions', detectedPreview,
+                if (composite.detectionMaskUrl) addDesignDebugStage('3 · Pure-black detection mask', composite.detectionMaskUrl, 'White = background · black = detected marker pixels');
+                addDesignDebugStage('4 · Detected box positions', detectedPreview,
                     (composite.detectedCount ?? 0) + ' marker detections · ' + (composite.detectionMode || 'unknown mode') + ' · expected ' + expectedBoxes.length);
-                addDesignDebugStage('4 · Composite output', composite.compositedImageUrl, 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · text restored · ' + composite._elapsedSeconds + 's');
+                addDesignDebugStage('5 · Composite output', composite.compositedImageUrl, 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · text restored · ' + composite._elapsedSeconds + 's');
                 $('design-debug-meta').textContent = 'All stages completed';
                 generatedDesignUrl = composite.compositedImageUrl;
                 const resultImage = document.createElement('img');
@@ -1585,6 +1580,10 @@ const Facidra = (() => {
                 designStatus.textContent = error.message || 'The design could not be generated.';
                 $('design-debug-meta').textContent = 'Stopped at failed stage · ' + (error.message || 'unknown error');
                 const failedData = error.responseData || {};
+                if (failedData.detectionMaskUrl) {
+                    addDesignDebugStage('3 · Pure-black detection mask', failedData.detectionMaskUrl,
+                        'White = background · black = pixels classified as pure-black marker material');
+                }
                 if (rawAiImageUrl && Array.isArray(failedData.detectedBoxes)) {
                     try {
                         const candidatePreview = await makeDetectionDebugImage(
@@ -1597,7 +1596,7 @@ const Facidra = (() => {
                             '3 · All detected candidates',
                             candidatePreview,
                             (failedData.candidateCount ?? failedData.detectedBoxes.length) +
-                            ' candidates · green = uniform box size accepted · orange = rejected by size filter · ' +
+                            ' candidates · green = accepted black rectangle · orange = rejected candidate · ' +
                             (failedData.detectedCount ?? 0) + ' accepted · expected ' + (failedData.expectedCount ?? 0)
                         );
                     } catch (previewError) {
