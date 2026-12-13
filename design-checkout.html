@@ -32,8 +32,12 @@ select{appearance:none;-webkit-appearance:none;width:100%;padding:13px 42px 13px
 .option{width:100%;display:flex;align-items:center;gap:13px;text-align:left;padding:15px;background:#fff;border:1px solid var(--line);cursor:pointer;color:var(--ink);font:inherit}
 .option:hover{border-color:#b78a80}
 .option.selected{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent);background:#fcf9f7}
-.option-icon{width:38px;height:38px;display:grid;place-items:center;background:#f5eeeb;color:var(--accent);font-size:1.1rem;flex:none}
+.option-icon{display:none}
+.option{gap:0;padding:14px 15px}
 .option strong{display:block;font-size:.82rem;font-weight:600}.option small{display:block;margin-top:4px;color:var(--muted);font-size:.68rem;line-height:1.45}
+h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:400}
+.kicker{margin-top:30px}
+.intro{margin:7px 0 22px}
 .status{margin-top:16px;padding:12px;background:#f8f6f3;border:1px solid var(--line);color:var(--muted);font-size:.72rem;line-height:1.5}
 .status.error{color:#a33b35;border-color:#d7aaa5;background:#fff8f7}
 @media(max-width:720px){.layout{grid-template-columns:1fr}.kicker{margin-top:30px}.panel{padding:16px}.preview{min-height:180px}}
@@ -95,14 +99,14 @@ async function loadTreeDesign(treeId){
  statusEl.textContent='Loading a saved design for the selected family tree…';
  document.querySelectorAll('.option').forEach(button=>button.disabled=true);
  const {data,error}=await clientRef.from('family_tree_designs')
-  .select('id,tree_id,title,image_path').eq('tree_id',treeId).order('created_at',{ascending:false}).limit(1).maybeSingle();
+  .select('id,tree_id,title,image_path,preview_path').eq('tree_id',treeId).order('created_at',{ascending:false}).limit(1).maybeSingle();
  if(error)throw error;
  if(!data){
   design=null;selectedFormat=null;previewEl.innerHTML='<p class="preview-note">This family tree has no saved designs yet.</p>';
   statusEl.textContent='Save a design for this family tree in the editor before continuing.';
   return;
  }
- const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(data.image_path,3600);
+ const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(data.preview_path||data.image_path,3600);
  if(signed.error)throw signed.error;
  design={...data,signedUrl:signed.data.signedUrl};
  const img=document.createElement('img');img.src=design.signedUrl;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
@@ -133,12 +137,12 @@ async function init(){
  const user=sessionData.session.user;
  const [{data:trees,error:treeError},{data:savedDesign,error:designError}]=await Promise.all([
   client.from('family_trees').select('id,title').order('title'),
-  client.from('family_tree_designs').select('id,tree_id,title,image_path').eq('id',designId).single()
+  client.from('family_tree_designs').select('id,tree_id,title,image_path,preview_path').eq('id',designId).single()
  ]);
  if(treeError)throw treeError;if(designError)throw designError;
  design=savedDesign;
  if(!design||!design.image_path)throw new Error('The saved design could not be found.');
- const signed=await client.storage.from('family-tree-designs').createSignedUrl(design.image_path,3600);
+ const signed=await client.storage.from('family-tree-designs').createSignedUrl(design.preview_path||design.image_path,3600);
  if(signed.error)throw signed.error;
  design.signedUrl=signed.data.signedUrl;
  const img=document.createElement('img');img.src=design.signedUrl;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
