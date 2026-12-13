@@ -98,8 +98,8 @@ function setFormat(kind){
   button.setAttribute('aria-pressed',String(active));
  });
  statusEl.classList.remove('error');
- statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected. Payment is skipped for now; the high-resolution file will be emailed.';
- buyButton.disabled=!design;
+ statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected. Payment and physical production are not active yet; the high-resolution file will be emailed.';
+ buyButton.disabled=!design||!currentUser?.email;
 }
 document.querySelectorAll('.option').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
 async function loadTreeDesign(treeId){
@@ -120,7 +120,7 @@ async function loadTreeDesign(treeId){
  const img=document.createElement('img');img.src=design.signedUrl;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
  const next=new URL(location.href);next.searchParams.set('designId',design.id);next.searchParams.set('treeId',treeId);history.replaceState(null,'',next);
  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
- buyButton.disabled=!selectedFormat;
+ buyButton.disabled=!selectedFormat||!currentUser?.email;
  statusEl.textContent='Saved design loaded. Select a format and press Buy.';
 }
 let clientRef=null;
@@ -203,7 +203,8 @@ async function waitForDelivery(jobId){
  throw new Error('The processing is taking longer than expected. The email may still arrive once processing finishes.');
 }
 buyButton.addEventListener('click',async()=>{
- if(!design||!selectedFormat||!currentUser?.email)return;
+ if(!design||!selectedFormat)return;
+ if(!currentUser?.email){setError('No email address is available for this account.');return;}
  buyButton.disabled=true;
  document.querySelectorAll('.option').forEach(button=>button.disabled=true);
  statusEl.classList.remove('error');
