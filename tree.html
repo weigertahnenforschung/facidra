@@ -1580,6 +1580,10 @@ const Facidra = (() => {
                 designStatus.textContent = error.message || 'The design could not be generated.';
                 $('design-debug-meta').textContent = 'Stopped at failed stage · ' + (error.message || 'unknown error');
                 const failedData = error.responseData || {};
+                if (failedData.detectionMaskUrl) {
+                    addDesignDebugStage('3 · Pure-black detection mask', failedData.detectionMaskUrl,
+                        'White = background · black = pixels classified as pure-black marker material');
+                }
                 if (rawAiImageUrl && Array.isArray(failedData.detectedBoxes)) {
                     try {
                         const candidatePreview = await makeDetectionDebugImage(
@@ -1592,7 +1596,7 @@ const Facidra = (() => {
                             '3 · All detected candidates',
                             candidatePreview,
                             (failedData.candidateCount ?? failedData.detectedBoxes.length) +
-                            ' candidates · green = uniform box size accepted · orange = rejected by size filter · ' +
+                            ' candidates · green = accepted black rectangle · orange = rejected candidate · ' +
                             (failedData.detectedCount ?? 0) + ' accepted · expected ' + (failedData.expectedCount ?? 0)
                         );
                     } catch (previewError) {
