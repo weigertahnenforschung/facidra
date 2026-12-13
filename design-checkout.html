@@ -95,15 +95,17 @@ async function loadTreeDesign(treeId){
  statusEl.textContent='Loading a saved design for the selected family tree…';
  document.querySelectorAll('.option').forEach(button=>button.disabled=true);
  const {data,error}=await clientRef.from('family_tree_designs')
-  .select('id,tree_id,title,image_url').eq('tree_id',treeId).order('created_at',{ascending:false}).limit(1).maybeSingle();
+  .select('id,tree_id,title,image_path').eq('tree_id',treeId).order('created_at',{ascending:false}).limit(1).maybeSingle();
  if(error)throw error;
  if(!data){
   design=null;selectedFormat=null;previewEl.innerHTML='<p class="preview-note">This family tree has no saved designs yet.</p>';
   statusEl.textContent='Save a design for this family tree in the editor before continuing.';
   return;
  }
- design=data;
- const img=document.createElement('img');img.src=design.image_url;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
+ const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(data.image_path,3600);
+ if(signed.error)throw signed.error;
+ design={...data,signedUrl:signed.data.signedUrl};
+ const img=document.createElement('img');img.src=design.signedUrl;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
  const next=new URL(location.href);next.searchParams.set('designId',design.id);next.searchParams.set('treeId',treeId);history.replaceState(null,'',next);
  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
  statusEl.textContent='Saved design loaded for '+(selectEl.selectedOptions[0]?.textContent||'the selected family tree')+'. Select a format.';
@@ -131,12 +133,15 @@ async function init(){
  const user=sessionData.session.user;
  const [{data:trees,error:treeError},{data:savedDesign,error:designError}]=await Promise.all([
   client.from('family_trees').select('id,title').order('title'),
-  client.from('family_tree_designs').select('id,tree_id,title,image_url').eq('id',designId).single()
+  client.from('family_tree_designs').select('id,tree_id,title,image_path').eq('id',designId).single()
  ]);
  if(treeError)throw treeError;if(designError)throw designError;
  design=savedDesign;
- if(!design||!design.image_url)throw new Error('The saved design could not be found.');
- const img=document.createElement('img');img.src=design.image_url;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
+ if(!design||!design.image_path)throw new Error('The saved design could not be found.');
+ const signed=await client.storage.from('family-tree-designs').createSignedUrl(design.image_path,3600);
+ if(signed.error)throw signed.error;
+ design.signedUrl=signed.data.signedUrl;
+ const img=document.createElement('img');img.src=design.signedUrl;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
  const options=(trees||[]).map(tree=>({id:tree.id,title:tree.title||'Untitled family tree'}));
  if(!options.some(tree=>tree.id===selectedTreeId))selectedTreeId=design.tree_id;
  selectEl.innerHTML='';
