@@ -1928,10 +1928,6 @@ const Facidra = (() => {
             catch (error) { designStatus.textContent = error.message || 'Could not save this design.'; designSaveButton.textContent = 'Save'; }
             finally { designSaveButton.disabled = false; }
         });
-        designViewButton.addEventListener('click', async () => {
-            try { if (designGallery.hidden) await loadSavedDesigns(); else designGallery.hidden = true; }
-            catch (error) { designStatus.textContent = error.message || 'Could not load saved designs.'; }
-        });
         designPrintButton.addEventListener('click', () => {
             if (!generatedDesignUrl) return;
             if (!currentSavedDesignId) { designStatus.textContent = 'Save this design before continuing.'; return; }
