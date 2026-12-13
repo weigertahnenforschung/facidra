@@ -419,7 +419,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 @keyframes designWaveGradient{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
 .design-result-image{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:fill;z-index:16;pointer-events:none}
 .design-debug-canvas-image{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain;z-index:17;background:#f4f1eb}
-.design-interactive-overlay{position:absolute;inset:0;width:100%;height:100%;z-index:19;overflow:visible;pointer-events:none}.design-interactive-node{pointer-events:all}.design-interactive-node rect{vector-effect:non-scaling-stroke}.design-interactive-node.selected rect{filter:drop-shadow(0 0 2px rgba(145,77,77,.55))}.design-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.design-gallery-card{padding:8px;background:#fff;border:1px solid #ded9d3;cursor:pointer;text-align:left}.design-gallery-card:hover{border-color:#914d4d}.design-gallery-card img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#f5f3f0}.design-gallery-card span{display:block;margin-top:6px;font-size:.68rem;color:#514943}
+.design-interactive-overlay{position:absolute;inset:0;width:100%;height:100%;z-index:19;overflow:visible;pointer-events:none}.design-interactive-node{pointer-events:all}.design-interactive-node rect{vector-effect:non-scaling-stroke}.design-interactive-node.selected rect{filter:drop-shadow(0 0 2px rgba(145,77,77,.55))}.design-gallery{display:flex;flex-direction:column;align-items:stretch;gap:14px;width:100%}.design-gallery-card{box-sizing:border-box;width:100%;padding:12px;background:#fff;border:1px solid #ded9d3;cursor:pointer;text-align:left;display:flex;flex-direction:column;align-items:stretch;gap:8px}.design-gallery-card:hover{border-color:#914d4d}.design-gallery-card img{display:block;width:min(100%,520px);height:240px;max-width:100%;margin:0 auto;object-fit:contain;object-position:center;background:#f5f3f0}.design-gallery-card span{display:block;width:100%;margin:0;font-size:.72rem;color:#514943;line-height:1.4}
 </style>
 </head>
 <body>
@@ -1805,12 +1805,21 @@ const Facidra = (() => {
             const previewUpload = await supabaseClient.storage.from('family-tree-designs').upload(previewPath, previewBlob, { contentType:'image/jpeg', upsert:false });
             if (previewUpload.error) { await supabaseClient.storage.from('family-tree-designs').remove([imagePath]); throw previewUpload.error; }
             
-            const boxes = designOverlayBoxes.map((box, index) => ({
-                personId: designOverlayPersonIds[index] || box.personId || null,
-                x: Number(box.x) / designImageWidth, y: Number(box.y) / designImageHeight,
-                w: Number(box.w) / designImageWidth, h: Number(box.h) / designImageHeight,
-                fillRatio: Number(box.fillRatio || 0.9)
-            }));
+            const boxes = designOverlayBoxes.map((box, index) => {
+                const personId = designOverlayPersonIds[index] || box.personId || null;
+                const node = designNodes.find(item => String(item.personId) === String(personId));
+                const person = people[personId];
+                const data = node?.data || {};
+                return {
+                    personId,
+                    x: Number(box.x) / designImageWidth, y: Number(box.y) / designImageHeight,
+                    w: Number(box.w) / designImageWidth, h: Number(box.h) / designImageHeight,
+                    fillRatio: Number(box.fillRatio || 0.9),
+                    name: data.name || (person ? getDisplayName(person) : ''),
+                    birth: data.birth || (person ? [person.birth, person.birthPlace].filter(Boolean).join(' · ') : ''),
+                    death: data.death || (person ? [person.death, person.deathPlace].filter(Boolean).join(' · ') : '')
+                };
+            });
             const { error } = await supabaseClient.from('family_tree_designs').insert({
                 id:designId, user_id:supabaseUser.id, tree_id:activeTreeId,
                 title:(activeTreeTitle || 'Family tree') + ' · ' + (selectedDesignStyle || 'Design'),
