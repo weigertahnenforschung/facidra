@@ -8,6 +8,7 @@ create table if not exists public.family_tree_designs (
     title text not null default 'Family tree design',
     style_name text not null default 'Design',
     image_path text not null unique,
+    preview_path text,
     image_url text,
     image_width integer not null check (image_width > 0),
     image_height integer not null check (image_height > 0),
@@ -17,6 +18,8 @@ create table if not exists public.family_tree_designs (
     fill_color text not null default '#eee7d9',
     created_at timestamptz not null default now()
 );
+
+alter table public.family_tree_designs add column if not exists preview_path text;
 
 alter table public.family_tree_designs enable row level security;
 
@@ -44,8 +47,8 @@ create policy "Users can delete their own family tree designs"
 grant select, insert, delete on public.family_tree_designs to authenticated;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('family-tree-designs', 'family-tree-designs', false, 52428800, array['image/png'])
-on conflict (id) do update set public = false, file_size_limit = 52428800, allowed_mime_types = array['image/png'];
+values ('family-tree-designs', 'family-tree-designs', false, 52428800, array['image/png','image/jpeg'])
+on conflict (id) do update set public = false, file_size_limit = 52428800, allowed_mime_types = array['image/png','image/jpeg'];
 
 drop policy if exists "Users can read their own saved designs" on storage.objects;
 create policy "Users can read their own saved designs"
