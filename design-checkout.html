@@ -195,7 +195,9 @@ async function getDeliveryBoxes(){
 async function waitForDelivery(jobId){
  for(let attempt=0;attempt<180;attempt++){
   await new Promise(resolve=>setTimeout(resolve,3000));
-  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery/'+encodeURIComponent(jobId));
+  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery/'+encodeURIComponent(jobId),{
+   headers:{'Authorization':'Bearer '+currentAccessToken}
+  });
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||'Could not check the delivery status.');
   if(data.status==='completed')return data;
