@@ -1735,11 +1735,9 @@ const Facidra = (() => {
                 designOverlayPersonIds = sortedNodes.map(node => node.personId);
                 designOverlayActive = true;
 
-                const resultImage = document.createElement('img');
-                resultImage.className = 'design-result-image';
-                resultImage.alt = 'Generated family tree design';
-                resultImage.src = generated.aiImageUrl;
-                $('a4-canvas').appendChild(resultImage);
+                overlayImage.className = 'design-result-image';
+                overlayImage.alt = 'Generated family tree design';
+                $('a4-canvas').appendChild(overlayImage);
                 $('tree-svg').style.display = 'none';
                 ensureDesignOverlayControls();
                 renderInteractiveDesignOverlay(aiW, aiH);
