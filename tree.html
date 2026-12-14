@@ -1291,7 +1291,7 @@ const Facidra = (() => {
             renderDesignColorPalette([]);
             $('design-debug').hidden = true;
             $('design-debug-stages').innerHTML = '';
-            $('design-debug-meta').textContent = 'Before box detection';
+            $('design-debug-meta').textContent = 'Before SVG overlay';
             const image = $('a4-canvas').querySelector('.design-result-image');
             if (image) image.remove();
             if (designOverlaySvg) designOverlaySvg.remove();
@@ -1399,7 +1399,7 @@ const Facidra = (() => {
             // locally avoids another upload, image decode, scan and server roundtrip.
             currentSavedDesignId = null;
             designSaveButton.textContent = 'Save';
-            const stage = $('design-debug-stages').children[3];
+            const stage = $('design-debug-stages').children[2];
             if (stage) {
                 const note = stage.querySelector('small');
                 if (note) note.textContent = 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · applied locally';
