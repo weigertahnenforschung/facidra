@@ -91,6 +91,14 @@ let selectedFormat=null;
 let selectedTreeId=requestedTreeId;
 let design=null;
 function setError(message){statusEl.classList.add('error');statusEl.textContent=message;}
+async function getEditorPreviewUrl(data) {
+ const editorPath=String(data.image_path||'').replace(/\.png$/i,'-editor.jpg');
+ if(editorPath && editorPath!==data.image_path){
+  const editor=await clientRef.storage.from('family-tree-designs').createSignedUrl(editorPath,3600);
+  if(!editor.error)return editor;
+ }
+ return clientRef.storage.from('family-tree-designs').createSignedUrl(data.preview_path||data.image_path,3600);
+}
 function setFormat(kind){
  selectedFormat=kind;
  document.querySelectorAll('.option').forEach(button=>{
@@ -115,7 +123,7 @@ async function loadTreeDesign(treeId){
   statusEl.textContent='Save a design for this family tree in the editor before continuing.';
   return;
  }
- const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(data.preview_path||data.image_path,3600);
+ const signed=await getEditorPreviewUrl(data);
  if(signed.error)throw signed.error;
  design={...data,signedUrl:signed.data.signedUrl};
  const img=document.createElement('img');img.src=design.signedUrl;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
@@ -154,7 +162,7 @@ async function init(){
  if(treeError)throw treeError;if(designError)throw designError;
  design=savedDesign;
  if(!design||!design.image_path)throw new Error('The saved design could not be found.');
- const signed=await client.storage.from('family-tree-designs').createSignedUrl(design.preview_path||design.image_path,3600);
+ const signed=await getEditorPreviewUrl(design);
  if(signed.error)throw signed.error;
  design.signedUrl=signed.data.signedUrl;
  const img=document.createElement('img');img.src=design.signedUrl;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
