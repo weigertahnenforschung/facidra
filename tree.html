@@ -1694,45 +1694,61 @@ const Facidra = (() => {
                 designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae', '#d8c6a5', '#f4eee2', '#343434'];
                 selectedDesignFillColor = designPaletteColors[0];
                 renderDesignColorPalette(designPaletteColors);
-                lastCompositeRequest = {
-                    aiImageUrl: generated.aiImageUrl,
-                    expectedBoxes,
-                    sourceWidth: image.sourceWidth,
-                    sourceHeight: image.sourceHeight,
-                    currentNodes: designNodes,
-                    showDates: true,
-                    lineageMode: 'descendants'
-                };
-                const composite = await postDesignStep('/api/composite-text', {
-                    ...lastCompositeRequest,
-                    fillColor: selectedDesignFillColor
-                }, 'Could not cover the original name boxes and restore the text.');
-                if (!composite.compositedImageUrl) throw new Error('The design engine returned no finished image.');
-                if (composite.detectionMaskUrl) {
-                    addDesignDebugStage('3 · Pure-black detection mask', composite.detectionMaskUrl,
-                        'Black pixels = detected marker material · white = everything else');
-                }
-                addDesignDebugStage('4 · Composite output', composite.compositedImageUrl,
-                    composite.detectedCount + ' boxes detected · box fill ' + selectedDesignFillColor.toUpperCase() +
-                    ' · text restored · ' + composite._elapsedSeconds + 's');
-                $('design-debug-meta').textContent = 'All stages completed';
-                generatedDesignUrl = composite.compositedImageUrl;
-                designImageWidth = Number(composite.aiW || image.sourceWidth);
-                designImageHeight = Number(composite.aiH || image.sourceHeight);
+                // Reuse the exact SVG box geometry and map it to the generated
+                // image dimensions. The editable SVG overlay covers the black
+                // markers and restores names/dates without a server-side image scan,
+                // canvas re-encode or second image upload.
+                const overlayImage = new Image();
+                await new Promise((resolve, reject) => {
+                    overlayImage.onload = resolve;
+                    overlayImage.onerror = () => reject(new Error('Could not load the generated design image.'));
+                    overlayImage.src = generated.aiImageUrl;
+                });
+
+                const aiW = overlayImage.naturalWidth || image.sourceWidth;
+                const aiH = overlayImage.naturalHeight || image.sourceHeight;
+                const scaleX = aiW / image.sourceWidth;
+                const scaleY = aiH / image.sourceHeight;
+                const sortedBoxes = expectedBoxes.map(box => ({
+                    x: Number(box.x) * scaleX,
+                    y: Number(box.y) * scaleY,
+                    w: Number(box.w) * scaleX,
+                    h: Number(box.h) * scaleY,
+                    cx: (Number(box.x) + Number(box.w) / 2) * scaleX,
+                    cy: (Number(box.y) + Number(box.h) / 2) * scaleY,
+                    fillRatio: 0.9,
+                    uniform: true
+                })).sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+                const sortedNodes = [...designNodes].sort((a, b) =>
+                    Number(a.depth || 0) - Number(b.depth || 0) ||
+                    Number(a.svgX || 0) - Number(b.svgX || 0)
+                );
+
+                designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae', '#d8c6a5', '#f4eee2', '#343434'];
+                selectedDesignFillColor = designPaletteColors[0];
+                renderDesignColorPalette(designPaletteColors);
+                generatedDesignUrl = generated.aiImageUrl;
+                designImageWidth = aiW;
+                designImageHeight = aiH;
                 currentSavedDesignId = null;
-                designOverlayBoxes = composite.detectedBoxes || [];
-                designOverlayPersonIds = [...designNodes]
-                    .sort((a,b) => Number(a.depth || 0)-Number(b.depth || 0) || Number(a.svgX || 0)-Number(b.svgX || 0))
-                    .map(node => node.personId);
+                designOverlayBoxes = sortedBoxes;
+                designOverlayPersonIds = sortedNodes.map(node => node.personId);
                 designOverlayActive = true;
+
                 const resultImage = document.createElement('img');
                 resultImage.className = 'design-result-image';
                 resultImage.alt = 'Generated family tree design';
-                resultImage.src = generatedDesignUrl;
+                resultImage.src = generated.aiImageUrl;
                 $('a4-canvas').appendChild(resultImage);
                 $('tree-svg').style.display = 'none';
                 ensureDesignOverlayControls();
-                renderInteractiveDesignOverlay(composite.aiW || image.sourceWidth, composite.aiH || image.sourceHeight);
+                renderInteractiveDesignOverlay(aiW, aiH);
+                addDesignDebugStage(
+                    '3 · SVG box overlay',
+                    generated.aiImageUrl,
+                    sortedBoxes.length + ' boxes mapped from original SVG geometry · text and box colour applied as editable vectors'
+                );
+                $('design-debug-meta').textContent = 'All stages completed';
                 designActions.hidden = false;
                 designSaveButton.hidden = false;
                 designPrintButton.hidden = false;
