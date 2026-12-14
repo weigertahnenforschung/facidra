@@ -1184,6 +1184,7 @@ const Facidra = (() => {
         let editId = null;
         let designNodes = [];
         let generatedDesignUrl = null;
+        let generatedMasterDesignUrl = null;
         let designOverlayActive = false;
         let designOverlayBoxes = [];
         let designOverlayPersonIds = [];
@@ -1273,6 +1274,7 @@ const Facidra = (() => {
 
         function clearDesignResult() {
             generatedDesignUrl = null;
+            generatedMasterDesignUrl = null;
             currentSavedDesignId = null;
             if (designActions) designActions.hidden = false;
             if (designSaveButton) designSaveButton.hidden = true;
@@ -1712,11 +1714,13 @@ const Facidra = (() => {
                     addDesignDebugStage('3 · Pure-black detection mask', composite.detectionMaskUrl,
                         'Black pixels = detected marker material · white = everything else');
                 }
-                addDesignDebugStage('4 · Composite output', composite.compositedImageUrl,
+                const editorPreviewUrl = await createDesignDisplayPreview(composite.compositedImageUrl, 1024);
+                addDesignDebugStage('4 · Composite output · 1K editor preview', editorPreviewUrl,
                     composite.detectedCount + ' boxes detected · box fill ' + selectedDesignFillColor.toUpperCase() +
                     ' · text restored · ' + composite._elapsedSeconds + 's');
                 $('design-debug-meta').textContent = 'All stages completed';
-                generatedDesignUrl = composite.compositedImageUrl;
+                generatedMasterDesignUrl = composite.compositedImageUrl;
+                generatedDesignUrl = editorPreviewUrl;
                 designImageWidth = Number(composite.aiW || image.sourceWidth);
                 designImageHeight = Number(composite.aiH || image.sourceHeight);
                 currentSavedDesignId = null;
@@ -1796,8 +1800,16 @@ const Facidra = (() => {
                     resultImage.onerror = () => reject(new Error('The design preview could not be loaded for saving.'));
                 });
             }
-            const width = Math.max(1, designImageWidth || resultImage.naturalWidth);
-            const height = Math.max(1, designImageHeight || resultImage.naturalHeight);
+            const masterImage = new Image();
+            masterImage.src = generatedMasterDesignUrl || resultImage.src;
+            if (!masterImage.complete || !masterImage.naturalWidth) {
+                await new Promise((resolve, reject) => {
+                    masterImage.onload = resolve;
+                    masterImage.onerror = () => reject(new Error('The 2K master image could not be loaded for saving.'));
+                });
+            }
+            const width = Math.max(1, designImageWidth || masterImage.naturalWidth);
+            const height = Math.max(1, designImageHeight || masterImage.naturalHeight);
             const clone = designOverlaySvg.cloneNode(true);
             clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
             clone.setAttribute('width', String(width));
@@ -1816,7 +1828,7 @@ const Facidra = (() => {
                 canvas.width = width;
                 canvas.height = height;
                 const ctx = canvas.getContext('2d');
-                ctx.drawImage(resultImage, 0, 0, width, height);
+                ctx.drawImage(masterImage, 0, 0, width, height);
                 ctx.drawImage(overlayImage, 0, 0, width, height);
                 return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not export the final design image.')), 'image/png'));
             } finally {
@@ -1830,12 +1842,17 @@ const Facidra = (() => {
             const blob = await createFlattenedDesignBlob();
             const designId = crypto.randomUUID();
             const imagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '.png';
+            const editorPreviewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-editor.jpg';
             const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview.jpg';
-            const previewBlob = await createDesignPreviewBlob(blob);
-            const upload = await supabaseClient.storage.from('family-tree-designs').upload(imagePath, blob, { contentType:'image/png', upsert:false });
+            const editorPreviewBlob = await createDesignPreviewBlob(blob, 1024);
+            const previewBlob = await createDesignPreviewBlob(blob, 600);
+            const storage = supabaseClient.storage.from('family-tree-designs');
+            const upload = await storage.upload(imagePath, blob, { contentType:'image/png', upsert:false });
             if (upload.error) throw upload.error;
-            const previewUpload = await supabaseClient.storage.from('family-tree-designs').upload(previewPath, previewBlob, { contentType:'image/jpeg', upsert:false });
-            if (previewUpload.error) { await supabaseClient.storage.from('family-tree-designs').remove([imagePath]); throw previewUpload.error; }
+            const editorUpload = await storage.upload(editorPreviewPath, editorPreviewBlob, { contentType:'image/jpeg', upsert:false });
+            if (editorUpload.error) { await storage.remove([imagePath]); throw editorUpload.error; }
+            const previewUpload = await storage.upload(previewPath, previewBlob, { contentType:'image/jpeg', upsert:false });
+            if (previewUpload.error) { await storage.remove([imagePath, editorPreviewPath]); throw previewUpload.error; }
             
             const boxes = designOverlayBoxes.map((box, index) => {
                 const personId = designOverlayPersonIds[index] || box.personId || null;
@@ -1860,19 +1877,19 @@ const Facidra = (() => {
                 boxes, show_birth:designOverlayShowBirth, show_death:designOverlayShowDeath,
                 fill_color:selectedDesignFillColor || '#eee7d9'
             });
-            if (error) { await supabaseClient.storage.from('family-tree-designs').remove([imagePath, previewPath]); throw error; }
+            if (error) { await supabaseClient.storage.from('family-tree-designs').remove([imagePath, editorPreviewPath, previewPath]); throw error; }
             currentSavedDesignId = designId;
             designStatus.textContent = '';
             designSaveButton.textContent = 'Saved ✓';
             return designId;
         }
 
-        async function createDesignPreviewBlob(originalBlob) {
+        async function createDesignPreviewBlob(originalBlob, maxDimension = 600) {
             const image = new Image();
             const objectUrl = URL.createObjectURL(originalBlob);
             try {
                 await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = objectUrl; });
-                const scale = Math.min(1, 640 / image.naturalWidth);
+                const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
                 const width = Math.max(1, Math.round(image.naturalWidth * scale));
                 const height = Math.max(1, Math.round(image.naturalHeight * scale));
                 const canvas = document.createElement('canvas');
@@ -1897,6 +1914,24 @@ const Facidra = (() => {
             } finally { URL.revokeObjectURL(objectUrl); }
         }
 
+        async function createDesignDisplayPreview(sourceUrl, maxDimension = 1024) {
+            const image = new Image();
+            image.src = sourceUrl;
+            if (!image.complete || !image.naturalWidth) {
+                await new Promise((resolve, reject) => {
+                    image.onload = resolve;
+                    image.onerror = () => reject(new Error('Could not create the 1K editor preview.'));
+                });
+            }
+            const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+            const width = Math.max(1, Math.round(image.naturalWidth * scale));
+            const height = Math.max(1, Math.round(image.naturalHeight * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = width; canvas.height = height;
+            canvas.getContext('2d').drawImage(image, 0, 0, width, height);
+            return canvas.toDataURL('image/jpeg', 0.9);
+        }
+
         async function loadSavedDesigns() {
             if (!supabaseClient || !supabaseUser || !activeTreeId) throw new Error('Open a family tree to view its saved designs.');
             const { data, error } = await supabaseClient.from('family_tree_designs')
@@ -1909,13 +1944,13 @@ const Facidra = (() => {
                 designGallery.appendChild(empty);
             } else {
                 for (const item of data) {
-                    const [fullSigned, previewSigned] = await Promise.all([
-                        supabaseClient.storage.from('family-tree-designs').createSignedUrl(item.image_path, 3600),
-                        supabaseClient.storage.from('family-tree-designs').createSignedUrl(item.preview_path || item.image_path, 3600)
-                    ]);
-                    if (fullSigned.error) throw fullSigned.error;
+                    const editorPath = item.image_path.replace(/\.png$/i, '-editor.jpg');
+                    let editorSigned = await supabaseClient.storage.from('family-tree-designs').createSignedUrl(editorPath, 3600);
+                    if (editorSigned.error) editorSigned = await supabaseClient.storage.from('family-tree-designs').createSignedUrl(item.image_path, 3600);
+                    const previewSigned = await supabaseClient.storage.from('family-tree-designs').createSignedUrl(item.preview_path || item.image_path, 3600);
+                    if (editorSigned.error) throw editorSigned.error;
                     if (previewSigned.error) throw previewSigned.error;
-                    item.signedUrl = fullSigned.data.signedUrl;
+                    item.signedUrl = editorSigned.data.signedUrl;
                     item.previewSignedUrl = previewSigned.data.signedUrl;
                     const card = document.createElement('button'); card.type = 'button'; card.className = 'design-gallery-card';
                     const img = document.createElement('img'); img.src = item.previewSignedUrl; img.alt = item.title || 'Saved family tree design';
