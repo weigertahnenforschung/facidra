@@ -1487,23 +1487,12 @@ const Facidra = (() => {
                 // Remove decorative secondary rectangles, retaining the marked node boxes.
                 clone.querySelectorAll('.node-g > rect:not(.node-box):not(.facidra-center-marker)').forEach(rect => rect.remove());
                 const svgString = new XMLSerializer().serializeToString(clone);
-                const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-                const blobUrl = URL.createObjectURL(blob);
-                const image = new Image();
-                image.onload = () => {
-                    const canvas = document.createElement('canvas');
-                    canvas.width = Math.round(width * 1.5);
-                    canvas.height = Math.round(height * 1.5);
-                    const context = canvas.getContext('2d');
-                    context.fillStyle = '#fdfbf7';
-                    context.fillRect(0, 0, canvas.width, canvas.height);
-                    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-                    URL.revokeObjectURL(blobUrl);
-                    try { resolve({ base64: canvas.toDataURL('image/png').split(',')[1], mimeType: 'image/png', expectedBoxes: sourceBoxes, sourceWidth: canvas.width, sourceHeight: canvas.height }); }
-                    catch (error) { reject(new Error('Could not export the family tree image: ' + error.message)); }
-                };
-                image.onerror = () => { URL.revokeObjectURL(blobUrl); reject(new Error('Could not render the family tree for the design engine.')); };
-                image.src = blobUrl;
+                resolve({
+                    svgMarkup: svgString,
+                    expectedBoxes: sourceBoxes,
+                    sourceWidth: Math.round(width * 1.5),
+                    sourceHeight: Math.round(height * 1.5)
+                });
             });
         }
 
@@ -1679,8 +1668,15 @@ const Facidra = (() => {
                 addDesignDebugStage('1 · Source image sent to Gemini', 'data:image/png;base64,' + image.base64, image.expectedBoxes.length + ' original SVG boxes · ' + image.sourceWidth + ' × ' + image.sourceHeight);
                 designStatus.textContent = 'Creating the artistic design…';
                 const generated = await postDesignStep('/api/generate-ai-tree', {
-                    svgBase64: image.base64, mimeType: image.mimeType, stylePrompt: style.prompt
+                    svgMarkup: image.svgMarkup,
+                    renderWidth: image.sourceWidth,
+                    renderHeight: image.sourceHeight,
+                    stylePrompt: style.prompt
                 }, 'The design could not be generated.');
+                if (generated.sourceImageUrl) {
+                    addDesignDebugStage('1 · Source image rendered on server', generated.sourceImageUrl,
+                        image.expectedBoxes.length + ' original SVG boxes · ' + image.sourceWidth + ' × ' + image.sourceHeight);
+                }
                 rawAiImageUrl = generated.aiImageUrl || null;
                 if (!rawAiImageUrl) throw new Error('The design engine returned no raw AI image.');
                 addDesignDebugStage('2 · Raw Gemini output', rawAiImageUrl, 'Before detection and before any compositing · ' + generated._elapsedSeconds + 's');
