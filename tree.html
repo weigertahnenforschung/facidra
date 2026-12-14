@@ -1582,9 +1582,9 @@ const Facidra = (() => {
                 const rect = document.createElementNS(ns, 'rect');
                 rect.setAttribute('x', box.x); rect.setAttribute('y', box.y);
                 rect.setAttribute('width', box.w); rect.setAttribute('height', box.h);
-                const fillRatio = Math.max(0.5, Math.min(1, Number(box.fillRatio || 0.9)));
-                const inferredRadius = Math.sqrt((1 - fillRatio) * box.w * box.h / (4 - Math.PI));
-                rect.setAttribute('rx', Math.max(2, Math.min(inferredRadius, Math.min(box.w, box.h) * 0.45)));
+                // Keep every restored box corner subtle and visually consistent.
+                rect.setAttribute('rx', '3');
+                rect.setAttribute('ry', '3');
                 rect.setAttribute('fill', selectedDesignFillColor || '#eee7d9');
                 rect.setAttribute('stroke', 'none');
                 group.appendChild(rect);
@@ -1707,18 +1707,27 @@ const Facidra = (() => {
 
                 const aiW = overlayImage.naturalWidth || image.sourceWidth;
                 const aiH = overlayImage.naturalHeight || image.sourceHeight;
-                const scaleX = aiW / image.sourceWidth;
-                const scaleY = aiH / image.sourceHeight;
-                const sortedBoxes = expectedBoxes.map(box => ({
-                    x: Number(box.x) * scaleX,
-                    y: Number(box.y) * scaleY,
-                    w: Number(box.w) * scaleX,
-                    h: Number(box.h) * scaleY,
-                    cx: (Number(box.x) + Number(box.w) / 2) * scaleX,
-                    cy: (Number(box.y) + Number(box.h) / 2) * scaleY,
-                    fillRatio: 0.9,
-                    uniform: true
-                })).sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+                // Map each source box by normalized (relative) coordinates.
+                // Keep its personId attached throughout; never infer identity from
+                // two independently sorted arrays.
+                const sortedBoxes = expectedBoxes.map(box => {
+                    const relativeX = Number(box.x) / image.sourceWidth;
+                    const relativeY = Number(box.y) / image.sourceHeight;
+                    const relativeW = Number(box.w) / image.sourceWidth;
+                    const relativeH = Number(box.h) / image.sourceHeight;
+                    return {
+                        x: relativeX * aiW,
+                        y: relativeY * aiH,
+                        w: relativeW * aiW,
+                        h: relativeH * aiH,
+                        cx: (relativeX + relativeW / 2) * aiW,
+                        cy: (relativeY + relativeH / 2) * aiH,
+                        relativeX, relativeY, relativeW, relativeH,
+                        personId: box.personId || null,
+                        fillRatio: 0.9,
+                        uniform: true
+                    };
+                }).sort((a, b) => a.cy - b.cy || a.cx - b.cx);
                 const sortedNodes = [...designNodes].sort((a, b) =>
                     Number(a.depth || 0) - Number(b.depth || 0) ||
                     Number(a.svgX || 0) - Number(b.svgX || 0)
@@ -1732,7 +1741,11 @@ const Facidra = (() => {
                 designImageHeight = aiH;
                 currentSavedDesignId = null;
                 designOverlayBoxes = sortedBoxes;
-                designOverlayPersonIds = sortedNodes.map(node => node.personId);
+                // Source SVG boxes already carry their owning person ID. The
+                // sorted-node order is only a fallback for older/missing IDs.
+                designOverlayPersonIds = sortedBoxes.map((box, index) =>
+                    box.personId || sortedNodes[index]?.personId || null
+                );
                 designOverlayActive = true;
 
                 overlayImage.className = 'design-result-image';
@@ -1741,10 +1754,33 @@ const Facidra = (() => {
                 $('tree-svg').style.display = 'none';
                 ensureDesignOverlayControls();
                 renderInteractiveDesignOverlay(aiW, aiH);
+                // Build a lightweight diagnostic image so box alignment can
+                // be checked against the raw generated image without changing it.
+                const debugScale = Math.min(1, 1200 / aiW);
+                const debugCanvas = document.createElement('canvas');
+                debugCanvas.width = Math.max(1, Math.round(aiW * debugScale));
+                debugCanvas.height = Math.max(1, Math.round(aiH * debugScale));
+                const debugCtx = debugCanvas.getContext('2d');
+                debugCtx.drawImage(overlayImage, 0, 0, debugCanvas.width, debugCanvas.height);
+                debugCtx.lineWidth = Math.max(1.5, 2 / debugScale);
+                debugCtx.strokeStyle = '#00d7ff';
+                debugCtx.fillStyle = '#00d7ff';
+                debugCtx.font = 'bold ' + Math.max(12, 16 / debugScale) + 'px sans-serif';
+                sortedBoxes.forEach((box, index) => {
+                    const x = box.x * debugScale, y = box.y * debugScale;
+                    const w = box.w * debugScale, h = box.h * debugScale;
+                    debugCtx.strokeRect(x, y, w, h);
+                    debugCtx.fillText(String(index + 1), x + 3, y + Math.max(14, 17 / debugScale));
+                });
                 addDesignDebugStage(
-                    '3 · SVG box overlay',
+                    '3 · Relative box-position check',
+                    debugCanvas.toDataURL('image/jpeg', 0.88),
+                    sortedBoxes.length + ' cyan outlines · positions mapped as x/sourceWidth and y/sourceHeight · person IDs preserved from source SVG'
+                );
+                addDesignDebugStage(
+                    '4 · Editable SVG overlay',
                     generated.aiImageUrl,
-                    sortedBoxes.length + ' boxes mapped from original SVG geometry · text and box colour applied as editable vectors'
+                    sortedBoxes.length + ' boxes · fixed 3 px corner radius · names and dates restored as editable vectors'
                 );
                 $('design-debug-meta').textContent = 'All stages completed';
                 designActions.hidden = false;
