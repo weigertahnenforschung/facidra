@@ -192,7 +192,7 @@ async function getDeliveryBoxes(){
   };
  });
 }
-async function waitForDelivery(jobId){
+async function waitForDelivery(jobId,durable){
  for(let attempt=0;attempt<180;attempt++){
   await new Promise(resolve=>setTimeout(resolve,3000));
   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery/'+encodeURIComponent(jobId),{
@@ -203,6 +203,7 @@ async function waitForDelivery(jobId){
   if(data.status==='completed')return data;
   if(data.status==='failed')throw new Error(data.error||'The high-resolution file could not be created.');
   statusEl.textContent=data.status==='processing'?'Upscaling the family tree and restoring the name boxes…':'Preparing your high-resolution file…';
+  if(!durable)statusEl.textContent+=' The persistent background queue is not configured yet.';
  }
  throw new Error('The processing is taking longer than expected. The email may still arrive once processing finishes.');
 }
@@ -229,7 +230,7 @@ buyButton.addEventListener('click',async()=>{
   });
   const start=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(start.error||'Could not start the high-resolution export.');
-  const result=await waitForDelivery(start.jobId);
+  const result=await waitForDelivery(start.jobId,start.durable===true);
   statusEl.textContent='Your high-resolution family tree has been sent to '+currentUser.email+'.';
   if(result.downloadUrl){
    const link=document.createElement('a');link.href=result.downloadUrl;link.target='_blank';link.rel='noopener';link.textContent='Download high-resolution file';
