@@ -1674,7 +1674,6 @@ const Facidra = (() => {
             try {
                 await warmDesignBackend();
                 const image = await svgToPngBase64($('tree-svg'));
-                addDesignDebugStage('1 · Source image sent to Gemini', 'data:image/png;base64,' + image.base64, image.expectedBoxes.length + ' original SVG boxes · ' + image.sourceWidth + ' × ' + image.sourceHeight);
                 designStatus.textContent = 'Creating the artistic design…';
                 const generated = await postDesignStep('/api/generate-ai-tree', {
                     svgMarkup: image.svgMarkup,
