@@ -1412,8 +1412,13 @@ const Facidra = (() => {
                 // The live family tree stays untouched. Registration markers are
                 // added only to this temporary export clone for Gemini.
                 const clone = svgElement.cloneNode(true);
-                // Strengthen all visible genealogy strokes in the export sent to
-                // Gemini only; the interactive SVG remains visually unchanged.
+                // Strengthen visible genealogy strokes in the Gemini-only export.
+                // Scale the increase with the actual canvas dimensions so large,
+                // multi-generation trees retain clearly legible connector lines.
+                const width = Number(svgElement.getAttribute('width')) || Facidra.view.sW;
+                const height = Number(svgElement.getAttribute('height')) || Facidra.view.sH;
+                const maxCanvasDimension = Math.max(width, height);
+                const strokeScale = Math.max(1.8, Math.min(4.5, (maxCanvasDimension / 900) * 1.8));
                 const liveStrokeElements = Array.from(svgElement.querySelectorAll('path,line,polyline,polygon,rect,circle,ellipse'));
                 const cloneStrokeElements = Array.from(clone.querySelectorAll('path,line,polyline,polygon,rect,circle,ellipse'));
                 cloneStrokeElements.forEach((element, index) => {
@@ -1421,8 +1426,8 @@ const Facidra = (() => {
                     if (!liveElement) return;
                     const style = getComputedStyle(liveElement);
                     if (style.stroke === 'none' || style.stroke === 'rgba(0, 0, 0, 0)') return;
-                    const width = parseFloat(style.strokeWidth) || 1;
-                    const thicker = Math.max(width * 1.8, width + 0.8);
+                    const originalWidth = parseFloat(style.strokeWidth) || 1;
+                    const thicker = Math.max(originalWidth * strokeScale, originalWidth + (0.8 * strokeScale));
                     element.setAttribute('stroke-width', String(thicker));
                     element.style.setProperty('stroke-width', String(thicker), 'important');
                 });
@@ -1440,8 +1445,6 @@ const Facidra = (() => {
                     const personId = box.closest('.node-g')?.getAttribute('data-person-id') || null;
                     return w > 0 && h > 0 ? { x, y, w, h, cx:x+w/2, cy:y+h/2, area:w*h, aspectRatio:w/h, personId } : null;
                 }).filter(Boolean);
-                const width = Number(svgElement.getAttribute('width')) || Facidra.view.sW;
-                const height = Number(svgElement.getAttribute('height')) || Facidra.view.sH;
                 if (!width || !height) return reject(new Error('The family tree has no renderable dimensions.'));
                 clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
                 clone.setAttribute('width', width);
