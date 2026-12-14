@@ -1844,8 +1844,7 @@ const Facidra = (() => {
             const imagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '.png';
             const editorPreviewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-editor.jpg';
             const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview.jpg';
-            const editorPreviewBlob = await createDesignPreviewBlob(blob, 1024);
-            const previewBlob = await createDesignPreviewBlob(blob, 600);
+            const { editorPreviewBlob, previewBlob } = await createDesignPreviewBlobs(blob);
             const storage = supabaseClient.storage.from('family-tree-designs');
             // Upload the three already-prepared assets concurrently instead of
             // waiting for three sequential network round trips.
@@ -1890,21 +1889,29 @@ const Facidra = (() => {
             return designId;
         }
 
-        async function createDesignPreviewBlob(originalBlob, maxDimension = 600) {
+        async function createDesignPreviewBlobs(originalBlob) {
+            // Decode the full-resolution flattened image once, then derive both
+            // preview sizes from the same decoded source in parallel.
             const image = new Image();
             const objectUrl = URL.createObjectURL(originalBlob);
             try {
                 await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = objectUrl; });
-                const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
-                const width = Math.max(1, Math.round(image.naturalWidth * scale));
-                const height = Math.max(1, Math.round(image.naturalHeight * scale));
-                const canvas = document.createElement('canvas');
-                canvas.width = width; canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(image, 0, 0, width, height);
-                // originalBlob is already flattened with the editable text overlay.
-                // Do not rasterize and paint the SVG a second time for each preview.
-                return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not create the small design preview.')), 'image/jpeg', 0.72));
+                const makePreview = (maxDimension) => {
+                    const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+                    const width = Math.max(1, Math.round(image.naturalWidth * scale));
+                    const height = Math.max(1, Math.round(image.naturalHeight * scale));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width; canvas.height = height;
+                    canvas.getContext('2d').drawImage(image, 0, 0, width, height);
+                    return new Promise((resolve, reject) => canvas.toBlob(
+                        blob => blob ? resolve(blob) : reject(new Error('Could not create the design preview.')),
+                        'image/jpeg', 0.82
+                    ));
+                };
+                const [editorPreviewBlob, previewBlob] = await Promise.all([
+                    makePreview(1024), makePreview(600)
+                ]);
+                return { editorPreviewBlob, previewBlob };
             } finally { URL.revokeObjectURL(objectUrl); }
         }
 
