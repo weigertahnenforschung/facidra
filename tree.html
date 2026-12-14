@@ -1390,41 +1390,21 @@ const Facidra = (() => {
             });
         }
 
-        async function applyDesignFillColor(color) {
-            if (!/^#[0-9a-f]{6}$/i.test(String(color)) || !lastCompositeRequest || designIsGenerating) return;
+        function applyDesignFillColor(color) {
+            if (!/^#[0-9a-f]{6}$/i.test(String(color)) || !designOverlayActive || !designOverlaySvg || designIsGenerating) return;
             selectedDesignFillColor = color;
+            renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
             renderDesignColorPalette(designPaletteColors);
-            designIsGenerating = true;
-            renderDesignStyles();
-            renderDesignColorPalette(designPaletteColors);
-            designStatus.textContent = 'Repainting boxes…';
-            try {
-                const composite = await postDesignStep('/api/composite-text', {
-                    ...lastCompositeRequest,
-                    fillColor: selectedDesignFillColor
-                }, 'Could not apply the selected box colour.');
-                if (!composite.compositedImageUrl) throw new Error('The design engine returned no recoloured image.');
-                generatedDesignUrl = composite.compositedImageUrl;
-                const resultImage = $('a4-canvas').querySelector('.design-result-image');
-                if (resultImage) resultImage.src = generatedDesignUrl;
-                if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
-                const stage = $('design-debug-stages').children[3];
-                if (stage) {
-                    const note = stage.querySelector('small');
-                    const link = stage.querySelector('a');
-                    const preview = stage.querySelector('img');
-                    if (note) note.textContent = 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · ' + composite._elapsedSeconds + 's';
-                    if (link) link.href = generatedDesignUrl;
-                    if (preview) preview.src = generatedDesignUrl;
-                }
-                designStatus.textContent = 'Box colour changed to ' + selectedDesignFillColor.toUpperCase() + '.';
-            } catch (error) {
-                designStatus.textContent = error.message || 'Could not change the box colour.';
-            } finally {
-                designIsGenerating = false;
-                renderDesignStyles();
-                renderDesignColorPalette(designPaletteColors);
+            // The overlay is already the editable vector layer. Recolouring it
+            // locally avoids another upload, image decode, scan and server roundtrip.
+            currentSavedDesignId = null;
+            designSaveButton.textContent = 'Save';
+            const stage = $('design-debug-stages').children[4];
+            if (stage) {
+                const note = stage.querySelector('small');
+                if (note) note.textContent = 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · applied locally';
             }
+            designStatus.textContent = 'Box colour changed to ' + selectedDesignFillColor.toUpperCase() + '.';
         }
 
         function svgToPngBase64(svgElement) {
@@ -1706,18 +1686,9 @@ const Facidra = (() => {
                 if (!expectedBoxes.length || expectedBoxes.length !== designNodes.length) {
                     throw new Error('The expected marker count is invalid: ' + expectedBoxes.length + ' markers for ' + designNodes.length + ' people.');
                 }
-                // Build a palette from colours actually present in Gemini's image.
-                // The backend filters near-black marker pixels so they are never offered.
-                try {
-                    const palette = await postDesignStep('/api/extract-dominant-colors', {
-                        imageUrl: generated.aiImageUrl
-                    }, 'Could not extract colours from the generated image.');
-                    designPaletteColors = (palette.colors || []).filter(color => /^#[0-9a-f]{6}$/i.test(String(color)));
-                } catch (paletteError) {
-                    console.warn('[Design] Image colour extraction failed:', paletteError);
-                    designPaletteColors = [];
-                }
-                if (!designPaletteColors.length) designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae'];
+                // Keep the palette local. A separate server-side image scan is
+                // unnecessary for a small set of curated box-fill colours.
+                designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae', '#d8c6a5', '#f4eee2', '#343434'];
                 selectedDesignFillColor = designPaletteColors[0];
                 renderDesignColorPalette(designPaletteColors);
                 lastCompositeRequest = {
@@ -1821,10 +1792,41 @@ const Facidra = (() => {
             }
         }
 
+        async function createFlattenedDesignBlob() {
+            const resultImage = $('a4-canvas').querySelector('.design-result-image');
+            if (!resultImage || !designOverlaySvg) throw new Error('The design preview is not ready.');
+            const width = Math.max(1, designImageWidth || resultImage.naturalWidth);
+            const height = Math.max(1, designImageHeight || resultImage.naturalHeight);
+            const clone = designOverlaySvg.cloneNode(true);
+            clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            clone.setAttribute('width', String(width));
+            clone.setAttribute('height', String(height));
+            clone.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+            const svgBlob = new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml;charset=utf-8' });
+            const svgUrl = URL.createObjectURL(svgBlob);
+            try {
+                const overlayImage = new Image();
+                await new Promise((resolve, reject) => {
+                    overlayImage.onload = resolve;
+                    overlayImage.onerror = () => reject(new Error('Could not render the editable design overlay.'));
+                    overlayImage.src = svgUrl;
+                });
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(resultImage, 0, 0, width, height);
+                ctx.drawImage(overlayImage, 0, 0, width, height);
+                return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not export the final design image.')), 'image/png'));
+            } finally {
+                URL.revokeObjectURL(svgUrl);
+            }
+        }
+
         async function saveGeneratedDesign() {
             if (!generatedDesignUrl || !designOverlayBoxes.length) throw new Error('Generate a design before saving it.');
             if (!supabaseClient || !supabaseUser || !activeTreeId) throw new Error('Sign in and open a family tree before saving a design.');
-            const blob = await (await fetch(generatedDesignUrl)).blob();
+            const blob = await createFlattenedDesignBlob();
             const designId = crypto.randomUUID();
             const imagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '.png';
             const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview.jpg';
