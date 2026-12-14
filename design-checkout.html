@@ -211,7 +211,7 @@ buyButton.addEventListener('click',async()=>{
  statusEl.textContent='Preparing your high-resolution family tree…';
  try{
   const boxes=await getDeliveryBoxes();
-  const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(design.image_path,3600);
+  const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(design.image_path,604800);
   if(signed.error)throw signed.error;
   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery',{
    method:'POST',headers:{'Content-Type':'application/json'},
