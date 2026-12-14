@@ -1787,6 +1787,12 @@ const Facidra = (() => {
         async function createFlattenedDesignBlob() {
             const resultImage = $('a4-canvas').querySelector('.design-result-image');
             if (!resultImage || !designOverlaySvg) throw new Error('The design preview is not ready.');
+            if (!resultImage.complete || !resultImage.naturalWidth) {
+                await new Promise((resolve, reject) => {
+                    resultImage.onload = resolve;
+                    resultImage.onerror = () => reject(new Error('The design preview could not be loaded for saving.'));
+                });
+            }
             const width = Math.max(1, designImageWidth || resultImage.naturalWidth);
             const height = Math.max(1, designImageHeight || resultImage.naturalHeight);
             const clone = designOverlaySvg.cloneNode(true);
