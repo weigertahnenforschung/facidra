@@ -1399,7 +1399,7 @@ const Facidra = (() => {
             // locally avoids another upload, image decode, scan and server roundtrip.
             currentSavedDesignId = null;
             designSaveButton.textContent = 'Save';
-            const stage = $('design-debug-stages').children[4];
+            const stage = $('design-debug-stages').children[3];
             if (stage) {
                 const note = stage.querySelector('small');
                 if (note) note.textContent = 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · applied locally';
@@ -1709,17 +1709,9 @@ const Facidra = (() => {
                     addDesignDebugStage('3 · Pure-black detection mask', composite.detectionMaskUrl,
                         'Black pixels = detected marker material · white = everything else');
                 }
-                const debugCandidates = composite.detectionCandidates || composite.detectedBoxes || [];
-                const detectedPreview = await makeDetectionDebugImage(
-                    generated.aiImageUrl,
-                    debugCandidates,
-                    composite.aiW || image.sourceWidth,
-                    composite.aiH || image.sourceHeight
-                );
-                addDesignDebugStage('4 · Black-box detection result', detectedPreview,
-                    (composite.detectedCount ?? 0) + ' accepted / ' + expectedBoxes.length +
-                    ' expected · ' + debugCandidates.length + ' candidates · green = detected box · orange = ignored');
-                addDesignDebugStage('5 · Composite output', composite.compositedImageUrl, 'Box fill: ' + selectedDesignFillColor.toUpperCase() + ' · text restored · ' + composite._elapsedSeconds + 's');
+                addDesignDebugStage('4 · Composite output', composite.compositedImageUrl,
+                    composite.detectedCount + ' boxes detected · box fill ' + selectedDesignFillColor.toUpperCase() +
+                    ' · text restored · ' + composite._elapsedSeconds + 's');
                 $('design-debug-meta').textContent = 'All stages completed';
                 generatedDesignUrl = composite.compositedImageUrl;
                 designImageWidth = Number(composite.aiW || image.sourceWidth);
