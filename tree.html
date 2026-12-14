@@ -1684,7 +1684,7 @@ const Facidra = (() => {
                 rawAiImageUrl = generated.aiImageUrl || null;
                 if (!rawAiImageUrl) throw new Error('The design engine returned no raw AI image.');
                 addDesignDebugStage('2 · Raw Gemini output', rawAiImageUrl, 'Before detection and before any compositing · ' + generated._elapsedSeconds + 's');
-                designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Detecting pure-black boxes across the full image…';
+                designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Mapping original SVG box positions and restoring text…';
                 const expectedBoxes = image.expectedBoxes || [];
                 if (!expectedBoxes.length || expectedBoxes.length !== designNodes.length) {
                     throw new Error('The expected marker count is invalid: ' + expectedBoxes.length + ' markers for ' + designNodes.length + ' people.');
