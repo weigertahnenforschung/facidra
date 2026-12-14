@@ -86,6 +86,7 @@ const selectEl=document.getElementById('tree-select');
 const previewEl=document.getElementById('preview');
 const buyButton=document.getElementById('buy-button');
 let currentUser=null;
+let currentAccessToken=null;
 let selectedFormat=null;
 let selectedTreeId=requestedTreeId;
 let design=null;
@@ -145,6 +146,7 @@ async function init(){
  if(!sessionData.session){location.replace('login.html');return;}
  const user=sessionData.session.user;
  currentUser=user;
+ currentAccessToken=sessionData.session.access_token;
  const [{data:trees,error:treeError},{data:savedDesign,error:designError}]=await Promise.all([
   client.from('family_trees').select('id,title').order('title'),
   client.from('family_tree_designs').select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name').eq('id',designId).single()
@@ -214,7 +216,7 @@ buyButton.addEventListener('click',async()=>{
   const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(design.image_path,604800);
   if(signed.error)throw signed.error;
   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery',{
-   method:'POST',headers:{'Content-Type':'application/json'},
+   method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},
    body:JSON.stringify({
     imageUrl:signed.data.signedUrl,email:currentUser.email,
     title:design.title||'Facidra family tree',format:selectedFormat,
