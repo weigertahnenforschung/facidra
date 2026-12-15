@@ -80,6 +80,7 @@ h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:400}
 <script>
 const AUTH_API='https://facidra-image-grouping.onrender.com';
 const HERITAGEPRINT_API='https://heritageprint-backend.onrender.com';
+const DELIVERY_EMAIL='weigert.ahnenforschung@gmail.com';
 const params=new URLSearchParams(location.search);
 const designId=params.get('designId');
 const requestedTreeId=params.get('treeId');
@@ -102,7 +103,7 @@ function setFormat(kind){
  });
  statusEl.classList.remove('error');
  statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected. Payment and physical production are not active yet; the high-resolution file will be emailed.';
- buyButton.disabled=!design||!currentUser?.email;
+ buyButton.disabled=!design;
 }
 document.querySelectorAll('.option').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
 async function renderSavedPreview(){
@@ -167,7 +168,7 @@ async function loadTreeDesign(treeId){
  await renderSavedPreview();
  const next=new URL(location.href);next.searchParams.set('designId',design.id);next.searchParams.set('treeId',treeId);history.replaceState(null,'',next);
  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
- buyButton.disabled=!selectedFormat||!currentUser?.email;
+ buyButton.disabled=!selectedFormat;
  statusEl.textContent='Saved design loaded. Select a format and press Buy.';
 }
 let clientRef=null;
@@ -300,7 +301,7 @@ buyButton.addEventListener('click',async()=>{
   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery',{
    method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},
    body:JSON.stringify({
-    imageUrl:signed.data.signedUrl,email:currentUser.email,
+    imageUrl:signed.data.signedUrl,email:DELIVERY_EMAIL,
     title:design.title||'Facidra family tree',format:selectedFormat,
     imageWidth:Number(design.image_width),imageHeight:Number(design.image_height),
     boxes,frameImages,fillColor:design.fill_color||'#eee7d9',
@@ -310,7 +311,7 @@ buyButton.addEventListener('click',async()=>{
   const start=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(start.error||'Could not start the high-resolution export.');
   const result=await waitForDelivery(start.jobId,start.durable===true);
-  statusEl.textContent='Your high-resolution family tree has been sent to '+currentUser.email+'.';
+  statusEl.textContent='Your high-resolution family tree has been sent to '+DELIVERY_EMAIL+'.';
   if(result.downloadUrl){
    const link=document.createElement('a');link.href=result.downloadUrl;link.target='_blank';link.rel='noopener';link.textContent='Download high-resolution file';
    link.style.display='block';link.style.marginTop='8px';link.style.color='var(--accent)';
