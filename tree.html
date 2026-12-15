@@ -1228,6 +1228,7 @@ const Facidra = (() => {
         let designImageWidth = 0;
         let designImageHeight = 0;
         let currentSavedDesignId = null;
+        let designBaseImagePath = null;
         let designIsGenerating = false;
         let selectedDesignStyle = null;
 
@@ -1324,6 +1325,7 @@ const Facidra = (() => {
         function clearDesignResult() {
             generatedDesignUrl = null;
             currentSavedDesignId = null;
+            designBaseImagePath = null;
             if (designActions) designActions.hidden = false;
             if (designSaveButton) designSaveButton.hidden = true;
             if (designPrintButton) designPrintButton.hidden = true;
@@ -2612,13 +2614,22 @@ const Facidra = (() => {
             const blob = await createFlattenedDesignBlob();
             const designId = currentSavedDesignId || crypto.randomUUID();
             const imagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '.png';
+            const baseImagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-base.png';
             const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview.jpg';
             const previewBlob = await createDesignPreviewBlob(blob);
+            const baseResponse = await fetch(generatedDesignUrl);
+            if (!baseResponse.ok) throw new Error('Could not prepare the editable base image.');
+            const baseBlob = await baseResponse.blob();
+            const baseUpload = await supabaseClient.storage.from('family-tree-designs').upload(baseImagePath, baseBlob, { contentType:baseBlob.type || 'image/png', upsert:!!currentSavedDesignId });
+            if (baseUpload.error) throw baseUpload.error;
             const upload = await supabaseClient.storage.from('family-tree-designs').upload(imagePath, blob, { contentType:'image/png', upsert:!!currentSavedDesignId });
-            if (upload.error) throw upload.error;
+            if (upload.error) {
+                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath]);
+                throw upload.error;
+            }
             const previewUpload = await supabaseClient.storage.from('family-tree-designs').upload(previewPath, previewBlob, { contentType:'image/jpeg', upsert:!!currentSavedDesignId });
             if (previewUpload.error) {
-                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([imagePath]);
+                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([imagePath, baseImagePath]);
                 throw previewUpload.error;
             }
             
@@ -2638,7 +2649,8 @@ const Facidra = (() => {
                     frameId: selectedDesignBoxVariantId || null,
                     frameStyleName: designFrameLibraryContext?.styleName || null,
                     frameStylePrompt: designFrameLibraryContext?.stylePrompt || null,
-                    frameAspectRatio: designFrameLibraryContext?.boxAspectRatio || null
+                    frameAspectRatio: designFrameLibraryContext?.boxAspectRatio || null,
+                    baseImagePath
                 };
             });
             const savedRecord = {
@@ -2654,10 +2666,11 @@ const Facidra = (() => {
                 : supabaseClient.from('family_tree_designs').insert(savedRecord);
             const { error } = await saveQuery;
             if (error) {
-                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([imagePath, previewPath]);
+                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([imagePath, previewPath, baseImagePath]);
                 throw error;
             }
             currentSavedDesignId = designId;
+            designBaseImagePath = baseImagePath;
             designStatus.textContent = '';
             designSaveButton.textContent = 'Saved ✓';
             return designId;
@@ -2713,6 +2726,11 @@ const Facidra = (() => {
                     if (previewSigned.error) throw previewSigned.error;
                     item.signedUrl = fullSigned.data.signedUrl;
                     item.previewSignedUrl = previewSigned.data.signedUrl;
+                    const basePath = (item.boxes || []).find(box => box.baseImagePath)?.baseImagePath;
+                    if (basePath) {
+                        const baseSigned = await supabaseClient.storage.from('family-tree-designs').createSignedUrl(basePath, 3600);
+                        if (!baseSigned.error) item.baseSignedUrl = baseSigned.data.signedUrl;
+                    }
                     const card = document.createElement('button'); card.type = 'button'; card.className = 'design-gallery-card';
                     const img = document.createElement('img'); img.src = item.previewSignedUrl; img.alt = item.title || 'Saved family tree design';
                     const label = document.createElement('span'); label.textContent = (item.title || 'Family tree design') + ' · ' + new Date(item.created_at).toLocaleDateString();
@@ -2742,7 +2760,8 @@ const Facidra = (() => {
 
         async function restoreSavedDesign(item) {
             clearDesignResult();
-            generatedDesignUrl = item.signedUrl; currentSavedDesignId = item.id;
+            generatedDesignUrl = item.baseSignedUrl || item.signedUrl; currentSavedDesignId = item.id;
+            designBaseImagePath = (item.boxes || []).find(box => box.baseImagePath)?.baseImagePath || null;
             designImageWidth = Number(item.image_width); designImageHeight = Number(item.image_height);
             designOverlayBoxes = (item.boxes || []).map(box => ({
                 x:Number(box.x) * designImageWidth, y:Number(box.y) * designImageHeight,
