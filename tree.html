@@ -1393,6 +1393,26 @@ const Facidra = (() => {
             );
         }
 
+        function findFreeCrestPosition(w, h) {
+            const z = personalizationSvgSize(), boxes = getPersonalizationNodeBoxes();
+            let best = null, bestClearance = -Infinity;
+            const margin = Math.max(30, Math.min(w,h)*.35);
+            for (let yi=0; yi<=12; yi++) for (let xi=0; xi<=12; xi++) {
+                const x = Math.max(0, Math.min(z.width-w, xi*(z.width-w)/12));
+                const y = Math.max(0, Math.min(z.height-h, yi*(z.height-h)/12));
+                let clearance = Infinity, overlaps = false;
+                for (const b of boxes) {
+                    const dx = Math.max(b.x-(x+w), x-(b.x+b.w), 0);
+                    const dy = Math.max(b.y-(y+h), y-(b.y+b.h), 0);
+                    const distance = Math.hypot(dx,dy);
+                    clearance = Math.min(clearance,distance);
+                    if (x-margin < b.x+b.w && x+w+margin > b.x && y-margin < b.y+b.h && y+h+margin > b.y) overlaps=true;
+                }
+                if (!overlaps && clearance > bestClearance) { best={x,y}; bestClearance=clearance; }
+            }
+            return best;
+        }
+
         function ensurePersonalizationOverlay() {
             const svg = $('tree-svg');
             if (personalizationOverlay && personalizationOverlay.ownerSVGElement === svg) return personalizationOverlay;
@@ -1542,15 +1562,14 @@ const Facidra = (() => {
             byId('facidra-crest-file').addEventListener('change', async event => {
                 const file = event.target.files && event.target.files[0]; if (!file) return;
                 if (file.size > 8 * 1024 * 1024) { designStatus.textContent = 'Please choose a coat-of-arms image smaller than 8 MB.'; event.target.value=''; return; }
-                if (!/^image\/(png|jpeg|webp|svg\+xml)$/.test(file.type)) { designStatus.textContent = 'Please choose a PNG, JPG, WebP or SVG image.'; return; }
+                if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { designStatus.textContent = 'Please choose a PNG, JPG or WebP image.'; return; }
                 const data = await new Promise((resolve,reject) => { const reader = new FileReader(); reader.onload=()=>resolve(reader.result); reader.onerror=reject; reader.readAsDataURL(file); });
-                designPersonalization.crestData = data; designPersonalization.crestName = file.name;
                 const z = personalizationSvgSize();
                 designPersonalization.crestW = Math.min(150,z.width*.16); designPersonalization.crestH = designPersonalization.crestW;
-                designPersonalization.crestX = z.width*.78; designPersonalization.crestY = z.height*.78;
-                if (crestOverlapsTree(designPersonalization.crestX,designPersonalization.crestY,designPersonalization.crestW,designPersonalization.crestH)) {
-                    designPersonalization.crestX = z.width*.05; designPersonalization.crestY = z.height*.78;
-                }
+                const free = findFreeCrestPosition(designPersonalization.crestW,designPersonalization.crestH);
+                if (!free) { designStatus.textContent = 'There is not enough clear space around the family tree for a coat of arms. Zoom out or simplify the layout first.'; event.target.value=''; return; }
+                designPersonalization.crestData = data; designPersonalization.crestName = file.name;
+                designPersonalization.crestX = free.x; designPersonalization.crestY = free.y;
                 updatePersonalizationPreview(); syncPersonalizationControls();
             });
             byId('facidra-remove-crest').addEventListener('click', () => {
