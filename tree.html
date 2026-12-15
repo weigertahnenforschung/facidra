@@ -1468,9 +1468,12 @@ const Facidra = (() => {
                 ellipse.setAttribute('transform', 'rotate(' + designPersonalization.cityRotation + ' ' + designPersonalization.cityX + ' ' + designPersonalization.cityY + ')');
                 ellipse.style.cursor = 'move';
                 ellipse.addEventListener('pointerdown', event => beginPersonalizationDrag(event, 'city'));
-                // Keep the guide visible above the SVG background but below nodes.
-                const firstNode = svg.querySelector('.node-g');
-                if (firstNode) svg.insertBefore(ellipse, firstNode);
+                // The person nodes live inside #main-group, so inserting
+                // directly before a nested .node-g on the SVG root throws
+                // NotFoundError and prevents the crest preview from rendering.
+                // Keep the guide in root SVG coordinates, behind the complete tree.
+                const mainGroup = svg.querySelector('#main-group');
+                if (mainGroup && mainGroup.parentNode === svg) svg.insertBefore(ellipse, mainGroup);
                 else svg.appendChild(ellipse);
             }
             if (designPersonalization.crestData) {
