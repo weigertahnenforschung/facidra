@@ -2417,9 +2417,11 @@ const Facidra = (() => {
                 } catch (boxStyleError) {
                     console.warn('[Design] Decorative box variants unavailable; using standard boxes:', boxStyleError);
                     designBoxVariants = [];
+                    designBoxVariantIds = [];
                     selectedDesignBoxVariant = null;
-                    if (designBoxStylePicker) designBoxStylePicker.hidden = true;
-                    designStatus.textContent = 'Using standard boxes. Decorative variants could not be loaded.';
+                    selectedDesignBoxVariantId = null;
+                    renderBoxVariantPicker();
+                    designStatus.textContent = 'Using standard boxes. You can still add a shared frame below.';
                 }
                 // Keep the palette local. A separate server-side image scan is
                 // unnecessary for a small set of curated box-fill colours.
