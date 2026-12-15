@@ -46,7 +46,7 @@ button.danger:hover{background:#fecaca}
 .viewer-btn{position:absolute;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--border-color);background:rgba(255,255,255,.94);box-shadow:0 4px 12px rgba(15,23,42,.15);z-index:30;color:var(--text-main);text-decoration:none;font-size:1.15rem;cursor:pointer;padding:0;transition:all .2s;box-sizing:border-box}
 .viewer-btn:hover{background:#fff;border-color:var(--apple-blue);color:var(--apple-blue)}
 .viewer-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.reset-view-btn{bottom:20px;right:20px}.design-canvas-remove-btn{bottom:20px;right:68px}.design-canvas-remove-btn[hidden]{display:none}
+.reset-view-btn{bottom:20px;right:20px}.design-canvas-remove-btn{bottom:20px;right:68px}.design-canvas-remove-btn[hidden]{display:none}@media(max-width:768px){.reset-view-btn{top:10px;right:10px;bottom:auto}.design-canvas-remove-btn{top:10px;right:58px;bottom:auto}}
 .focus-root-pill{position:absolute;top:36px;left:38px;z-index:30;display:none;align-items:center;gap:8px;padding:8px 14px;background:rgba(255,255,255,.96);border:1px solid #d8d2cc;border-radius:2px;color:#292522;font-size:.8rem;font-weight:600;box-shadow:0 4px 14px rgba(41,37,34,.08);cursor:pointer}
 .focus-root-pill:hover{border-color:#914D4D;color:#914D4D;background:#fff}
 .modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;justify-content:center;align-items:center}
@@ -2682,6 +2682,28 @@ const Facidra = (() => {
                     overlay.setAttribute('width', String(width));
                     overlay.setAttribute('height', String(height));
                     overlay.setAttribute('viewBox', '0 0 ' + designImageWidth + ' ' + designImageHeight);
+                    // Embed external outline PNGs into the SVG before rasterising.
+                    // Otherwise browsers can omit remote <image> resources from the
+                    // small preview even though they are visible on the live canvas.
+                    const frameImages = Array.from(overlay.querySelectorAll('image'));
+                    await Promise.all(frameImages.map(async frameImage => {
+                        const source = frameImage.getAttribute('href') || frameImage.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+                        if (!source || source.startsWith('data:') || source.startsWith('blob:')) return;
+                        try {
+                            const response = await fetch(source, {mode:'cors'});
+                            if (!response.ok) throw new Error('Frame image request failed');
+                            const blob = await response.blob();
+                            const dataUrl = await new Promise((resolve, reject) => {
+                                const reader = new FileReader();
+                                reader.onload = () => resolve(reader.result);
+                                reader.onerror = reject;
+                                reader.readAsDataURL(blob);
+                            });
+                            frameImage.setAttribute('href', dataUrl);
+                        } catch (error) {
+                            console.warn('[Design] Could not embed an outline in the saved preview:', error);
+                        }
+                    }));
                     const svgBlob = new Blob([new XMLSerializer().serializeToString(overlay)], {type:'image/svg+xml;charset=utf-8'});
                     const svgUrl = URL.createObjectURL(svgBlob);
                     try {
