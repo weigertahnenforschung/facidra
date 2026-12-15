@@ -2131,10 +2131,17 @@ const Facidra = (() => {
                 // subsequent users receive the persistent Cloudinary-cached variants.
                 designStatus.textContent = 'Preparing reusable decorative box variants…';
                 try {
+                    const standardBoxAspectRatios = expectedBoxes
+                        .map(box => Number(box.w) / Math.max(1, Number(box.h)))
+                        .filter(ratio => Number.isFinite(ratio) && ratio > 1);
+                    const standardBoxAspectRatio = standardBoxAspectRatios.length
+                        ? standardBoxAspectRatios.reduce((sum, ratio) => sum + ratio, 0) / standardBoxAspectRatios.length
+                        : 2.5;
                     const boxStyles = await postDesignStep('/api/design-box-variants', {
                         styleName: style.name,
                         stylePrompt: style.prompt,
-                        referenceImage: rawAiImageUrl
+                        referenceImage: rawAiImageUrl,
+                        boxAspectRatio: standardBoxAspectRatio
                     }, 'Decorative box variants could not be prepared.');
                     designBoxVariants = Array.isArray(boxStyles.variants) ? boxStyles.variants.slice(0, 4) : [];
                     selectedDesignBoxVariant = designBoxVariants[0] || null;
