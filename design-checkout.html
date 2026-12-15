@@ -21,7 +21,9 @@ h1{margin:0;font:500 clamp(2.2rem,5vw,3.3rem) 'EB Garamond',serif}
 .layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);gap:18px;align-items:start}
 .panel{background:#fff;border:1px solid var(--line);padding:22px}
 .preview{display:flex;align-items:center;justify-content:center;min-height:260px;background:#f0ede8;border:1px solid var(--line);padding:16px}
-.preview img{display:block;width:100%;height:auto;max-height:520px;object-fit:contain}
+.preview-stage{position:relative;flex:0 1 auto;width:min(100%,calc(520px * var(--preview-ratio)));aspect-ratio:var(--preview-ratio);max-height:520px}
+.preview-stage .preview-base{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill}
+.preview-stage .preview-frame{position:absolute;max-width:none;max-height:none;object-fit:fill;pointer-events:none}
 .preview-note{color:var(--muted);font-size:.75rem;text-align:center}
 .field{display:flex;flex-direction:column;gap:8px;margin-bottom:24px}
 label,.section-label{font-size:.68rem;font-weight:700;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
@@ -103,6 +105,50 @@ function setFormat(kind){
  buyButton.disabled=!design||!currentUser?.email;
 }
 document.querySelectorAll('.option').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
+async function renderSavedPreview(){
+ const boxes=Array.isArray(design?.boxes)?design.boxes:[];
+ const stage=document.createElement('div');
+ stage.className='preview-stage';
+ const width=Number(design?.image_width)||1;
+ const height=Number(design?.image_height)||1;
+ const aspect=width/height;
+ stage.style.setProperty('--preview-ratio',String(aspect));
+ const img=document.createElement('img');
+ img.className='preview-base';
+ img.src=design.signedUrl;
+ img.alt=design.title||'Saved family tree design';
+ stage.appendChild(img);
+ previewEl.innerHTML='';
+ previewEl.appendChild(stage);
+ const framedBoxes=boxes.filter(box=>box.frameId);
+ if(!framedBoxes.length)return;
+ const frames=await getDeliveryFrames(boxes);
+ const frameById=new Map(frames.map(frame=>[String(frame.id),frame]));
+ framedBoxes.forEach(box=>{
+  const frame=frameById.get(String(box.frameId));
+  if(!frame)return;
+  const adjustment=frame.adjustment||{};
+  const number=(value,fallback)=>Number.isFinite(Number(value))?Number(value):fallback;
+  const scaleX=Math.max(1,number(adjustment.scaleX,100))/100;
+  const scaleY=Math.max(1,number(adjustment.scaleY,100))/100;
+  const offsetX=Math.max(-30,Math.min(30,number(adjustment.offsetX,0)))/100;
+  const offsetY=Math.max(-30,Math.min(30,number(adjustment.offsetY,0)))/100;
+  const x=Number(box.x)*100,y=Number(box.y)*100,w=Number(box.w)*100,h=Number(box.h)*100;
+  const padX=w*.12,padY=h*.14,baseW=w+padX*2,baseH=h+padY*2;
+  const frameW=baseW*scaleX,frameH=baseH*scaleY;
+  const frameX=x-padX+(baseW-frameW)/2+w*offsetX;
+  const frameY=y-padY+(baseH-frameH)/2+h*offsetY;
+  const overlay=document.createElement('img');
+  overlay.className='preview-frame';
+  overlay.src=frame.dataUrl;
+  overlay.alt='';
+  overlay.style.left=frameX+'%';
+  overlay.style.top=frameY+'%';
+  overlay.style.width=frameW+'%';
+  overlay.style.height=frameH+'%';
+  stage.appendChild(overlay);
+ });
+}
 async function loadTreeDesign(treeId){
  statusEl.classList.remove('error');
  statusEl.textContent='Loading a saved design for the selected family tree…';
@@ -118,7 +164,7 @@ async function loadTreeDesign(treeId){
  const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(data.preview_path||data.image_path,3600);
  if(signed.error)throw signed.error;
  design={...data,signedUrl:signed.data.signedUrl};
- const img=document.createElement('img');img.src=design.signedUrl;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
+ await renderSavedPreview();
  const next=new URL(location.href);next.searchParams.set('designId',design.id);next.searchParams.set('treeId',treeId);history.replaceState(null,'',next);
  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
  buyButton.disabled=!selectedFormat||!currentUser?.email;
@@ -157,7 +203,7 @@ async function init(){
  const signed=await client.storage.from('family-tree-designs').createSignedUrl(design.preview_path||design.image_path,3600);
  if(signed.error)throw signed.error;
  design.signedUrl=signed.data.signedUrl;
- const img=document.createElement('img');img.src=design.signedUrl;img.alt=design.title||'Saved family tree design';previewEl.innerHTML='';previewEl.appendChild(img);
+ await renderSavedPreview();
  const options=(trees||[]).map(tree=>({id:tree.id,title:tree.title||'Untitled family tree'}));
  if(!options.some(tree=>tree.id===selectedTreeId))selectedTreeId=design.tree_id;
  selectEl.innerHTML='';
