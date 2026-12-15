@@ -216,7 +216,8 @@ async function getDeliveryFrames(boxes){
   if(!response.ok)throw new Error(data.error||'Could not load the saved box outlines for printing.');
   for(const frame of (Array.isArray(data.frames)?data.frames:[])){
    if(context.ids.has(frame.id)&&typeof frame.url==='string'&&frame.url.startsWith('data:image/png;base64,')){
-    result.push({id:frame.id,dataUrl:frame.url,adjustment:frame.adjustment||{scaleX:100,scaleY:100,offsetX:0,offsetY:0}});
+    const savedAdjustment=boxes.find(box=>box.frameId===frame.id&&box.frameAdjustment)?.frameAdjustment;
+    result.push({id:frame.id,dataUrl:frame.url,adjustment:savedAdjustment||frame.adjustment||{scaleX:100,scaleY:100,offsetX:0,offsetY:0}});
    }
   }
   for(const id of context.ids)if(!result.some(frame=>frame.id===id))throw new Error('A saved box outline is no longer available. Reopen the design editor and select an available outline.');
