@@ -639,7 +639,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <button type="button" class="design-add-button" id="design-add-button" aria-label="Choose a design">＋</button>
                             <p class="design-status" id="design-status" aria-live="polite"></p>
                             <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box">
-                                <div class="design-box-style-heading"><strong>Decorative box style</strong><span>Select a frame</span></div>
+                                <div class="design-box-style-heading"><strong>Decorative box style</strong><span>Shared frame library · or standard</span></div>
                                 <div class="design-box-style-options" id="design-box-style-options"></div>
                                 <button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected frame</button>
                             </section>
@@ -2008,7 +2008,7 @@ const Facidra = (() => {
 
         bindDesignFrameEditor();
 
-        async function loadSharedFrameLibrary(context, preferredFrameId = null) {
+        async function loadSharedFrameLibrary(context, preferredFrameId = null, selectFirst = true) {
             if (!context) return [];
             const result = await postDesignStep('/api/design-box-variants-library', context,
                 'Could not load the shared frame library.');
@@ -2025,7 +2025,7 @@ const Facidra = (() => {
                 };
             });
             const selectedIndex = preferredFrameId ? designBoxVariantIds.indexOf(preferredFrameId) : -1;
-            const index = selectedIndex >= 0 ? selectedIndex : (designBoxVariants.length ? 0 : -1);
+            const index = selectedIndex >= 0 ? selectedIndex : (selectFirst && designBoxVariants.length ? 0 : -1);
             selectedDesignBoxVariant = index >= 0 ? designBoxVariants[index] : null;
             selectedDesignBoxVariantId = index >= 0 ? designBoxVariantIds[index] : null;
             renderBoxVariantPicker();
@@ -2750,7 +2750,7 @@ const Facidra = (() => {
                 fillRatio:Number(box.fillRatio || 0.9)
             }));
             designOverlayPersonIds = (item.boxes || []).map(box => box.personId || null);
-            const savedFrameBox = (item.boxes || []).find(box => box.frameId);
+            const savedFrameBox = (item.boxes || []).find(box => box.frameStyleName && box.frameStylePrompt && box.frameAspectRatio);
             selectedDesignBoxVariantId = savedFrameBox?.frameId || null;
             designFrameLibraryContext = savedFrameBox?.frameStyleName && savedFrameBox?.frameStylePrompt && savedFrameBox?.frameAspectRatio
                 ? { styleName:savedFrameBox.frameStyleName, stylePrompt:savedFrameBox.frameStylePrompt, boxAspectRatio:Number(savedFrameBox.frameAspectRatio) }
@@ -2758,7 +2758,7 @@ const Facidra = (() => {
             selectedDesignBoxVariant = null;
             if (designFrameLibraryContext) {
                 try {
-                    await loadSharedFrameLibrary(designFrameLibraryContext, selectedDesignBoxVariantId);
+                    await loadSharedFrameLibrary(designFrameLibraryContext, selectedDesignBoxVariantId, Boolean(selectedDesignBoxVariantId));
                 } catch (error) {
                     designStatus.textContent = 'Saved frame could not be loaded from the shared library: ' + (error.message || 'unknown error');
                 }
