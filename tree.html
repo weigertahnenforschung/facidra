@@ -1363,6 +1363,22 @@ const Facidra = (() => {
         let personalizationEditor = null;
         let personalizationOverlay = null;
         let personalizationDrag = null;
+        let personalizationTreeId = activeTreeId;
+
+        function syncPersonalizationTree() {
+            if (personalizationTreeId === activeTreeId) return;
+            Object.assign(designPersonalization, {
+                crestData:null, crestName:'', crestX:0, crestY:0, crestW:150, crestH:150, crestRotation:0,
+                city:'', cityX:0, cityY:0, cityW:520, cityH:150, cityRotation:0, enabled:false
+            });
+            personalizationTreeId = activeTreeId;
+            const file = personalizationEditor?.querySelector('#facidra-crest-file');
+            if (file) file.value = '';
+            const city = personalizationEditor?.querySelector('#facidra-city-select');
+            if (city) city.value = '';
+            syncPersonalizationControls();
+            updatePersonalizationPreview();
+        }
 
         function personalizationSvgSize() {
             const svg = $('tree-svg');
@@ -1620,6 +1636,7 @@ const Facidra = (() => {
         }
 
         function openPersonalizationEditor() {
+            syncPersonalizationTree();
             createPersonalizationEditor();
             const z=personalizationSvgSize();
             if (!designPersonalization.cityX) { designPersonalization.cityX=z.width/2; designPersonalization.cityY=z.height*.84; }
@@ -1955,6 +1972,8 @@ const Facidra = (() => {
 
         async function generateHeritageDesign(style) {
             if (designIsGenerating) return;
+            syncPersonalizationTree();
+            if (designPersonalization.crestData || designPersonalization.city) updatePersonalizationPreview();
             if (!designNodes.length) {
                 designStatus.textContent = 'Add at least one person to the family tree first.';
                 return;
