@@ -2048,17 +2048,35 @@ const Facidra = (() => {
             }
         }
 
+        async function imageUrlAsDataUrl(url) {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error('Could not load the saved design as a frame reference.');
+            const blob = await response.blob();
+            const objectUrl = URL.createObjectURL(blob);
+            try {
+                const image = new Image();
+                await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = objectUrl; });
+                const scale = Math.min(1, 1400 / Math.max(image.naturalWidth, image.naturalHeight));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+                canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+                canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+                return canvas.toDataURL('image/jpeg', 0.88);
+            } finally { URL.revokeObjectURL(objectUrl); }
+        }
+
         async function addSharedFrame() {
-            if (!designFrameLibraryContext || !designFrameReferenceImage) {
-                designStatus.textContent = 'Generate a design first to create another frame for this style.';
+            if (!designFrameLibraryContext) {
+                designStatus.textContent = 'Generate or open a saved design first.';
                 return;
             }
             const addButton = designBoxStyleOptions.querySelector('.design-box-add');
             if (addButton) { addButton.disabled = true; addButton.textContent = '…'; }
             designStatus.textContent = 'Generating an additional shared frame…';
             try {
+                const referenceImage = designFrameReferenceImage || await imageUrlAsDataUrl(generatedDesignUrl);
                 const created = await postDesignStep('/api/design-box-variant-add', {
-                    ...designFrameLibraryContext, referenceImage:designFrameReferenceImage
+                    ...designFrameLibraryContext, referenceImage
                 }, 'Could not generate an additional frame.');
                 await loadSharedFrameLibrary(designFrameLibraryContext, created.id);
                 designStatus.textContent = 'New shared frame added to the library.';
@@ -2592,13 +2610,13 @@ const Facidra = (() => {
             if (!generatedDesignUrl || !designOverlayBoxes.length) throw new Error('Generate a design before saving it.');
             if (!supabaseClient || !supabaseUser || !activeTreeId) throw new Error('Sign in and open a family tree before saving a design.');
             const blob = await createFlattenedDesignBlob();
-            const designId = crypto.randomUUID();
+            const designId = currentSavedDesignId || crypto.randomUUID();
             const imagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '.png';
             const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview.jpg';
             const previewBlob = await createDesignPreviewBlob(blob);
-            const upload = await supabaseClient.storage.from('family-tree-designs').upload(imagePath, blob, { contentType:'image/png', upsert:false });
+            const upload = await supabaseClient.storage.from('family-tree-designs').upload(imagePath, blob, { contentType:'image/png', upsert:!!currentSavedDesignId });
             if (upload.error) throw upload.error;
-            const previewUpload = await supabaseClient.storage.from('family-tree-designs').upload(previewPath, previewBlob, { contentType:'image/jpeg', upsert:false });
+            const previewUpload = await supabaseClient.storage.from('family-tree-designs').upload(previewPath, previewBlob, { contentType:'image/jpeg', upsert:!!currentSavedDesignId });
             if (previewUpload.error) { await supabaseClient.storage.from('family-tree-designs').remove([imagePath]); throw previewUpload.error; }
             
             const boxes = designOverlayBoxes.map((box, index) => {
@@ -2620,14 +2638,18 @@ const Facidra = (() => {
                     frameAspectRatio: designFrameLibraryContext?.boxAspectRatio || null
                 };
             });
-            const { error } = await supabaseClient.from('family_tree_designs').insert({
+            const savedRecord = {
                 id:designId, user_id:supabaseUser.id, tree_id:activeTreeId,
                 title:(activeTreeTitle || 'Family tree') + ' · ' + (selectedDesignStyle || 'Design'),
                 style_name:selectedDesignStyle || 'Design', image_path:imagePath, preview_path:previewPath,
                 image_url:null, image_width:designImageWidth, image_height:designImageHeight,
                 boxes, show_birth:designOverlayShowBirth, show_death:designOverlayShowDeath,
                 fill_color:selectedDesignFillColor || '#eee7d9'
-            });
+            };
+            const saveQuery = currentSavedDesignId
+                ? supabaseClient.from('family_tree_designs').update(savedRecord).eq('id', designId).eq('user_id', supabaseUser.id)
+                : supabaseClient.from('family_tree_designs').insert(savedRecord);
+            const { error } = await saveQuery;
             if (error) { await supabaseClient.storage.from('family-tree-designs').remove([imagePath, previewPath]); throw error; }
             currentSavedDesignId = designId;
             designStatus.textContent = '';
@@ -2741,7 +2763,7 @@ const Facidra = (() => {
             const img = document.createElement('img'); img.className = 'design-result-image'; img.alt = item.title || 'Saved design'; img.src = item.signedUrl;
             $('a4-canvas').appendChild(img); $('tree-svg').style.display = 'none';
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
-            designActions.hidden = false; designSaveButton.hidden = false; designPrintButton.hidden = false; designSaveButton.textContent = 'Saved ✓';
+            designActions.hidden = false; designSaveButton.hidden = false; designPrintButton.hidden = false; designSaveButton.textContent = 'Save changes';
             designStatus.textContent = '';
             designCanvasColorControls.hidden = !designPaletteColors.length;
             designGalleryPage.hidden = true;
@@ -2751,7 +2773,7 @@ const Facidra = (() => {
         }
 
         designSaveButton.addEventListener('click', async () => {
-            if (designSaveButton.disabled || currentSavedDesignId) return;
+            if (designSaveButton.disabled) return;
             designSaveButton.disabled = true; designSaveButton.textContent = 'Saving…';
             try { await saveGeneratedDesign(); }
             catch (error) { designStatus.textContent = error.message || 'Could not save this design.'; designSaveButton.textContent = 'Save'; }
