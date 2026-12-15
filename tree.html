@@ -655,7 +655,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <header class="design-gallery-header"><button type="button" class="design-gallery-back" id="design-customize-back">← Back</button><h3>Customise design</h3></header>
                             <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box"><div class="design-box-style-heading"><strong>Decorative frames</strong><span>Optional · slide to browse</span></div><div class="design-box-style-options" id="design-box-style-options"></div><button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected frame</button></section>
                             <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected frame"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all frames</strong><span>Applies to every person</span></div><div class="design-frame-slider"><label for="design-frame-width">Width</label><input id="design-frame-width" type="range" min="80" max="160" value="100"><output id="design-frame-width-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-height">Height</label><input id="design-frame-height" type="range" min="80" max="160" value="100"><output id="design-frame-height-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-x">Horizontal position</label><input id="design-frame-x" type="range" min="-25" max="25" value="0"><output id="design-frame-x-value">0%</output></div><div class="design-frame-slider"><label for="design-frame-y">Vertical position</label><input id="design-frame-y" type="range" min="-25" max="25" value="0"><output id="design-frame-y-value">0%</output></div><button type="button" class="secondary" id="design-frame-reset">Reset this frame</button></section>
-                            <div class="design-color-section"><label>Background colour</label><div class="design-canvas-color-controls" id="design-background-color-controls"><span>Box colour</span><div class="design-color-palette" id="design-color-palette"></div></div></div>
+                            <div class="design-color-section"><label>Background colour</label><div class="design-canvas-color-controls" id="design-background-color-controls"><span>Background colour</span><div class="design-color-palette" id="design-color-palette"></div></div></div>
                             <div class="design-actions" id="design-customize-actions"><button type="button" class="design-save-button" id="design-save-button" hidden>Save design</button><button type="button" class="design-print-button" id="design-print-button" hidden>Buy print</button></div>
                         </section>
                         <section class="design-gallery-page" id="design-gallery-page" hidden>
@@ -1298,6 +1298,7 @@ const Facidra = (() => {
         const designCanvasColorControls = $('design-background-color-controls');
         const designColorPalette = $('design-color-palette');
         const designStatus = $('design-status');
+        $('design-workspace').parentElement.insertBefore(designStatus, $('design-workspace'));
         const designBoxStylePicker = $('design-box-style-picker');
         const designBoxStyleOptions = $('design-box-style-options');
         const designPrintButton = $('design-print-button');
@@ -2517,7 +2518,7 @@ const Facidra = (() => {
                 designWorkspace.hidden = true;
                 designCustomizePage.hidden = false;
                 $('design-canvas-remove-btn').hidden = false;
-                designSaveButton.textContent = 'Save';
+                designSaveButton.textContent = 'Save design';
                 designStatus.textContent = '';
             } catch (error) {
                 designStatus.textContent = error.message || 'The design could not be generated.';
@@ -2756,7 +2757,9 @@ const Facidra = (() => {
             }
             designOverlayShowBirth = item.show_birth !== false; designOverlayShowDeath = item.show_death !== false;
             selectedDesignFillColor = item.fill_color || '#eee7d9'; selectedDesignStyle = item.style_name || item.title || 'Saved design';
+            designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae', '#d8c6a5', '#f4eee2', '#343434'];
             designOverlayActive = true;
+            renderDesignColorPalette(designPaletteColors);
             const img = document.createElement('img'); img.className = 'design-result-image'; img.alt = item.title || 'Saved design'; img.src = generatedDesignUrl;
             $('a4-canvas').appendChild(img); $('tree-svg').style.display = 'none';
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
@@ -2775,7 +2778,7 @@ const Facidra = (() => {
             if (designSaveButton.disabled) return;
             designSaveButton.disabled = true; designSaveButton.textContent = 'Saving…';
             try { await saveGeneratedDesign(); }
-            catch (error) { designStatus.textContent = error.message || 'Could not save this design.'; designSaveButton.textContent = 'Save'; }
+            catch (error) { designStatus.textContent = error.message || 'Could not save this design.'; designSaveButton.textContent = 'Save design'; }
             finally { designSaveButton.disabled = false; }
         });
         designPrintButton.addEventListener('click', () => {
