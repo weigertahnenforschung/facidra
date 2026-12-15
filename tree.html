@@ -1997,15 +1997,17 @@ const Facidra = (() => {
                 group.appendChild(rect);
                 if (selectedDesignBoxVariant) {
                     const frame = document.createElementNS(ns, 'image');
-                    const framePadX = box.w * 0.075, framePadY = box.h * 0.10;
+                    // Keep the decorative border close to the box edge, with a
+                    // small overlap so all four sides and corners are covered.
+                    const framePadX = box.w * 0.018, framePadY = box.h * 0.025;
                     frame.setAttribute('href', selectedDesignBoxVariant);
                     frame.setAttribute('x', box.x - framePadX);
                     frame.setAttribute('y', box.y - framePadY);
                     frame.setAttribute('width', box.w + framePadX * 2);
                     frame.setAttribute('height', box.h + framePadY * 2);
-                    // Preserve the AI-generated frame proportions instead of stretching
-                    // its interior; Gemini is prompted for the exact standard-box geometry.
-                    frame.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+                    // Slice fills the complete frame area even if the generated
+                    // transparent PNG has a slightly different aspect ratio.
+                    frame.setAttribute('preserveAspectRatio', 'xMidYMid slice');
                     frame.setAttribute('pointer-events', 'none');
                     group.appendChild(frame);
                 }
