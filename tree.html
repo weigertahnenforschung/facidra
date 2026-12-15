@@ -1996,7 +1996,9 @@ const Facidra = (() => {
             standard.textContent = 'Standard';
             standard.addEventListener('click', () => {
                 selectedDesignBoxVariant = null;
+                designFrameEditorOpen = false;
                 renderBoxVariantPicker();
+                renderDesignFrameEditor();
                 if (designOverlaySvg) renderInteractiveDesignOverlay(
                     designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height
                 );
