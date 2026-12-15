@@ -1280,10 +1280,17 @@ const Facidra = (() => {
         let designPaletteColors = [];
         let selectedDesignFillColor = '#eee7d9';
         let designBoxVariants = [];
+        let designBoxVariantIds = [];
+        const designBoxVariantAdjustments = Object.create(null);
         let selectedDesignBoxVariant = null;
-        // One shared adjustment is applied to every instance of the selected frame.
-        const designFrameAdjustment = { scaleX:100, scaleY:100, offsetX:0, offsetY:0 };
+        let selectedDesignBoxVariantId = null;
+        let designFrameLibraryContext = null;
+        let designFrameReferenceImage = null;
         let designFrameEditorOpen = false;
+        function selectedFrameAdjustment() {
+            if (!selectedDesignBoxVariantId) return { scaleX:100, scaleY:100, offsetX:0, offsetY:0 };
+            return designBoxVariantAdjustments[selectedDesignBoxVariantId] || (designBoxVariantAdjustments[selectedDesignBoxVariantId] = { scaleX:100, scaleY:100, offsetX:0, offsetY:0 });
+        }
         let lastCompositeRequest = null;
         const designStyleList = $('design-style-list');
         const designAddButton = $('design-add-button');
@@ -1328,7 +1335,11 @@ const Facidra = (() => {
             selectedDesignFillColor = '#eee7d9';
             designBoxVariants = [];
             selectedDesignBoxVariant = null;
-            Object.assign(designFrameAdjustment, { scaleX:100, scaleY:100, offsetX:0, offsetY:0 });
+            selectedDesignBoxVariantId = null;
+            designBoxVariantIds = [];
+            Object.keys(designBoxVariantAdjustments).forEach(id => delete designBoxVariantAdjustments[id]);
+            designFrameLibraryContext = null;
+            designFrameReferenceImage = null;
             designFrameEditorOpen = false;
             const frameEditor = $('design-frame-editor');
             if (frameEditor) frameEditor.hidden = true;
@@ -1957,9 +1968,10 @@ const Facidra = (() => {
             editor.hidden = !designFrameEditorOpen || !designOverlayActive || !selectedDesignBoxVariant;
             if (editor.hidden) return;
             $('design-frame-editor-title').textContent = 'Adjust all instances of this frame';
+            const adjustment = selectedFrameAdjustment();
             [['width','scaleX'],['height','scaleY'],['x','offsetX'],['y','offsetY']].forEach(([key, prop]) => {
-                $('design-frame-'+key).value = designFrameAdjustment[prop];
-                $('design-frame-'+key+'-value').textContent = designFrameAdjustment[prop] + '%';
+                $('design-frame-'+key).value = adjustment[prop];
+                $('design-frame-'+key+'-value').textContent = adjustment[prop] + '%';
             });
         }
 
@@ -1970,17 +1982,22 @@ const Facidra = (() => {
             });
             [['width','scaleX'],['height','scaleY'],['x','offsetX'],['y','offsetY']].forEach(([key, prop]) => {
                 $('design-frame-'+key).addEventListener('input', event => {
-                    if (!selectedDesignBoxVariant) return;
-                    designFrameAdjustment[prop] = Number(event.target.value);
+                    if (!selectedDesignBoxVariantId) return;
+                    const adjustment = selectedFrameAdjustment();
+                    adjustment[prop] = Number(event.target.value);
                     $('design-frame-'+key+'-value').textContent = event.target.value + '%';
                     if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
                 });
             });
-            $('design-frame-reset').addEventListener('click', () => {
-                Object.assign(designFrameAdjustment, { scaleX:100, scaleY:100, offsetX:0, offsetY:0 });
+            $('design-frame-reset').addEventListener('click', async () => {
+                if (!selectedDesignBoxVariantId) return;
+                const adjustment = selectedFrameAdjustment();
+                Object.assign(adjustment, { scaleX:100, scaleY:100, offsetX:0, offsetY:0 });
                 renderDesignFrameEditor();
                 if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
+                await persistSelectedFrameAdjustment();
             });
+            ['width','height','x','y'].forEach(key => $('design-frame-'+key).addEventListener('change', persistSelectedFrameAdjustment));
         }
 
         bindDesignFrameEditor();
@@ -1996,6 +2013,7 @@ const Facidra = (() => {
             standard.textContent = 'Standard';
             standard.addEventListener('click', () => {
                 selectedDesignBoxVariant = null;
+                selectedDesignBoxVariantId = null;
                 designFrameEditorOpen = false;
                 renderBoxVariantPicker();
                 renderDesignFrameEditor();
@@ -2016,6 +2034,7 @@ const Facidra = (() => {
                 button.appendChild(image);
                 button.addEventListener('click', () => {
                     selectedDesignBoxVariant = url;
+                    selectedDesignBoxVariantId = designBoxVariantIds[index] || null;
                     designFrameEditorOpen = false;
                     renderBoxVariantPicker();
                     renderDesignFrameEditor();
@@ -2063,7 +2082,7 @@ const Facidra = (() => {
                     // Extend the ornament clearly beyond every detected box edge.
                     // The generous overlap keeps the decorative frame visible outside
                     // the text panel instead of letting it disappear inside the box.
-                    const a = designFrameAdjustment;
+                    const a = selectedFrameAdjustment();
                     const framePadX = box.w * 0.12, framePadY = box.h * 0.14;
                     const baseW = box.w + framePadX * 2, baseH = box.h + framePadY * 2;
                     const frameW = baseW * a.scaleX / 100, frameH = baseH * a.scaleY / 100;
@@ -2478,7 +2497,10 @@ const Facidra = (() => {
                     name: data.name || (person ? getDisplayName(person) : ''),
                     birth: data.birth || (person ? [person.birth, person.birthPlace].filter(Boolean).join(' · ') : ''),
                     death: data.death || (person ? [person.death, person.deathPlace].filter(Boolean).join(' · ') : ''),
-                    frameAdjustment: { ...designFrameAdjustment }
+                    frameId: selectedDesignBoxVariantId || null,
+                    frameStyleName: designFrameLibraryContext?.styleName || null,
+                    frameStylePrompt: designFrameLibraryContext?.stylePrompt || null,
+                    frameAspectRatio: designFrameLibraryContext?.boxAspectRatio || null
                 };
             });
             const { error } = await supabaseClient.from('family_tree_designs').insert({
@@ -2581,13 +2603,12 @@ const Facidra = (() => {
                 fillRatio:Number(box.fillRatio || 0.9)
             }));
             designOverlayPersonIds = (item.boxes || []).map(box => box.personId || null);
-            const savedFrameAdjustment = (item.boxes || []).find(box => box.frameAdjustment)?.frameAdjustment;
-            Object.assign(designFrameAdjustment, {
-                scaleX: Number(savedFrameAdjustment?.scaleX ?? 100),
-                scaleY: Number(savedFrameAdjustment?.scaleY ?? 100),
-                offsetX: Number(savedFrameAdjustment?.offsetX ?? 0),
-                offsetY: Number(savedFrameAdjustment?.offsetY ?? 0)
-            });
+            const savedFrameBox = (item.boxes || []).find(box => box.frameId);
+            selectedDesignBoxVariantId = savedFrameBox?.frameId || null;
+            designFrameLibraryContext = savedFrameBox?.frameStyleName && savedFrameBox?.frameStylePrompt && savedFrameBox?.frameAspectRatio
+                ? { styleName:savedFrameBox.frameStyleName, stylePrompt:savedFrameBox.frameStylePrompt, boxAspectRatio:Number(savedFrameBox.frameAspectRatio) }
+                : null;
+            selectedDesignBoxVariant = null;
             designOverlayShowBirth = item.show_birth !== false; designOverlayShowDeath = item.show_death !== false;
             selectedDesignFillColor = item.fill_color || '#eee7d9'; selectedDesignStyle = item.style_name || item.title || 'Saved design';
             designOverlayActive = true;
