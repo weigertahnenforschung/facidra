@@ -24,7 +24,7 @@ h1{margin:0;font:500 clamp(2.2rem,5vw,3.3rem) 'EB Garamond',serif}
 .preview-stage{position:relative;flex:0 1 auto;width:min(100%,calc(520px * var(--preview-ratio)));aspect-ratio:var(--preview-ratio);max-height:520px}
 .preview-stage .preview-base{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill}
 .preview-stage .preview-frame{position:absolute;max-width:none;max-height:none;object-fit:fill;pointer-events:none}
-.preview-note{color:var(--muted);font-size:.75rem;text-align:center}
+.preview-note{color:var(--muted);font-size:.75rem;text-align:center}.result-image{display:block;width:100%;height:auto;max-height:75vh;object-fit:contain;background:#f0ede8}
 .field{display:flex;flex-direction:column;gap:8px;margin-bottom:24px}
 label,.section-label{font-size:.68rem;font-weight:700;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
 .select-wrap{position:relative}
@@ -80,7 +80,6 @@ h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:400}
 <script>
 const AUTH_API='https://facidra-image-grouping.onrender.com';
 const HERITAGEPRINT_API='https://heritageprint-backend.onrender.com';
-const DELIVERY_EMAIL='weigert.ahnenforschung@gmail.com';
 const params=new URLSearchParams(location.search);
 const designId=params.get('designId');
 const requestedTreeId=params.get('treeId');
@@ -102,7 +101,7 @@ function setFormat(kind){
   button.setAttribute('aria-pressed',String(active));
  });
  statusEl.classList.remove('error');
- statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected. Payment and physical production are not active yet; the high-resolution file will be emailed.';
+ statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected. The high-resolution result will appear here in your browser. Payment and physical production are not active yet.';
  buyButton.disabled=!design;
 }
 document.querySelectorAll('.option').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
@@ -214,7 +213,7 @@ async function init(){
  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
  document.getElementById('back-link').href='tree.html?id='+encodeURIComponent(selectedTreeId);
  buyButton.disabled=true;
- statusEl.textContent='Select a format and press Buy. The high-resolution file will be emailed; payment is not active yet.';
+ statusEl.textContent='Select a format and press Buy. The high-resolution result will appear here in your browser.';
 }
 
 async function getDeliveryBoxes(){
@@ -288,7 +287,6 @@ async function waitForDelivery(jobId,durable){
 }
 buyButton.addEventListener('click',async()=>{
  if(!design||!selectedFormat)return;
- if(!currentUser?.email){setError('No email address is available for this account.');return;}
  buyButton.disabled=true;
  document.querySelectorAll('.option').forEach(button=>button.disabled=true);
  statusEl.classList.remove('error');
@@ -301,7 +299,7 @@ buyButton.addEventListener('click',async()=>{
   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery',{
    method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},
    body:JSON.stringify({
-    imageUrl:signed.data.signedUrl,email:DELIVERY_EMAIL,
+    imageUrl:signed.data.signedUrl,
     title:design.title||'Facidra family tree',format:selectedFormat,
     imageWidth:Number(design.image_width),imageHeight:Number(design.image_height),
     boxes,frameImages,fillColor:design.fill_color||'#eee7d9',
@@ -311,12 +309,17 @@ buyButton.addEventListener('click',async()=>{
   const start=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(start.error||'Could not start the high-resolution export.');
   const result=await waitForDelivery(start.jobId,start.durable===true);
-  statusEl.textContent='Your high-resolution family tree has been sent to '+DELIVERY_EMAIL+'.';
-  if(result.downloadUrl){
-   const link=document.createElement('a');link.href=result.downloadUrl;link.target='_blank';link.rel='noopener';link.textContent='Download high-resolution file';
-   link.style.display='block';link.style.marginTop='8px';link.style.color='var(--accent)';
-   statusEl.appendChild(document.createElement('br'));statusEl.appendChild(link);
-  }
+  if(!result.downloadUrl)throw new Error('The export finished but no image URL was returned.');
+  const finalImage=document.createElement('img');
+  finalImage.className='result-image';
+  finalImage.src=result.downloadUrl;
+  finalImage.alt=(design.title||'Family tree')+' — high-resolution export';
+  previewEl.innerHTML='';
+  previewEl.appendChild(finalImage);
+  statusEl.textContent='Your high-resolution family tree is ready and displayed above.';
+  const link=document.createElement('a');link.href=result.downloadUrl;link.target='_blank';link.rel='noopener';link.textContent='Open or download high-resolution image';
+  link.style.display='block';link.style.marginTop='8px';link.style.color='var(--accent)';
+  statusEl.appendChild(document.createElement('br'));statusEl.appendChild(link);
  }catch(error){
   setError(error.message||'The order could not be processed.');
   buyButton.disabled=false;
