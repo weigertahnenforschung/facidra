@@ -2365,7 +2365,7 @@ const Facidra = (() => {
                         'Keep the centre and the area outside the outline fully transparent.',
                         'Make the outline visually consistent with the selected design style. Choose an appropriate colour, material and level of ornamentation; gold is optional, not mandatory.',
                         'Do not create a standalone picture frame, mat, plaque, background panel, or a gold border by default.'
-                    ].join('\\n\\n');
+                    ].join('\n\n');
                     designFrameLibraryContext = {
                         styleName: style.name,
                         stylePrompt: boxOutlinePrompt,
@@ -2378,7 +2378,7 @@ const Facidra = (() => {
                     };
                     const boxStatusPayload = {
                         styleName: style.name,
-                        stylePrompt: style.prompt,
+                        stylePrompt: boxOutlinePrompt,
                         boxAspectRatio: standardBoxAspectRatio
                     };
                     const boxGenerationPromise = postDesignStep('/api/design-box-variants', boxVariantPayload,
