@@ -1997,17 +1997,18 @@ const Facidra = (() => {
                 group.appendChild(rect);
                 if (selectedDesignBoxVariant) {
                     const frame = document.createElementNS(ns, 'image');
-                    // Keep the decorative border close to the box edge, with a
-                    // small overlap so all four sides and corners are covered.
-                    const framePadX = box.w * 0.018, framePadY = box.h * 0.025;
+                    // Extend the ornament clearly beyond every detected box edge.
+                    // The generous overlap keeps the decorative frame visible outside
+                    // the text panel instead of letting it disappear inside the box.
+                    const framePadX = box.w * 0.12, framePadY = box.h * 0.14;
                     frame.setAttribute('href', selectedDesignBoxVariant);
                     frame.setAttribute('x', box.x - framePadX);
                     frame.setAttribute('y', box.y - framePadY);
                     frame.setAttribute('width', box.w + framePadX * 2);
                     frame.setAttribute('height', box.h + framePadY * 2);
-                    // Slice fills the complete frame area even if the generated
-                    // transparent PNG has a slightly different aspect ratio.
-                    frame.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+                    // Preserve the complete transparent frame artwork: slice would
+                    // crop its outer edges whenever the source and target ratios differ.
+                    frame.setAttribute('preserveAspectRatio', 'none');
                     frame.setAttribute('pointer-events', 'none');
                     group.appendChild(frame);
                 }
