@@ -417,6 +417,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-debug-stage a{display:block;max-height:260px;overflow:auto;background:#eee;border:1px solid #ddd}
 .design-debug-stage img{display:block;width:100%;height:auto;object-fit:contain}
 
+.design-remove-button{width:100%;min-height:42px;background:#fff;color:#8b4545;border:1px solid #d9bcbc;font-size:.72rem}.design-remove-button:hover{background:#fbf3f3;border-color:#a65d5d}
 .design-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.design-save-button,.design-view-button{width:100%;min-height:42px;background:#fff;color:#514943;border:1px solid #cfc7bf}.design-save-button:hover,.design-view-button:hover{border-color:#914d4d}.design-save-button:disabled{opacity:.55;cursor:wait}.design-save-button[hidden]{display:none}.design-print-button{width:100%;min-height:42px;background:#292522;color:#fff;border:1px solid #292522;grid-column:1/-1}
 .design-status:empty{display:none}
 .design-print-button:hover{background:#514943}
@@ -626,6 +627,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <div class="design-actions" id="design-actions">
                                 <button type="button" class="design-save-button" id="design-save-button" hidden>Save</button>
                                 <button type="button" class="design-view-button" id="design-view-button">Designs</button>
+                                <button type="button" class="design-remove-button" id="design-remove-button" hidden>Remove design</button>
                                 <button type="button" class="design-print-button" id="design-print-button" hidden>Buy or print</button>
                             </div>
                         </div>
@@ -1268,6 +1270,7 @@ const Facidra = (() => {
         const designActions = $('design-actions');
         const designSaveButton = $('design-save-button');
         const designViewButton = $('design-view-button');
+        const designRemoveButton = $('design-remove-button');
         const designGallery = $('design-gallery');
         const designWave = document.createElement('div');
         designWave.className = 'design-wave-overlay';
@@ -1279,6 +1282,7 @@ const Facidra = (() => {
             if (designActions) designActions.hidden = false;
             if (designSaveButton) designSaveButton.hidden = true;
             if (designPrintButton) designPrintButton.hidden = true;
+            if (designRemoveButton) designRemoveButton.hidden = true;
             if (designAddButton) designAddButton.hidden = false;
             if (designGallery) designGallery.innerHTML = '';
             if (designGalleryPage) designGalleryPage.hidden = true;
@@ -1464,22 +1468,25 @@ const Facidra = (() => {
                 ellipse.setAttribute('transform', 'rotate(' + designPersonalization.cityRotation + ' ' + designPersonalization.cityX + ' ' + designPersonalization.cityY + ')');
                 ellipse.style.cursor = 'move';
                 ellipse.addEventListener('pointerdown', event => beginPersonalizationDrag(event, 'city'));
-                svg.insertBefore(ellipse, svg.firstChild);
+                // Keep the guide visible above the SVG background but below nodes.
+                const firstNode = svg.querySelector('.node-g');
+                if (firstNode) svg.insertBefore(ellipse, firstNode);
+                else svg.appendChild(ellipse);
             }
             if (designPersonalization.crestData) {
                 const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
                 group.setAttribute('id', 'facidra-crest-guide');
                 group.setAttribute('transform', 'rotate(' + designPersonalization.crestRotation + ' ' + (designPersonalization.crestX + designPersonalization.crestW/2) + ' ' + (designPersonalization.crestY + designPersonalization.crestH/2) + ')');
                 group.style.cursor = 'move';
+                // Invisible enlarged hit area; never draw a frame around the crest.
                 const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                hit.setAttribute('x', designPersonalization.crestX - designPersonalization.crestW*.25);
-                hit.setAttribute('y', designPersonalization.crestY - designPersonalization.crestH*.25);
-                hit.setAttribute('width', designPersonalization.crestW*1.5);
-                hit.setAttribute('height', designPersonalization.crestH*1.5);
+                hit.setAttribute('x', designPersonalization.crestX - designPersonalization.crestW*.35);
+                hit.setAttribute('y', designPersonalization.crestY - designPersonalization.crestH*.35);
+                hit.setAttribute('width', designPersonalization.crestW*1.7);
+                hit.setAttribute('height', designPersonalization.crestH*1.7);
                 hit.setAttribute('fill', 'transparent');
-                hit.setAttribute('stroke', '#8a6b32');
-                hit.setAttribute('stroke-dasharray', '5 4');
-                hit.setAttribute('stroke-width', '2');
+                hit.setAttribute('stroke', 'none');
+                hit.setAttribute('pointer-events', 'all');
                 const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
                 image.setAttribute('href', designPersonalization.crestData);
                 image.setAttribute('x', designPersonalization.crestX);
@@ -1514,7 +1521,9 @@ const Facidra = (() => {
         $('tree-svg').addEventListener('pointermove', event => {
             if (!personalizationDrag) return;
             const p = svgPointerPosition(event), d = personalizationDrag;
-            const x = d.x + p.x - d.startX, y = d.y + p.y - d.startY;
+            // Amplify pointer movement slightly for more responsive positioning.
+            const dragSpeed = d.kind === 'crest' ? 1.9 : 1.65;
+            const x = d.x + (p.x - d.startX) * dragSpeed, y = d.y + (p.y - d.startY) * dragSpeed;
             if (d.kind === 'crest') {
                 const w = designPersonalization.crestW, h = designPersonalization.crestH;
                 const boundedX = Math.max(0, Math.min(personalizationSvgSize().width-w, x));
@@ -1544,6 +1553,37 @@ const Facidra = (() => {
             if (remove) remove.hidden = !designPersonalization.crestData;
         }
 
+        async function prepareTransparentCrest(file) {
+            const bitmap = await createImageBitmap(file);
+            const maxSide = 1400, scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+            canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            bitmap.close?.();
+            const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const pixels=image.data, w=canvas.width, h=canvas.height, count=w*h;
+            // Estimate paper colour from the four corners, then remove only
+            // connected background pixels so pale heraldic details are retained.
+            const bg=[0,0,0], corners=[[0,0],[w-1,0],[0,h-1],[w-1,h-1]];
+            corners.forEach(([x,y])=>{const i=(y*w+x)*4;for(let c=0;c<3;c++)bg[c]+=pixels[i+c]/4;});
+            const visited=new Uint8Array(count), queue=new Int32Array(count);
+            let head=0,tail=0;
+            const distance=i=>{const p=i*4,dr=pixels[p]-bg[0],dg=pixels[p+1]-bg[1],db=pixels[p+2]-bg[2];return Math.sqrt(dr*dr+dg*dg+db*db);};
+            const seed=i=>{if(!visited[i]&&distance(i)<=68){visited[i]=1;queue[tail++]=i;}};
+            for(let x=0;x<w;x++){seed(x);seed((h-1)*w+x);}
+            for(let y=1;y<h-1;y++){seed(y*w);seed(y*w+w-1);}
+            while(head<tail){
+                const i=queue[head++],d=distance(i),a=Math.max(0,Math.min(1,(d-30)/(68-30)));
+                pixels[i*4+3]=Math.round(pixels[i*4+3]*a);
+                const x=i%w,y=(i/w)|0;
+                if(x)seed(i-1);if(x<w-1)seed(i+1);if(y)seed(i-w);if(y<h-1)seed(i+w);
+            }
+            ctx.putImageData(image,0,0);
+            return canvas.toDataURL('image/png');
+        }
+
         function createPersonalizationEditor() {
             if (personalizationEditor) return;
             personalizationEditor = document.createElement('section');
@@ -1555,7 +1595,7 @@ const Facidra = (() => {
                 <input id="facidra-crest-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml">
                 <button type="button" class="design-personalization-remove" id="facidra-remove-crest" hidden>Remove coat of arms</button>
                 <label class="design-personalization-label" for="facidra-crest-scale">Coat of arms size</label>
-                <input id="facidra-crest-scale" type="range" min="60" max="360" step="5" value="150">
+                <input id="facidra-crest-scale" type="range" min="60" max="720" step="5" value="150">
                 <label class="design-personalization-label" for="facidra-crest-rotation">Coat of arms rotation</label>
                 <input id="facidra-crest-rotation" type="range" min="-30" max="30" step="1" value="0">
                 <label class="design-personalization-label" for="facidra-city-select">Historical city view</label>
@@ -1579,7 +1619,7 @@ const Facidra = (() => {
                 const file = event.target.files && event.target.files[0]; if (!file) return;
                 if (file.size > 8 * 1024 * 1024) { designStatus.textContent = 'Please choose a coat-of-arms image smaller than 8 MB.'; event.target.value=''; return; }
                 if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { designStatus.textContent = 'Please choose a PNG, JPG or WebP image.'; return; }
-                const data = await new Promise((resolve,reject) => { const reader = new FileReader(); reader.onload=()=>resolve(reader.result); reader.onerror=reject; reader.readAsDataURL(file); });
+                const data = await prepareTransparentCrest(file);
                 const z = personalizationSvgSize();
                 designPersonalization.crestW = Math.min(150,z.width*.16); designPersonalization.crestH = designPersonalization.crestW;
                 const free = findFreeCrestPosition(designPersonalization.crestW,designPersonalization.crestH);
@@ -1630,7 +1670,7 @@ const Facidra = (() => {
 
         function personalizationPrompt() {
             const parts=[];
-            if (designPersonalization.crestData) parts.push('A user-supplied family coat of arms is embedded in the SVG at the marked position. Preserve its heraldic composition, colours, charges and proportions as faithfully as possible; do not redesign, replace or invent heraldic details. It is intentionally positioned well away from all genealogy boxes. Keep it in that exact clear margin position.');
+            if (designPersonalization.crestData) parts.push('The uploaded coat of arms is a fixed, user-supplied asset. Preserve its exact heraldic design, shield shape, tinctures, charges, proportions and orientation; do not redraw, reinterpret, embellish, simplify, replace or duplicate it. Keep its exact position and scale. The final artwork will composite the original transparent crest image over the generated background, so leave the crest region visually clean and do not create a second crest or a rectangular image/paper panel behind it. The source image background has been removed; blend only its transparent edges naturally into the page.');
             if (designPersonalization.city) parts.push('Inside the long grey oval guide in the lower part of the composition, create a historically accurate panoramic cityscape of ' + designPersonalization.city + ' as it would have appeared in the late 18th to early 19th century. The oval is a placement mask, not a grey object: replace its grey fill with the city panorama, clipped to the oval silhouette. Keep this cityscape behind every family-tree box and connector. Render the city in the same medium, palette, linework and print or painting technique as the selected style. Do not put city buildings over names or dates.');
             return parts.join(' ');
         }
@@ -2059,6 +2099,7 @@ const Facidra = (() => {
                 selectedDesignFillColor = designPaletteColors[0];
                 renderDesignColorPalette(designPaletteColors);
                 generatedDesignUrl = generated.aiImageUrl;
+                designRemoveButton.hidden = false;
                 designImageWidth = aiW;
                 designImageHeight = aiH;
                 currentSavedDesignId = null;
@@ -2303,6 +2344,11 @@ const Facidra = (() => {
         designViewButton.addEventListener('click', async () => {
             try { await loadSavedDesigns(); }
             catch (error) { designStatus.textContent = error.message || 'Could not load saved designs.'; }
+        });
+        designRemoveButton.addEventListener('click', () => {
+            if (designIsGenerating) return;
+            clearDesignResult();
+            designStatus.textContent = 'Generated design removed. Original family tree restored.';
         });
         designGalleryBack.addEventListener('click', () => {
             designGalleryPage.hidden = true;
