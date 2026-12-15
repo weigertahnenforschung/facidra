@@ -386,6 +386,9 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-style-list[hidden]{display:none}
 .design-gallery-page{display:flex;flex-direction:column;gap:16px}
 .design-gallery-page[hidden]{display:none}
+ .design-customize-page{display:flex;flex-direction:column;gap:16px}
+ .design-customize-page[hidden]{display:none}
+ #design-actions{grid-template-columns:1fr}
 .design-gallery-header{display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--border-color);padding-bottom:12px}
 .design-gallery-header h3{margin:0;font-size:1rem;font-weight:600}
 .design-gallery-back{padding:7px 10px;background:#fff;border:1px solid var(--border-color);font-size:.76rem;color:var(--primary-light)}
@@ -654,8 +657,8 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         <section class="design-customize-page" id="design-customize-page" hidden>
                             <header class="design-gallery-header"><button type="button" class="design-gallery-back" id="design-customize-back">← Back</button><h3>Customise design</h3></header>
                             <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box"><div class="design-box-style-heading"><strong>Box outlines</strong><span>Optional · slide to browse</span></div><div class="design-box-style-options" id="design-box-style-options"></div><button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected outline</button></section>
-                            <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected outline"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all outlines</strong><span>Applies to every person</span></div><div class="design-frame-slider"><label for="design-frame-width">Width</label><input id="design-frame-width" type="range" min="80" max="160" value="100"><output id="design-frame-width-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-height">Height</label><input id="design-frame-height" type="range" min="80" max="160" value="100"><output id="design-frame-height-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-x">Horizontal position</label><input id="design-frame-x" type="range" min="-25" max="25" value="0"><output id="design-frame-x-value">0%</output></div><div class="design-frame-slider"><label for="design-frame-y">Vertical position</label><input id="design-frame-y" type="range" min="-25" max="25" value="0"><output id="design-frame-y-value">0%</output></div><button type="button" class="secondary" id="design-frame-reset">Reset this outline</button></section>
-                            <div class="design-color-section"><label>Background colour</label><div class="design-canvas-color-controls" id="design-background-color-controls"><span>Background colour</span><div class="design-color-palette" id="design-color-palette"></div></div></div>
+                            <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected outline"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all outlines</strong><span>Applies to every person</span></div><div class="design-frame-slider"><label for="design-frame-width">Width</label><input id="design-frame-width" type="range" min="35" max="160" value="100"><output id="design-frame-width-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-height">Height</label><input id="design-frame-height" type="range" min="80" max="160" value="100"><output id="design-frame-height-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-x">Horizontal position</label><input id="design-frame-x" type="range" min="-25" max="25" value="0"><output id="design-frame-x-value">0%</output></div><div class="design-frame-slider"><label for="design-frame-y">Vertical position</label><input id="design-frame-y" type="range" min="-25" max="25" value="0"><output id="design-frame-y-value">0%</output></div><button type="button" class="secondary" id="design-frame-reset">Reset this outline</button></section>
+                            <div class="design-color-section"><div class="design-canvas-color-controls" id="design-background-color-controls"><div class="design-color-palette" id="design-color-palette"></div></div></div>
                             <div class="design-actions" id="design-customize-actions"><button type="button" class="design-save-button" id="design-save-button" hidden>Save design</button><button type="button" class="design-print-button" id="design-print-button" hidden>Buy print</button></div>
                         </section>
                         <section class="design-gallery-page" id="design-gallery-page" hidden>
@@ -2322,6 +2325,7 @@ const Facidra = (() => {
             $('design-debug-stages').innerHTML = '';
             $('design-debug-meta').textContent = 'Running…';
             let rawAiImageUrl = null;
+            let designGenerationSucceeded = false;
             designWave.style.display = 'block';
             try {
                 await warmDesignBackend();
@@ -2364,7 +2368,10 @@ const Facidra = (() => {
                         'The outline must follow all four edges of the box, sit directly on the edges, and may extend slightly beyond them.',
                         'Keep the centre and the area outside the outline fully transparent.',
                         'Make the outline visually consistent with the selected design style. Choose an appropriate colour, material and level of ornamentation; gold is optional, not mandatory.',
-                        'Do not create a standalone picture frame, mat, plaque, background panel, or a gold border by default.'
+                        'Do not create a standalone picture frame, mat, plaque, background panel, or a gold border by default.',
+                        'Generate four distinct outline weight options in this exact order: ultra-thin hairline, thin/light, regular medium, and moderately bold. The first two must be genuinely delicate and visibly thinner, not merely smaller versions of a thick border.',
+                        'Use high-resolution clean vector-like geometry, smooth continuous curves, crisp anti-aliased edges and consistent line weight. Avoid rough, fuzzy, pixelated, broken or jagged edges.',
+                        'The output must have a true transparent alpha background. Do not simulate transparency with a white, grey or coloured matte; preserve clean edge pixels without a hard colour fringe.'
                     ].join('\n\n');
                     designFrameLibraryContext = {
                         styleName: style.name,
@@ -2529,6 +2536,7 @@ const Facidra = (() => {
                 designWorkspace.hidden = true;
                 designCustomizePage.hidden = false;
                 $('design-canvas-remove-btn').hidden = false;
+                designGenerationSucceeded = true;
                 designSaveButton.textContent = 'Save design';
                 designStatus.textContent = '';
             } catch (error) {
@@ -2573,8 +2581,14 @@ const Facidra = (() => {
                 designIsGenerating = false;
                 designStyleList.hidden = true;
                 designStylePage.hidden = true;
-                designWorkspace.hidden = false;
-                designAddButton.hidden = false;
+                if (!designGenerationSucceeded) {
+                    designWorkspace.hidden = false;
+                    designCustomizePage.hidden = true;
+                    designAddButton.hidden = false;
+                } else {
+                    designWorkspace.hidden = true;
+                    designCustomizePage.hidden = false;
+                }
                 renderDesignStyles();
                 renderDesignColorPalette(designPaletteColors);
             }
