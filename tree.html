@@ -2342,11 +2342,15 @@ const Facidra = (() => {
                     const standardBoxAspectRatio = standardBoxAspectRatios.length
                         ? standardBoxAspectRatios.reduce((sum, ratio) => sum + ratio, 0) / standardBoxAspectRatios.length
                         : 2.5;
-                    const boxVariantPayload = {
+                    designFrameLibraryContext = {
                         styleName: style.name,
                         stylePrompt: style.prompt,
-                        referenceImage: rawAiImageUrl,
                         boxAspectRatio: standardBoxAspectRatio
+                    };
+                    designFrameReferenceImage = rawAiImageUrl;
+                    const boxVariantPayload = {
+                        ...designFrameLibraryContext,
+                        referenceImage: rawAiImageUrl
                     };
                     const boxStatusPayload = {
                         styleName: style.name,
@@ -2380,15 +2384,16 @@ const Facidra = (() => {
                         await new Promise(resolve => setTimeout(resolve, 900));
                     }
                     const boxStyles = await boxGenerationPromise;
-                    designBoxVariants = Array.isArray(boxStyles.variants) ? boxStyles.variants.slice(0, 4) : [];
-                    selectedDesignBoxVariant = designBoxVariants[0] || null;
-                    renderBoxVariantPicker();
-                    if (designBoxVariants.length === 4) {
-                        if (boxStyles.cached) addDesignDebugStage('3 · Reusable decorative box variants',
-                            designBoxVariants[0], 'Loaded from shared style cache');
-                    } else {
-                        throw boxGenerationError || new Error('Only ' + designBoxVariants.length + ' of 4 frames were returned.');
+                    const initialVariants = Array.isArray(boxStyles.variants) ? boxStyles.variants.slice(0, 4) : [];
+                    if (initialVariants.length !== 4) {
+                        throw boxGenerationError || new Error('Only ' + initialVariants.length + ' of 4 frames were returned.');
                     }
+                    designBoxVariants = initialVariants;
+                    selectedDesignBoxVariant = initialVariants[0] || null;
+                    renderBoxVariantPicker();
+                    if (boxStyles.cached) addDesignDebugStage('3 · Reusable decorative box variants',
+                        initialVariants[0], 'Loaded from shared style cache');
+                    await loadSharedFrameLibrary(designFrameLibraryContext);
                 } catch (boxStyleError) {
                     console.warn('[Design] Decorative box variants unavailable; using standard boxes:', boxStyleError);
                     designBoxVariants = [];
