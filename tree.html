@@ -653,8 +653,8 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         </section>
                         <section class="design-customize-page" id="design-customize-page" hidden>
                             <header class="design-gallery-header"><button type="button" class="design-gallery-back" id="design-customize-back">← Back</button><h3>Customise design</h3></header>
-                            <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box"><div class="design-box-style-heading"><strong>Decorative frames</strong><span>Optional · slide to browse</span></div><div class="design-box-style-options" id="design-box-style-options"></div><button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected frame</button></section>
-                            <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected frame"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all frames</strong><span>Applies to every person</span></div><div class="design-frame-slider"><label for="design-frame-width">Width</label><input id="design-frame-width" type="range" min="80" max="160" value="100"><output id="design-frame-width-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-height">Height</label><input id="design-frame-height" type="range" min="80" max="160" value="100"><output id="design-frame-height-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-x">Horizontal position</label><input id="design-frame-x" type="range" min="-25" max="25" value="0"><output id="design-frame-x-value">0%</output></div><div class="design-frame-slider"><label for="design-frame-y">Vertical position</label><input id="design-frame-y" type="range" min="-25" max="25" value="0"><output id="design-frame-y-value">0%</output></div><button type="button" class="secondary" id="design-frame-reset">Reset this frame</button></section>
+                            <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box"><div class="design-box-style-heading"><strong>Box outlines</strong><span>Optional · slide to browse</span></div><div class="design-box-style-options" id="design-box-style-options"></div><button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected outline</button></section>
+                            <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected outline"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all outlines</strong><span>Applies to every person</span></div><div class="design-frame-slider"><label for="design-frame-width">Width</label><input id="design-frame-width" type="range" min="80" max="160" value="100"><output id="design-frame-width-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-height">Height</label><input id="design-frame-height" type="range" min="80" max="160" value="100"><output id="design-frame-height-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-x">Horizontal position</label><input id="design-frame-x" type="range" min="-25" max="25" value="0"><output id="design-frame-x-value">0%</output></div><div class="design-frame-slider"><label for="design-frame-y">Vertical position</label><input id="design-frame-y" type="range" min="-25" max="25" value="0"><output id="design-frame-y-value">0%</output></div><button type="button" class="secondary" id="design-frame-reset">Reset this outline</button></section>
                             <div class="design-color-section"><label>Background colour</label><div class="design-canvas-color-controls" id="design-background-color-controls"><span>Background colour</span><div class="design-color-palette" id="design-color-palette"></div></div></div>
                             <div class="design-actions" id="design-customize-actions"><button type="button" class="design-save-button" id="design-save-button" hidden>Save design</button><button type="button" class="design-print-button" id="design-print-button" hidden>Buy print</button></div>
                         </section>
@@ -1343,7 +1343,7 @@ const Facidra = (() => {
             const frameEditor = $('design-frame-editor');
             if (frameEditor) frameEditor.hidden = true;
             const adjustToggle = $('design-frame-adjust-toggle');
-            if (adjustToggle) { adjustToggle.hidden = true; adjustToggle.textContent = 'Adjust selected frame'; }
+            if (adjustToggle) { adjustToggle.hidden = true; adjustToggle.textContent = 'Adjust selected outline'; }
             if (designBoxStylePicker) designBoxStylePicker.hidden = true;
             if (designBoxStyleOptions) designBoxStyleOptions.innerHTML = '';
             renderDesignColorPalette([]);
@@ -1965,10 +1965,10 @@ const Facidra = (() => {
             const toggle = $('design-frame-adjust-toggle');
             if (!editor || !toggle) return;
             toggle.hidden = !designOverlayActive || !selectedDesignBoxVariant;
-            toggle.textContent = designFrameEditorOpen ? 'Hide adjustments' : 'Adjust selected frame';
+            toggle.textContent = designFrameEditorOpen ? 'Hide adjustments' : 'Adjust selected outline';
             editor.hidden = !designFrameEditorOpen || !designOverlayActive || !selectedDesignBoxVariant;
             if (editor.hidden) return;
-            $('design-frame-editor-title').textContent = 'Adjust all instances of this frame';
+            $('design-frame-editor-title').textContent = 'Adjust all instances of this outline';
             const adjustment = selectedFrameAdjustment();
             [['width','scaleX'],['height','scaleY'],['x','offsetX'],['y','offsetY']].forEach(([key, prop]) => {
                 $('design-frame-'+key).value = adjustment[prop];
@@ -2036,8 +2036,8 @@ const Facidra = (() => {
                     ...designFrameLibraryContext,
                     frameId:selectedDesignBoxVariantId,
                     adjustment:selectedFrameAdjustment()
-                }, 'Could not save the shared frame adjustment.');
-                designStatus.textContent = 'Shared frame settings saved for everyone.';
+                }, 'Could not save the shared outline adjustment.');
+                designStatus.textContent = 'Shared outline settings saved for everyone.';
             } catch (error) {
                 designStatus.textContent = error.message || 'Could not save the shared frame settings.';
             }
@@ -2045,7 +2045,7 @@ const Facidra = (() => {
 
         async function imageUrlAsDataUrl(url) {
             const response = await fetch(url);
-            if (!response.ok) throw new Error('Could not load the saved design as a frame reference.');
+            if (!response.ok) throw new Error('Could not load the saved design as an outline reference.');
             const blob = await response.blob();
             const objectUrl = URL.createObjectURL(blob);
             try {
@@ -2072,9 +2072,9 @@ const Facidra = (() => {
                 const referenceImage = designFrameReferenceImage || await imageUrlAsDataUrl(generatedDesignUrl);
                 const created = await postDesignStep('/api/design-box-variant-add', {
                     ...designFrameLibraryContext, referenceImage
-                }, 'Could not generate an additional frame.');
+                }, 'Could not generate an additional outline.');
                 await loadSharedFrameLibrary(designFrameLibraryContext, created.id);
-                designStatus.textContent = 'New shared frame added to the library.';
+                designStatus.textContent = 'New shared outline added to the library.';
             } catch (error) {
                 designStatus.textContent = error.message || 'Could not generate another frame.';
                 renderBoxVariantPicker();
@@ -2088,7 +2088,7 @@ const Facidra = (() => {
             try {
                 await postDesignStep('/api/design-box-variant-delete', {
                     ...designFrameLibraryContext, frameId
-                }, 'Could not delete the shared frame.');
+                }, 'Could not delete the shared outline.');
                 const wasSelected = selectedDesignBoxVariantId === frameId;
                 delete designBoxVariantAdjustments[frameId];
                 if (wasSelected) {
@@ -2097,9 +2097,9 @@ const Facidra = (() => {
                     designFrameEditorOpen = false;
                 }
                 await loadSharedFrameLibrary(designFrameLibraryContext, wasSelected ? null : selectedDesignBoxVariantId);
-                designStatus.textContent = 'Shared frame deleted for all users.';
+                designStatus.textContent = 'Shared outline deleted for all users.';
             } catch (error) {
-                designStatus.textContent = error.message || 'Could not delete the shared frame.';
+                designStatus.textContent = error.message || 'Could not delete the shared outline.';
             }
         }
 
@@ -2129,11 +2129,11 @@ const Facidra = (() => {
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'design-box-style-option' + (selectedDesignBoxVariant === url ? ' selected' : '');
-                button.setAttribute('aria-label', 'Use decorative box variant ' + (index + 1));
+                button.setAttribute('aria-label', 'Use box outline variant ' + (index + 1));
                 button.setAttribute('aria-pressed', String(selectedDesignBoxVariant === url));
                 const image = document.createElement('img');
                 image.src = url;
-                image.alt = 'Decorative frame variant ' + (index + 1);
+                image.alt = 'Box outline variant ' + (index + 1);
                 button.appendChild(image);
                 button.addEventListener('click', () => {
                     selectedDesignBoxVariant = url;
@@ -2151,8 +2151,8 @@ const Facidra = (() => {
                     remove.type = 'button';
                     remove.className = 'design-box-delete';
                     remove.textContent = '×';
-                    remove.title = 'Delete shared frame for everyone';
-                    remove.setAttribute('aria-label', 'Delete frame ' + (index + 1));
+                    remove.title = 'Delete shared outline for everyone';
+                    remove.setAttribute('aria-label', 'Delete outline ' + (index + 1));
                     remove.addEventListener('click', event => { event.stopPropagation(); deleteSharedFrame(designBoxVariantIds[index]); });
                     wrap.appendChild(remove);
                 }
@@ -2164,8 +2164,8 @@ const Facidra = (() => {
             add.type = 'button';
             add.className = 'design-box-style-option design-box-add';
             add.textContent = '+';
-            add.title = 'Generate another shared frame';
-            add.setAttribute('aria-label', 'Generate another frame');
+            add.title = 'Generate another shared outline';
+            add.setAttribute('aria-label', 'Generate another outline');
             add.addEventListener('click', addSharedFrame);
             addWrap.appendChild(add);
             designBoxStyleOptions.appendChild(addWrap);
@@ -2347,7 +2347,7 @@ const Facidra = (() => {
                 }
                 // The first user creating a style generates its four shared frames;
                 // subsequent users receive the persistent Cloudinary-cached variants.
-                designStatus.textContent = 'Preparing reusable decorative box variants…';
+                designStatus.textContent = 'Preparing reusable box outlines…';
                 try {
                     const standardBoxAspectRatios = expectedBoxes
                         .map(box => Number(box.w) / Math.max(1, Number(box.h)))
@@ -2355,9 +2355,20 @@ const Facidra = (() => {
                     const standardBoxAspectRatio = standardBoxAspectRatios.length
                         ? standardBoxAspectRatios.reduce((sum, ratio) => sum + ratio, 0) / standardBoxAspectRatios.length
                         : 2.5;
+                    // "Frame" here means the outline of each person box, not a
+                    // decorative picture frame. Keep the outline style tied to the
+                    // selected design and never assume it must be gold or ornate.
+                    const boxOutlinePrompt = [
+                        style.prompt,
+                        'Create a transparent PNG overlay containing only a clean outline/border for a rectangular genealogy person-information box.',
+                        'The outline must follow all four edges of the box, sit directly on the edges, and may extend slightly beyond them.',
+                        'Keep the centre and the area outside the outline fully transparent.',
+                        'Make the outline visually consistent with the selected design style. Choose an appropriate colour, material and level of ornamentation; gold is optional, not mandatory.',
+                        'Do not create a standalone picture frame, mat, plaque, background panel, or a gold border by default.'
+                    ].join('\\n\\n');
                     designFrameLibraryContext = {
                         styleName: style.name,
-                        stylePrompt: style.prompt,
+                        stylePrompt: boxOutlinePrompt,
                         boxAspectRatio: standardBoxAspectRatio
                     };
                     designFrameReferenceImage = rawAiImageUrl;
@@ -2371,7 +2382,7 @@ const Facidra = (() => {
                         boxAspectRatio: standardBoxAspectRatio
                     };
                     const boxGenerationPromise = postDesignStep('/api/design-box-variants', boxVariantPayload,
-                        'Decorative box variants could not be prepared.');
+                        'Box outlines could not be prepared.');
                     const shownFrameCount = new Set();
                     let boxGenerationFinished = false;
                     let boxGenerationError = null;
@@ -2379,7 +2390,7 @@ const Facidra = (() => {
                         .catch(error => { boxGenerationError = error; boxGenerationFinished = true; });
                     while (!boxGenerationFinished) {
                         const progress = await postDesignStep('/api/design-box-variants-status', boxStatusPayload,
-                            'Could not read decorative frame progress.');
+                            'Could not read outline generation progress.');
                         const frames = Array.isArray(progress.variants) ? progress.variants : [];
                         frames.forEach((frame, index) => {
                             if (!frame || shownFrameCount.has(index)) return;
@@ -2390,16 +2401,16 @@ const Facidra = (() => {
                             addDesignDebugStage('3.' + (index + 1) + ' · Frame ' + (index + 1) + '/4',
                                 frame, 'Frame ' + (index + 1) + ' of 4 generated and saved');
                         });
-                        designStatus.textContent = 'Decorative frames: ' + progress.completed + '/4 created' +
+                        designStatus.textContent = 'Box outlines: ' + progress.completed + '/4 created' +
                             (progress.status === 'waiting' ? ' · waiting for generation…' : ' · updating previews…');
-                        if (progress.status === 'failed') throw new Error(progress.error || 'Frame generation failed.');
+                        if (progress.status === 'failed') throw new Error(progress.error || 'Outline generation failed.');
                         if (progress.status === 'complete') break;
                         await new Promise(resolve => setTimeout(resolve, 900));
                     }
                     const boxStyles = await boxGenerationPromise;
                     const initialVariants = Array.isArray(boxStyles.variants) ? boxStyles.variants.slice(0, 4) : [];
                     if (initialVariants.length !== 4) {
-                        throw boxGenerationError || new Error('Only ' + initialVariants.length + ' of 4 frames were returned.');
+                        throw boxGenerationError || new Error('Only ' + initialVariants.length + ' of 4 outlines were returned.');
                     }
                     designBoxVariants = initialVariants;
                     selectedDesignBoxVariant = initialVariants[0] || null;
@@ -2414,7 +2425,7 @@ const Facidra = (() => {
                     selectedDesignBoxVariant = null;
                     selectedDesignBoxVariantId = null;
                     renderBoxVariantPicker();
-                    designStatus.textContent = 'Using standard boxes. You can still add a shared frame below.';
+                    designStatus.textContent = 'Using standard boxes. You can still add a shared outline below.';
                 }
                 // Keep the palette local. A separate server-side image scan is
                 // unnecessary for a small set of curated box-fill colours.
@@ -2464,7 +2475,7 @@ const Facidra = (() => {
                 selectedDesignFillColor = designPaletteColors[0];
                 renderDesignColorPalette(designPaletteColors);
                 generatedDesignUrl = generated.aiImageUrl;
-                designRemoveButton.hidden = false;
+                if (designRemoveButton) designRemoveButton.hidden = false;
                 designImageWidth = aiW;
                 designImageHeight = aiH;
                 currentSavedDesignId = null;
@@ -2752,7 +2763,7 @@ const Facidra = (() => {
                 try {
                     await loadSharedFrameLibrary(designFrameLibraryContext, selectedDesignBoxVariantId, Boolean(selectedDesignBoxVariantId));
                 } catch (error) {
-                    designStatus.textContent = 'Saved frame could not be loaded from the shared library: ' + (error.message || 'unknown error');
+                    designStatus.textContent = 'Saved outline could not be loaded from the shared library: ' + (error.message || 'unknown error');
                 }
             }
             designOverlayShowBirth = item.show_birth !== false; designOverlayShowDeath = item.show_death !== false;
