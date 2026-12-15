@@ -1983,13 +1983,14 @@ const Facidra = (() => {
                 designFrameEditorOpen = !designFrameEditorOpen;
                 renderDesignFrameEditor();
             });
-            const frameStepConfig = { width:{prop:'scaleX',min:35,max:160,step:5}, height:{prop:'scaleY',min:35,max:160,step:5}, x:{prop:'offsetX',min:-25,max:25,step:1}, y:{prop:'offsetY',min:-25,max:25,step:1} };
+            const frameStepConfig = { width:{prop:'scaleX',min:35,step:5}, height:{prop:'scaleY',min:35,step:5}, x:{prop:'offsetX',min:-25,max:25,step:1}, y:{prop:'offsetY',min:-25,max:25,step:1} };
             document.querySelectorAll('[data-frame-step]').forEach(button => button.addEventListener('click', async () => {
                 if (!selectedDesignBoxVariantId) return;
                 const key = button.dataset.frameStep;
                 const config = frameStepConfig[key];
                 const adjustment = selectedFrameAdjustment();
-                adjustment[config.prop] = Math.max(config.min, Math.min(config.max, Number(adjustment[config.prop]) + Number(button.dataset.direction) * config.step));
+                const nextValue = Number(adjustment[config.prop]) + Number(button.dataset.direction) * config.step;
+                adjustment[config.prop] = config.max === undefined ? Math.max(config.min, nextValue) : Math.max(config.min, Math.min(config.max, nextValue));
                 $('design-frame-'+key+'-value').textContent = adjustment[config.prop] + '%';
                 if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
                 await persistSelectedFrameAdjustment();
