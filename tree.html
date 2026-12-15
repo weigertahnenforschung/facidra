@@ -411,6 +411,12 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-box-style-option{min-width:0;min-height:66px;padding:5px;border:1px solid var(--border-color);background:#faf8f4;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .design-box-style-option.selected{border:2px solid var(--accent);padding:4px;background:#f4ede5}
 .design-box-style-option img{display:block;width:100%;height:52px;object-fit:contain}
+.design-box-option-wrap{position:relative;min-width:0}
+.design-box-delete{position:absolute;top:2px;right:2px;width:20px;height:20px;min-height:20px;padding:0;background:#b64040;color:#fff;border:1px solid #fff;font-size:15px;line-height:1;z-index:2}
+.design-box-delete:hover{background:#922d2d}
+.design-box-add{width:100%;height:66px;min-height:66px;font-size:1.8rem;color:#914D4D;border:1px dashed #b9aaa0;background:#fff}
+.design-box-add:hover{border-color:#914D4D;background:#faf5f2}
+
 .design-box-style-picker>#design-frame-adjust-toggle{width:100%;min-height:36px;font-size:.74rem}
 
  .design-box-style-option:disabled{opacity:.55;cursor:wait}.design-frame-editor{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--border-color);background:#faf8f4}.design-frame-editor[hidden]{display:none}.design-frame-slider{display:grid;grid-template-columns:minmax(105px,1fr) minmax(80px,1.5fr) 42px;gap:8px;align-items:center}.design-frame-slider label{font-size:.68rem;color:var(--text-muted)}.design-frame-slider input{width:100%;min-width:0;accent-color:var(--accent)}.design-frame-slider output{font-size:.68rem;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-main)}
@@ -2105,6 +2111,8 @@ const Facidra = (() => {
             });
             designBoxStyleOptions.appendChild(standard);
             designBoxVariants.forEach((url, index) => {
+                const wrap = document.createElement('div');
+                wrap.className = 'design-box-option-wrap';
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'design-box-style-option' + (selectedDesignBoxVariant === url ? ' selected' : '');
@@ -2124,9 +2132,31 @@ const Facidra = (() => {
                         designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height
                     );
                 });
-                designBoxStyleOptions.appendChild(button);
+                wrap.appendChild(button);
+                if (designBoxVariantIds[index]) {
+                    const remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'design-box-delete';
+                    remove.textContent = '×';
+                    remove.title = 'Delete shared frame for everyone';
+                    remove.setAttribute('aria-label', 'Delete frame ' + (index + 1));
+                    remove.addEventListener('click', event => { event.stopPropagation(); deleteSharedFrame(designBoxVariantIds[index]); });
+                    wrap.appendChild(remove);
+                }
+                designBoxStyleOptions.appendChild(wrap);
             });
-            designBoxStylePicker.hidden = designBoxVariants.length === 0;
+            const addWrap = document.createElement('div');
+            addWrap.className = 'design-box-option-wrap';
+            const add = document.createElement('button');
+            add.type = 'button';
+            add.className = 'design-box-style-option design-box-add';
+            add.textContent = '+';
+            add.title = 'Generate another shared frame';
+            add.setAttribute('aria-label', 'Generate another frame');
+            add.addEventListener('click', addSharedFrame);
+            addWrap.appendChild(add);
+            designBoxStyleOptions.appendChild(addWrap);
+            designBoxStylePicker.hidden = designBoxVariants.length === 0 && !designFrameLibraryContext;
             const toggle = $('design-frame-adjust-toggle');
             if (toggle) toggle.hidden = !selectedDesignBoxVariant;
         }
