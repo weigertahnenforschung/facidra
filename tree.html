@@ -2139,18 +2139,52 @@ const Facidra = (() => {
                     const standardBoxAspectRatio = standardBoxAspectRatios.length
                         ? standardBoxAspectRatios.reduce((sum, ratio) => sum + ratio, 0) / standardBoxAspectRatios.length
                         : 2.5;
-                    const boxStyles = await postDesignStep('/api/design-box-variants', {
+                    const boxVariantPayload = {
                         styleName: style.name,
                         stylePrompt: style.prompt,
                         referenceImage: rawAiImageUrl,
                         boxAspectRatio: standardBoxAspectRatio
-                    }, 'Decorative box variants could not be prepared.');
+                    };
+                    const boxStatusPayload = {
+                        styleName: style.name,
+                        stylePrompt: style.prompt,
+                        boxAspectRatio: standardBoxAspectRatio
+                    };
+                    const boxGenerationPromise = postDesignStep('/api/design-box-variants', boxVariantPayload,
+                        'Decorative box variants could not be prepared.');
+                    const shownFrameCount = new Set();
+                    let boxGenerationFinished = false;
+                    let boxGenerationError = null;
+                    boxGenerationPromise.then(() => { boxGenerationFinished = true; })
+                        .catch(error => { boxGenerationError = error; boxGenerationFinished = true; });
+                    while (!boxGenerationFinished) {
+                        const progress = await postDesignStep('/api/design-box-variants-status', boxStatusPayload,
+                            'Could not read decorative frame progress.');
+                        const frames = Array.isArray(progress.variants) ? progress.variants : [];
+                        frames.forEach((frame, index) => {
+                            if (!frame || shownFrameCount.has(index)) return;
+                            shownFrameCount.add(index);
+                            designBoxVariants[index] = frame;
+                            if (!selectedDesignBoxVariant) selectedDesignBoxVariant = frame;
+                            renderBoxVariantPicker();
+                            addDesignDebugStage('3.' + (index + 1) + ' · Frame ' + (index + 1) + '/4',
+                                frame, 'Frame ' + (index + 1) + ' of 4 generated and saved');
+                        });
+                        designStatus.textContent = 'Decorative frames: ' + progress.completed + '/4 created' +
+                            (progress.status === 'waiting' ? ' · waiting for generation…' : ' · updating previews…');
+                        if (progress.status === 'failed') throw new Error(progress.error || 'Frame generation failed.');
+                        if (progress.status === 'complete') break;
+                        await new Promise(resolve => setTimeout(resolve, 900));
+                    }
+                    const boxStyles = await boxGenerationPromise;
                     designBoxVariants = Array.isArray(boxStyles.variants) ? boxStyles.variants.slice(0, 4) : [];
                     selectedDesignBoxVariant = designBoxVariants[0] || null;
                     renderBoxVariantPicker();
                     if (designBoxVariants.length === 4) {
-                        addDesignDebugStage('3 · Reusable decorative box variants', designBoxVariants[0],
-                            boxStyles.cached ? 'Loaded from shared style cache' : 'Generated once and saved for this style');
+                        if (boxStyles.cached) addDesignDebugStage('3 · Reusable decorative box variants',
+                            designBoxVariants[0], 'Loaded from shared style cache');
+                    } else {
+                        throw boxGenerationError || new Error('Only ' + designBoxVariants.length + ' of 4 frames were returned.');
                     }
                 } catch (boxStyleError) {
                     console.warn('[Design] Decorative box variants unavailable; using standard boxes:', boxStyleError);
