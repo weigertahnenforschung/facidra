@@ -411,7 +411,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-box-style-option{min-width:0;min-height:66px;padding:5px;border:1px solid var(--border-color);background:#faf8f4;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .design-box-style-option.selected{border:2px solid var(--accent);padding:4px;background:#f4ede5}
 .design-box-style-option img{display:block;width:100%;height:52px;object-fit:contain}
-.design-box-style-option:disabled{opacity:.55;cursor:wait}
+ .design-box-style-option:disabled{opacity:.55;cursor:wait}.design-frame-editor{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--border-color);background:#faf8f4}.design-frame-editor[hidden]{display:none}.design-frame-slider{display:grid;grid-template-columns:minmax(105px,1fr) minmax(80px,1.5fr) 42px;gap:8px;align-items:center}.design-frame-slider label{font-size:.68rem;color:var(--text-muted)}.design-frame-slider input{width:100%;min-width:0;accent-color:var(--accent)}.design-frame-slider output{font-size:.68rem;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-main)}
 @media(max-width:520px){.design-box-style-options{gap:5px}.design-box-style-option{min-height:54px}.design-box-style-option img{height:42px}}
 .design-debug{padding:12px;border:1px solid #d6a34a;background:#fffaf0;min-width:0}.design-debug[open]{display:flex;flex-direction:column;gap:8px}.design-debug summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.75rem;color:#493b25;list-style:none}.design-debug summary::-webkit-details-marker{display:none}.design-debug summary:after{content:'＋';font-size:1rem;color:#806a45}.design-debug[open] summary:after{content:'−'}
 .design-debug[hidden]{display:none}
@@ -633,6 +633,14 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box">
                                 <div class="design-box-style-heading"><strong>Decorative box style</strong><span>Four frames · or standard</span></div>
                                 <div class="design-box-style-options" id="design-box-style-options"></div>
+                            </section>
+                            <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected frame">
+                                <div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust frame</strong><span>Temporary · per person</span></div>
+                                <div class="design-frame-slider"><label for="design-frame-width">Width</label><input id="design-frame-width" type="range" min="80" max="160" value="100"><output id="design-frame-width-value">100%</output></div>
+                                <div class="design-frame-slider"><label for="design-frame-height">Height</label><input id="design-frame-height" type="range" min="80" max="160" value="100"><output id="design-frame-height-value">100%</output></div>
+                                <div class="design-frame-slider"><label for="design-frame-x">Horizontal position</label><input id="design-frame-x" type="range" min="-25" max="25" value="0"><output id="design-frame-x-value">0%</output></div>
+                                <div class="design-frame-slider"><label for="design-frame-y">Vertical position</label><input id="design-frame-y" type="range" min="-25" max="25" value="0"><output id="design-frame-y-value">0%</output></div>
+                                <button type="button" class="secondary" id="design-frame-reset">Reset this frame</button>
                             </section>
                             <details class="design-debug" id="design-debug" hidden>
                                 <summary><strong>Pipeline debug · Every stage</strong><span id="design-debug-meta">Live previews</span></summary>
@@ -1270,6 +1278,8 @@ const Facidra = (() => {
         let selectedDesignFillColor = '#eee7d9';
         let designBoxVariants = [];
         let selectedDesignBoxVariant = null;
+        // Temporary per-person tuning for the current generated design.
+        const designFrameAdjustments = Object.create(null);
         let lastCompositeRequest = null;
         const designStyleList = $('design-style-list');
         const designAddButton = $('design-add-button');
@@ -1314,6 +1324,9 @@ const Facidra = (() => {
             selectedDesignFillColor = '#eee7d9';
             designBoxVariants = [];
             selectedDesignBoxVariant = null;
+            Object.keys(designFrameAdjustments).forEach(id => delete designFrameAdjustments[id]);
+            const frameEditor = $('design-frame-editor');
+            if (frameEditor) frameEditor.hidden = true;
             if (designBoxStylePicker) designBoxStylePicker.hidden = true;
             if (designBoxStyleOptions) designBoxStyleOptions.innerHTML = '';
             renderDesignColorPalette([]);
@@ -1928,6 +1941,47 @@ const Facidra = (() => {
             controls.hidden = true;
         }
 
+        function getSelectedDesignFramePersonId() {
+            return designOverlayBoxes.some((box, index) => (designOverlayPersonIds[index] || box.personId) === selectedId) ? selectedId : null;
+        }
+
+        function renderDesignFrameEditor() {
+            const editor = $('design-frame-editor');
+            if (!editor) return;
+            const personId = getSelectedDesignFramePersonId();
+            editor.hidden = !designOverlayActive || !selectedDesignBoxVariant || !personId;
+            if (editor.hidden) return;
+            const person = people[personId];
+            const a = designFrameAdjustments[personId] || { scaleX:100, scaleY:100, offsetX:0, offsetY:0 };
+            $('design-frame-editor-title').textContent = 'Adjust · ' + (getDisplayName(person) || 'Selected person');
+            [['width','scaleX'],['height','scaleY'],['x','offsetX'],['y','offsetY']].forEach(([key, prop]) => {
+                $('design-frame-'+key).value = a[prop];
+                $('design-frame-'+key+'-value').textContent = a[prop] + '%';
+            });
+        }
+
+        function bindDesignFrameEditor() {
+            [['width','scaleX'],['height','scaleY'],['x','offsetX'],['y','offsetY']].forEach(([key, prop]) => {
+                $('design-frame-'+key).addEventListener('input', event => {
+                    const id = getSelectedDesignFramePersonId();
+                    if (!id) return;
+                    if (!designFrameAdjustments[id]) designFrameAdjustments[id] = { scaleX:100, scaleY:100, offsetX:0, offsetY:0 };
+                    designFrameAdjustments[id][prop] = Number(event.target.value);
+                    $('design-frame-'+key+'-value').textContent = event.target.value + '%';
+                    if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
+                });
+            });
+            $('design-frame-reset').addEventListener('click', () => {
+                const id = getSelectedDesignFramePersonId();
+                if (!id) return;
+                delete designFrameAdjustments[id];
+                renderDesignFrameEditor();
+                if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
+            });
+        }
+
+        bindDesignFrameEditor();
+
         function renderBoxVariantPicker() {
             if (!designBoxStylePicker || !designBoxStyleOptions) return;
             designBoxStyleOptions.innerHTML = '';
@@ -2000,12 +2054,17 @@ const Facidra = (() => {
                     // Extend the ornament clearly beyond every detected box edge.
                     // The generous overlap keeps the decorative frame visible outside
                     // the text panel instead of letting it disappear inside the box.
+                    const a = designFrameAdjustments[person.id] || { scaleX:100, scaleY:100, offsetX:0, offsetY:0 };
                     const framePadX = box.w * 0.12, framePadY = box.h * 0.14;
+                    const baseW = box.w + framePadX * 2, baseH = box.h + framePadY * 2;
+                    const frameW = baseW * a.scaleX / 100, frameH = baseH * a.scaleY / 100;
+                    const frameX = box.x - framePadX + (baseW - frameW) / 2 + box.w * a.offsetX / 100;
+                    const frameY = box.y - framePadY + (baseH - frameH) / 2 + box.h * a.offsetY / 100;
                     frame.setAttribute('href', selectedDesignBoxVariant);
-                    frame.setAttribute('x', box.x - framePadX);
-                    frame.setAttribute('y', box.y - framePadY);
-                    frame.setAttribute('width', box.w + framePadX * 2);
-                    frame.setAttribute('height', box.h + framePadY * 2);
+                    frame.setAttribute('x', frameX);
+                    frame.setAttribute('y', frameY);
+                    frame.setAttribute('width', frameW);
+                    frame.setAttribute('height', frameH);
                     // Preserve the complete transparent frame artwork: slice would
                     // crop its outer edges whenever the source and target ratios differ.
                     frame.setAttribute('preserveAspectRatio', 'none');
@@ -2035,12 +2094,13 @@ const Facidra = (() => {
                     text.setAttribute('font-size', detailSize); text.setAttribute('fill', '#45413b');
                     text.textContent = details; group.appendChild(text);
                 }
-                group.addEventListener('click', event => { event.stopPropagation(); selectedId = person.id; draw(false); });
+                group.addEventListener('click', event => { event.stopPropagation(); selectedId = person.id; draw(false); renderDesignFrameEditor(); });
                 group.addEventListener('dblclick', event => { event.stopPropagation(); selectedId = person.id; draw(false); openEdit(person.id); });
                 const title = document.createElementNS(ns, 'title');
                 title.textContent = getDisplayName(person) + ' · double-click to edit'; group.appendChild(title);
                 designOverlaySvg.appendChild(group);
             });
+            renderDesignFrameEditor();
             // Keep the uploaded coat of arms as an exact, editable SVG image
             // above the generated artwork instead of relying on Gemini to redraw it.
             if (designPersonalization.crestData) {
