@@ -45,6 +45,18 @@ h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:400}
 .buy-button:disabled{opacity:.42;cursor:not-allowed}
 .status{margin-top:12px;padding:12px;background:#f8f6f3;border:1px solid var(--line);color:var(--muted);font-size:.72rem;line-height:1.5}
 .status.error{color:#a33b35;border-color:#d7aaa5;background:#fff8f7}
+.export-debug{margin-top:14px;padding:12px;border:1px solid #d6a34a;background:#fffaf0;min-width:0}
+.export-debug[open]{display:flex;flex-direction:column;gap:8px}
+.export-debug summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.75rem;color:#493b25;list-style:none}
+.export-debug summary::-webkit-details-marker{display:none}
+.export-debug summary:after{content:'＋';font-size:1rem;color:#806a45}
+.export-debug[open] summary:after{content:'−'}
+.export-debug-meta{font-size:.65rem;color:#806a45}
+.export-debug-stages{display:flex;flex-direction:column;gap:12px}
+.export-debug-stage{border-top:1px solid #e6d9c4;padding-top:9px;display:flex;flex-direction:column;gap:5px}
+.export-debug-stage strong{font-size:.72rem;color:#493b25}
+.export-debug-stage a{display:block;max-height:360px;overflow:auto;background:#eee;border:1px solid #ddd}
+.export-debug-stage img{display:block;width:100%;height:auto;object-fit:contain}
 @media(max-width:720px){.layout{grid-template-columns:1fr}.kicker{margin-top:30px}.panel{padding:16px}.preview{min-height:180px}}
 </style>
 </head>
@@ -57,6 +69,10 @@ h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:400}
 <div class="layout">
 <section class="panel">
 <div class="preview" id="preview"><p class="preview-note">Loading saved design…</p></div>
+<details class="export-debug" id="export-debug" hidden>
+ <summary><strong>Export pipeline debug · Every stage</strong><span class="export-debug-meta" id="export-debug-meta">Waiting for export</span></summary>
+ <div class="export-debug-stages" id="export-debug-stages"></div>
+</details>
 </section>
 <section class="panel">
 <div class="field">
@@ -270,6 +286,24 @@ async function getDeliveryFrames(boxes){
  }
  return result;
 }
+function renderExportDebug(stages){
+ const panel=document.getElementById('export-debug');
+ const list=document.getElementById('export-debug-stages');
+ const meta=document.getElementById('export-debug-meta');
+ const valid=Array.isArray(stages)?stages.filter(stage=>stage&&stage.url):[];
+ if(!valid.length)return;
+ list.innerHTML='';
+ valid.forEach((stage,index)=>{
+  const item=document.createElement('section');item.className='export-debug-stage';
+  const title=document.createElement('strong');title.textContent=stage.title||('Stage '+(index+1));
+  const link=document.createElement('a');link.href=stage.url;link.target='_blank';link.rel='noopener';
+  const image=document.createElement('img');image.src=stage.url;image.alt=stage.title||('Export debug stage '+(index+1));
+  link.appendChild(image);item.append(title,link);list.appendChild(item);
+ });
+ meta.textContent=valid.length+' visual stages';
+ panel.hidden=false;
+ panel.open=true;
+}
 async function waitForDelivery(jobId,durable){
  for(let attempt=0;attempt<180;attempt++){
   await new Promise(resolve=>setTimeout(resolve,3000));
@@ -309,6 +343,7 @@ buyButton.addEventListener('click',async()=>{
   const start=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(start.error||'Could not start the high-resolution export.');
   const result=await waitForDelivery(start.jobId,start.durable===true);
+  renderExportDebug(result.debugStages);
   if(!result.downloadUrl)throw new Error('The export finished but no image URL was returned.');
   const finalImage=document.createElement('img');
   finalImage.className='result-image';
