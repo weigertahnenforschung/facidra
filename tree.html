@@ -2785,7 +2785,7 @@ const Facidra = (() => {
             designOverlayShowBirth = item.show_birth !== false; designOverlayShowDeath = item.show_death !== false;
             selectedDesignFillColor = item.fill_color || '#eee7d9'; selectedDesignStyle = item.style_name || item.title || 'Saved design';
             designOverlayActive = true;
-            const img = document.createElement('img'); img.className = 'design-result-image'; img.alt = item.title || 'Saved design'; img.src = item.signedUrl;
+            const img = document.createElement('img'); img.className = 'design-result-image'; img.alt = item.title || 'Saved design'; img.src = generatedDesignUrl;
             $('a4-canvas').appendChild(img); $('tree-svg').style.display = 'none';
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
             designActions.hidden = false; designSaveButton.hidden = false; designPrintButton.hidden = false; designSaveButton.textContent = 'Save changes';
