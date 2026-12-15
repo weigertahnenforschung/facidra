@@ -2638,6 +2638,7 @@ const Facidra = (() => {
                     frameStyleName: designFrameLibraryContext?.styleName || null,
                     frameStylePrompt: designFrameLibraryContext?.stylePrompt || null,
                     frameAspectRatio: designFrameLibraryContext?.boxAspectRatio || null,
+                    frameAdjustment: selectedDesignBoxVariantId ? { ...selectedFrameAdjustment() } : null,
                     baseImagePath
                 };
             });
