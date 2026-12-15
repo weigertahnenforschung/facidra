@@ -2003,7 +2003,9 @@ const Facidra = (() => {
                     frame.setAttribute('y', box.y - framePadY);
                     frame.setAttribute('width', box.w + framePadX * 2);
                     frame.setAttribute('height', box.h + framePadY * 2);
-                    frame.setAttribute('preserveAspectRatio', 'none');
+                    // Preserve the AI-generated frame proportions instead of stretching
+                    // its interior; Gemini is prompted for the exact standard-box geometry.
+                    frame.setAttribute('preserveAspectRatio', 'xMidYMid meet');
                     frame.setAttribute('pointer-events', 'none');
                     group.appendChild(frame);
                 }
