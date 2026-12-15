@@ -422,7 +422,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 
 .design-box-style-picker>#design-frame-adjust-toggle{width:100%;min-height:36px;font-size:.74rem}
 
- .design-box-style-option:disabled{opacity:.55;cursor:wait}.design-frame-editor{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--border-color);background:#faf8f4}.design-frame-editor[hidden]{display:none}.design-frame-slider{display:grid;grid-template-columns:minmax(105px,1fr) minmax(80px,1.5fr) 42px;gap:8px;align-items:center}.design-frame-slider label{font-size:.68rem;color:var(--text-muted)}.design-frame-slider input{width:100%;min-width:0;accent-color:var(--accent)}.design-frame-slider output{font-size:.68rem;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-main)}
+ .design-box-style-option:disabled{opacity:.55;cursor:wait}.design-frame-editor{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--border-color);background:#faf8f4}.design-frame-editor[hidden]{display:none}.design-frame-stepper{display:flex;align-items:center;justify-content:space-between;gap:12px}.design-frame-stepper>label{font-size:.72rem;color:var(--text-muted)}.design-stepper-controls{display:flex;align-items:center;gap:8px}.design-stepper-button{width:32px;height:30px;min-height:30px;padding:0;border:1px solid #cfc7bf;background:#fff;color:#514943;font-size:1.1rem;line-height:1;cursor:pointer}.design-stepper-button:hover{border-color:#914d4d;background:#faf5f2}.design-stepper-controls output{min-width:46px;text-align:center;font-size:.72rem;font-variant-numeric:tabular-nums;color:var(--text-main)}
 @media(max-width:520px){.design-box-style-options{gap:5px}.design-box-style-option{min-height:54px}.design-box-style-option img{height:42px}}
 .design-debug{padding:12px;border:1px solid #d6a34a;background:#fffaf0;min-width:0}.design-debug[open]{display:flex;flex-direction:column;gap:8px}.design-debug summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.75rem;color:#493b25;list-style:none}.design-debug summary::-webkit-details-marker{display:none}.design-debug summary:after{content:'＋';font-size:1rem;color:#806a45}.design-debug[open] summary:after{content:'−'}
 .design-debug[hidden]{display:none}
@@ -657,7 +657,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         <section class="design-customize-page" id="design-customize-page" hidden>
                             <header class="design-gallery-header"><button type="button" class="design-gallery-back" id="design-customize-back">← Back</button><h3>Customise design</h3></header>
                             <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box"><div class="design-box-style-heading"><strong>Box outlines</strong><span>Optional · slide to browse</span></div><div class="design-box-style-options" id="design-box-style-options"></div><button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected outline</button></section>
-                            <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected outline"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all outlines</strong><span>Applies to every person</span></div><div class="design-frame-slider"><label for="design-frame-width">Width</label><input id="design-frame-width" type="range" min="35" max="160" value="100"><output id="design-frame-width-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-height">Height</label><input id="design-frame-height" type="range" min="35" max="160" value="100"><output id="design-frame-height-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-x">Horizontal position</label><input id="design-frame-x" type="range" min="-25" max="25" value="0"><output id="design-frame-x-value">0%</output></div><div class="design-frame-slider"><label for="design-frame-y">Vertical position</label><input id="design-frame-y" type="range" min="-25" max="25" value="0"><output id="design-frame-y-value">0%</output></div><button type="button" class="secondary" id="design-frame-reset">Reset this outline</button></section>
+                            <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected outline"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all outlines</strong><span>Applies to every person</span></div><div class="design-frame-stepper"><label>Width</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="width" data-direction="-1" aria-label="Decrease Width">−</button><output id="design-frame-width-value">100%</output><button type="button" class="design-stepper-button" data-frame-step="width" data-direction="1" aria-label="Increase Width">+</button></div></div><div class="design-frame-stepper"><label>Height</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="height" data-direction="-1" aria-label="Decrease Height">−</button><output id="design-frame-height-value">100%</output><button type="button" class="design-stepper-button" data-frame-step="height" data-direction="1" aria-label="Increase Height">+</button></div></div><div class="design-frame-stepper"><label>Horizontal position</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="x" data-direction="-1" aria-label="Decrease Horizontal position">−</button><output id="design-frame-x-value">0%</output><button type="button" class="design-stepper-button" data-frame-step="x" data-direction="1" aria-label="Increase Horizontal position">+</button></div></div><div class="design-frame-stepper"><label>Vertical position</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="y" data-direction="-1" aria-label="Decrease Vertical position">−</button><output id="design-frame-y-value">0%</output><button type="button" class="design-stepper-button" data-frame-step="y" data-direction="1" aria-label="Increase Vertical position">+</button></div></div><button type="button" class="secondary" id="design-frame-reset">Reset this outline</button></section>
                             <div class="design-color-section"><div class="design-canvas-color-controls" id="design-background-color-controls"><div class="design-color-palette" id="design-color-palette"></div></div></div>
                             <div class="design-actions" id="design-customize-actions"><button type="button" class="design-save-button" id="design-save-button" hidden>Save design</button><button type="button" class="design-print-button" id="design-print-button" hidden>Buy print</button></div>
                         </section>
@@ -1974,7 +1974,6 @@ const Facidra = (() => {
             $('design-frame-editor-title').textContent = 'Adjust all instances of this outline';
             const adjustment = selectedFrameAdjustment();
             [['width','scaleX'],['height','scaleY'],['x','offsetX'],['y','offsetY']].forEach(([key, prop]) => {
-                $('design-frame-'+key).value = adjustment[prop];
                 $('design-frame-'+key+'-value').textContent = adjustment[prop] + '%';
             });
         }
@@ -1984,15 +1983,17 @@ const Facidra = (() => {
                 designFrameEditorOpen = !designFrameEditorOpen;
                 renderDesignFrameEditor();
             });
-            [['width','scaleX'],['height','scaleY'],['x','offsetX'],['y','offsetY']].forEach(([key, prop]) => {
-                $('design-frame-'+key).addEventListener('input', event => {
-                    if (!selectedDesignBoxVariantId) return;
-                    const adjustment = selectedFrameAdjustment();
-                    adjustment[prop] = Number(event.target.value);
-                    $('design-frame-'+key+'-value').textContent = event.target.value + '%';
-                    if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
-                });
-            });
+            const frameStepConfig = { width:{prop:'scaleX',min:35,max:160,step:5}, height:{prop:'scaleY',min:35,max:160,step:5}, x:{prop:'offsetX',min:-25,max:25,step:1}, y:{prop:'offsetY',min:-25,max:25,step:1} };
+            document.querySelectorAll('[data-frame-step]').forEach(button => button.addEventListener('click', async () => {
+                if (!selectedDesignBoxVariantId) return;
+                const key = button.dataset.frameStep;
+                const config = frameStepConfig[key];
+                const adjustment = selectedFrameAdjustment();
+                adjustment[config.prop] = Math.max(config.min, Math.min(config.max, Number(adjustment[config.prop]) + Number(button.dataset.direction) * config.step));
+                $('design-frame-'+key+'-value').textContent = adjustment[config.prop] + '%';
+                if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
+                await persistSelectedFrameAdjustment();
+            }));
             $('design-frame-reset').addEventListener('click', async () => {
                 if (!selectedDesignBoxVariantId) return;
                 const adjustment = selectedFrameAdjustment();
@@ -2001,7 +2002,6 @@ const Facidra = (() => {
                 if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
                 await persistSelectedFrameAdjustment();
             });
-            ['width','height','x','y'].forEach(key => $('design-frame-'+key).addEventListener('change', persistSelectedFrameAdjustment));
         }
 
         bindDesignFrameEditor();
