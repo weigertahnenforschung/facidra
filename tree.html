@@ -2571,13 +2571,73 @@ const Facidra = (() => {
         async function saveGeneratedDesign() {
             if (!generatedDesignUrl || !designOverlayBoxes.length) throw new Error('Generate a design before saving it.');
             if (!supabaseClient || !supabaseUser || !activeTreeId) throw new Error('Sign in and open a family tree before saving a design.');
+
             const designId = currentSavedDesignId || crypto.randomUUID();
             const baseImagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-base.png';
+            const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview.jpg';
+
             const baseResponse = await fetch(generatedDesignUrl);
             if (!baseResponse.ok) throw new Error('Could not prepare the editable base image.');
             const baseBlob = await baseResponse.blob();
-            const baseUpload = await supabaseClient.storage.from('family-tree-designs').upload(baseImagePath, baseBlob, { contentType:baseBlob.type || 'image/png', upsert:!!currentSavedDesignId });
+            const previewBlob = await createDesignPreviewBlob(baseBlob);
+
+            // Store the generated background once. Frames remain shared-library
+            // references (frameId + style context) in the JSON record, not copied images.
+            const baseUpload = await supabaseClient.storage.from('family-tree-designs').upload(
+                baseImagePath, baseBlob, { contentType:baseBlob.type || 'image/png', upsert:!!currentSavedDesignId }
+            );
             if (baseUpload.error) throw baseUpload.error;
+            const previewUpload = await supabaseClient.storage.from('family-tree-designs').upload(
+                previewPath, previewBlob, { contentType:'image/jpeg', upsert:!!currentSavedDesignId }
+            );
+            if (previewUpload.error) {
+                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath]);
+                throw previewUpload.error;
+            }
+
+            const boxes = designOverlayBoxes.map((box, index) => {
+                const personId = designOverlayPersonIds[index] || box.personId || null;
+                const node = designNodes.find(item => String(item.personId) === String(personId));
+                const person = people[personId];
+                const data = node?.data || {};
+                return {
+                    personId,
+                    x: Number(box.x) / designImageWidth, y: Number(box.y) / designImageHeight,
+                    w: Number(box.w) / designImageWidth, h: Number(box.h) / designImageHeight,
+                    fillRatio: Number(box.fillRatio || 0.9),
+                    name: data.name || (person ? getDisplayName(person) : ''),
+                    birth: data.birth || (person ? [person.birth, person.birthPlace].filter(Boolean).join(' · ') : ''),
+                    death: data.death || (person ? [person.death, person.deathPlace].filter(Boolean).join(' · ') : ''),
+                    frameId: selectedDesignBoxVariantId || null,
+                    frameStyleName: designFrameLibraryContext?.styleName || null,
+                    frameStylePrompt: designFrameLibraryContext?.stylePrompt || null,
+                    frameAspectRatio: designFrameLibraryContext?.boxAspectRatio || null,
+                    baseImagePath
+                };
+            });
+            const savedRecord = {
+                id:designId, user_id:supabaseUser.id, tree_id:activeTreeId,
+                title:(activeTreeTitle || 'Family tree') + ' · ' + (selectedDesignStyle || 'Design'),
+                style_name:selectedDesignStyle || 'Design', image_path:baseImagePath, preview_path:previewPath,
+                image_url:null, image_width:designImageWidth, image_height:designImageHeight,
+                boxes, show_birth:designOverlayShowBirth, show_death:designOverlayShowDeath,
+                fill_color:selectedDesignFillColor || '#eee7d9'
+            };
+            const saveQuery = currentSavedDesignId
+                ? supabaseClient.from('family_tree_designs').update(savedRecord).eq('id', designId).eq('user_id', supabaseUser.id)
+                : supabaseClient.from('family_tree_designs').insert(savedRecord);
+            const { error } = await saveQuery;
+            if (error) {
+                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath, previewPath]);
+                throw error;
+            }
+            currentSavedDesignId = designId;
+            designBaseImagePath = baseImagePath;
+            designStatus.textContent = '';
+            designSaveButton.textContent = 'Saved ✓';
+            return designId;
+        }
+
         async function createDesignPreviewBlob(originalBlob) {
             const image = new Image();
             const objectUrl = URL.createObjectURL(originalBlob);
