@@ -2002,6 +2002,88 @@ const Facidra = (() => {
 
         bindDesignFrameEditor();
 
+        async function loadSharedFrameLibrary(context, preferredFrameId = null) {
+            if (!context) return [];
+            const result = await postDesignStep('/api/design-box-variants-library', context,
+                'Could not load the shared frame library.');
+            const frames = Array.isArray(result.frames) ? result.frames : [];
+            designFrameLibraryContext = { ...context };
+            designBoxVariants = frames.map(frame => frame.url);
+            designBoxVariantIds = frames.map(frame => frame.id);
+            frames.forEach(frame => {
+                if (frame.id && frame.adjustment) designBoxVariantAdjustments[frame.id] = {
+                    scaleX:Number(frame.adjustment.scaleX ?? 100),
+                    scaleY:Number(frame.adjustment.scaleY ?? 100),
+                    offsetX:Number(frame.adjustment.offsetX ?? 0),
+                    offsetY:Number(frame.adjustment.offsetY ?? 0)
+                };
+            });
+            const selectedIndex = preferredFrameId ? designBoxVariantIds.indexOf(preferredFrameId) : -1;
+            const index = selectedIndex >= 0 ? selectedIndex : (designBoxVariants.length ? 0 : -1);
+            selectedDesignBoxVariant = index >= 0 ? designBoxVariants[index] : null;
+            selectedDesignBoxVariantId = index >= 0 ? designBoxVariantIds[index] : null;
+            renderBoxVariantPicker();
+            renderDesignFrameEditor();
+            if (designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
+            return frames;
+        }
+
+        async function persistSelectedFrameAdjustment() {
+            if (!selectedDesignBoxVariantId || !designFrameLibraryContext) return;
+            try {
+                await postDesignStep('/api/design-box-variant-adjustment', {
+                    ...designFrameLibraryContext,
+                    frameId:selectedDesignBoxVariantId,
+                    adjustment:selectedFrameAdjustment()
+                }, 'Could not save the shared frame adjustment.');
+                designStatus.textContent = 'Shared frame settings saved for everyone.';
+            } catch (error) {
+                designStatus.textContent = error.message || 'Could not save the shared frame settings.';
+            }
+        }
+
+        async function addSharedFrame() {
+            if (!designFrameLibraryContext || !designFrameReferenceImage) {
+                designStatus.textContent = 'Generate a design first to create another frame for this style.';
+                return;
+            }
+            const addButton = designBoxStyleOptions.querySelector('.design-box-add');
+            if (addButton) { addButton.disabled = true; addButton.textContent = '…'; }
+            designStatus.textContent = 'Generating an additional shared frame…';
+            try {
+                const created = await postDesignStep('/api/design-box-variant-add', {
+                    ...designFrameLibraryContext, referenceImage:designFrameReferenceImage
+                }, 'Could not generate an additional frame.');
+                await loadSharedFrameLibrary(designFrameLibraryContext, created.id);
+                designStatus.textContent = 'New shared frame added to the library.';
+            } catch (error) {
+                designStatus.textContent = error.message || 'Could not generate another frame.';
+                renderBoxVariantPicker();
+            }
+        }
+
+        async function deleteSharedFrame(frameId) {
+            const index = designBoxVariantIds.indexOf(frameId);
+            if (index < 0 || !designFrameLibraryContext) return;
+            if (!confirm('Delete this shared frame for all Facidra users?')) return;
+            try {
+                await postDesignStep('/api/design-box-variant-delete', {
+                    ...designFrameLibraryContext, frameId
+                }, 'Could not delete the shared frame.');
+                const wasSelected = selectedDesignBoxVariantId === frameId;
+                delete designBoxVariantAdjustments[frameId];
+                if (wasSelected) {
+                    selectedDesignBoxVariant = null;
+                    selectedDesignBoxVariantId = null;
+                    designFrameEditorOpen = false;
+                }
+                await loadSharedFrameLibrary(designFrameLibraryContext, wasSelected ? null : selectedDesignBoxVariantId);
+                designStatus.textContent = 'Shared frame deleted for all users.';
+            } catch (error) {
+                designStatus.textContent = error.message || 'Could not delete the shared frame.';
+            }
+        }
+
         function renderBoxVariantPicker() {
             if (!designBoxStylePicker || !designBoxStyleOptions) return;
             designBoxStyleOptions.innerHTML = '';
