@@ -403,6 +403,16 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-style-option span:last-child{font-size:.7rem;color:var(--text-muted);font-weight:400}
 .design-color-section{display:flex;flex-direction:column;gap:8px}.design-color-section>label{font-size:.72rem;font-weight:600;color:var(--text-muted)}.design-color-palette{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-height:30px}.design-color-swatch{width:34px;height:34px;padding:0;border:2px solid rgba(41,37,34,.18);border-radius:2px;cursor:pointer;position:relative;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}.design-color-swatch.selected{outline:2px solid var(--accent);outline-offset:2px;border-color:#fff}.design-color-swatch:disabled{opacity:.45;cursor:wait}.design-color-palette .photo-empty{font-size:.68rem;color:var(--text-muted);margin:0}
 .design-status{min-height:1.3em;margin:0;color:var(--text-muted);font-size:.72rem;line-height:1.45}
+.design-box-style-picker{display:flex;flex-direction:column;gap:8px;padding:10px 0;border-top:1px solid var(--border-color)}
+.design-box-style-picker[hidden]{display:none}
+.design-box-style-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:.73rem;color:var(--text-main)}
+.design-box-style-heading span{font-size:.65rem;color:var(--text-muted);font-weight:400}
+.design-box-style-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.design-box-style-option{min-width:0;min-height:66px;padding:5px;border:1px solid var(--border-color);background:#faf8f4;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.design-box-style-option.selected{border:2px solid var(--accent);padding:4px;background:#f4ede5}
+.design-box-style-option img{display:block;width:100%;height:52px;object-fit:contain}
+.design-box-style-option:disabled{opacity:.55;cursor:wait}
+@media(max-width:520px){.design-box-style-options{gap:5px}.design-box-style-option{min-height:54px}.design-box-style-option img{height:42px}}
 .design-debug{padding:12px;border:1px solid #d6a34a;background:#fffaf0;min-width:0}.design-debug[open]{display:flex;flex-direction:column;gap:8px}.design-debug summary{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.75rem;color:#493b25;list-style:none}.design-debug summary::-webkit-details-marker{display:none}.design-debug summary:after{content:'＋';font-size:1rem;color:#806a45}.design-debug[open] summary:after{content:'−'}
 .design-debug[hidden]{display:none}
 .design-debug-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.75rem;color:#493b25}
@@ -620,6 +630,10 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         <div id="design-workspace">
                             <button type="button" class="design-add-button" id="design-add-button" aria-label="Choose a design">＋</button>
                             <p class="design-status" id="design-status" aria-live="polite"></p>
+                            <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box">
+                                <div class="design-box-style-heading"><strong>Decorative box style</strong><span>Choose one of four variants</span></div>
+                                <div class="design-box-style-options" id="design-box-style-options"></div>
+                            </section>
                             <details class="design-debug" id="design-debug" hidden>
                                 <summary><strong>Pipeline debug · Every stage</strong><span id="design-debug-meta">Live previews</span></summary>
                                 <div id="design-debug-stages" class="design-debug-stages"></div>
@@ -1254,6 +1268,8 @@ const Facidra = (() => {
         let designStyles = [];
         let designPaletteColors = [];
         let selectedDesignFillColor = '#eee7d9';
+        let designBoxVariants = [];
+        let selectedDesignBoxVariant = null;
         let lastCompositeRequest = null;
         const designStyleList = $('design-style-list');
         const designAddButton = $('design-add-button');
@@ -1266,6 +1282,8 @@ const Facidra = (() => {
         $('a4-canvas').appendChild(designCanvasColorControls);
         const designColorPalette = $('design-color-palette');
         const designStatus = $('design-status');
+        const designBoxStylePicker = $('design-box-style-picker');
+        const designBoxStyleOptions = $('design-box-style-options');
         const designPrintButton = $('design-print-button');
         const designActions = $('design-actions');
         const designSaveButton = $('design-save-button');
@@ -1294,6 +1312,10 @@ const Facidra = (() => {
             lastCompositeRequest = null;
             designPaletteColors = [];
             selectedDesignFillColor = '#eee7d9';
+            designBoxVariants = [];
+            selectedDesignBoxVariant = null;
+            if (designBoxStylePicker) designBoxStylePicker.hidden = true;
+            if (designBoxStyleOptions) designBoxStyleOptions.innerHTML = '';
             renderDesignColorPalette([]);
             $('design-debug').hidden = true;
             $('design-debug-stages').innerHTML = '';
@@ -1906,6 +1928,31 @@ const Facidra = (() => {
             controls.hidden = true;
         }
 
+        function renderBoxVariantPicker() {
+            if (!designBoxStylePicker || !designBoxStyleOptions) return;
+            designBoxStyleOptions.innerHTML = '';
+            designBoxVariants.forEach((url, index) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'design-box-style-option' + (selectedDesignBoxVariant === url ? ' selected' : '');
+                button.setAttribute('aria-label', 'Use decorative box variant ' + (index + 1));
+                button.setAttribute('aria-pressed', String(selectedDesignBoxVariant === url));
+                const image = document.createElement('img');
+                image.src = url;
+                image.alt = 'Decorative frame variant ' + (index + 1);
+                button.appendChild(image);
+                button.addEventListener('click', () => {
+                    selectedDesignBoxVariant = url;
+                    renderBoxVariantPicker();
+                    if (designOverlaySvg) renderInteractiveDesignOverlay(
+                        designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height
+                    );
+                });
+                designBoxStyleOptions.appendChild(button);
+            });
+            designBoxStylePicker.hidden = designBoxVariants.length !== 4;
+        }
+
         function renderInteractiveDesignOverlay(aiW, aiH) {
             if (!designOverlayActive || !designOverlayBoxes.length) return;
             if (!designOverlaySvg) {
@@ -1934,6 +1981,18 @@ const Facidra = (() => {
                 rect.setAttribute('fill', selectedDesignFillColor || '#eee7d9');
                 rect.setAttribute('stroke', 'none');
                 group.appendChild(rect);
+                if (selectedDesignBoxVariant) {
+                    const frame = document.createElementNS(ns, 'image');
+                    const framePadX = box.w * 0.075, framePadY = box.h * 0.10;
+                    frame.setAttribute('href', selectedDesignBoxVariant);
+                    frame.setAttribute('x', box.x - framePadX);
+                    frame.setAttribute('y', box.y - framePadY);
+                    frame.setAttribute('width', box.w + framePadX * 2);
+                    frame.setAttribute('height', box.h + framePadY * 2);
+                    frame.setAttribute('preserveAspectRatio', 'none');
+                    frame.setAttribute('pointer-events', 'none');
+                    group.appendChild(frame);
+                }
                 const name = getDisplayName(person) || 'Unknown';
                 const birth = designOverlayShowBirth && person.birth ? '* ' + person.birth : '';
                 const death = designOverlayShowDeath && person.death ? '† ' + person.death : '';
@@ -2049,6 +2108,29 @@ const Facidra = (() => {
                 rawAiImageUrl = generated.aiImageUrl || null;
                 if (!rawAiImageUrl) throw new Error('The design engine returned no raw AI image.');
                 addDesignDebugStage('2 · Raw Gemini output', rawAiImageUrl, 'Before detection and before any compositing · ' + generated._elapsedSeconds + 's');
+                // The first user creating a style generates its four shared frames;
+                // subsequent users receive the persistent Cloudinary-cached variants.
+                designStatus.textContent = 'Preparing reusable decorative box variants…';
+                try {
+                    const boxStyles = await postDesignStep('/api/design-box-variants', {
+                        styleName: style.name,
+                        stylePrompt: style.prompt,
+                        referenceImage: rawAiImageUrl
+                    }, 'Decorative box variants could not be prepared.');
+                    designBoxVariants = Array.isArray(boxStyles.variants) ? boxStyles.variants.slice(0, 4) : [];
+                    selectedDesignBoxVariant = designBoxVariants[0] || null;
+                    renderBoxVariantPicker();
+                    if (designBoxVariants.length === 4) {
+                        addDesignDebugStage('3 · Reusable decorative box variants', designBoxVariants[0],
+                            boxStyles.cached ? 'Loaded from shared style cache' : 'Generated once and saved for this style');
+                    }
+                } catch (boxStyleError) {
+                    console.warn('[Design] Decorative box variants unavailable; using standard boxes:', boxStyleError);
+                    designBoxVariants = [];
+                    selectedDesignBoxVariant = null;
+                    if (designBoxStylePicker) designBoxStylePicker.hidden = true;
+                    designStatus.textContent = 'Using standard boxes. Decorative variants could not be loaded.';
+                }
                 designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Mapping original SVG box positions and restoring text…';
                 const expectedBoxes = image.expectedBoxes || [];
                 if (!expectedBoxes.length || expectedBoxes.length !== designNodes.length) {
@@ -2149,6 +2231,7 @@ const Facidra = (() => {
                     sortedBoxes.length + ' boxes · fixed 3 px corner radius · names and dates restored as editable vectors'
                 );
                 $('design-debug-meta').textContent = 'All stages completed';
+                renderBoxVariantPicker();
                 designActions.hidden = false;
                 designSaveButton.hidden = false;
                 designPrintButton.hidden = false;
