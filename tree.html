@@ -2108,6 +2108,11 @@ const Facidra = (() => {
                 rawAiImageUrl = generated.aiImageUrl || null;
                 if (!rawAiImageUrl) throw new Error('The design engine returned no raw AI image.');
                 addDesignDebugStage('2 · Raw Gemini output', rawAiImageUrl, 'Before detection and before any compositing · ' + generated._elapsedSeconds + 's');
+                designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Mapping original SVG box positions and restoring text…';
+                const expectedBoxes = image.expectedBoxes || [];
+                if (!expectedBoxes.length || expectedBoxes.length !== designNodes.length) {
+                    throw new Error('The expected marker count is invalid: ' + expectedBoxes.length + ' markers for ' + designNodes.length + ' people.');
+                }
                 // The first user creating a style generates its four shared frames;
                 // subsequent users receive the persistent Cloudinary-cached variants.
                 designStatus.textContent = 'Preparing reusable decorative box variants…';
@@ -2130,11 +2135,6 @@ const Facidra = (() => {
                     selectedDesignBoxVariant = null;
                     if (designBoxStylePicker) designBoxStylePicker.hidden = true;
                     designStatus.textContent = 'Using standard boxes. Decorative variants could not be loaded.';
-                }
-                designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Mapping original SVG box positions and restoring text…';
-                const expectedBoxes = image.expectedBoxes || [];
-                if (!expectedBoxes.length || expectedBoxes.length !== designNodes.length) {
-                    throw new Error('The expected marker count is invalid: ' + expectedBoxes.length + ' markers for ' + designNodes.length + ' people.');
                 }
                 // Keep the palette local. A separate server-side image scan is
                 // unnecessary for a small set of curated box-fill colours.
