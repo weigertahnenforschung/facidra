@@ -46,7 +46,7 @@ button.danger:hover{background:#fecaca}
 .viewer-btn{position:absolute;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--border-color);background:rgba(255,255,255,.94);box-shadow:0 4px 12px rgba(15,23,42,.15);z-index:30;color:var(--text-main);text-decoration:none;font-size:1.15rem;cursor:pointer;padding:0;transition:all .2s;box-sizing:border-box}
 .viewer-btn:hover{background:#fff;border-color:var(--apple-blue);color:var(--apple-blue)}
 .viewer-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.reset-view-btn{bottom:20px;right:20px}
+.reset-view-btn{bottom:20px;right:20px}.design-canvas-remove-btn{bottom:20px;right:68px}.design-canvas-remove-btn[hidden]{display:none}
 .focus-root-pill{position:absolute;top:36px;left:38px;z-index:30;display:none;align-items:center;gap:8px;padding:8px 14px;background:rgba(255,255,255,.96);border:1px solid #d8d2cc;border-radius:2px;color:#292522;font-size:.8rem;font-weight:600;box-shadow:0 4px 14px rgba(41,37,34,.08);cursor:pointer}
 .focus-root-pill:hover{border-color:#914D4D;color:#914D4D;background:#fff}
 .modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;justify-content:center;align-items:center}
@@ -390,10 +390,10 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-gallery-header h3{margin:0;font-size:1rem;font-weight:600}
 .design-gallery-back{padding:7px 10px;background:#fff;border:1px solid var(--border-color);font-size:.76rem;color:var(--primary-light)}
 .design-gallery-back:hover{border-color:var(--accent);color:var(--accent)}
-.design-canvas-color-controls{position:absolute;z-index:25;left:12px;right:12px;bottom:12px;display:flex;align-items:center;gap:10px;padding:8px 10px;background:rgba(255,255,255,.94);border:1px solid #d8d2cc;box-shadow:0 3px 12px rgba(41,37,34,.12);width:max-content;max-width:calc(100% - 24px)}
+.design-canvas-color-controls{display:flex;align-items:center;gap:10px;padding:10px 0;width:100%;max-width:100%;position:static;background:transparent;border:0;box-shadow:none}
 .design-canvas-color-controls[hidden]{display:none}
 .design-canvas-color-controls>span{font-size:.68rem;color:#514943;font-weight:600;white-space:nowrap}
-.design-canvas-color-controls .design-color-palette{min-height:0;flex-wrap:nowrap}
+.design-canvas-color-controls .design-color-palette{min-height:0;flex-wrap:wrap}
 .design-canvas-color-controls .design-color-swatch{width:25px;height:25px;flex:0 0 25px}
 .design-personalize-button{width:100%;min-height:40px;background:#f7f3ed;color:#594b3d;border:1px solid #d6c8b7;font-size:.78rem}.design-personalize-button:hover{border-color:#9b7954;background:#f2eade}
 .design-personalization{display:flex;flex-direction:column;gap:9px;padding:13px;border:1px solid #d8cfc4;background:#fbf9f6}.design-personalization[hidden]{display:none}.design-personalization-heading{display:flex;justify-content:space-between;align-items:center;font-size:.82rem}.design-personalization-heading span{font-size:.64rem;color:#806a45;text-transform:uppercase;letter-spacing:.08em}.design-personalization p{margin:0 0 4px;color:#6b6259;font-size:.7rem;line-height:1.5}.design-personalization-label{font-size:.67rem;font-weight:600;color:#514943}.design-personalization input[type=file],.design-personalization select{width:100%;font-size:.72rem}.design-personalization input[type=range]{width:100%;accent-color:#914d4d}.design-personalization-remove{background:#fff;border:1px solid #d8cfc4;color:#69554a;font-size:.7rem;padding:8px}.design-personalization-remove[hidden]{display:none}.design-personalization-done{background:#292522;color:#fff;font-size:.75rem;padding:10px}
@@ -407,14 +407,14 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-box-style-picker[hidden]{display:none}
 .design-box-style-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:.73rem;color:var(--text-main)}
 .design-box-style-heading span{font-size:.65rem;color:var(--text-muted);font-weight:400}
-.design-box-style-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
-.design-box-style-option{min-width:0;min-height:66px;padding:5px;border:1px solid var(--border-color);background:#faf8f4;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.design-box-style-options{display:flex;flex-wrap:nowrap;gap:7px;overflow-x:auto;overflow-y:hidden;padding:4px 2px 9px;scrollbar-width:thin;scroll-snap-type:x proximity}.design-box-style-options>.design-box-option-wrap,.design-box-style-options>.design-box-style-option{flex:0 0 92px;scroll-snap-align:start}
+.design-box-style-option{width:92px;min-width:92px;min-height:66px;padding:5px;border:1px solid var(--border-color);background:#faf8f4;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .design-box-style-option.selected{border:2px solid var(--accent);padding:4px;background:#f4ede5}
 .design-box-style-option img{display:block;width:100%;height:52px;object-fit:contain}
 .design-box-option-wrap{position:relative;min-width:0}
 .design-box-delete{position:absolute;top:2px;right:2px;width:20px;height:20px;min-height:20px;padding:0;background:#b64040;color:#fff;border:1px solid #fff;font-size:15px;line-height:1;z-index:2}
 .design-box-delete:hover{background:#922d2d}
-.design-box-add{width:100%;height:66px;min-height:66px;font-size:1.8rem;color:#914D4D;border:1px dashed #b9aaa0;background:#fff}
+.design-box-add{width:92px;height:66px;min-height:66px;font-size:1.8rem;color:#914D4D;border:1px dashed #b9aaa0;background:#fff}
 .design-box-add:hover{border-color:#914D4D;background:#faf5f2}
 
 .design-box-style-picker>#design-frame-adjust-toggle{width:100%;min-height:36px;font-size:.74rem}
@@ -638,29 +638,11 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                         <div id="design-workspace">
                             <button type="button" class="design-add-button" id="design-add-button" aria-label="Choose a design">＋</button>
                             <p class="design-status" id="design-status" aria-live="polite"></p>
-                            <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box">
-                                <div class="design-box-style-heading"><strong>Decorative box style</strong><span>Shared frame library · or standard</span></div>
-                                <div class="design-box-style-options" id="design-box-style-options"></div>
-                                <button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected frame</button>
-                            </section>
-                            <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected frame">
-                                <div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all frames</strong><span>Applies to every person</span></div>
-                                <div class="design-frame-slider"><label for="design-frame-width">Width</label><input id="design-frame-width" type="range" min="80" max="160" value="100"><output id="design-frame-width-value">100%</output></div>
-                                <div class="design-frame-slider"><label for="design-frame-height">Height</label><input id="design-frame-height" type="range" min="80" max="160" value="100"><output id="design-frame-height-value">100%</output></div>
-                                <div class="design-frame-slider"><label for="design-frame-x">Horizontal position</label><input id="design-frame-x" type="range" min="-25" max="25" value="0"><output id="design-frame-x-value">0%</output></div>
-                                <div class="design-frame-slider"><label for="design-frame-y">Vertical position</label><input id="design-frame-y" type="range" min="-25" max="25" value="0"><output id="design-frame-y-value">0%</output></div>
-                                <button type="button" class="secondary" id="design-frame-reset">Reset this frame</button>
-                            </section>
                             <details class="design-debug" id="design-debug" hidden>
                                 <summary><strong>Pipeline debug · Every stage</strong><span id="design-debug-meta">Live previews</span></summary>
                                 <div id="design-debug-stages" class="design-debug-stages"></div>
                             </details>
-                            <div class="design-actions" id="design-actions">
-                                <button type="button" class="design-save-button" id="design-save-button" hidden>Save</button>
-                                <button type="button" class="design-view-button" id="design-view-button">Designs</button>
-                                <button type="button" class="design-remove-button" id="design-remove-button" hidden>Remove design</button>
-                                <button type="button" class="design-print-button" id="design-print-button" hidden>Buy or print</button>
-                            </div>
+                            <div class="design-actions" id="design-actions"><button type="button" class="design-view-button" id="design-view-button">Designs</button></div>
                         </div>
                         <section class="design-style-page" id="design-style-page" hidden>
                             <header class="design-gallery-header">
@@ -668,6 +650,13 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                                 <h3>Choose a design</h3>
                             </header>
                             <div class="design-style-list" id="design-style-list"></div>
+                        </section>
+                        <section class="design-customize-page" id="design-customize-page" hidden>
+                            <header class="design-gallery-header"><button type="button" class="design-gallery-back" id="design-customize-back">← Back</button><h3>Customise design</h3></header>
+                            <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box"><div class="design-box-style-heading"><strong>Decorative frames</strong><span>Optional · slide to browse</span></div><div class="design-box-style-options" id="design-box-style-options"></div><button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected frame</button></section>
+                            <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected frame"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all frames</strong><span>Applies to every person</span></div><div class="design-frame-slider"><label for="design-frame-width">Width</label><input id="design-frame-width" type="range" min="80" max="160" value="100"><output id="design-frame-width-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-height">Height</label><input id="design-frame-height" type="range" min="80" max="160" value="100"><output id="design-frame-height-value">100%</output></div><div class="design-frame-slider"><label for="design-frame-x">Horizontal position</label><input id="design-frame-x" type="range" min="-25" max="25" value="0"><output id="design-frame-x-value">0%</output></div><div class="design-frame-slider"><label for="design-frame-y">Vertical position</label><input id="design-frame-y" type="range" min="-25" max="25" value="0"><output id="design-frame-y-value">0%</output></div><button type="button" class="secondary" id="design-frame-reset">Reset this frame</button></section>
+                            <div class="design-color-section"><label>Background colour</label><div class="design-canvas-color-controls" id="design-background-color-controls"><span>Box colour</span><div class="design-color-palette" id="design-color-palette"></div></div></div>
+                            <div class="design-actions" id="design-customize-actions"><button type="button" class="design-save-button" id="design-save-button" hidden>Save design</button><button type="button" class="design-print-button" id="design-print-button" hidden>Buy print</button></div>
                         </section>
                         <section class="design-gallery-page" id="design-gallery-page" hidden>
                             <header class="design-gallery-header">
@@ -687,6 +676,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
         <button class="viewer-btn reset-view-btn" id="reset-view-btn" title="Reset view">
             <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
         </button>
+        <button class="viewer-btn design-canvas-remove-btn" id="design-canvas-remove-btn" title="Remove design" aria-label="Remove design" hidden><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v7m6-7v7"/></svg></button>
         <div id="top-ruler"></div>
         <div id="main-area">
             <div id="left-ruler"></div>
@@ -1303,11 +1293,9 @@ const Facidra = (() => {
         const designAddButton = $('design-add-button');
         const designGalleryPage = $('design-gallery-page');
         const designGalleryBack = $('design-gallery-back');
-        const designCanvasColorControls = document.createElement('div');
-        designCanvasColorControls.className = 'design-canvas-color-controls';
-        designCanvasColorControls.hidden = true;
-        designCanvasColorControls.innerHTML = '<span>Box colour</span><div class="design-color-palette" id="design-color-palette"></div>';
-        $('a4-canvas').appendChild(designCanvasColorControls);
+        const designCustomizePage = $('design-customize-page');
+        const designCustomizeBack = $('design-customize-back');
+        const designCanvasColorControls = $('design-background-color-controls');
         const designColorPalette = $('design-color-palette');
         const designStatus = $('design-status');
         const designBoxStylePicker = $('design-box-style-picker');
@@ -1333,6 +1321,8 @@ const Facidra = (() => {
             if (designAddButton) designAddButton.hidden = false;
             if (designGallery) designGallery.innerHTML = '';
             if (designGalleryPage) designGalleryPage.hidden = true;
+            if (designCustomizePage) designCustomizePage.hidden = true;
+            const canvasRemove = $('design-canvas-remove-btn'); if (canvasRemove) canvasRemove.hidden = true;
             if (designStylePage) designStylePage.hidden = true;
             if (designWorkspace) designWorkspace.hidden = false;
             if (designAddButton) designAddButton.hidden = false;
@@ -1760,7 +1750,9 @@ const Facidra = (() => {
             await loadDesignStyles();
             if (!designStylesLoaded) {
                 designStylePage.hidden = true;
-                designWorkspace.hidden = false;
+                designWorkspace.hidden = !generatedDesignUrl;
+                designCustomizePage.hidden = !generatedDesignUrl;
+                $('design-canvas-remove-btn').hidden = !generatedDesignUrl;
             }
         });
         const personalizeButton = document.createElement('button');
@@ -2519,9 +2511,12 @@ const Facidra = (() => {
                 );
                 $('design-debug-meta').textContent = 'All stages completed';
                 renderBoxVariantPicker();
-                designActions.hidden = false;
+                designActions.hidden = true;
                 designSaveButton.hidden = false;
                 designPrintButton.hidden = false;
+                designWorkspace.hidden = true;
+                designCustomizePage.hidden = false;
+                $('design-canvas-remove-btn').hidden = false;
                 designSaveButton.textContent = 'Save';
                 designStatus.textContent = '';
             } catch (error) {
@@ -2573,111 +2568,16 @@ const Facidra = (() => {
             }
         }
 
-        async function createFlattenedDesignBlob() {
-            const resultImage = $('a4-canvas').querySelector('.design-result-image');
-            if (!resultImage || !designOverlaySvg) throw new Error('The design preview is not ready.');
-            if (!resultImage.complete || !resultImage.naturalWidth) {
-                await new Promise((resolve, reject) => {
-                    resultImage.onload = resolve;
-                    resultImage.onerror = () => reject(new Error('The design preview could not be loaded for saving.'));
-                });
-            }
-            const width = Math.max(1, designImageWidth || resultImage.naturalWidth);
-            const height = Math.max(1, designImageHeight || resultImage.naturalHeight);
-            const clone = designOverlaySvg.cloneNode(true);
-            clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-            clone.setAttribute('width', String(width));
-            clone.setAttribute('height', String(height));
-            clone.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
-            const svgBlob = new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml;charset=utf-8' });
-            const svgUrl = URL.createObjectURL(svgBlob);
-            try {
-                const overlayImage = new Image();
-                await new Promise((resolve, reject) => {
-                    overlayImage.onload = resolve;
-                    overlayImage.onerror = () => reject(new Error('Could not render the editable design overlay.'));
-                    overlayImage.src = svgUrl;
-                });
-                const canvas = document.createElement('canvas');
-                canvas.width = width;
-                canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(resultImage, 0, 0, width, height);
-                ctx.drawImage(overlayImage, 0, 0, width, height);
-                return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not export the final design image.')), 'image/png'));
-            } finally {
-                URL.revokeObjectURL(svgUrl);
-            }
-        }
-
         async function saveGeneratedDesign() {
             if (!generatedDesignUrl || !designOverlayBoxes.length) throw new Error('Generate a design before saving it.');
             if (!supabaseClient || !supabaseUser || !activeTreeId) throw new Error('Sign in and open a family tree before saving a design.');
-            const blob = await createFlattenedDesignBlob();
             const designId = currentSavedDesignId || crypto.randomUUID();
-            const imagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '.png';
             const baseImagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-base.png';
-            const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview.jpg';
-            const previewBlob = await createDesignPreviewBlob(blob);
             const baseResponse = await fetch(generatedDesignUrl);
             if (!baseResponse.ok) throw new Error('Could not prepare the editable base image.');
             const baseBlob = await baseResponse.blob();
             const baseUpload = await supabaseClient.storage.from('family-tree-designs').upload(baseImagePath, baseBlob, { contentType:baseBlob.type || 'image/png', upsert:!!currentSavedDesignId });
             if (baseUpload.error) throw baseUpload.error;
-            const upload = await supabaseClient.storage.from('family-tree-designs').upload(imagePath, blob, { contentType:'image/png', upsert:!!currentSavedDesignId });
-            if (upload.error) {
-                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath]);
-                throw upload.error;
-            }
-            const previewUpload = await supabaseClient.storage.from('family-tree-designs').upload(previewPath, previewBlob, { contentType:'image/jpeg', upsert:!!currentSavedDesignId });
-            if (previewUpload.error) {
-                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([imagePath, baseImagePath]);
-                throw previewUpload.error;
-            }
-            
-            const boxes = designOverlayBoxes.map((box, index) => {
-                const personId = designOverlayPersonIds[index] || box.personId || null;
-                const node = designNodes.find(item => String(item.personId) === String(personId));
-                const person = people[personId];
-                const data = node?.data || {};
-                return {
-                    personId,
-                    x: Number(box.x) / designImageWidth, y: Number(box.y) / designImageHeight,
-                    w: Number(box.w) / designImageWidth, h: Number(box.h) / designImageHeight,
-                    fillRatio: Number(box.fillRatio || 0.9),
-                    name: data.name || (person ? getDisplayName(person) : ''),
-                    birth: data.birth || (person ? [person.birth, person.birthPlace].filter(Boolean).join(' · ') : ''),
-                    death: data.death || (person ? [person.death, person.deathPlace].filter(Boolean).join(' · ') : ''),
-                    frameId: selectedDesignBoxVariantId || null,
-                    frameStyleName: designFrameLibraryContext?.styleName || null,
-                    frameStylePrompt: designFrameLibraryContext?.stylePrompt || null,
-                    frameAspectRatio: designFrameLibraryContext?.boxAspectRatio || null,
-                    baseImagePath
-                };
-            });
-            const savedRecord = {
-                id:designId, user_id:supabaseUser.id, tree_id:activeTreeId,
-                title:(activeTreeTitle || 'Family tree') + ' · ' + (selectedDesignStyle || 'Design'),
-                style_name:selectedDesignStyle || 'Design', image_path:imagePath, preview_path:previewPath,
-                image_url:null, image_width:designImageWidth, image_height:designImageHeight,
-                boxes, show_birth:designOverlayShowBirth, show_death:designOverlayShowDeath,
-                fill_color:selectedDesignFillColor || '#eee7d9'
-            };
-            const saveQuery = currentSavedDesignId
-                ? supabaseClient.from('family_tree_designs').update(savedRecord).eq('id', designId).eq('user_id', supabaseUser.id)
-                : supabaseClient.from('family_tree_designs').insert(savedRecord);
-            const { error } = await saveQuery;
-            if (error) {
-                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([imagePath, previewPath, baseImagePath]);
-                throw error;
-            }
-            currentSavedDesignId = designId;
-            designBaseImagePath = baseImagePath;
-            designStatus.textContent = '';
-            designSaveButton.textContent = 'Saved ✓';
-            return designId;
-        }
-
         async function createDesignPreviewBlob(originalBlob) {
             const image = new Image();
             const objectUrl = URL.createObjectURL(originalBlob);
@@ -2742,6 +2642,7 @@ const Facidra = (() => {
                 }
             }
             designWorkspace.hidden = true;
+            designCustomizePage.hidden = true;
             designGalleryPage.hidden = false;
         }
 
@@ -2750,13 +2651,22 @@ const Facidra = (() => {
             try { await loadSavedDesigns(); }
             catch (error) { designStatus.textContent = error.message || 'Could not load saved designs.'; }
         });
-        designRemoveButton.addEventListener('click', () => {
+        const removeCurrentDesign = () => {
             if (designIsGenerating) return;
             clearDesignResult();
+            designWorkspace.hidden = false;
+            designCustomizePage.hidden = true;
             designStatus.textContent = 'Generated design removed. Original family tree restored.';
+        };
+        $('design-canvas-remove-btn').addEventListener('click', removeCurrentDesign);
+        if (designRemoveButton) designRemoveButton.addEventListener('click', removeCurrentDesign);
+        designCustomizeBack.addEventListener('click', () => {
+            designCustomizePage.hidden = true;
+            designWorkspace.hidden = false;
         });
         designGalleryBack.addEventListener('click', () => {
             designGalleryPage.hidden = true;
+            designCustomizePage.hidden = true;
             designWorkspace.hidden = false;
         });
 
@@ -2790,11 +2700,13 @@ const Facidra = (() => {
             const img = document.createElement('img'); img.className = 'design-result-image'; img.alt = item.title || 'Saved design'; img.src = generatedDesignUrl;
             $('a4-canvas').appendChild(img); $('tree-svg').style.display = 'none';
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
-            designActions.hidden = false; designSaveButton.hidden = false; designPrintButton.hidden = false; designSaveButton.textContent = 'Save changes';
+            designActions.hidden = true; designSaveButton.hidden = false; designPrintButton.hidden = false; designSaveButton.textContent = 'Save changes';
             designStatus.textContent = '';
             designCanvasColorControls.hidden = !designPaletteColors.length;
             designGalleryPage.hidden = true;
-            designWorkspace.hidden = false;
+            designWorkspace.hidden = true;
+            designCustomizePage.hidden = false;
+            $('design-canvas-remove-btn').hidden = false;
             designAddButton.hidden = false;
             designStyleList.hidden = true;
         }
@@ -3732,12 +3644,12 @@ const Facidra = (() => {
                 localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({
                     id:item.id, title:item.title, peopleCount:item.peopleCount || 0, updatedAt:item.updatedAt
                 }))));
-                const record = { id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:JSON.parse(JSON.stringify(snapshot)) };
+                const record = { id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot };
                 const localSave = putTreeRecord(record).catch(error => { console.error('Could not save family tree to IndexedDB:', error); throw error; });
                 if (supabaseUser && supabaseSession) {
                     cloudTreeSaveQueue = cloudTreeSaveQueue.catch(() => {}).then(() => syncTreeRecordToCloud(record));
                     cloudTreeSaveQueue.catch(error => console.error('Cloud tree sync failed:', error));
-                    return Promise.all([localSave, cloudTreeSaveQueue]).then(() => true);
+                    // Local IndexedDB is awaited; cloud synchronisation continues in the background.
                 }
                 return localSave;
             } catch (e) {
