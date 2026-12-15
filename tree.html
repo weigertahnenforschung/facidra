@@ -407,7 +407,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
 .design-box-style-picker[hidden]{display:none}
 .design-box-style-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:.73rem;color:var(--text-main)}
 .design-box-style-heading span{font-size:.65rem;color:var(--text-muted);font-weight:400}
-.design-box-style-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.design-box-style-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
 .design-box-style-option{min-width:0;min-height:66px;padding:5px;border:1px solid var(--border-color);background:#faf8f4;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .design-box-style-option.selected{border:2px solid var(--accent);padding:4px;background:#f4ede5}
 .design-box-style-option img{display:block;width:100%;height:52px;object-fit:contain}
@@ -631,7 +631,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                             <button type="button" class="design-add-button" id="design-add-button" aria-label="Choose a design">＋</button>
                             <p class="design-status" id="design-status" aria-live="polite"></p>
                             <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box">
-                                <div class="design-box-style-heading"><strong>Decorative box style</strong><span>Choose one of four variants</span></div>
+                                <div class="design-box-style-heading"><strong>Decorative box style</strong><span>Four frames · or standard</span></div>
                                 <div class="design-box-style-options" id="design-box-style-options"></div>
                             </section>
                             <details class="design-debug" id="design-debug" hidden>
@@ -1931,6 +1931,20 @@ const Facidra = (() => {
         function renderBoxVariantPicker() {
             if (!designBoxStylePicker || !designBoxStyleOptions) return;
             designBoxStyleOptions.innerHTML = '';
+            const standard = document.createElement('button');
+            standard.type = 'button';
+            standard.className = 'design-box-style-option' + (!selectedDesignBoxVariant ? ' selected' : '');
+            standard.setAttribute('aria-label', 'Use standard box');
+            standard.setAttribute('aria-pressed', String(!selectedDesignBoxVariant));
+            standard.textContent = 'Standard';
+            standard.addEventListener('click', () => {
+                selectedDesignBoxVariant = null;
+                renderBoxVariantPicker();
+                if (designOverlaySvg) renderInteractiveDesignOverlay(
+                    designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height
+                );
+            });
+            designBoxStyleOptions.appendChild(standard);
             designBoxVariants.forEach((url, index) => {
                 const button = document.createElement('button');
                 button.type = 'button';
