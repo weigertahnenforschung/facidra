@@ -2670,52 +2670,91 @@ const Facidra = (() => {
             const image = new Image();
             const objectUrl = URL.createObjectURL(originalBlob);
             try {
-                await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = objectUrl; });
+                await new Promise((resolve, reject) => {
+                    image.onload = resolve;
+                    image.onerror = () => reject(new Error('Could not load the full-resolution design for its preview.'));
+                    image.src = objectUrl;
+                });
                 const scale = Math.min(1, 640 / image.naturalWidth);
                 const width = Math.max(1, Math.round(image.naturalWidth * scale));
                 const height = Math.max(1, Math.round(image.naturalHeight * scale));
                 const canvas = document.createElement('canvas');
-                canvas.width = width; canvas.height = height;
+                canvas.width = width;
+                canvas.height = height;
                 const ctx = canvas.getContext('2d');
+                if (!ctx) throw new Error('Could not create the design preview canvas.');
                 ctx.drawImage(image, 0, 0, width, height);
+
                 if (designOverlaySvg) {
+                    // Rasterise the same complete editable overlay that is visible
+                    // in the editor. This includes each selected decorative frame,
+                    // the filled box, restored text and any personalised SVG images.
                     const overlay = designOverlaySvg.cloneNode(true);
                     overlay.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
                     overlay.setAttribute('width', String(width));
                     overlay.setAttribute('height', String(height));
                     overlay.setAttribute('viewBox', '0 0 ' + designImageWidth + ' ' + designImageHeight);
-                    // Embed external outline PNGs into the SVG before rasterising.
-                    // Otherwise browsers can omit remote <image> resources from the
-                    // small preview even though they are visible on the live canvas.
+
+                    // External frame PNGs must be embedded before serialising the
+                    // SVG. Never silently save a thumbnail with missing frames.
                     const frameImages = Array.from(overlay.querySelectorAll('image'));
-                    await Promise.all(frameImages.map(async frameImage => {
-                        const source = frameImage.getAttribute('href') || frameImage.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-                        if (!source || source.startsWith('data:') || source.startsWith('blob:')) return;
-                        try {
-                            const response = await fetch(source, {mode:'cors'});
-                            if (!response.ok) throw new Error('Frame image request failed');
-                            const blob = await response.blob();
+                    await Promise.all(frameImages.map(async (frameImage, index) => {
+                        const source = frameImage.getAttribute('href') ||
+                            frameImage.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+                        if (!source) throw new Error('A decorative frame in the preview has no image source.');
+                        if (source.startsWith('data:')) return;
+                        if (source.startsWith('blob:')) {
+                            const blobResponse = await fetch(source);
+                            if (!blobResponse.ok) throw new Error('Could not read a decorative frame for the preview.');
+                            const blob = await blobResponse.blob();
                             const dataUrl = await new Promise((resolve, reject) => {
                                 const reader = new FileReader();
                                 reader.onload = () => resolve(reader.result);
-                                reader.onerror = reject;
+                                reader.onerror = () => reject(new Error('Could not embed a decorative frame in the preview.'));
                                 reader.readAsDataURL(blob);
                             });
                             frameImage.setAttribute('href', dataUrl);
-                        } catch (error) {
-                            console.warn('[Design] Could not embed an outline in the saved preview:', error);
+                            return;
                         }
+                        const response = await fetch(source, { mode:'cors', cache:'force-cache' });
+                        if (!response.ok) throw new Error('Could not load decorative frame ' + (index + 1) + ' for the saved preview.');
+                        const blob = await response.blob();
+                        const dataUrl = await new Promise((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = () => resolve(reader.result);
+                            reader.onerror = () => reject(new Error('Could not embed decorative frame ' + (index + 1) + ' in the saved preview.'));
+                            reader.readAsDataURL(blob);
+                        });
+                        frameImage.setAttribute('href', dataUrl);
+                        frameImage.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', dataUrl);
                     }));
-                    const svgBlob = new Blob([new XMLSerializer().serializeToString(overlay)], {type:'image/svg+xml;charset=utf-8'});
+
+                    const svgBlob = new Blob([new XMLSerializer().serializeToString(overlay)], {
+                        type:'image/svg+xml;charset=utf-8'
+                    });
                     const svgUrl = URL.createObjectURL(svgBlob);
                     try {
                         const svgImage = new Image();
-                        await new Promise((resolve, reject) => { svgImage.onload = resolve; svgImage.onerror = reject; svgImage.src = svgUrl; });
+                        await new Promise((resolve, reject) => {
+                            svgImage.onload = resolve;
+                            svgImage.onerror = () => reject(new Error('Could not render the complete design overlay into its saved preview.'));
+                            svgImage.src = svgUrl;
+                        });
                         ctx.drawImage(svgImage, 0, 0, width, height);
-                    } finally { URL.revokeObjectURL(svgUrl); }
+                    } finally {
+                        URL.revokeObjectURL(svgUrl);
+                    }
                 }
-                return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not create the small design preview.')), 'image/jpeg', 0.72));
-            } finally { URL.revokeObjectURL(objectUrl); }
+                return await new Promise((resolve, reject) => {
+                    canvas.toBlob(
+                        blob => blob ? resolve(blob) : reject(new Error('Could not create the small design preview.')),
+                        'image/jpeg',
+                        0.72
+                    );
+                });
+            } finally {
+                URL.revokeObjectURL(objectUrl);
+            }
         }
 
         async function loadSavedDesigns() {
