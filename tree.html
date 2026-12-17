@@ -646,6 +646,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #d8d2cc;bo
                                 <div id="design-debug-stages" class="design-debug-stages"></div>
                             </details>
                             <div class="design-actions" id="design-actions"><button type="button" class="design-view-button" id="design-view-button">Designs</button></div>
+                            <button type="button" class="design-view-button" id="design-return-customize-button" hidden>Continue editing design</button>
                         </div>
                         <section class="design-style-page" id="design-style-page" hidden>
                             <header class="design-gallery-header">
@@ -1316,6 +1317,8 @@ const Facidra = (() => {
 
         function clearDesignResult() {
             generatedDesignUrl = null;
+            const returnCustomizeButton = $('design-return-customize-button');
+            if (returnCustomizeButton) returnCustomizeButton.hidden = true;
             currentSavedDesignId = null;
             designBaseImagePath = null;
             if (designActions) designActions.hidden = false;
@@ -2812,6 +2815,13 @@ const Facidra = (() => {
         designCustomizeBack.addEventListener('click', () => {
             designCustomizePage.hidden = true;
             designWorkspace.hidden = false;
+            $('design-return-customize-button').hidden = !generatedDesignUrl;
+        });
+        $('design-return-customize-button').addEventListener('click', () => {
+            if (!generatedDesignUrl) return;
+            designWorkspace.hidden = true;
+            designCustomizePage.hidden = false;
+            $('design-return-customize-button').hidden = true;
         });
         designGalleryBack.addEventListener('click', () => {
             designGalleryPage.hidden = true;
@@ -2848,8 +2858,22 @@ const Facidra = (() => {
             designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae', '#d8c6a5', '#f4eee2', '#343434'];
             designOverlayActive = true;
             renderDesignColorPalette(designPaletteColors);
-            const img = document.createElement('img'); img.className = 'design-result-image'; img.alt = item.title || 'Saved design'; img.src = generatedDesignUrl;
-            $('a4-canvas').appendChild(img); $('tree-svg').style.display = 'none';
+            const canvas = $('a4-canvas');
+            if (designImageWidth > 0 && designImageHeight > 0) {
+                canvas.style.width = designImageWidth + 'px';
+                canvas.style.height = designImageHeight + 'px';
+                Facidra.view.sW = designImageWidth;
+                Facidra.view.sH = designImageHeight;
+                $('tree-svg').setAttribute('width', designImageWidth);
+                $('tree-svg').setAttribute('height', designImageHeight);
+            }
+            const img = document.createElement('img');
+            img.className = 'design-result-image';
+            img.alt = item.title || 'Saved design';
+            img.onload = () => Facidra.fit();
+            img.src = generatedDesignUrl;
+            canvas.appendChild(img);
+            $('tree-svg').style.display = 'none';
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
             designActions.hidden = true; designSaveButton.hidden = false; designPrintButton.hidden = false; designSaveButton.textContent = 'Save changes';
             designStatus.textContent = '';
@@ -2858,6 +2882,7 @@ const Facidra = (() => {
             designWorkspace.hidden = true;
             designCustomizePage.hidden = false;
             $('design-canvas-remove-btn').hidden = false;
+            $('design-return-customize-button').hidden = true;
             designAddButton.hidden = false;
             designStyleList.hidden = true;
         }
@@ -4924,14 +4949,14 @@ const Facidra = (() => {
             if (viewOpts.ancestorGenerations > 0) {
                 viewOpts.ancestorGenerations--;
                 $('anc-gen-val').textContent = viewOpts.ancestorGenerations;
-                draw(false);
+                draw(true);
             }
         });
         $('anc-gen-inc').addEventListener('click', () => {
             if (viewOpts.ancestorGenerations < 8) {
                 viewOpts.ancestorGenerations++;
                 $('anc-gen-val').textContent = viewOpts.ancestorGenerations;
-                draw(false);
+                draw(true);
             }
         });
         $('desc-gen-dec').addEventListener('click', () => {
