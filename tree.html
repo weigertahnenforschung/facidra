@@ -560,6 +560,56 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .facidra-dialog input{height:42px;border:1px solid #dce1e7;padding:0 10px;font:inherit;width:100%;box-sizing:border-box}.facidra-dialog-actions{display:flex;justify-content:flex-end;gap:8px}.facidra-dialog-actions button{min-height:40px;padding:9px 16px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;cursor:pointer}.facidra-dialog-actions .facidra-primary{background:#293e5b;border-color:#293e5b;color:white}.facidra-dialog-actions .facidra-danger{background:#a33b35;border-color:#a33b35;color:white}
 @media(max-width:600px){#edit-modal .person-editor{padding:14px 14px 0;max-height:calc(100dvh - 16px)}.person-editor-heading{margin-bottom:8px}.person-profile{padding:8px;gap:10px}.person-portrait{height:76px;width:clamp(54px,calc(76px * var(--edit-portrait-ratio,1)),130px)}.person-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 9px}.person-section,.person-relatives{padding:9px 0}.person-event-grid{gap:7px 9px}.person-editor-footer{margin:0 -14px;padding:9px 14px}.person-family-hint{font-size:10px}.person-disclosure summary{padding:9px 0}}
 </style>
+<style id="facidra-refined-controls">
+/* Compact interface controls; the canvas and its transforms remain independent. */
+@media(min-width:769px){html{font-size:15px}}
+#sidebar{font-size:13px}
+#sidebar .builder-tab{font-size:12px;min-height:39px}
+#sidebar .builder-tabs{gap:2px;padding:3px}
+#sidebar .step-card{gap:10px}
+#panel-view .view-group{padding:10px;gap:7px}
+#panel-view .view-group-title{font-size:12px}
+#panel-view .structure-field label,#panel-view .generation-rows label,.info-row>span,.info-middle>span{font-size:11.5px}
+#panel-view .structure-field select,#panel-view .generations-control{min-height:34px;height:34px}
+.info-middle{display:grid;grid-template-columns:minmax(0,1fr) 52px 52px;gap:4px;justify-content:initial}
+.info-middle-check{display:flex;align-items:center;justify-content:center;min-height:28px}
+#panel-tree .selected-person-panel{gap:9px}
+.selected-person-layout{display:grid;grid-template-columns:minmax(75px,105px) minmax(0,1fr);align-items:start;gap:12px}
+.selected-person-photo-column{min-width:0;position:relative}
+#panel-tree .selected-photo-box{width:100%;max-width:100%;height:auto;min-height:0;align-self:start;overflow:hidden}
+#panel-tree .selected-photo-box:not(.has-image){aspect-ratio:2/3;min-height:118px}
+#panel-tree .selected-photo-box.has-image{width:100%;min-height:0;max-height:none}
+#panel-tree .selected-photo-box.has-image img{display:block;width:100%;height:auto;max-height:none;object-fit:contain}
+.selected-person-summary{display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:0}
+.selected-person-summary>strong{font:650 17px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.3px;overflow-wrap:anywhere}
+.selected-person-summary .selected-person-details{gap:6px}
+.selected-person-summary .selected-detail-row{gap:2px;padding-top:5px}
+.selected-person-summary .selected-detail-row strong{font-size:12px}
+.selected-person-summary .selected-edit-button{min-height:35px;border-radius:7px}
+.selected-photo-actions{position:absolute;top:calc(100% + 4px);left:0;z-index:15;width:min(190px,calc(100vw - 40px));border-radius:7px;overflow:hidden;box-shadow:0 10px 24px #172a3d20}
+.selected-quick-actions button{min-height:36px;border-radius:7px}
+#panel-design .design-personalize-button,#panel-design .design-personalization,#panel-design .design-personalization-remove,#panel-design .design-personalization-done,#panel-design .design-gallery-back,#panel-design .design-style-option,#panel-design .design-gallery-card{border-radius:8px}
+#panel-design .design-personalize-button{background:#f4f6f8;border-color:#dce3e9;color:#293e5b;min-height:38px}
+#panel-design .design-personalization{background:#f8fafb;border-color:#e1e7ec}
+#panel-design .design-personalization-remove{background:#fff;border-color:#dce3e9;color:#293e5b}
+#panel-design .design-gallery-back{min-height:34px;background:#f4f6f8;border-color:#dce3e9;color:#293e5b}
+#panel-design .design-gallery{font:500 12px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#667483}
+#panel-photos .photo-dropzone{padding:13px 10px;gap:9px}
+#panel-photos #photo-choose-btn{min-height:36px;max-width:220px;border-radius:7px;border:1px solid #d7e0e7;background:#fff;color:#293e5b;font-weight:600}
+#panel-photos .photo-search-row input,#panel-photos .photo-search-row button,#panel-photos .photo-link-trigger,#panel-photos .photo-link-search{border-radius:7px;border-color:#dce3e9}
+#panel-photos .photo-link-trigger{background:#f7f9fa;color:#293e5b}
+#panel-photos .photo-link-menu{border:1px solid #dce3e9;border-radius:8px;box-shadow:0 10px 24px #172a3d20}
+#panel-photos .photo-link-option{border-radius:6px;color:#293e5b}
+#panel-photos .photo-link-option:hover,#panel-photos .photo-link-option.selected{background:#edf3f7}
+.facidra-select{position:relative;min-width:0;width:100%}.facidra-select>select[hidden]{display:none}
+.facidra-select-trigger{width:100%;height:34px;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 9px;border:1px solid #dce3e9;border-radius:7px;background:#fff;color:#293e5b;font:500 12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:left;cursor:pointer}
+.facidra-select-trigger>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.facidra-select-trigger:focus-visible{outline:2px solid #9db7c8;outline-offset:2px}
+.facidra-select-chevron{flex:none;color:#718293;font-size:13px}
+.facidra-select-menu{position:absolute;z-index:70;top:calc(100% + 4px);left:0;right:0;max-height:230px;overflow:auto;padding:5px;border:1px solid #dce3e9;border-radius:8px;background:#fff;box-shadow:0 10px 24px #172a3d20}
+.facidra-select-menu[hidden]{display:none}.facidra-select-option{display:block;width:100%;min-height:32px;padding:7px 8px;border:0;border-radius:6px;background:#fff;color:#293e5b;text-align:left;font:500 12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer}
+.facidra-select-option:hover,.facidra-select-option[aria-selected=true],.facidra-select-option:focus-visible{background:#edf3f7;outline:none}
+@media(max-width:768px){#sidebar .builder-tab{min-height:40px}#panel-photos .photo-search-row button{min-width:36px} .selected-person-layout{grid-template-columns:minmax(72px,96px) minmax(0,1fr);gap:10px}}
+</style>
 </head>
 <body>
     <div id="home-screen" class="home-screen">
@@ -600,6 +650,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                 <section class="step-card builder-panel" id="panel-tree" role="tabpanel" aria-labelledby="tab-tree">
                     <div class="active-person-banner selected-person-panel" id="sidebar-selected-card">
                         <span class="eyebrow">SELECTED PERSON</span>
+                        <div class="selected-person-layout"><div class="selected-person-photo-column">
                         <button type="button" class="selected-photo-box" id="selected-photo-box" aria-label="Add portrait">
                             <img id="selected-person-portrait" alt="Portrait" hidden>
                             <span class="selected-photo-plus" aria-hidden="true">+</span>
@@ -610,9 +661,11 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                             <button type="button" id="selected-photo-existing">Choose detected person</button>
                         </div>
                         <input type="file" id="person-photo-input" accept="image/jpeg,image/png,image/webp" hidden>
+                        </div><div class="selected-person-summary">
                         <strong id="sidebar-selected-name">Starting Person</strong>
                         <div class="selected-person-details" id="selected-person-details"></div>
                         <button type="button" class="main selected-edit-button" id="sidebar-edit-btn">Edit</button>
+                        </div></div>
                         <div class="selected-quick-actions">
                             <button type="button" class="secondary" id="quick-add-father">+ Father</button>
                             <button type="button" class="secondary" id="quick-add-mother">+ Mother</button>
@@ -665,7 +718,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                             <div class="info-head" aria-hidden="true"><span></span><span>Date</span><span>Place</span></div>
                             <div class="info-row"><span>Birth</span><label><input id="opt-show-birth-date" type="checkbox" aria-label="Show date of birth" checked></label><label><input id="opt-show-birth-place" type="checkbox" aria-label="Show place of birth" checked></label></div>
                             <div class="info-row"><span>Death</span><label><input id="opt-show-death-date" type="checkbox" aria-label="Show date of death" checked></label><label><input id="opt-show-death-place" type="checkbox" aria-label="Show place of death" checked></label></div>
-                            <label class="info-middle" for="opt-hide-middle-names"><span>Hide middle names</span><input type="checkbox" id="opt-hide-middle-names"></label>
+                            <label class="info-middle" for="opt-hide-middle-names"><span>Hide middle names</span><span class="info-middle-spacer" aria-hidden="true"></span><span class="info-middle-check"><input type="checkbox" id="opt-hide-middle-names"></span></label>
                         </div>
                         <div class="control-group structure-field">
                             <label for="opt-female-name">Female surname display</label>
@@ -701,7 +754,6 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                         <p class="photo-status" id="photo-status" aria-live="polite"></p>
                         <div class="photo-dropzone" id="photo-dropzone">
                             <strong>Drop photographs here</strong>
-                            <span>JPG, PNG or WebP · multiple files supported</span>
                             <button type="button" class="secondary" id="photo-choose-btn">Choose photographs</button>
                             <input type="file" id="photo-file-input" accept="image/jpeg,image/png,image/webp" multiple hidden>
                         </div>
@@ -1085,6 +1137,114 @@ const Facidra = (() => {
     <script>
     document.addEventListener('DOMContentLoaded', () => {
         const $ = id => document.getElementById(id);
+
+        // Keep the native selects as the source of truth for tree state.
+        const facidraViewSelects = new Map();
+        function closeFacidraViewSelect(except = null) {
+            for (const [native, ui] of facidraViewSelects) {
+                if (native === except) continue;
+                ui.menu.hidden = true;
+                ui.trigger.setAttribute('aria-expanded', 'false');
+            }
+        }
+        function refreshFacidraViewSelect(native) {
+            const ui = facidraViewSelects.get(native);
+            if (!ui) return;
+            ui.value.textContent = native.selectedOptions[0]?.textContent || '';
+            ui.trigger.disabled = native.disabled;
+            for (const option of ui.menu.querySelectorAll('[role="option"]')) {
+                option.setAttribute('aria-selected', String(option.dataset.value === native.value));
+            }
+        }
+        function refreshFacidraViewSelects() {
+            for (const select of facidraViewSelects.keys()) refreshFacidraViewSelect(select);
+        }
+        function openFacidraViewSelect(native, focusOption = true) {
+            const ui = facidraViewSelects.get(native);
+            if (!ui || native.disabled) return;
+            closeFacidraViewSelect(native);
+            ui.menu.replaceChildren();
+            Array.from(native.options).forEach(item => {
+                const option = document.createElement('button');
+                option.type = 'button';
+                option.className = 'facidra-select-option';
+                option.dataset.value = item.value;
+                option.textContent = item.textContent;
+                option.disabled = item.disabled;
+                option.setAttribute('role', 'option');
+                option.setAttribute('aria-selected', String(item.value === native.value));
+                option.addEventListener('click', () => {
+                    const changed = native.value !== item.value;
+                    native.value = item.value;
+                    refreshFacidraViewSelect(native);
+                    closeFacidraViewSelect();
+                    ui.trigger.focus();
+                    if (changed) native.dispatchEvent(new Event('change', { bubbles:true }));
+                });
+                option.addEventListener('keydown', event => {
+                    const options = Array.from(ui.menu.querySelectorAll('button:not(:disabled)'));
+                    const index = options.indexOf(option);
+                    if (event.key === 'Escape') {
+                        event.preventDefault(); closeFacidraViewSelect(); ui.trigger.focus();
+                    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+                        event.preventDefault();
+                        const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
+                            : event.key === 'ArrowDown' ? Math.min(options.length - 1, index + 1) : Math.max(0, index - 1);
+                        options[next]?.focus();
+                    }
+                });
+                ui.menu.appendChild(option);
+            });
+            ui.menu.hidden = false;
+            ui.trigger.setAttribute('aria-expanded', 'true');
+            if (focusOption) (ui.menu.querySelector('[aria-selected="true"]:not(:disabled)') || ui.menu.querySelector('button:not(:disabled)'))?.focus();
+        }
+        function installFacidraViewSelects() {
+            ['tree-orientation', 'opt-parent-order', 'opt-female-name'].forEach(id => {
+                const native = $(id);
+                if (!native || facidraViewSelects.has(native)) return;
+                const label = document.querySelector('label[for="' + id + '"]');
+                const wrap = document.createElement('div'); wrap.className = 'facidra-select';
+                const trigger = document.createElement('button');
+                trigger.type = 'button'; trigger.className = 'facidra-select-trigger';
+                trigger.setAttribute('role', 'combobox'); trigger.setAttribute('aria-haspopup', 'listbox');
+                trigger.setAttribute('aria-expanded', 'false'); trigger.setAttribute('aria-controls', id + '-menu');
+                const value = document.createElement('span'); value.id = id + '-selected';
+                const chevron = document.createElement('span'); chevron.className = 'facidra-select-chevron';
+                chevron.setAttribute('aria-hidden', 'true'); chevron.textContent = '⌄';
+                trigger.append(value, chevron);
+                if (label) { label.id = id + '-label'; trigger.setAttribute('aria-labelledby', label.id + ' ' + value.id); }
+                const menu = document.createElement('div'); menu.className = 'facidra-select-menu'; menu.id = id + '-menu';
+                menu.setAttribute('role', 'listbox'); menu.hidden = true;
+                if (label) menu.setAttribute('aria-labelledby', label.id);
+                native.before(wrap); wrap.append(native, trigger, menu); native.hidden = true;
+                facidraViewSelects.set(native, {wrap, trigger, menu, value});
+                trigger.addEventListener('click', () => {
+                    if (menu.hidden) openFacidraViewSelect(native);
+                    else { closeFacidraViewSelect(); trigger.focus(); }
+                });
+                trigger.addEventListener('keydown', event => {
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        event.preventDefault(); openFacidraViewSelect(native);
+                    } else if (event.key === 'Escape') { closeFacidraViewSelect(); }
+                });
+                label?.addEventListener('click', event => { event.preventDefault(); trigger.focus(); if (menu.hidden) openFacidraViewSelect(native); });
+                native.addEventListener('change', () => refreshFacidraViewSelect(native));
+                refreshFacidraViewSelect(native);
+            });
+            document.addEventListener('pointerdown', event => {
+                for (const [native, ui] of facidraViewSelects) if (!ui.wrap.contains(event.target)) {
+                    ui.menu.hidden = true; ui.trigger.setAttribute('aria-expanded', 'false');
+                }
+            });
+            document.addEventListener('focusin', event => {
+                for (const [native, ui] of facidraViewSelects) if (!ui.wrap.contains(event.target)) {
+                    ui.menu.hidden = true; ui.trigger.setAttribute('aria-expanded', 'false');
+                }
+            });
+        }
+        installFacidraViewSelects();
+
         function showFacidraDialog({ title, message = '', confirmText = 'OK', cancel = false, danger = false, inputValue = null }) {
     return new Promise(resolve => {
         const dialog = document.createElement('dialog');
@@ -3576,6 +3736,8 @@ const Facidra = (() => {
                 select.type = 'button';
                 select.className = 'photo-link-trigger';
                 select.setAttribute('aria-label', 'Link detected person to family tree');
+                select.setAttribute('aria-expanded', 'false');
+                select.setAttribute('aria-haspopup', 'true');
                 const linkedTreePerson = treePeople.find(treePerson => treePerson.archivePersonId === archivePerson.person_id);
                 select.innerHTML = '<span></span><span class="photo-link-chevron">⌄</span>';
                 select.querySelector('span').textContent = linkedTreePerson ? getDisplayName(linkedTreePerson, 'Person #' + linkedTreePerson.id) : 'Link to family-tree person…';
@@ -3613,10 +3775,22 @@ const Facidra = (() => {
                 search.addEventListener('input', () => renderOptions(search.value));
                 menu.append(search, options);
                 select.addEventListener('click', () => {
-                    document.querySelectorAll('.photo-link-menu.open').forEach(openMenu => { if (openMenu !== menu) openMenu.classList.remove('open'); });
+                    document.querySelectorAll('.photo-link-menu.open').forEach(openMenu => {
+                        if (openMenu !== menu) {
+                            openMenu.classList.remove('open');
+                            openMenu.previousElementSibling?.setAttribute('aria-expanded', 'false');
+                        }
+                    });
                     const opening = !menu.classList.contains('open');
                     menu.classList.toggle('open');
+                    select.setAttribute('aria-expanded', String(opening));
                     if (opening) { renderOptions(search.value); search.focus(); }
+                });
+                menu.addEventListener('keydown', event => {
+                    if (event.key === 'Escape') {
+                        event.preventDefault(); event.stopPropagation();
+                        menu.classList.remove('open'); select.setAttribute('aria-expanded', 'false'); select.focus();
+                    }
                 });
                 linkWrap.append(select, menu);
 
@@ -3625,6 +3799,14 @@ const Facidra = (() => {
                 list.appendChild(card);
             });
         }
+
+        document.addEventListener('pointerdown', event => {
+            if (event.target.closest('.photo-link-wrap')) return;
+            document.querySelectorAll('.photo-link-menu.open').forEach(menu => {
+                menu.classList.remove('open');
+                menu.previousElementSibling?.setAttribute('aria-expanded', 'false');
+            });
+        });
 
         let activePhotoPersonId = null;
         let lightboxPhotoIds = [];
@@ -4289,6 +4471,7 @@ const Facidra = (() => {
             $('opt-female-name').value = viewOpts.femaleNameDisplay;
             $('opt-male-color').value = viewOpts.maleBoxColor || DEFAULT_MALE_COLOR;
             $('opt-female-color').value = viewOpts.femaleBoxColor || DEFAULT_FEMALE_COLOR;
+            refreshFacidraViewSelects();
         }
 
         /* ---------- Relationship Queries ---------- */
