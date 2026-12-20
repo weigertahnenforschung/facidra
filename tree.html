@@ -2005,7 +2005,7 @@ const Facidra = (() => {
                 designFrameEditorOpen = !designFrameEditorOpen;
                 renderDesignFrameEditor();
             });
-            const frameStepConfig = { width:{prop:'scaleX',min:35,step:5}, height:{prop:'scaleY',min:35,step:5}, x:{prop:'offsetX',min:-25,max:25,step:1}, y:{prop:'offsetY',min:-25,max:25,step:1} };
+            const frameStepConfig = { width:{prop:'scaleX',min:35,step:1}, height:{prop:'scaleY',min:35,step:1}, x:{prop:'offsetX',min:-25,max:25,step:1}, y:{prop:'offsetY',min:-25,max:25,step:1} };
             document.querySelectorAll('[data-frame-step]').forEach(button => button.addEventListener('click', async () => {
                 if (!selectedDesignBoxVariantId) return;
                 const key = button.dataset.frameStep;
@@ -2034,9 +2034,11 @@ const Facidra = (() => {
             const result = await postDesignStep('/api/design-box-variants-library', context,
                 'Could not load the shared frame library.');
             const frames = Array.isArray(result.frames) ? result.frames : [];
+            const seenUrls = new Set();
+            const uniqueFrames = frames.filter(frame=>{if(seenUrls.has(frame.url) && frame.id!==preferredFrameId)return false;seenUrls.add(frame.url);return true;});
             designFrameLibraryContext = { ...context };
-            designBoxVariants = frames.map(frame => frame.url);
-            designBoxVariantIds = frames.map(frame => frame.id);
+            designBoxVariants = uniqueFrames.map(frame => frame.url);
+            designBoxVariantIds = uniqueFrames.map(frame => frame.id);
             frames.forEach(frame => {
                 if (frame.id && frame.adjustment) designBoxVariantAdjustments[frame.id] = {
                     scaleX:Number(frame.adjustment.scaleX ?? 100),
@@ -2154,9 +2156,9 @@ const Facidra = (() => {
                 wrap.className = 'design-box-option-wrap';
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.className = 'design-box-style-option' + (selectedDesignBoxVariant === url ? ' selected' : '');
+                button.className = 'design-box-style-option' + ((selectedDesignBoxVariantId ? selectedDesignBoxVariantId === designBoxVariantIds[index] : selectedDesignBoxVariant === url) ? ' selected' : '');
                 button.setAttribute('aria-label', 'Use box outline variant ' + (index + 1));
-                button.setAttribute('aria-pressed', String(selectedDesignBoxVariant === url));
+                button.setAttribute('aria-pressed', String((selectedDesignBoxVariantId ? selectedDesignBoxVariantId === designBoxVariantIds[index] : selectedDesignBoxVariant === url)));
                 const image = document.createElement('img');
                 image.src = url;
                 image.alt = 'Box outline variant ' + (index + 1);
