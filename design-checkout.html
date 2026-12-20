@@ -345,16 +345,22 @@ async function createDeliveryFrameOverlay(boxes, frames) {
   return canvas.toDataURL('image/png');
  } finally { images.forEach(image => image.close()); }
 }
-function renderExportDebug(stages){
+function renderExportDebug(stages, timings = []){
  const panel=document.getElementById('export-debug');
  const list=document.getElementById('export-debug-stages');
  const meta=document.getElementById('export-debug-meta');
  const valid=Array.isArray(stages)?stages.filter(stage=>stage&&stage.url):[];
- if(!valid.length)return;
+ if(!valid.length && !timings.length)return;
  list.innerHTML='';
+ if(timings.length){
+  const summary=document.createElement('section'); summary.className='export-debug-stage';
+  const heading=document.createElement('strong'); heading.textContent='Export timing (seconds)'; summary.appendChild(heading);
+  timings.forEach(entry=>{if(!entry||!Number.isFinite(Number(entry.seconds)))return;const row=document.createElement('div');row.textContent=entry.label+': '+Number(entry.seconds).toFixed(2)+' s';summary.appendChild(row);});
+  list.appendChild(summary);
+ }
  valid.forEach((stage,index)=>{
   const item=document.createElement('section');item.className='export-debug-stage';
-  const title=document.createElement('strong');title.textContent=stage.title||('Stage '+(index+1));
+  const title=document.createElement('strong');title.textContent=(stage.title||('Stage '+(index+1)))+(Number.isFinite(stage.uploadSeconds)?' · debug upload '+stage.uploadSeconds.toFixed(2)+' s':'');
   const link=document.createElement('a');link.href=stage.url;link.target='_blank';link.rel='noopener';
   const image=document.createElement('img');image.src=stage.url;image.alt=stage.title||('Export debug stage '+(index+1));
   link.appendChild(image);item.append(title,link);list.appendChild(item);
@@ -384,13 +390,20 @@ buyButton.addEventListener('click',async()=>{
  document.querySelectorAll('.option').forEach(button=>button.disabled=true);
  statusEl.classList.remove('error');
  statusEl.textContent='Preparing your high-resolution family tree…';
+ const browserStarted=performance.now(); let browserPhase=browserStarted; const browserTimings=[];
+ const markBrowser=label=>{const now=performance.now();browserTimings.push({label,seconds:(now-browserPhase)/1000});browserPhase=now;};
  try{
   const boxes=await getDeliveryBoxes();
+  markBrowser('Browser: load box data');
   const frameImages=await getDeliveryFrames(boxes);
+  markBrowser('Browser: load frames');
   const textOverlay=await createDeliveryTextOverlay(boxes);
+  markBrowser('Browser: prepare text');
   const frameOverlay=await createDeliveryFrameOverlay(boxes,frameImages);
+  markBrowser('Browser: prepare frames');
   const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(design.image_path,604800);
   if(signed.error)throw signed.error;
+  markBrowser('Browser: sign source image');
   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery',{
    method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},
    body:JSON.stringify({
@@ -403,8 +416,11 @@ buyButton.addEventListener('click',async()=>{
   });
   const start=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(start.error||'Could not start the high-resolution export.');
+  markBrowser('Browser: submit export');
   const result=await waitForDelivery(start.jobId,start.durable===true);
-  renderExportDebug(result.debugStages);
+  markBrowser('Browser: wait for job and polling');
+  browserTimings.push({label:'Total elapsed in browser',seconds:(performance.now()-browserStarted)/1000});
+  renderExportDebug(result.debugStages, [...browserTimings, ...(Array.isArray(result.timings)?result.timings:[])]);
   if(!result.downloadUrl)throw new Error('The export finished but no image URL was returned.');
   const finalImage=document.createElement('img');
   finalImage.className='result-image';
