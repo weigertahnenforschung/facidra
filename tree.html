@@ -912,15 +912,34 @@ const Facidra = (() => {
             return { x: (t[0].clientX + t[1].clientX) / 2 - r.left, y: (t[0].clientY + t[1].clientY) / 2 - r.top };
         };
 
+        let zoomTarget=null, zoomFrame=0, zoomAnchor=null;
+        function stopWheelZoom(){
+            if(zoomFrame)cancelAnimationFrame(zoomFrame);
+            zoomFrame=0;zoomTarget=null;
+        }
+        function animateWheelZoom(){
+            zoomFrame=0;
+            if(zoomTarget===null)return;
+            const difference=zoomTarget-v.scale;
+            const n=Math.abs(difference)<0.001 ? zoomTarget : v.scale+difference*0.32;
+            const {x,y}=zoomAnchor;
+            v.pX=x-(x-v.pX)*(n/v.scale);
+            v.pY=y-(y-v.pY)*(n/v.scale);
+            v.scale=n;updateT();
+            if(n!==zoomTarget)zoomFrame=requestAnimationFrame(animateWheelZoom);
+            else zoomTarget=null;
+        }
         ws.addEventListener('wheel', e => {
             e.preventDefault();
             const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?ws.clientHeight:1);
-            const n = Math.min(Math.max(0.08, v.scale - delta * (0.0015 + v.scale * 0.0012)), maxZoom());
-            const r = ws.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-            v.pX = x - (x - v.pX) * (n / v.scale);
-            v.pY = y - (y - v.pY) * (n / v.scale);
-            v.scale = n; updateT();
-        }, { passive: false });
+            const current=zoomTarget??v.scale;
+            zoomTarget=Math.min(Math.max(0.08,current-delta*(0.0015+current*0.0012)),maxZoom());
+            const r=ws.getBoundingClientRect();
+            zoomAnchor={x:e.clientX-r.left,y:e.clientY-r.top};
+            if(!zoomFrame)zoomFrame=requestAnimationFrame(animateWheelZoom);
+        }, {passive:false});
+        ws.addEventListener('pointerdown',stopWheelZoom);
+        ws.addEventListener('touchstart',stopWheelZoom,{passive:true});
         ws.addEventListener('mousedown', e => { if (e.button === 0) ds(e.clientX, e.clientY); });
         ws.addEventListener('mousemove', e => dm(e.clientX, e.clientY));
         addEventListener('mouseup', () => drag = false);
