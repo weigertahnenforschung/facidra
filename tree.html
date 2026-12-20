@@ -468,7 +468,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .tree-back-link>span{display:inline-flex;align-items:center;justify-content:center;transform:translateY(-2px)}
 @media(min-width:769px){#focus-root-pill{top:12px;left:12px}}
 @media(max-width:768px){#design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header,#design-gallery-page>.design-gallery-header{top:107px;z-index:30}.photo-search-row>input,.photo-search-row>button{height:40px;min-height:40px;max-height:40px}}
-</style></head>
+</style><style>@media(max-width:768px){.builder-tabs{top:64px;margin:10px 12px 0;box-shadow:0 -8px 0 8px #fff,0 5px 0 0 #fff;isolation:isolate}#design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header,#design-gallery-page>.design-gallery-header{top:115px}}</style></head>
 <body>
     <div id="home-screen" class="home-screen">
         <div class="home-shell">
@@ -4853,26 +4853,28 @@ const Facidra = (() => {
             const records = String(textValue || '').replace(/^\uFEFF/, '').split(/\r?\n/);
             const individuals = {};
             const families = {};
-            let current = null, event = null;
+            let current = null, event = null, nameRecord = null;
             for (const line of records) {
                 const m = line.match(/^(\d+)\s+(?:(@[^@]+@)\s+)?([A-Z0-9_]+)(?:\s+(.*))?$/i);
                 if (!m) continue;
                 const level = Number(m[1]), xref = m[2], tag = m[3].toUpperCase(), value = (m[4] || '').trim();
                 if (level === 0) {
-                    current = null; event = null;
-                    if (tag === 'INDI' && xref) { individuals[xref] = { xref, firstName:'', lastName:'', sex:'', birth:'', death:'', birthPlace:'', deathPlace:'', fatherFamily:null, spouseFamilies:[] }; current = individuals[xref]; }
+                    current = null; event = null; nameRecord = null;
+                    if (tag === 'INDI' && xref) { individuals[xref] = { xref, firstName:'', lastName:'', names:[], marriedName:'', sex:'', birth:'', death:'', birthPlace:'', deathPlace:'', fatherFamily:null, spouseFamilies:[] }; current = individuals[xref]; }
                     else if (tag === 'FAM' && xref) { families[xref] = { xref, husband:null, wife:null, children:[] }; current = families[xref]; }
                     continue;
                 }
                 if (!current) continue;
                 if (level === 1) {
-                    event = null;
+                    event = null; nameRecord = null;
                     if (tag === 'BIRT' || tag === 'DEAT') { event = tag; continue; }
-                    if (tag === 'NAME' && current.firstName === '') {
-                        const clean = value.replace(/\//g, ' ').replace(/\s+/g, ' ').trim();
-                        const parts = clean.split(' ');
-                        current.firstName = parts.slice(0, -1).join(' ');
-                        current.lastName = parts.slice(-1)[0] || '';
+                    if (tag === 'NAME' && individuals[current.xref]) {
+                        const parts = value.match(/^(.*?)\/([^/]*)\/(.*)$/);
+                        const words = value.trim().split(/\s+/);
+                        nameRecord = { firstName:parts ? parts[1].trim() : words.slice(0,-1).join(' '), lastName:parts ? parts[2].trim() : words.slice(-1)[0] || '', type:'' };
+                        current.names.push(nameRecord);
+                    } else if (['_MARNM','_MARNAME','_MARRIEDNAME','_MARRIED_NAME'].includes(tag) && individuals[current.xref]) {
+                        current.marriedName = (value.match(/\/([^/]*)\//)?.[1] || value).trim();
                     } else if (tag === 'SEX') current.sex = value.toUpperCase() === 'M' ? 'male' : value.toUpperCase() === 'F' ? 'female' : '';
                     else if (tag === 'FAMC' && individuals[current.xref]) current.fatherFamily = value;
                     else if (tag === 'FAMS' && individuals[current.xref]) current.spouseFamilies.push(value);
@@ -4880,8 +4882,10 @@ const Facidra = (() => {
                     else if (tag === 'WIFE' && families[current.xref]) current.wife = value;
                     else if (tag === 'CHIL' && families[current.xref]) current.children.push(value);
                 } else if (level === 2) {
-                    if (tag === 'GIVN' && individuals[current.xref]) current.firstName = value;
-                    else if (tag === 'SURN' && individuals[current.xref]) current.lastName = value;
+                    if (tag === 'GIVN' && nameRecord) nameRecord.firstName = value;
+                    else if (tag === 'SURN' && nameRecord) nameRecord.lastName = value;
+                    else if (tag === 'TYPE' && nameRecord) nameRecord.type = value.toLowerCase();
+                    else if (['_MARNM','_MARNAME','_MARRIEDNAME','_MARRIED_NAME'].includes(tag) && individuals[current.xref]) current.marriedName = (value.match(/\/([^/]*)\//)?.[1] || value).trim();
                     else if (tag === 'DATE' && event && individuals[current.xref]) current[event === 'BIRT' ? 'birth' : 'death'] = parseGedcomDate(value);
                     else if (tag === 'PLAC' && event && individuals[current.xref]) current[event === 'BIRT' ? 'birthPlace' : 'deathPlace'] = value;
                 }
@@ -4893,9 +4897,14 @@ const Facidra = (() => {
             refs.forEach(ref => {
                 const item = individuals[ref];
                 const female = item.sex === 'female';
+                const married = item.names.find(n=>/marr|marit|ehe/.test(n.type));
+                const birth = item.names.find(n=>/birth|maiden|geburt/.test(n.type)) || item.names.find(n=>!n.type) || item.names.find(n=>n!==married);
+                item.firstName = birth?.firstName || married?.firstName || '';
+                item.lastName = birth?.lastName || '';
+                item.marriedName = item.marriedName || married?.lastName || '';
                 imported[nextId] = {
                     id: nextId, firstName:item.firstName, lastName:female ? '' : item.lastName,
-                    maidenName:female ? item.lastName : '', marriedName:'', sex:item.sex,
+                    maidenName:female ? item.lastName : '', marriedName:female ? item.marriedName : '', sex:item.sex,
                     birth:item.birth, death:item.death, birthPlace:item.birthPlace, deathPlace:item.deathPlace,
                     sources:[], fatherId:null, motherId:null, siblingIds:[], childrenIds:[], spouseIds:[],
                 };
