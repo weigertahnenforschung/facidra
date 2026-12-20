@@ -893,6 +893,10 @@ const Facidra = (() => {
         fit();
     }
 
+    function maxZoom() {
+        const longest=Math.max(v.sW || cv.offsetWidth || 420,v.sH || cv.offsetHeight || 420);
+        return Math.max(2,Math.min(12,2+longest/1800));
+    }
     function init(workspace, canvas) {
         ws = workspace; cv = canvas;
         let drag = false, sx, sy, mx, my, d0 = null, s0 = null, m0 = null, p0 = null;
@@ -910,7 +914,8 @@ const Facidra = (() => {
 
         ws.addEventListener('wheel', e => {
             e.preventDefault();
-            const n = Math.min(Math.max(0.08, v.scale - e.deltaY * 0.0015), 4.5);
+            const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?ws.clientHeight:1);
+            const n = Math.min(Math.max(0.08, v.scale * Math.exp(-delta * 0.0015)), maxZoom());
             const r = ws.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
             v.pX = x - (x - v.pX) * (n / v.scale);
             v.pY = y - (y - v.pY) * (n / v.scale);
@@ -926,7 +931,7 @@ const Facidra = (() => {
         ws.addEventListener('touchmove', e => {
             if (e.touches.length === 2 && d0 && m0) {
                 e.preventDefault();
-                const n = Math.min(Math.max(0.08, s0 * dist(e.touches) / d0), 4.5);
+                const n = Math.min(Math.max(0.08, s0 * dist(e.touches) / d0), maxZoom());
                 const m = mid(e.touches);
                 v.pX = m.x - (m0.x - p0.x) * (n / s0);
                 v.pY = m.y - (m0.y - p0.y) * (n / s0);
@@ -2643,11 +2648,12 @@ const Facidra = (() => {
 
             const designId = currentSavedDesignId || crypto.randomUUID();
             const baseImagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-base.png';
-            const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview.jpg';
+            const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview-' + Date.now() + '.jpg';
 
             const baseResponse = await fetch(generatedDesignUrl);
             if (!baseResponse.ok) throw new Error('Could not prepare the editable base image.');
             const baseBlob = await baseResponse.blob();
+            renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
             const previewBlob = await createDesignPreviewBlob(baseBlob);
 
             // Store the generated background once. Frames remain shared-library
@@ -2717,7 +2723,7 @@ const Facidra = (() => {
                     image.onerror = () => reject(new Error('Could not load the full-resolution design for its preview.'));
                     image.src = objectUrl;
                 });
-                const scale = Math.min(1, 640 / image.naturalWidth);
+                const scale = Math.min(1, 640 / Math.max(image.naturalWidth,image.naturalHeight));
                 const width = Math.max(1, Math.round(image.naturalWidth * scale));
                 const height = Math.max(1, Math.round(image.naturalHeight * scale));
                 const canvas = document.createElement('canvas');
@@ -2737,40 +2743,19 @@ const Facidra = (() => {
                     overlay.setAttribute('height', String(height));
                     overlay.setAttribute('viewBox', '0 0 ' + designImageWidth + ' ' + designImageHeight);
 
-                    // External frame PNGs must be embedded before serialising the
-                    // SVG. Never silently save a thumbnail with missing frames.
+                    // Draw frame PNGs directly into the thumbnail canvas: SVG image
+                    // embedding is unreliable in some browser rasterizers.
                     const frameImages = Array.from(overlay.querySelectorAll('image'));
-                    await Promise.all(frameImages.map(async (frameImage, index) => {
-                        const source = frameImage.getAttribute('href') ||
-                            frameImage.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
-                        if (!source) throw new Error('A decorative frame in the preview has no image source.');
-                        if (source.startsWith('data:')) return;
-                        if (source.startsWith('blob:')) {
-                            const blobResponse = await fetch(source);
-                            if (!blobResponse.ok) throw new Error('Could not read a decorative frame for the preview.');
-                            const blob = await blobResponse.blob();
-                            const dataUrl = await new Promise((resolve, reject) => {
-                                const reader = new FileReader();
-                                reader.onload = () => resolve(reader.result);
-                                reader.onerror = () => reject(new Error('Could not embed a decorative frame in the preview.'));
-                                reader.readAsDataURL(blob);
-                            });
-                            frameImage.setAttribute('href', dataUrl);
-                            return;
-                        }
-                        const response = await fetch(source, { mode:'cors', cache:'force-cache' });
-                        if (!response.ok) throw new Error('Could not load decorative frame ' + (index + 1) + ' for the saved preview.');
-                        const blob = await response.blob();
-                        const dataUrl = await new Promise((resolve, reject) => {
-                            const reader = new FileReader();
-                            reader.onload = () => resolve(reader.result);
-                            reader.onerror = () => reject(new Error('Could not embed decorative frame ' + (index + 1) + ' in the saved preview.'));
-                            reader.readAsDataURL(blob);
-                        });
-                        frameImage.setAttribute('href', dataUrl);
-                        frameImage.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', dataUrl);
+                    const frames = await Promise.all(frameImages.map(async element=>{
+                        const source=element.getAttribute('href') || element.getAttributeNS('http://www.w3.org/1999/xlink','href');
+                        if(!source)throw new Error('Missing outline image in preview.');
+                        const response=await fetch(source);
+                        if(!response.ok)throw new Error('Could not load outline for preview.');
+                        const bitmap=await createImageBitmap(await response.blob());
+                        const geometry=['x','y','width','height'].map(key=>Number(element.getAttribute(key)));
+                        element.remove();
+                        return {bitmap,geometry};
                     }));
-
                     const svgBlob = new Blob([new XMLSerializer().serializeToString(overlay)], {
                         type:'image/svg+xml;charset=utf-8'
                     });
@@ -2783,6 +2768,7 @@ const Facidra = (() => {
                             svgImage.src = svgUrl;
                         });
                         ctx.drawImage(svgImage, 0, 0, width, height);
+                        for(const {bitmap,geometry:[x,y,w,h]} of frames){ctx.drawImage(bitmap,x*width/designImageWidth,y*height/designImageHeight,w*width/designImageWidth,h*height/designImageHeight);bitmap.close();}
                     } finally {
                         URL.revokeObjectURL(svgUrl);
                     }
@@ -2939,6 +2925,7 @@ const Facidra = (() => {
             if (designFrameLibraryContext) {
                 try {
                     await loadSharedFrameLibrary(designFrameLibraryContext, selectedDesignBoxVariantId, Boolean(selectedDesignBoxVariantId));
+                    if(selectedDesignBoxVariantId && savedFrameBox.frameAdjustment) designBoxVariantAdjustments[selectedDesignBoxVariantId]={...selectedFrameAdjustment(),...savedFrameBox.frameAdjustment};
                 } catch (error) {
                     designStatus.textContent = 'Saved outline could not be loaded from the shared library: ' + (error.message || 'unknown error');
                 }
