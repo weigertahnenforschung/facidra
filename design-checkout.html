@@ -139,34 +139,7 @@ async function renderSavedPreview(){
  stage.appendChild(img);
  previewEl.innerHTML='';
  previewEl.appendChild(stage);
- const framedBoxes=boxes.filter(box=>box.frameId);
- if(!framedBoxes.length)return;
- const frames=await getDeliveryFrames(boxes);
- const frameById=new Map(frames.map(frame=>[String(frame.id),frame]));
- framedBoxes.forEach(box=>{
-  const frame=frameById.get(String(box.frameId));
-  if(!frame)return;
-  const adjustment=frame.adjustment||{};
-  const number=(value,fallback)=>Number.isFinite(Number(value))?Number(value):fallback;
-  const scaleX=Math.max(1,number(adjustment.scaleX,100))/100;
-  const scaleY=Math.max(1,number(adjustment.scaleY,100))/100;
-  const offsetX=Math.max(-30,Math.min(30,number(adjustment.offsetX,0)))/100;
-  const offsetY=Math.max(-30,Math.min(30,number(adjustment.offsetY,0)))/100;
-  const x=Number(box.x)*100,y=Number(box.y)*100,w=Number(box.w)*100,h=Number(box.h)*100;
-  const padX=w*.12,padY=h*.14,baseW=w+padX*2,baseH=h+padY*2;
-  const frameW=baseW*scaleX,frameH=baseH*scaleY;
-  const frameX=x-padX+(baseW-frameW)/2+w*offsetX;
-  const frameY=y-padY+(baseH-frameH)/2+h*offsetY;
-  const overlay=document.createElement('img');
-  overlay.className='preview-frame';
-  overlay.src=frame.dataUrl;
-  overlay.alt='';
-  overlay.style.left=frameX+'%';
-  overlay.style.top=frameY+'%';
-  overlay.style.width=frameW+'%';
-  overlay.style.height=frameH+'%';
-  stage.appendChild(overlay);
- });
+
 }
 async function loadTreeDesign(treeId){
  statusEl.classList.remove('error');
