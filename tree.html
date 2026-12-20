@@ -452,7 +452,15 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 <style id="facidra-studio">
 :root{--primary:#20252d;--primary-light:#293e5b;--accent:#293e5b;--accent-hover:#20324a;--apple-blue:#293e5b;--bg-main:#edf0f4;--sidebar-bg:#fff;--text-main:#20252d;--text-muted:#626b77;--border-color:#dce1e7;--input-bg:#f4f6f8;--font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--font-title:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}#sidebar{box-shadow:none}.builder-tabs{gap:2px;padding:4px;background:#f4f6f8;border:0;border-radius:9px}.builder-tab{flex:1;min-width:0;min-height:43px;padding:6px 3px;border:0;border-radius:6px;font-size:13px;white-space:nowrap}.builder-tab.active{background:#fff;color:#20252d;box-shadow:0 1px 3px #16233418}.selected-person-panel{border:0;padding:12px 0}.selected-person-panel>strong{font:650 25px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.8px}.step-card{border-radius:7px;box-shadow:none}.step-card h2{color:#20252d;text-transform:none;letter-spacing:0}#top-ruler,#left-ruler{display:none!important}.design-style-option,.design-gallery-card,.selected-photo-box{border-radius:7px}button:focus-visible,a:focus-visible{outline:2px solid #293e5b;outline-offset:2px}@media(max-width:768px){.builder-tabs{margin:8px 12px 0;padding:4px}.builder-tab{font-size:12px}}
 </style>
-<style>.gallery-pagination{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--text-muted)}.gallery-pagination button{min-width:40px;min-height:40px;background:#fff;border:1px solid var(--border-color)}.gallery-pagination button:disabled{opacity:.35;cursor:default}.design-gallery-card img{max-height:220px;object-fit:contain}.design-gallery{gap:8px}</style></head>
+<style>.gallery-pagination{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--text-muted)}.gallery-pagination button{min-width:40px;min-height:40px;background:#fff;border:1px solid var(--border-color)}.gallery-pagination button:disabled{opacity:.35;cursor:default}.design-gallery-card img{max-height:220px;object-fit:contain}.design-gallery{gap:8px}</style><style id="studio-layout-refinements">
+@media(min-width:769px){body{padding-top:56px;box-sizing:border-box}#sidebar{padding:10px 14px 14px;gap:0}#sidebar .tree-topbar{position:fixed;top:0;left:0;right:0;width:100%;height:56px;min-height:56px;box-sizing:border-box;padding:8px 14px;background:#fff;border-bottom:1px solid var(--border-color);z-index:1000}#sidebar-scroll{gap:8px}.builder-tabs{margin:0}}
+#design-gallery-page>.design-gallery-header{position:sticky;top:0;z-index:5;background:#fff;margin:0;padding:8px 0;border-bottom:1px solid var(--border-color)}
+.gallery-pagination{margin-top:8px;padding:8px 0;border-top:1px solid var(--border-color)}
+.selected-photo-box.has-image{height:auto;min-height:0;overflow:hidden}
+.selected-photo-box.has-image img{position:static;inset:auto;display:block;width:100%;height:auto;object-fit:contain}
+.selected-photo-box img[hidden]{display:none}
+@media(max-width:768px){body{padding-top:56px}#sidebar-scroll{overflow:visible}.builder-tabs{top:56px;margin:2px 12px 0;z-index:40}#sidebar-content{overflow:visible;padding-top:6px}#design-gallery-page>.design-gallery-header{top:107px;z-index:30}}
+</style></head>
 <body>
     <div id="home-screen" class="home-screen">
         <div class="home-shell">
@@ -2795,7 +2803,7 @@ const Facidra = (() => {
             prev.disabled = page <= 1; next.disabled = page >= total;
             label.textContent = 'Page '+page+' of '+total;
             prev.onclick = () => renderGalleryPage(style,page-1); next.onclick = () => renderGalleryPage(style,page+1);
-            nav.append(prev,label,next); designGallery.append(nav);
+            nav.append(prev,label,next);
             const storage = supabaseClient.storage.from('family-tree-designs');
             for (const item of items.slice((page-1)*5,page*5)) {
                 const card = document.createElement('button'); card.type = 'button'; card.className = 'design-gallery-card';
@@ -2819,6 +2827,7 @@ const Facidra = (() => {
                     finally {card.disabled=false;}
                 };
             }
+            designGallery.append(nav);
         }
         async function loadSavedDesigns() {
             if (!supabaseClient || !supabaseUser || !activeTreeId) throw new Error('Open a family tree to view its saved designs.');
