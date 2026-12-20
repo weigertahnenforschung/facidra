@@ -248,8 +248,8 @@ async function getDeliveryBoxes(){
   return {
    x:Number(box.x),y:Number(box.y),w:Number(box.w),h:Number(box.h),
    fillRatio:Number(box.fillRatio||0.9),name,
-   birth:box.birth||[person.birth,person.birthPlace].filter(Boolean).join(' · '),
-   death:box.death||[person.death,person.deathPlace].filter(Boolean).join(' · '),
+   birth:box.birth??[person.birth,person.birthPlace].filter(Boolean).join(' · '),
+   death:box.death??[person.death,person.deathPlace].filter(Boolean).join(' · '),
    frameId:box.frameId||null,
    frameStyleName:box.frameStyleName||null,
    frameStylePrompt:box.frameStylePrompt||null,
@@ -309,6 +309,42 @@ async function createDeliveryTextOverlay(boxes) {
  });
  return canvas.toDataURL('image/png');
 }
+async function createDeliveryFrameOverlay(boxes, frames) {
+ if (!boxes.some(box => box.frameId)) return null;
+ const sourceWidth = Number(design.image_width), sourceHeight = Number(design.image_height);
+ const canvas = document.createElement('canvas');
+ canvas.width = Math.round(sourceWidth * 2); canvas.height = Math.round(sourceHeight * 2);
+ if (!canvas.width || !canvas.height || canvas.width * canvas.height > 50000000)
+  throw new Error('The design is too large to prepare its outline overlay.');
+ const ctx = canvas.getContext('2d');
+ if (!ctx) throw new Error('Could not prepare the outline overlay.');
+ ctx.scale(canvas.width / sourceWidth, canvas.height / sourceHeight);
+ ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+ const images = new Map();
+ try {
+  for (const frame of frames) {
+   const response = await fetch(frame.dataUrl);
+   if (!response.ok) throw new Error('Could not load a saved outline.');
+   images.set(String(frame.id), await createImageBitmap(await response.blob()));
+  }
+  for (const box of boxes) {
+   if (!box.frameId) continue;
+   const image = images.get(String(box.frameId));
+   if (!image) throw new Error('A saved outline is missing.');
+   const x = box.x * sourceWidth, y = box.y * sourceHeight;
+   const w = box.w * sourceWidth, h = box.h * sourceHeight;
+   const a = box.frameAdjustment || frames.find(f => f.id === box.frameId)?.adjustment || {};
+   const sx = Number(a.scaleX ?? 100) / 100, sy = Number(a.scaleY ?? 100) / 100;
+   const dx = Number(a.offsetX ?? 0) / 100, dy = Number(a.offsetY ?? 0) / 100;
+   const padX = w * 0.12, padY = h * 0.14;
+   const baseW = w + padX * 2, baseH = h + padY * 2;
+   const frameW = baseW * sx, frameH = baseH * sy;
+   ctx.drawImage(image, x - padX + (baseW - frameW) / 2 + w * dx,
+    y - padY + (baseH - frameH) / 2 + h * dy, frameW, frameH);
+  }
+  return canvas.toDataURL('image/png');
+ } finally { images.forEach(image => image.close()); }
+}
 function renderExportDebug(stages){
  const panel=document.getElementById('export-debug');
  const list=document.getElementById('export-debug-stages');
@@ -352,6 +388,7 @@ buyButton.addEventListener('click',async()=>{
   const boxes=await getDeliveryBoxes();
   const frameImages=await getDeliveryFrames(boxes);
   const textOverlay=await createDeliveryTextOverlay(boxes);
+  const frameOverlay=await createDeliveryFrameOverlay(boxes,frameImages);
   const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(design.image_path,604800);
   if(signed.error)throw signed.error;
   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery',{
@@ -360,7 +397,7 @@ buyButton.addEventListener('click',async()=>{
     imageUrl:signed.data.signedUrl,
     title:design.title||'Facidra family tree',format:selectedFormat,
     imageWidth:Number(design.image_width),imageHeight:Number(design.image_height),
-    boxes,frameImages,textOverlay,fillColor:design.fill_color||'#eee7d9',
+    boxes,frameImages,textOverlay,frameOverlay,fillColor:design.fill_color||'#eee7d9',
     showBirth:design.show_birth!==false,showDeath:design.show_death!==false
    })
   });

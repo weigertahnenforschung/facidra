@@ -1291,6 +1291,7 @@ const Facidra = (() => {
         let designOverlaySvg = null;
         let designOverlayShowBirth = true;
         let designOverlayShowDeath = true;
+        let designDetailVisibility = null;
         let designImageWidth = 0;
         let designImageHeight = 0;
         let currentSavedDesignId = null;
@@ -1390,6 +1391,7 @@ const Facidra = (() => {
 
         function clearDesignResult() {
             generatedDesignUrl = null;
+            designDetailVisibility = null;
             const returnCustomizeButton = $('design-return-customize-button');
             if (returnCustomizeButton) returnCustomizeButton.hidden = true;
             currentSavedDesignId = null;
@@ -2165,7 +2167,11 @@ const Facidra = (() => {
             try {
                 const referenceImage = designFrameReferenceImage || await imageUrlAsDataUrl(generatedDesignUrl);
                 const created = await postDesignStep('/api/design-box-variant-add', {
-                    ...designFrameLibraryContext, referenceImage, thickness
+                    ...designFrameLibraryContext, referenceImage, thickness,
+                    targetFrameAspectRatio: (() => {
+                        const ratios = designOverlayBoxes.map(box => Number(box.w) / Number(box.h)).filter(r => Number.isFinite(r) && r > 0);
+                        return ratios.length ? ratios.reduce((a, b) => a + b, 0) / ratios.length : 3;
+                    })()
                 }, 'Could not generate an additional outline.');
                 await loadSharedFrameLibrary(designFrameLibraryContext, created.id);
                 designStatus.textContent = 'New shared outline added to the library.';
@@ -2268,6 +2274,14 @@ const Facidra = (() => {
             if (toggle) toggle.hidden = !selectedDesignBoxVariant;
         }
 
+        function designVisiblePersonDetails(person) {
+            const options = designDetailVisibility || viewOpts;
+            return {
+                birth: [options.showBirthDate && person?.birth, options.showBirthPlace && person?.birthPlace].filter(Boolean).join(' · '),
+                death: [options.showDeathDate && person?.death, options.showDeathPlace && person?.deathPlace].filter(Boolean).join(' · ')
+            };
+        }
+
         function renderInteractiveDesignOverlay(aiW, aiH) {
             if (!designOverlayActive || !designOverlayBoxes.length) return;
             if (!designOverlaySvg) {
@@ -2316,11 +2330,12 @@ const Facidra = (() => {
                     // crop its outer edges whenever the source and target ratios differ.
                     frame.setAttribute('preserveAspectRatio', 'none');
                     frame.setAttribute('pointer-events', 'none');
-                    group.appendChild(frame);
+                    group._facidraFrame = frame;
                 }
                 const name = getDisplayName(person) || 'Unknown';
-                const birth = designOverlayShowBirth && person.birth ? '* ' + person.birth : '';
-                const death = designOverlayShowDeath && person.death ? '† ' + person.death : '';
+                const visibleDetails = designVisiblePersonDetails(person);
+                const birth = designOverlayShowBirth && visibleDetails.birth ? '* ' + visibleDetails.birth : '';
+                const death = designOverlayShowDeath && visibleDetails.death ? '† ' + visibleDetails.death : '';
                 const details = [birth, death].filter(Boolean).join('   ');
                 const { lines, fontSize, lineGap, detailSize, y: startY } = window.facidraDesignTextLayout(box, name, details);
                 let y = startY;
@@ -2339,6 +2354,7 @@ const Facidra = (() => {
                     text.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
                     text.textContent = details; group.appendChild(text);
                 }
+                if (group._facidraFrame) group.appendChild(group._facidraFrame);
                 group.addEventListener('click', event => { event.stopPropagation(); selectedId = person.id; draw(true); renderDesignFrameEditor(); });
                 group.addEventListener('dblclick', event => { event.stopPropagation(); selectedId = person.id; draw(false); openEdit(person.id); });
                 const title = document.createElementNS(ns, 'title');
@@ -2574,6 +2590,7 @@ const Facidra = (() => {
                 designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae', '#d8c6a5', '#f4eee2', '#343434'];
                 selectedDesignFillColor = designPaletteColors[0];
                 renderDesignColorPalette(designPaletteColors);
+                designDetailVisibility = { showBirthDate:!!viewOpts.showBirthDate, showBirthPlace:!!viewOpts.showBirthPlace, showDeathDate:!!viewOpts.showDeathDate, showDeathPlace:!!viewOpts.showDeathPlace };
                 generatedDesignUrl = generated.aiImageUrl;
                 if (designRemoveButton) designRemoveButton.hidden = false;
                 designImageWidth = aiW;
@@ -2729,8 +2746,9 @@ const Facidra = (() => {
                     w: Number(box.w) / designImageWidth, h: Number(box.h) / designImageHeight,
                     fillRatio: Number(box.fillRatio || 0.9),
                     name: person ? (getDisplayName(person) || 'Unknown') : (data.name || 'Unknown'),
-                    birth: person ? (person.birth || '') : (data.birth || ''),
-                    death: person ? (person.death || '') : (data.death || ''),
+                    birth: person ? designVisiblePersonDetails(person).birth : (data.birth || ''),
+                    death: person ? designVisiblePersonDetails(person).death : (data.death || ''),
+                    detailVisibility: { ...(designDetailVisibility || { showBirthDate:!!viewOpts.showBirthDate, showBirthPlace:!!viewOpts.showBirthPlace, showDeathDate:!!viewOpts.showDeathDate, showDeathPlace:!!viewOpts.showDeathPlace }) },
                     frameId: selectedDesignBoxVariantId || null,
                     frameStyleName: designFrameLibraryContext?.styleName || null,
                     frameStylePrompt: designFrameLibraryContext?.stylePrompt || null,
@@ -2978,6 +2996,7 @@ const Facidra = (() => {
                     designStatus.textContent = 'Saved outline could not be loaded from the shared library: ' + (error.message || 'unknown error');
                 }
             }
+            designDetailVisibility = item.boxes?.find(box => box.detailVisibility)?.detailVisibility || { showBirthDate:true, showBirthPlace:false, showDeathDate:true, showDeathPlace:false };
             designOverlayShowBirth = item.show_birth !== false; designOverlayShowDeath = item.show_death !== false;
             selectedDesignFillColor = item.fill_color || '#eee7d9'; selectedDesignStyle = item.style_name || item.title || 'Saved design';
             designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae', '#d8c6a5', '#f4eee2', '#343434'];
