@@ -624,6 +624,10 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .person-editor-secondary{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.person-root{padding:7px 10px!important;border:1px solid #dce3e9;border-radius:7px;background:#f4f6f8;color:#293e5b;font-size:11px!important}.person-root[hidden]{display:none}
 #edit-modal .facidra-select{min-width:0}#edit-modal .facidra-select-trigger{height:36px}
 </style>
+<style id="facidra-relations">
+.relation-toggle{align-self:flex-start;border:0;background:transparent;color:#486780;padding:0;font:600 11px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:left;cursor:pointer}.relation-toggle:hover{text-decoration:underline}.relation-toggle[hidden],.relation-panel[hidden]{display:none}
+.relation-panel{padding:10px 11px;border:1px solid #e1e8ed;border-radius:8px;background:#f7f9fa;color:#293e5b}.relation-panel h4{margin:0 0 7px;font:650 12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.relation-panel ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}.relation-panel li{display:flex;flex-direction:column;gap:3px}.relation-panel li strong{font:600 12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.relation-panel li span,.relation-panel p{margin:0;font:400 11px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#687989;overflow-wrap:anywhere}
+</style>
 </head>
 <body>
     <div id="home-screen" class="home-screen">
@@ -681,9 +685,11 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                         <input type="file" id="person-photo-input" accept="image/jpeg,image/png,image/webp" hidden>
                         </div><div class="selected-person-summary">
                         <strong id="sidebar-selected-name">Starting Person</strong>
+                        <button type="button" class="relation-toggle" id="relation-toggle" aria-expanded="false" aria-controls="relation-panel" hidden>Show relation</button>
                         <div class="selected-person-details" id="selected-person-details"></div>
                         <button type="button" class="main selected-edit-button" id="sidebar-edit-btn">Edit</button>
                         </div></div>
+                        <section class="relation-panel" id="relation-panel" aria-live="polite" hidden></section>
                         <div class="selected-quick-actions">
                             <button type="button" class="secondary" id="quick-add-father">+ Father</button>
                             <button type="button" class="secondary" id="quick-add-mother">+ Mother</button>
@@ -733,10 +739,12 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                     <div class="view-group">
                         <h3 class="view-group-title">Displayed Information</h3>
                         <div class="info-options">
+                            <label class="info-middle" for="opt-show-title"><span>Show title</span><span class="info-middle-spacer" aria-hidden="true"></span><span class="info-middle-check"><input type="checkbox" id="opt-show-title" checked></span></label>
+                            <label class="info-middle" for="opt-hide-middle-names"><span>Hide middle names</span><span class="info-middle-spacer" aria-hidden="true"></span><span class="info-middle-check"><input type="checkbox" id="opt-hide-middle-names"></span></label>
                             <div class="info-head" aria-hidden="true"><span></span><span>Date</span><span>Place</span></div>
                             <div class="info-row"><span>Birth</span><label><input id="opt-show-birth-date" type="checkbox" aria-label="Show date of birth" checked></label><label><input id="opt-show-birth-place" type="checkbox" aria-label="Show place of birth" checked></label></div>
                             <div class="info-row"><span>Death</span><label><input id="opt-show-death-date" type="checkbox" aria-label="Show date of death" checked></label><label><input id="opt-show-death-place" type="checkbox" aria-label="Show place of death" checked></label></div>
-                            <label class="info-middle" for="opt-hide-middle-names"><span>Hide middle names</span><span class="info-middle-spacer" aria-hidden="true"></span><span class="info-middle-check"><input type="checkbox" id="opt-hide-middle-names"></span></label>
+
                         </div>
                         <div class="control-group structure-field">
                             <label for="opt-female-name">Female surname display</label>
@@ -1576,6 +1584,7 @@ const Facidra = (() => {
         let rootId = 1;
         let focusId = 1;
         let selectedId = 1;
+        let relationOpenKey = null;
         let editId = null;
         let designNodes = [];
         let generatedDesignUrl = null;
@@ -1608,6 +1617,7 @@ const Facidra = (() => {
             descendantGenerations: 2,
             parentOrder: 'father-left',
             showSiblings: true,
+            showTitle: true,
             hideMiddleNames: false,
             showBirthDate: true,
             showBirthPlace: true,
@@ -4470,7 +4480,7 @@ const Facidra = (() => {
                     rootId = raw.rootId;
                     focusId = people[raw.focusId] ? raw.focusId : rootId;
                     selectedId = focusId;
-                    viewOpts = { ...viewOpts, ...(raw.viewOpts || {}), showSiblings: raw.viewOpts?.showSiblings !== false };
+                    viewOpts = { ...viewOpts, ...(raw.viewOpts || {}), showSiblings: raw.viewOpts?.showSiblings !== false, showTitle: raw.viewOpts?.showTitle !== false };
                     if (typeof raw.docTitle === 'string' && !activeTreeTitle) activeTreeTitle = raw.docTitle;
                     return;
                 }
@@ -4500,6 +4510,7 @@ const Facidra = (() => {
             $('desc-gen-val').textContent = viewOpts.descendantGenerations;
             $('opt-parent-order').value = viewOpts.parentOrder;
             $('opt-show-siblings').checked = viewOpts.showSiblings !== false;
+            $('opt-show-title').checked = viewOpts.showTitle !== false;
             $('opt-hide-middle-names').checked = !!viewOpts.hideMiddleNames;
             $('opt-show-birth-date').checked = viewOpts.showBirthDate;
             $('opt-show-birth-place').checked = viewOpts.showBirthPlace;
@@ -4603,6 +4614,152 @@ const Facidra = (() => {
             const list = viewOpts.parentOrder === 'mother-left' ? [mother, father] : [father, mother];
             return list.filter(Boolean);
         }
+
+
+        // Relationship paths are computed only when requested, not while drawing the tree.
+        function findRelationPaths(startId, targetId) {
+            const MAX_DEPTH = 20, MAX_STATES = 20000, MAX_PER_ANCESTOR = 30, MAX_RESULTS = 60;
+            let truncated = false;
+            const start = String(startId), target = String(targetId);
+            function ancestors(id) {
+                const found = new Map(), queue = [[id]];
+                for (let i = 0; i < queue.length; i++) {
+                    if (i >= MAX_STATES) { truncated = true; break; }
+                    const path = queue[i], last = path[path.length - 1];
+                    const paths = found.get(last) || [];
+                    if (paths.length >= MAX_PER_ANCESTOR) { truncated = true; continue; }
+                    paths.push(path); found.set(last, paths);
+                    const person = people[last];
+                    if (!person) continue;
+                    const parents = [person.fatherId, person.motherId].filter(id => id != null && people[id]).map(String);
+                    if (path.length > MAX_DEPTH) { if (parents.some(p => !path.includes(p))) truncated = true; continue; }
+                    for (const parent of new Set(parents)) {
+                        if (!path.includes(parent)) { if (queue.length < MAX_STATES) queue.push([...path, parent]); else truncated = true; }
+                    }
+                }
+                return found;
+            }
+            const fromStart = ancestors(start), fromTarget = ancestors(target), results = [], seen = new Set();
+            for (const [ancestor, starts] of fromStart) {
+                const targets = fromTarget.get(ancestor);
+                if (!targets) continue;
+                for (const a of starts) for (const b of targets) {
+                    const path = [...a, ...b.slice(0, -1).reverse()];
+                    if (new Set(path).size !== path.length) continue;
+                    const key = path.join('|');
+                    if (seen.has(key)) continue;
+                    if (results.length >= MAX_RESULTS) { truncated = true; continue; }
+                    seen.add(key);
+                    results.push({ path, up: a.length - 1, down: b.length - 1 });
+                }
+            }
+            results.sort((a,b) => a.path.length - b.path.length);
+            if (!results.length) {
+                // In incomplete trees, direct sibling links and partnerships can provide a connection.
+                const queue = [{path: [start], steps: []}];
+                let shortest = Infinity;
+                for (let i = 0; i < queue.length; i++) {
+                    if (i >= MAX_STATES) { truncated = true; break; }
+                    const current = queue[i], last = current.path[current.path.length - 1];
+                    if (current.steps.length >= shortest) continue;
+                    if (current.steps.length >= MAX_DEPTH) { truncated = true; continue; }
+                    const p = people[last]; if (!p) continue;
+                    const neighbours = [
+                        ...getParentsOrdered(p.id).map(x => [x, 'Elternteil']),
+                        ...getChildren(p.id).map(x => [x, 'Kind']),
+                        ...getSiblings(p.id).map(x => [x, 'Geschwister']),
+                        ...getSpouses(p.id).map(x => [x, 'Partnerschaft'])
+                    ];
+                    const edgeSeen = new Set();
+                    for (const [next, step] of neighbours) {
+                        const id = String(next.id), edge = id + '|' + step;
+                        if (current.path.includes(id) || edgeSeen.has(edge)) continue;
+                        edgeSeen.add(edge);
+                        const path = [...current.path, id], steps = [...current.steps, step];
+                        if (id === target) {
+                            shortest = steps.length;
+                            if (results.length < MAX_RESULTS) results.push({path, steps});
+                            else truncated = true;
+                        } else if (steps.length < shortest) { if (queue.length < MAX_STATES) queue.push({path, steps}); else truncated = true; }
+                    }
+                }
+            }
+            return { results, truncated };
+        }
+
+        function relationName(result, person) {
+            const sex = person?.sex;
+            const gender = (male, female, other) => sex === 'male' ? male : sex === 'female' ? female : other;
+            if (result.steps) {
+                if (result.steps.length === 1 && result.steps[0] === 'Geschwister') return gender('Bruder', 'Schwester', 'Geschwister');
+                if (result.steps.length === 1 && result.steps[0] === 'Partnerschaft') return gender('Partner', 'Partnerin', 'Partnerperson');
+                return 'Familiäre Verbindung';
+            }
+            const u = result.up, d = result.down;
+            if (!d) {
+                if (u === 1) return gender('Vater', 'Mutter', 'Elternteil');
+                if (u === 2) return gender('Großvater', 'Großmutter', 'Großelternteil');
+                return 'Ur' + 'ur'.repeat(u - 3) + gender('großvater', 'großmutter', 'großelternteil');
+            }
+            if (!u) {
+                if (d === 1) return gender('Sohn', 'Tochter', 'Kind');
+                if (d === 2) return gender('Enkel', 'Enkelin', 'Enkelkind');
+                return 'Ur' + 'ur'.repeat(d - 3) + gender('enkel', 'enkelin', 'enkelkind');
+            }
+            if (u === 1 && d === 1) return gender('Bruder', 'Schwester', 'Geschwister');
+            if (d === 1) {
+                if (u === 2) return gender('Onkel', 'Tante', 'Onkel oder Tante');
+                if (u === 3) return gender('Großonkel', 'Großtante', 'Großonkel oder Großtante');
+                return 'Ur' + 'ur'.repeat(u - 4) + gender('großonkel', 'großtante', 'großonkel oder Großtante');
+            }
+            if (u === 1) {
+                if (d === 2) return gender('Neffe', 'Nichte', 'Neffe oder Nichte');
+                if (d === 3) return gender('Großneffe', 'Großnichte', 'Großneffe oder Großnichte');
+                return 'Ur' + 'ur'.repeat(d - 4) + gender('großneffe', 'großnichte', 'großneffe oder Großnichte');
+            }
+            const degree = Math.min(u, d) - 1, removed = Math.abs(u - d);
+            return gender('Cousin', 'Cousine', 'Cousin oder Cousine') + ' ' + degree + '. Grades' +
+                (removed ? ' · ' + removed + (removed === 1 ? ' Generation' : ' Generationen') + ' versetzt' : '');
+        }
+
+        function updateRelationPanel() {
+            const button = $('relation-toggle'), panel = $('relation-panel');
+            const key = [activeTreeId, rootId, selectedId].join('|');
+            button.hidden = !people[rootId] || !people[selectedId] || String(rootId) === String(selectedId);
+            if (button.hidden || relationOpenKey !== key) {
+                relationOpenKey = null; panel.hidden = true;
+                button.setAttribute('aria-expanded', 'false'); button.textContent = 'Show relation';
+                return;
+            }
+            const {results, truncated} = findRelationPaths(rootId, selectedId);
+            panel.replaceChildren();
+            const heading = document.createElement('h4'); heading.textContent = 'Beziehung zur Startperson'; panel.appendChild(heading);
+            if (!results.length) {
+                const p = document.createElement('p'); p.textContent = 'Keine Verbindung anhand der eingetragenen Beziehungen gefunden.'; panel.appendChild(p);
+            } else {
+                const list = document.createElement('ol');
+                for (const result of results) {
+                    const item = document.createElement('li'), label = document.createElement('strong'), path = document.createElement('span');
+                    label.textContent = relationName(result, people[selectedId]);
+                    path.textContent = result.path.map((id, i) => {
+                        const name = getDisplayName(people[id], 'Unbekannte Person');
+                        return i && result.steps ? ' — ' + result.steps[i - 1] + ' → ' + name : (i ? ' → ' : '') + name;
+                    }).join('');
+                    item.append(label, path); list.appendChild(item);
+                }
+                panel.appendChild(list);
+            }
+            if (truncated) {
+                const note = document.createElement('p'); note.textContent = 'Weitere Wege können wegen der Suchbegrenzung fehlen.'; panel.appendChild(note);
+            }
+            panel.hidden = false; button.setAttribute('aria-expanded', 'true'); button.textContent = 'Hide relation';
+        }
+
+        $('relation-toggle').addEventListener('click', () => {
+            const key = [activeTreeId, rootId, selectedId].join('|');
+            relationOpenKey = relationOpenKey === key ? null : key;
+            updateRelationPanel();
+        });
 
         /* ---------- Date Input Mask ---------- */
         const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
@@ -4716,6 +4873,7 @@ const Facidra = (() => {
             // Update sidebar & focus pill
             const selPerson = people[selectedId] || focusPerson;
             $('sidebar-selected-name').textContent = getDisplayName(selPerson, 'Starting Person');
+            updateRelationPanel();
             const portrait = $('selected-person-portrait');
             const portraitUrl = getPersonPhotoUrl(selPerson);
             const portraitBox = $('selected-photo-box');
@@ -4883,7 +5041,7 @@ const Facidra = (() => {
             layoutAncSubtree(ancRoot, focusX, 0);
 
             // 7. Compute Canvas Bounds with generous free breathing room
-            const title = (activeTreeTitle || '').trim();
+            const title = viewOpts.showTitle !== false ? (activeTreeTitle || '').trim() : '';
             const titleOffset = title ? 90 : 0;
             const allXs = visibleNodes.map(n => n.x);
             const allYs = visibleNodes.map(n => n.y);
@@ -5763,6 +5921,32 @@ const Facidra = (() => {
         $('opt-parent-order').addEventListener('change', e => {
             viewOpts.parentOrder = e.target.value;
             draw(false);
+        });
+        $('opt-show-title').addEventListener('change', async e => {
+            const checkbox = e.target, next = checkbox.checked;
+            if (designIsGenerating) {
+                checkbox.checked = viewOpts.showTitle !== false;
+                Facidra.toast('Please wait for the design generation to finish.');
+                return;
+            }
+            if (designOverlayActive) {
+                const treeAtSelection = activeTreeId;
+                checkbox.disabled = true;
+                try {
+                    const approved = await showFacidraDialog({
+                        title:'Update the family tree?',
+                        message:'Changing the title removes the current design from the canvas. Save any changes first.',
+                        confirmText:'Update tree', cancel:true
+                    });
+                    if (!approved || activeTreeId !== treeAtSelection) {
+                        checkbox.checked = viewOpts.showTitle !== false;
+                        return;
+                    }
+                    clearDesignResult();
+                } finally { checkbox.disabled = false; }
+            }
+            viewOpts.showTitle = next;
+            draw(true);
         });
         $('opt-hide-middle-names').addEventListener('change', e => {
             viewOpts.hideMiddleNames = e.target.checked;
