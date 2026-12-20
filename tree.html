@@ -452,7 +452,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 <style id="facidra-studio">
 :root{--primary:#20252d;--primary-light:#293e5b;--accent:#293e5b;--accent-hover:#20324a;--apple-blue:#293e5b;--bg-main:#edf0f4;--sidebar-bg:#fff;--text-main:#20252d;--text-muted:#626b77;--border-color:#dce1e7;--input-bg:#f4f6f8;--font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--font-title:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}#sidebar{box-shadow:none}.builder-tabs{gap:2px;padding:4px;background:#f4f6f8;border:0;border-radius:9px}.builder-tab{flex:1;min-width:0;min-height:43px;padding:6px 3px;border:0;border-radius:6px;font-size:13px;white-space:nowrap}.builder-tab.active{background:#fff;color:#20252d;box-shadow:0 1px 3px #16233418}.selected-person-panel{border:0;padding:12px 0}.selected-person-panel>strong{font:650 25px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.8px}.step-card{border-radius:7px;box-shadow:none}.step-card h2{color:#20252d;text-transform:none;letter-spacing:0}#top-ruler,#left-ruler{display:none!important}.design-style-option,.design-gallery-card,.selected-photo-box{border-radius:7px}button:focus-visible,a:focus-visible{outline:2px solid #293e5b;outline-offset:2px}@media(max-width:768px){.builder-tabs{margin:8px 12px 0;padding:4px}.builder-tab{font-size:12px}}
 </style>
-</head>
+<style>.gallery-pagination{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--text-muted)}.gallery-pagination button{min-width:40px;min-height:40px;background:#fff;border:1px solid var(--border-color)}.gallery-pagination button:disabled{opacity:.35;cursor:default}.design-gallery-card img{max-height:220px;object-fit:contain}.design-gallery{gap:8px}</style></head>
 <body>
     <div id="home-screen" class="home-screen">
         <div class="home-shell">
@@ -2763,42 +2763,80 @@ const Facidra = (() => {
             }
         }
 
+        let galleryGroups = new Map(), galleryStyle = null, galleryPage = 1, galleryRequest = 0;
+        const galleryTitle = designGalleryPage.querySelector('h3');
+        function renderGalleryGroups() {
+            ++galleryRequest;
+            galleryStyle = null;
+            galleryTitle.textContent = 'Designs';
+            designGallery.replaceChildren();
+            if (!galleryGroups.size) { designGallery.textContent = 'No saved designs yet.'; return; }
+            for (const [style, items] of [...galleryGroups].sort((a,b)=>a[0].localeCompare(b[0]))) {
+                const button = document.createElement('button');
+                button.type = 'button'; button.className = 'design-style-option';
+                const name = document.createElement('strong'); name.textContent = style;
+                const count = document.createElement('span'); count.textContent = items.length + ' ›';
+                button.append(name,count);
+                button.onclick = () => renderGalleryPage(style,1);
+                designGallery.append(button);
+            }
+        }
+        async function renderGalleryPage(style,page) {
+            const request = ++galleryRequest;
+            galleryStyle = style; galleryPage = page;
+            galleryTitle.textContent = style;
+            const items = galleryGroups.get(style) || [];
+            const total = Math.max(1,Math.ceil(items.length/5));
+            designGallery.replaceChildren();
+            const nav = document.createElement('div'); nav.className = 'gallery-pagination';
+            const prev = document.createElement('button'), next = document.createElement('button'), label = document.createElement('span');
+            prev.type = next.type = 'button'; prev.textContent = '‹'; next.textContent = '›';
+            prev.setAttribute('aria-label','Previous page'); next.setAttribute('aria-label','Next page');
+            prev.disabled = page <= 1; next.disabled = page >= total;
+            label.textContent = 'Page '+page+' of '+total;
+            prev.onclick = () => renderGalleryPage(style,page-1); next.onclick = () => renderGalleryPage(style,page+1);
+            nav.append(prev,label,next); designGallery.append(nav);
+            const storage = supabaseClient.storage.from('family-tree-designs');
+            for (const item of items.slice((page-1)*5,page*5)) {
+                const card = document.createElement('button'); card.type = 'button'; card.className = 'design-gallery-card';
+                const img = document.createElement('img'); img.alt = item.title || 'Saved family tree design'; img.loading = 'lazy';
+                const caption = document.createElement('span'); caption.textContent = (item.title || 'Family tree design')+' · '+new Date(item.created_at).toLocaleDateString();
+                card.append(img,caption); designGallery.append(card);
+                storage.createSignedUrl(item.preview_path || item.image_path,3600).then(({data,error})=>{
+                    if (request !== galleryRequest) return;
+                    if (!error && data) img.src = data.signedUrl; else img.alt = 'Preview unavailable';
+                }).catch(()=>{img.alt='Preview unavailable';});
+                card.onclick = async () => {
+                    card.disabled = true;
+                    try {
+                        const {data:full,error} = await storage.createSignedUrl(item.image_path,3600);
+                        if(error) throw error;
+                        item.signedUrl = full.signedUrl;
+                        const basePath = (item.boxes || []).find(box=>box.baseImagePath)?.baseImagePath;
+                        if(basePath) { const base = await storage.createSignedUrl(basePath,3600); if(!base.error) item.baseSignedUrl=base.data.signedUrl; }
+                        if(request===galleryRequest) await restoreSavedDesign(item);
+                    } catch(error) { designStatus.textContent=error.message || 'Could not restore this design.'; }
+                    finally {card.disabled=false;}
+                };
+            }
+        }
         async function loadSavedDesigns() {
             if (!supabaseClient || !supabaseUser || !activeTreeId) throw new Error('Open a family tree to view its saved designs.');
-            const { data, error } = await supabaseClient.from('family_tree_designs')
-                .select('id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name,created_at')
-                .eq('tree_id', activeTreeId).order('created_at', { ascending:false });
-            if (error) throw error;
-            designGallery.innerHTML = '';
-            if (!data || !data.length) {
-                const empty = document.createElement('p'); empty.className = 'photo-empty'; empty.textContent = 'No saved designs for this family tree yet.';
-                designGallery.appendChild(empty);
-            } else {
-                for (const item of data) {
-                    const [fullSigned, previewSigned] = await Promise.all([
-                        supabaseClient.storage.from('family-tree-designs').createSignedUrl(item.image_path, 3600),
-                        supabaseClient.storage.from('family-tree-designs').createSignedUrl(item.preview_path || item.image_path, 3600)
-                    ]);
-                    if (fullSigned.error) throw fullSigned.error;
-                    if (previewSigned.error) throw previewSigned.error;
-                    item.signedUrl = fullSigned.data.signedUrl;
-                    item.previewSignedUrl = previewSigned.data.signedUrl;
-                    const basePath = (item.boxes || []).find(box => box.baseImagePath)?.baseImagePath;
-                    if (basePath) {
-                        const baseSigned = await supabaseClient.storage.from('family-tree-designs').createSignedUrl(basePath, 3600);
-                        if (!baseSigned.error) item.baseSignedUrl = baseSigned.data.signedUrl;
-                    }
-                    const card = document.createElement('button'); card.type = 'button'; card.className = 'design-gallery-card';
-                    const img = document.createElement('img'); img.src = item.previewSignedUrl; img.alt = item.title || 'Saved family tree design';
-                    const label = document.createElement('span'); label.textContent = (item.title || 'Family tree design') + ' · ' + new Date(item.created_at).toLocaleDateString();
-                    card.append(img,label); card.addEventListener('click', () => {
-                        restoreSavedDesign(item).catch(error => { designStatus.textContent = error.message || 'Could not restore this design.'; });
-                    }); designGallery.appendChild(card);
-                }
+            const treeId = activeTreeId;
+            const request = ++galleryRequest;
+            const groups = new Map();
+            for(let offset=0;;offset+=500) {
+                const {data,error} = await supabaseClient.from('family_tree_designs')
+                    .select('id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name,created_at')
+                    .eq('tree_id',treeId).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
+                if(error) throw error;
+                if(request!==galleryRequest || treeId!==activeTreeId) return;
+                for(const item of data || []) { const style=String(item.style_name || 'Other').trim() || 'Other'; if(!groups.has(style)) groups.set(style,[]); groups.get(style).push(item); }
+                if(!data || data.length<500) break;
             }
-            designWorkspace.hidden = true;
-            designCustomizePage.hidden = true;
-            designGalleryPage.hidden = false;
+            galleryGroups=groups;
+            designWorkspace.hidden=true; designCustomizePage.hidden=true; designGalleryPage.hidden=false;
+            renderGalleryGroups();
         }
 
         const designWorkspace = $('design-workspace');
@@ -2827,6 +2865,8 @@ const Facidra = (() => {
             $('design-return-customize-button').hidden = true;
         });
         designGalleryBack.addEventListener('click', () => {
+            if (galleryStyle !== null) { renderGalleryGroups(); return; }
+            ++galleryRequest;
             designGalleryPage.hidden = true;
             designCustomizePage.hidden = true;
             designWorkspace.hidden = false;
