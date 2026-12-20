@@ -521,6 +521,45 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .selected-photo-box.has-image{width:min(100%,calc(190px * var(--portrait-ratio,1)));height:auto;min-height:0;max-height:none;align-self:flex-start}.selected-photo-box.has-image img{width:100%;height:auto;max-width:100%;object-fit:contain}
 @media(max-width:600px){#edit-modal{padding:8px;align-items:center}#edit-modal .person-editor{max-height:calc(100dvh - 16px);padding:21px 17px 0;border-radius:10px}.person-editor-heading{margin-bottom:17px}.person-profile{padding:13px;gap:13px}.person-portrait{width:78px;height:78px}.person-profile-copy p{font-size:11px}.person-fields,.person-event-grid{gap:12px 10px}#edit-modal .control-group input,#edit-modal .control-group select{font-size:13px;padding:0 8px}.person-family-hint{font-size:10px}.person-relative-row>span{width:70px}.person-editor-footer{margin:0 -17px;padding:13px 17px}.person-editor-footer button{padding:9px 11px}.person-delete{font-size:11px!important}.person-editor-footer>div{gap:5px}}
 </style>
+<style id="facidra-compact-ui">
+#panel-tree,#panel-view,#panel-photos,#panel-design{border:0;border-radius:0;background:transparent;box-shadow:none;padding:8px 0 16px}
+#panel-tree .selected-person-panel{gap:10px;padding:0;background:transparent}
+#panel-tree .selected-photo-box,#panel-photos .photo-dropzone,#panel-design .design-add-button{border:1px solid #dce3e9;border-radius:8px;background:#f4f6f8}
+#panel-tree .selected-photo-box:hover,#panel-photos .photo-dropzone:hover,#panel-design .design-add-button:hover{border-color:#9cabb9;background:#edf2f6}
+#panel-view{gap:9px}
+#panel-view .view-group{display:flex;flex-direction:column;gap:8px;margin:0;padding:12px;border:1px solid #e3e8ed;border-radius:8px;background:#f7f9fa}
+#panel-view .view-group-title{margin:0 0 2px;font:650 13px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#293e5b;letter-spacing:0;text-transform:none}
+#panel-view .structure-field,#panel-view .generation-rows>.control-group{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:center;gap:8px}
+#panel-view .structure-field label,#panel-view .generation-rows label{font-size:12px;color:#4f5c69}
+#panel-view .structure-field select{width:100%;height:36px;min-width:0;padding:0 24px 0 9px;border:1px solid #dce3e9;border-radius:6px;background-color:#fff;font-size:12px}
+#panel-view .generation-rows{display:flex;flex-direction:column;gap:7px}
+#panel-view .generations-control{min-height:36px;padding:2px 6px;border:1px solid #dce3e9;border-radius:6px;background:#fff}
+.info-options{display:grid;gap:4px}.info-head,.info-row{display:grid;grid-template-columns:minmax(0,1fr) 52px 52px;align-items:center;min-height:28px;gap:4px}.info-head{min-height:18px;color:#7a8793;font-size:10px}.info-head span:not(:first-child){text-align:center}.info-row>span,.info-middle>span{font-size:12px;color:#445367}.info-row label{display:flex;align-items:center;justify-content:center;min-height:28px;cursor:pointer}.info-options input{width:16px;height:16px;margin:0;accent-color:#293e5b}.info-middle{display:flex;justify-content:space-between;align-items:center;min-height:30px;cursor:pointer}
+#panel-photos .photo-dropzone{gap:8px;padding:16px 12px}#panel-photos .photo-panel{gap:10px}
+#design-workspace{display:flex;flex-direction:column;gap:8px}#design-workspace[hidden]{display:none}
+#design-actions{margin:0}#design-workspace .design-view-button{min-height:42px;border-radius:7px;text-align:left;padding:9px 12px;background:#f4f6f8;border:1px solid #e1e7ec;color:#293e5b;font-weight:600}
+#panel-design .design-add-button{height:auto;min-height:68px;display:flex;align-items:center;gap:11px;padding:13px;font:650 13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:left}
+#panel-design .design-add-button[hidden]{display:none}
+.design-add-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:7px;background:#fff;color:#293e5b;font:300 24px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#edit-modal .person-editor{width:min(760px,100%);max-width:760px;padding:18px 22px 0}
+.person-editor-heading{margin-bottom:10px;align-items:center}#edit-modal .person-editor-heading h3{font-size:20px}
+.person-profile{gap:13px;padding:9px;background:#f4f6f8;border:1px solid #e4e9ee}
+.person-portrait{height:88px;width:clamp(54px,calc(88px * var(--edit-portrait-ratio,1)),154px);min-width:54px}
+.person-portrait img{width:100%;height:100%;object-fit:contain}.person-profile-copy{gap:6px}.person-profile-copy strong{font-size:16px}
+.person-portrait-picker{padding:10px;margin-top:8px}.person-portrait-options{padding:8px 0}
+.person-section,.person-relatives{padding:11px 0}.person-fields{grid-template-columns:1.35fr 1fr 1fr .8fr;gap:9px}
+.person-fields .person-field-wide{grid-column:auto}.person-event-grid{gap:9px}
+#edit-modal .control-group{gap:4px}#edit-modal .control-group label{font-size:11px}
+#edit-modal .control-group input,#edit-modal .control-group select{height:36px;font-size:13px}
+.person-disclosure summary{padding:10px 0}.person-disclosure summary strong{font-size:13px}.person-disclosure-body{padding-bottom:10px}
+.person-relatives .person-section-title{margin-bottom:5px}.person-relatives .person-section-title h4{margin:0;font-size:13px}
+.person-relative-row{padding:3px 0}.person-relative-row>span{padding-top:7px}.person-relative{min-height:30px;padding:5px 9px}
+.person-editor-footer{margin:0 -22px;padding:10px 22px}.person-editor-footer button{min-height:36px}
+.facidra-dialog{width:min(360px,calc(100% - 32px));box-sizing:border-box;border:1px solid #dce1e7;border-radius:7px;padding:22px;color:#20252d;background:#fff;box-shadow:0 12px 50px #20252d30;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.facidra-dialog::backdrop{background:#20252d66}.facidra-dialog form{display:flex;flex-direction:column;gap:12px}.facidra-dialog h2{font-size:20px;margin:0 0 4px}.facidra-dialog p{margin:0;font-size:14px;line-height:1.5;color:#626b77;white-space:pre-wrap;overflow-wrap:anywhere}
+.facidra-dialog input{height:42px;border:1px solid #dce1e7;padding:0 10px;font:inherit;width:100%;box-sizing:border-box}.facidra-dialog-actions{display:flex;justify-content:flex-end;gap:8px}.facidra-dialog-actions button{min-height:40px;padding:9px 16px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;cursor:pointer}.facidra-dialog-actions .facidra-primary{background:#293e5b;border-color:#293e5b;color:white}.facidra-dialog-actions .facidra-danger{background:#a33b35;border-color:#a33b35;color:white}
+@media(max-width:600px){#edit-modal .person-editor{padding:14px 14px 0;max-height:calc(100dvh - 16px)}.person-editor-heading{margin-bottom:8px}.person-profile{padding:8px;gap:10px}.person-portrait{height:76px;width:clamp(54px,calc(76px * var(--edit-portrait-ratio,1)),130px)}.person-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 9px}.person-section,.person-relatives{padding:9px 0}.person-event-grid{gap:7px 9px}.person-editor-footer{margin:0 -14px;padding:9px 14px}.person-family-hint{font-size:10px}.person-disclosure summary{padding:9px 0}}
+</style>
 </head>
 <body>
     <div id="home-screen" class="home-screen">
@@ -611,7 +650,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                                 </div>
                             </div>
                         </div>
-                        <div class="control-group">
+                        <div class="control-group structure-field">
                             <label for="opt-parent-order">Parent position</label>
                             <select id="opt-parent-order">
                                 <option value="father-left">Father left, mother right</option>
@@ -622,26 +661,13 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 
                     <div class="view-group">
                         <h3 class="view-group-title">Displayed Information</h3>
-                        <div class="toggle-list">
-                            <label class="toggle-item" for="opt-hide-middle-names"><span>Hide middle names</span><input type="checkbox" id="opt-hide-middle-names"></label>
-                            <label class="toggle-item" for="opt-show-birth-date">
-                                <span>Date of birth</span>
-                                <input type="checkbox" id="opt-show-birth-date" checked>
-                            </label>
-                            <label class="toggle-item" for="opt-show-birth-place">
-                                <span>Place of birth</span>
-                                <input type="checkbox" id="opt-show-birth-place" checked>
-                            </label>
-                            <label class="toggle-item" for="opt-show-death-date">
-                                <span>Date of death</span>
-                                <input type="checkbox" id="opt-show-death-date" checked>
-                            </label>
-                            <label class="toggle-item" for="opt-show-death-place">
-                                <span>Place of death</span>
-                                <input type="checkbox" id="opt-show-death-place" checked>
-                            </label>
+                        <div class="info-options">
+                            <div class="info-head" aria-hidden="true"><span></span><span>Date</span><span>Place</span></div>
+                            <div class="info-row"><span>Birth</span><label><input id="opt-show-birth-date" type="checkbox" aria-label="Show date of birth" checked></label><label><input id="opt-show-birth-place" type="checkbox" aria-label="Show place of birth" checked></label></div>
+                            <div class="info-row"><span>Death</span><label><input id="opt-show-death-date" type="checkbox" aria-label="Show date of death" checked></label><label><input id="opt-show-death-place" type="checkbox" aria-label="Show place of death" checked></label></div>
+                            <label class="info-middle" for="opt-hide-middle-names"><span>Hide middle names</span><input type="checkbox" id="opt-hide-middle-names"></label>
                         </div>
-                        <div class="control-group">
+                        <div class="control-group structure-field">
                             <label for="opt-female-name">Female surname display</label>
                             <select id="opt-female-name">
                                 <option value="maiden">Birth name</option>
@@ -712,7 +738,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                 <section class="step-card builder-panel" id="panel-design" role="tabpanel" aria-labelledby="tab-design" hidden>
                     <div class="design-panel">
                         <div id="design-workspace">
-                            <button type="button" class="design-add-button" id="design-add-button" aria-label="Choose a design">＋</button>
+                            <button type="button" class="design-add-button" id="design-add-button"><span class="design-add-icon" aria-hidden="true">＋</span><span>Create a design</span></button>
                             <p class="design-status" id="design-status" aria-live="polite"></p>
                             <details class="design-debug" id="design-debug" hidden>
                                 <summary><strong>Pipeline debug · Every stage</strong><span id="design-debug-meta">Live previews</span></summary>
@@ -800,7 +826,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
     <div id="edit-modal" class="modal">
         <div class="modal-box person-editor" role="dialog" aria-modal="true" aria-labelledby="person-editor-title">
             <div class="person-editor-heading">
-                <div><p class="person-editor-kicker">FAMILY TREE / PERSON</p><h3 id="person-editor-title">Edit person</h3></div>
+                <div><h3 id="person-editor-title">Edit person</h3></div>
                 <button type="button" class="modal-close" id="e-cancel-top" aria-label="Close">
                     <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
@@ -810,16 +836,16 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                     <img id="e-portrait-image" alt="" hidden><span class="person-portrait-placeholder" aria-hidden="true">+</span>
                     <span class="person-portrait-edit" aria-hidden="true">✎</span>
                 </button>
-                <div class="person-profile-copy"><span>PORTRAIT</span><strong id="e-profile-name">Person</strong><button type="button" id="e-portrait-change" class="person-inline-link" aria-expanded="false" aria-controls="e-portrait-picker">Choose portrait <span aria-hidden="true">↗</span></button><p>Choose from this person's detected photographs.</p></div>
+                <div class="person-profile-copy"><strong id="e-profile-name">Person</strong><button type="button" id="e-portrait-change" class="person-inline-link" aria-expanded="false" aria-controls="e-portrait-picker">Choose portrait <span aria-hidden="true">↗</span></button></div>
             </div>
             <section id="e-portrait-picker" class="person-portrait-picker" aria-label="Choose a portrait" hidden>
-                <div class="person-section-title"><div><span class="person-section-number">PORTRAITS</span><h4>Choose a portrait</h4></div><button type="button" id="e-portrait-close" class="person-inline-link">Close</button></div>
+                <div class="person-section-title"><div><h4>Choose a portrait</h4></div><button type="button" id="e-portrait-close" class="person-inline-link">Close</button></div>
                 <p id="e-portrait-status" class="person-helper" aria-live="polite"></p>
                 <div id="e-portrait-options" class="person-portrait-options"></div>
                 <button type="button" id="e-portrait-link" class="person-inline-link">Link a detected person</button>
             </section>
             <section class="person-section">
-                <div class="person-section-title"><div><span class="person-section-number">01 / IDENTITY</span><h4>Name and details</h4></div></div>
+                
                 <div class="person-fields">
                     <div class="control-group person-field-wide"><label for="e-first-name">First name</label><input type="text" id="e-first-name" autocomplete="given-name" placeholder="First and middle names"></div>
                     <input type="hidden" id="e-last-name">
@@ -829,7 +855,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                 </div>
             </section>
             <section class="person-section">
-                <div class="person-section-title"><div><span class="person-section-number">02 / LIFE EVENTS</span><h4>Birth and death</h4></div></div>
+                
                 <div class="person-event-grid">
                     <div class="control-group"><label for="e-birth">Date of birth</label><input type="text" id="e-birth" inputmode="numeric" placeholder="DD. MM. YYYY"></div>
                     <div class="control-group"><label for="e-birth-place">Place of birth</label><input type="text" id="e-birth-place" placeholder="Town, country"></div>
@@ -838,22 +864,22 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                 </div>
             </section>
             <details class="person-disclosure" id="e-marriage-section">
-                <summary><span><small>03 / RELATIONSHIP</small><strong>Marriage</strong></span><span class="person-disclosure-icon" aria-hidden="true">＋</span></summary>
+                <summary><span><strong>Marriage</strong></span><span class="person-disclosure-icon" aria-hidden="true">＋</span></summary>
                 <div class="person-event-grid person-disclosure-body">
                     <div class="control-group"><label for="e-marriage">Date of marriage</label><input type="text" id="e-marriage" placeholder="DD. MM. YYYY"></div>
                     <div class="control-group"><label for="e-marriage-place">Place of marriage</label><input type="text" id="e-marriage-place" placeholder="Town, country"></div>
                 </div>
             </details>
             <details class="person-disclosure" id="e-sources-section">
-                <summary><span><small>04 / RESEARCH</small><strong>Sources</strong></span><span class="person-disclosure-icon" aria-hidden="true">＋</span></summary>
+                <summary><span><strong>Sources</strong></span><span class="person-disclosure-icon" aria-hidden="true">＋</span></summary>
                 <div class="person-disclosure-body">
-                    <p class="person-helper">Keep the records that support this person's details together.</p>
+                    
                     <div id="e-sources" class="source-list"></div>
                     <button type="button" class="person-inline-link person-add-source" id="e-add-source">＋ Add a source</button>
                 </div>
             </details>
             <section class="person-relatives">
-                <div class="person-section-title"><div><span class="person-section-number">05 / CONNECTIONS</span><h4>Family members</h4></div><span id="e-hint" class="person-family-hint"></span></div>
+                <div class="person-section-title"><div><h4>Family members</h4></div><span id="e-hint" class="person-family-hint"></span></div>
                 <div class="person-relative-row"><span>Parents</span><div><button class="person-relative" id="e-add-father" type="button">＋ Father</button><button class="person-relative" id="e-add-mother" type="button">＋ Mother</button><button class="person-relative" id="e-add-both" type="button">＋ Both</button></div></div>
                 <div class="person-relative-row"><span>More family</span><div><button class="person-relative" id="e-add-spouse" type="button">＋ Partner</button><button class="person-relative" id="e-add-sibling" type="button">＋ Sibling</button><button class="person-relative" id="e-add-child" type="button">＋ Child</button></div></div>
             </section>
@@ -1059,6 +1085,60 @@ const Facidra = (() => {
     <script>
     document.addEventListener('DOMContentLoaded', () => {
         const $ = id => document.getElementById(id);
+        function showFacidraDialog({ title, message = '', confirmText = 'OK', cancel = false, danger = false, inputValue = null }) {
+    return new Promise(resolve => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'facidra-dialog';
+        const form = document.createElement('form');
+        const heading = document.createElement('h2');
+        heading.id = 'facidra-dialog-title-' + Math.random().toString(36).slice(2);
+        heading.textContent = title;
+        dialog.setAttribute('aria-labelledby', heading.id);
+        form.appendChild(heading);
+        if (message) {
+            const description = document.createElement('p');
+            description.textContent = message;
+            form.appendChild(description);
+        }
+        let input = null;
+        if (inputValue !== null) {
+            input = document.createElement('input');
+            input.value = inputValue;
+            input.setAttribute('aria-label', title);
+            input.autocomplete = 'off';
+            form.appendChild(input);
+        }
+        const actions = document.createElement('div');
+        actions.className = 'facidra-dialog-actions';
+        if (cancel) {
+            const back = document.createElement('button');
+            back.type = 'button';
+            back.textContent = 'Cancel';
+            back.autofocus = true;
+            back.addEventListener('click', () => dialog.close('cancel'));
+            actions.appendChild(back);
+        }
+        const accept = document.createElement('button');
+        accept.type = 'submit';
+        accept.textContent = confirmText;
+        accept.className = danger ? 'facidra-danger' : 'facidra-primary';
+        form.addEventListener('submit', event => { event.preventDefault(); dialog.close('accept'); });
+        actions.appendChild(accept);
+        form.appendChild(actions);
+        dialog.appendChild(form);
+        document.body.appendChild(dialog);
+        dialog.addEventListener('close', () => {
+            const accepted = dialog.returnValue === 'accept';
+            const result = accepted ? (input ? input.value : true) : (input ? null : false);
+            dialog.remove();
+            resolve(result);
+        }, { once:true });
+        dialog.showModal();
+        if (input) { input.focus(); input.select(); }
+        else if (!cancel) accept.focus();
+    });
+}
+
         const KEY = 'facidraCustomTreeV2';
         const LEGACY_KEY = 'facidraCustomTree';
         const TREES_KEY = 'facidraTreesCatalogV1';
@@ -1173,7 +1253,7 @@ const Facidra = (() => {
                     }
                     openedRequestedTree = await openFamilyTree(requestedTree);
                     if (!openedRequestedTree) {
-                        alert('This family tree could not be found in your account.');
+                        await showFacidraDialog({ title:'Family tree unavailable', message:'This family tree could not be found in your account.' });
                         window.location.replace('main.html');
                         return;
                     }
@@ -1192,7 +1272,7 @@ const Facidra = (() => {
                     let pendingImport = null;
                     try { pendingImport = JSON.parse(sessionStorage.getItem('facidraPendingGedcom') || 'null'); } catch (error) {}
                     if (!pendingImport || !pendingImport.contents || !pendingImport.name) {
-                        alert('The GEDCOM import could not be opened. Please choose the file again.');
+                        await showFacidraDialog({ title:'Could not open import', message:'The GEDCOM import could not be opened. Please choose the file again.' });
                         window.location.replace('main.html');
                         return;
                     }
@@ -2241,7 +2321,7 @@ const Facidra = (() => {
         async function deleteSharedFrame(frameId) {
             const index = designBoxVariantIds.indexOf(frameId);
             if (index < 0 || !designFrameLibraryContext) return;
-            if (!confirm('Delete this shared frame for all Facidra users?')) return;
+            if (!await showFacidraDialog({ title:'Delete outline?', message:'This shared outline will be removed for all Facidra users.', confirmText:'Delete', cancel:true, danger:true })) return;
             try {
                 await postDesignStep('/api/design-box-variant-delete', {
                     ...designFrameLibraryContext, frameId
@@ -2974,7 +3054,7 @@ const Facidra = (() => {
                             throw new Error('This saved design has no linked family tree. Its image is still saved.');
                         }
                         await restoreSavedDesign(item);
-                    } catch(error) { alert(error.message || 'Could not restore this design.'); }
+                    } catch(error) { await showFacidraDialog({ title:'Could not open design', message:error.message || 'Could not restore this design.' }); }
                     finally {card.disabled=false;}
                 };
             }
@@ -3632,6 +3712,7 @@ const Facidra = (() => {
         }
         document.addEventListener('keydown', event => {
             if (event.key !== 'Escape') return;
+            if (document.querySelector('dialog[open]')) return;
             if ($('photo-lightbox').classList.contains('open')) closePhotoLightbox();
             else if ($('photo-person-modal').classList.contains('open')) closePhotoPersonModal();
             else if ($('unlinked-face-modal').style.display === 'flex') $('unlinked-face-modal').style.display = 'none';
@@ -5239,15 +5320,15 @@ const Facidra = (() => {
             try {
                 await importGedcomContents(await file.text(), file.name);
             } catch (error) {
-                alert('Could not import GEDCOM: ' + (error.message || error));
+                await showFacidraDialog({ title:'Could not import GEDCOM', message:String(error.message || error) });
             } finally {
                 $('home-gedcom-file').value = '';
             }
         }
 
-        $('tree-back-link').addEventListener('click', async event => { event.preventDefault(); try { await authActivationPromise; await save(); await cloudTreeSaveQueue; } catch (error) { alert('Cloud save is incomplete. Your local copy is retained and will be retried.'); } window.location.href = 'main.html'; });
-        $('home-new-tree').addEventListener('click', () => {
-            const title = prompt('Name your new family tree:', 'New family tree');
+        $('tree-back-link').addEventListener('click', async event => { event.preventDefault(); try { await authActivationPromise; await save(); await cloudTreeSaveQueue; } catch (error) { await showFacidraDialog({ title:'Cloud save incomplete', message:'Your local copy is retained and will be retried.' }); } window.location.href = 'main.html'; });
+        $('home-new-tree').addEventListener('click', async () => {
+            const title = await showFacidraDialog({ title:'New family tree', inputValue:'New family tree', confirmText:'Create', cancel:true });
             if (title === null) return;
             createEmptyFamilyTree(title.trim() || 'New family tree');
         });
@@ -5471,10 +5552,12 @@ const Facidra = (() => {
             image.dataset.requestedProtectedUrl = '';
             const url = editPortraitDraft ? getPersonPhotoUrl(editPortraitDraft) : '';
             button.classList.toggle('has-image', false);
+            button.style.removeProperty('--edit-portrait-ratio');
             $('e-portrait-change').firstChild.nodeValue = url ? 'Change portrait ' : 'Choose portrait ';
             if (!url) return;
             image.onload = () => {
                 if (image.dataset.requestedProtectedUrl !== url) return;
+                if (image.naturalWidth && image.naturalHeight) button.style.setProperty('--edit-portrait-ratio', String(image.naturalWidth / image.naturalHeight));
                 image.hidden = false;
                 button.classList.add('has-image');
             };
@@ -5771,11 +5854,13 @@ const Facidra = (() => {
             openEdit(child.id);
         };
 
-        $('e-del').onclick = () => {
+        $('e-del').onclick = async () => {
             const p = people[editId];
             if (!p || p.id === rootId) return;
             const label = getDisplayName(p, 'this person');
-            if (!confirm(`Delete ${label}?`)) return;
+            const treeAtConfirmation = activeTreeId;
+            if (!await showFacidraDialog({ title:'Delete person?', message:`Delete ${label}?`, confirmText:'Delete', cancel:true, danger:true })) return;
+            if (activeTreeId !== treeAtConfirmation || people[p.id] !== p || p.id === rootId || editId !== p.id) return;
 
             Object.values(people).forEach(other => {
                 if (other.fatherId === p.id) other.fatherId = null;
@@ -5796,7 +5881,7 @@ const Facidra = (() => {
                 // Initialization is deferred until a valid Supabase session is restored.
             } catch (error) {
                 console.error('Could not initialize family-tree storage:', error);
-                alert('Could not open family-tree storage. Please use a current browser with IndexedDB enabled.');
+                await showFacidraDialog({ title:'Storage unavailable', message:'Could not open family-tree storage. Please use a current browser with IndexedDB enabled.' });
             }
         })();
     });
