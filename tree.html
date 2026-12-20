@@ -627,6 +627,18 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 <style id="facidra-relations">
 .relation-toggle{align-self:flex-start;border:0;background:transparent;color:#486780;padding:0;font:600 11px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:left;cursor:pointer}.relation-toggle:hover{text-decoration:underline}.relation-toggle[hidden],.relation-panel[hidden]{display:none}
 .relation-panel{padding:10px 11px;border:1px solid #e1e8ed;border-radius:8px;background:#f7f9fa;color:#293e5b}.relation-panel h4{margin:0 0 7px;font:650 12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.relation-panel ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}.relation-panel li{display:flex;flex-direction:column;gap:3px}.relation-panel li strong{font:600 12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.relation-panel li span,.relation-panel p{margin:0;font:400 11px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#687989;overflow-wrap:anywhere}
+
+.selected-person-heading{display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap;min-width:0}
+.selected-person-heading>strong{font:650 17px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.3px;overflow-wrap:anywhere;min-width:0}
+.selected-person-heading .relation-toggle{align-self:baseline;white-space:nowrap}
+.selected-person-summary{gap:6px;min-height:100%}
+.selected-person-photo-column{display:flex;align-items:stretch}
+#panel-tree .selected-photo-box,#panel-tree .selected-photo-box.has-image,#panel-tree .selected-photo-box:not(.has-image){height:100%;min-height:118px;aspect-ratio:var(--portrait-ratio, 2 / 3);align-self:stretch}
+#panel-tree .selected-photo-box.has-image img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.relation-panel .relation-ancestor{color:#bd5b2d;font-weight:650}
+.relation-panel details{margin-top:9px;border-top:1px solid #e1e8ed;padding-top:8px}
+.relation-panel summary{cursor:pointer;color:#486780;font:600 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.relation-panel details ol{margin-top:8px}
 </style>
 </head>
 <body>
@@ -684,8 +696,8 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                         </div>
                         <input type="file" id="person-photo-input" accept="image/jpeg,image/png,image/webp" hidden>
                         </div><div class="selected-person-summary">
-                        <strong id="sidebar-selected-name">Starting Person</strong>
-                        <button type="button" class="relation-toggle" id="relation-toggle" aria-expanded="false" aria-controls="relation-panel" hidden>Show relation</button>
+                        <div class="selected-person-heading"><strong id="sidebar-selected-name">Starting Person</strong>
+                        <button type="button" class="relation-toggle" id="relation-toggle" aria-expanded="false" aria-controls="relation-panel" hidden>Show relation</button></div>
                         <div class="selected-person-details" id="selected-person-details"></div>
                         <button type="button" class="main selected-edit-button" id="sidebar-edit-btn">Edit</button>
                         </div></div>
@@ -4648,9 +4660,18 @@ const Facidra = (() => {
                     if (new Set(path).size !== path.length) continue;
                     const key = path.join('|');
                     if (seen.has(key)) continue;
-                    if (results.length >= MAX_RESULTS) { truncated = true; continue; }
+                    const candidate = { path, up: a.length - 1, down: b.length - 1 };
+                    if (results.length >= MAX_RESULTS) {
+                        truncated = true;
+                        let longest = 0;
+                        for (let i = 1; i < results.length; i++) {
+                            if (results[i].path.length > results[longest].path.length) longest = i;
+                        }
+                        if (candidate.path.length >= results[longest].path.length) continue;
+                        seen.delete(results[longest].path.join('|'));
+                        results[longest] = candidate;
+                    } else results.push(candidate);
                     seen.add(key);
-                    results.push({ path, up: a.length - 1, down: b.length - 1 });
                 }
             }
             results.sort((a,b) => a.path.length - b.path.length);
@@ -4722,6 +4743,29 @@ const Facidra = (() => {
                 (removed ? ' · ' + removed + (removed === 1 ? ' Generation' : ' Generationen') + ' versetzt' : '');
         }
 
+
+        // Merge paths only when they differ at their common ancestor: this represents
+        // the two parents of the same ancestral couple, not two independent lines.
+        function groupRelationPaths(results) {
+            const groups = [], byRoute = new Map();
+            for (const result of results) {
+                if (result.steps || !result.up || !result.down) {
+                    groups.push({ result, ancestors: result.steps ? [] : [result.path[result.up]] });
+                    continue;
+                }
+                const route = JSON.stringify([result.up, result.down, ...result.path.map((id, i) => i === result.up ? null : id)]);
+                const prior = byRoute.get(route);
+                if (prior && prior.ancestors.length === 1 && prior.ancestors[0] !== result.path[result.up]) {
+                    prior.ancestors.push(result.path[result.up]);
+                } else {
+                    const group = {result, ancestors: [result.path[result.up]]};
+                    groups.push(group);
+                    if (!prior) byRoute.set(route, group);
+                }
+            }
+            return groups;
+        }
+
         function updateRelationPanel() {
             const button = $('relation-toggle'), panel = $('relation-panel');
             const key = [activeTreeId, rootId, selectedId].join('|');
@@ -4732,22 +4776,40 @@ const Facidra = (() => {
                 return;
             }
             const {results, truncated} = findRelationPaths(rootId, selectedId);
+            const moreWasOpen = panel.querySelector('details')?.open || false;
             panel.replaceChildren();
             const heading = document.createElement('h4'); heading.textContent = 'Beziehung zur Startperson'; panel.appendChild(heading);
             if (!results.length) {
                 const p = document.createElement('p'); p.textContent = 'Keine Verbindung anhand der eingetragenen Beziehungen gefunden.'; panel.appendChild(p);
             } else {
-                const list = document.createElement('ol');
-                for (const result of results) {
+                const groups = groupRelationPaths(results);
+                function makeItem(group) {
+                    const result = group.result;
                     const item = document.createElement('li'), label = document.createElement('strong'), path = document.createElement('span');
                     label.textContent = relationName(result, people[selectedId]);
-                    path.textContent = result.path.map((id, i) => {
-                        const name = getDisplayName(people[id], 'Unbekannte Person');
-                        return i && result.steps ? ' — ' + result.steps[i - 1] + ' → ' + name : (i ? ' → ' : '') + name;
-                    }).join('');
-                    item.append(label, path); list.appendChild(item);
+                    result.path.forEach((id, i) => {
+                        if (i) path.appendChild(document.createTextNode(result.steps ? ' — ' + result.steps[i - 1] + ' → ' : ' → '));
+                        const names = !result.steps && i === result.up ? group.ancestors : [id];
+                        names.forEach((personId, j) => {
+                            if (j) path.appendChild(document.createTextNode(' / '));
+                            const name = getDisplayName(people[personId], 'Unbekannte Person');
+                            if (!result.steps && i === result.up) {
+                                const ancestor = document.createElement('b'); ancestor.className = 'relation-ancestor'; ancestor.textContent = name; path.appendChild(ancestor);
+                            } else path.appendChild(document.createTextNode(name));
+                        });
+                    });
+                    item.append(label, path);
+                    return item;
                 }
-                panel.appendChild(list);
+                const nearest = document.createElement('ol');
+                nearest.appendChild(makeItem(groups[0])); panel.appendChild(nearest);
+                if (groups.length > 1) {
+                    const more = document.createElement('details'), summary = document.createElement('summary'), list = document.createElement('ol');
+                    const count = groups.length - 1;
+                    summary.textContent = count + (count === 1 ? ' weitere Verbindung' : ' weitere Verbindungen');
+                    groups.slice(1).forEach(group => list.appendChild(makeItem(group)));
+                    more.append(summary, list); more.open = moreWasOpen; panel.appendChild(more);
+                }
             }
             if (truncated) {
                 const note = document.createElement('p'); note.textContent = 'Weitere Wege können wegen der Suchbegrenzung fehlen.'; panel.appendChild(note);
