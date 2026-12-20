@@ -888,6 +888,11 @@ const Facidra = (() => {
         updateT();
     }
 
+    function centerOn(x,y) {
+        v.pX=ws.clientWidth/2-x*v.scale;
+        v.pY=ws.clientHeight/2-y*v.scale;
+        updateT();
+    }
     function resetView() {
         v.scale = mob() ? 0.42 : 0.85;
         fit();
@@ -993,7 +998,7 @@ const Facidra = (() => {
         return { head: word.substring(0, at) + '-', tail: word.substring(at) };
     }
 
-    return { toast, init, fit, resetView, wrapText, view: v };
+    return { toast, init, fit, centerOn, resetView, wrapText, view: v };
 })();
     </script>
     <script>
@@ -2313,7 +2318,7 @@ const Facidra = (() => {
                     text.setAttribute('font-size', detailSize); text.setAttribute('fill', '#45413b');
                     text.textContent = details; group.appendChild(text);
                 }
-                group.addEventListener('click', event => { event.stopPropagation(); selectedId = person.id; draw(false); renderDesignFrameEditor(); });
+                group.addEventListener('click', event => { event.stopPropagation(); selectedId = person.id; draw(true); renderDesignFrameEditor(); });
                 group.addEventListener('dblclick', event => { event.stopPropagation(); selectedId = person.id; draw(false); openEdit(person.id); });
                 const title = document.createElementNS(ns, 'title');
                 title.textContent = getDisplayName(person) + ' · double-click to edit'; group.appendChild(title);
@@ -2560,6 +2565,9 @@ const Facidra = (() => {
                     box.personId || sortedNodes[index]?.personId || null
                 );
                 designOverlayActive = true;
+                $('a4-canvas').style.width=aiW+'px';
+                $('a4-canvas').style.height=aiH+'px';
+                Facidra.view.sW=aiW; Facidra.view.sH=aiH;
 
                 overlayImage.className = 'design-result-image';
                 overlayImage.alt = 'Generated family tree design';
@@ -4224,6 +4232,24 @@ const Facidra = (() => {
             $('sidebar-root-btn').hidden = !isAwayFromRoot;
             $('focus-root-pill').style.display = isAwayFromRoot ? 'inline-flex' : 'none';
 
+            if (designOverlayActive && designImageWidth > 0 && designImageHeight > 0) {
+                const canvas = $('a4-canvas');
+                canvas.style.width=designImageWidth+'px';
+                canvas.style.height=designImageHeight+'px';
+                Facidra.view.sW=designImageWidth;
+                Facidra.view.sH=designImageHeight;
+                renderInteractiveDesignOverlay(designImageWidth,designImageHeight);
+                if(fitAfter){
+                    const index=designOverlayPersonIds.findIndex((id,i)=>String(id || designOverlayBoxes[i]?.personId)===String(selectedId));
+                    const box=designOverlayBoxes[index];
+                    if(box)Facidra.centerOn(box.x+box.w/2,box.y+box.h/2);
+                    else Facidra.fit();
+                }
+                save();
+                if(photoArchive.connected && $('panel-photos') && !$('panel-photos').hidden)renderArchivePersons();
+                return;
+            }
+
             const svg = d3.select('#tree-svg');
             const canvas = $('a4-canvas');
             const fontFam = "'EB Garamond', serif";
@@ -4692,7 +4718,9 @@ const Facidra = (() => {
             });
 
             if (designOverlayActive && designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
-            if (fitAfter) Facidra.fit();
+            const centerNode=visibleNodes.find(n=>String(n.person.id)===String(selectedId)) || visibleNodes.find(n=>String(n.person.id)===String(focusId));
+            if(centerNode)Facidra.centerOn(centerNode.x+offX,centerNode.y+offY);
+            else if(fitAfter)Facidra.fit();
             save();
             if (photoArchive.connected && $('panel-photos') && !$('panel-photos').hidden) renderArchivePersons();
         }
