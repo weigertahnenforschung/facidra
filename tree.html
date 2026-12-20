@@ -491,7 +491,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .tree-back-link>span{display:inline-flex;align-items:center;justify-content:center;transform:translateY(-2px)}
 @media(min-width:769px){#focus-root-pill{top:12px;left:12px}}
 @media(max-width:768px){#design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header,#design-gallery-page>.design-gallery-header{top:107px;z-index:30}.photo-search-row>input,.photo-search-row>button{height:40px;min-height:40px;max-height:40px}}
-</style><style>@media(max-width:768px){.builder-tabs{top:64px;margin:10px 12px 0;box-shadow:0 -8px 0 8px #fff,0 5px 0 0 #fff;isolation:isolate}#design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header,#design-gallery-page>.design-gallery-header{top:115px}}</style><style>.outline-weight-dialog{width:min(320px,90vw);border:1px solid #dce1e7;border-radius:8px;padding:18px;background:#fff;color:#20252d}.outline-weight-dialog::backdrop{background:#20252d66}.outline-weight-dialog h3{margin:0 0 12px;font-size:16px}.outline-weight-dialog button{display:block;width:100%;margin:6px 0;padding:10px;border:1px solid #dce1e7;background:#f4f6f8;border-radius:6px;cursor:pointer}</style></head>
+</style><style>@media(max-width:768px){.builder-tabs{top:64px;margin:10px 12px 0;box-shadow:0 -8px 0 8px #fff,0 5px 0 0 #fff;isolation:isolate}#design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header,#design-gallery-page>.design-gallery-header{top:115px}}</style><style>#panel-design{border:0;border-radius:0;box-shadow:none;background:transparent}.outline-weight-dialog{width:min(320px,90vw);border:1px solid #dce1e7;border-radius:8px;padding:18px;background:#fff;color:#20252d}.outline-weight-dialog::backdrop{background:#20252d66}.outline-weight-dialog h3{margin:0 0 12px;font-size:16px}.outline-weight-dialog button{display:block;width:100%;margin:6px 0;padding:10px;border:1px solid #dce1e7;background:#f4f6f8;border-radius:6px;cursor:pointer}</style></head>
 <body>
     <div id="home-screen" class="home-screen">
         <div class="home-shell">
@@ -704,7 +704,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                             <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box"><div class="design-box-style-heading"><strong>Box outlines</strong><span>Optional · slide to browse</span></div><div class="design-box-style-options" id="design-box-style-options"></div><button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected outline</button></section>
                             <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected outline"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all outlines</strong><span>Applies to every person</span></div><div class="design-frame-stepper"><label>Width</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="width" data-direction="-1" aria-label="Decrease Width">−</button><output id="design-frame-width-value">100%</output><button type="button" class="design-stepper-button" data-frame-step="width" data-direction="1" aria-label="Increase Width">+</button></div></div><div class="design-frame-stepper"><label>Height</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="height" data-direction="-1" aria-label="Decrease Height">−</button><output id="design-frame-height-value">100%</output><button type="button" class="design-stepper-button" data-frame-step="height" data-direction="1" aria-label="Increase Height">+</button></div></div><div class="design-frame-stepper"><label>Horizontal position</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="x" data-direction="-1" aria-label="Decrease Horizontal position">−</button><output id="design-frame-x-value">0%</output><button type="button" class="design-stepper-button" data-frame-step="x" data-direction="1" aria-label="Increase Horizontal position">+</button></div></div><div class="design-frame-stepper"><label>Vertical position</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="y" data-direction="-1" aria-label="Decrease Vertical position">−</button><output id="design-frame-y-value">0%</output><button type="button" class="design-stepper-button" data-frame-step="y" data-direction="1" aria-label="Increase Vertical position">+</button></div></div><button type="button" class="secondary" id="design-frame-reset">Reset this outline</button></section>
                             <div class="design-color-section"><div class="design-canvas-color-controls" id="design-background-color-controls"><div class="design-color-palette" id="design-color-palette"></div></div></div>
-                            <div class="design-actions" id="design-customize-actions"><button type="button" class="design-save-button" id="design-save-button" hidden>Save design</button><button type="button" class="design-print-button" id="design-print-button" hidden>Buy print</button></div>
+                            <div class="design-actions" id="design-customize-actions"><button type="button" class="design-save-button" id="design-save-button" hidden>Save design</button><button type="button" class="design-save-button" id="design-save-as-new-button" hidden>Save as new one</button><button type="button" class="design-print-button" id="design-print-button" hidden>Buy print</button></div>
                         </section>
                         <section class="design-gallery-page" id="design-bought-page" hidden>
                             <header class="design-gallery-header">
@@ -1390,6 +1390,11 @@ const Facidra = (() => {
         const designPrintButton = $('design-print-button');
         const designActions = $('design-actions');
         const designSaveButton = $('design-save-button');
+        const designSaveAsNewButton = $('design-save-as-new-button');
+        function syncDesignSaveActions() {
+            designSaveButton.textContent = currentSavedDesignId ? 'Change design' : 'Save design';
+            designSaveAsNewButton.hidden = !currentSavedDesignId || !designOverlayActive;
+        }
         const designViewButton = $('design-view-button');
         const designRemoveButton = $('design-remove-button');
         const designGallery = $('design-gallery');
@@ -1406,6 +1411,7 @@ const Facidra = (() => {
             designBaseImagePath = null;
             if (designActions) designActions.hidden = false;
             if (designSaveButton) designSaveButton.hidden = true;
+            if (designSaveAsNewButton) designSaveAsNewButton.hidden = true;
             if (designPrintButton) designPrintButton.hidden = true;
             if (designRemoveButton) designRemoveButton.hidden = true;
             if (designAddButton) designAddButton.hidden = false;
@@ -1887,8 +1893,7 @@ const Facidra = (() => {
             renderDesignColorPalette(designPaletteColors);
             // The overlay is already the editable vector layer. Recolouring it
             // locally avoids another upload, image decode, scan and server roundtrip.
-            currentSavedDesignId = null;
-            designSaveButton.textContent = 'Save';
+            syncDesignSaveActions();
             const stage = $('design-debug-stages').children[2];
             if (stage) {
                 const note = stage.querySelector('small');
@@ -2162,7 +2167,7 @@ const Facidra = (() => {
                 const dialog=document.createElement('dialog');
                 dialog.className='outline-weight-dialog';
                 const title=document.createElement('h3');title.textContent='Choose outline thickness';dialog.append(title);
-                for(const [value,label] of [['very thin','Very thin'],['thin','Thin'],['medium','Medium'],['thick','Bold']]){
+                for(const [value,label] of [['all','All four'],['very thin','Very thin'],['thin','Thin'],['medium','Medium'],['thick','Bold']]){
                     const button=document.createElement('button');button.type='button';button.textContent=label;button.onclick=()=>dialog.close(value);dialog.append(button);
                 }
                 const cancel=document.createElement('button');cancel.textContent='Cancel';cancel.onclick=()=>dialog.close('');dialog.append(cancel);
@@ -2172,21 +2177,40 @@ const Facidra = (() => {
             if(!thickness)return;
             const addButton = designBoxStyleOptions.querySelector('.design-box-add');
             if (addButton) { addButton.disabled = true; addButton.textContent = '…'; }
-            designStatus.textContent = 'Generating an additional shared frame…';
+            const weights = thickness === 'all' ? ['very thin', 'thin', 'medium', 'thick'] : [thickness];
+            const libraryContext = designFrameLibraryContext;
+            const previouslySelected = selectedDesignBoxVariantId;
+            const createdIds = [];
             try {
                 const referenceImage = designFrameReferenceImage || await imageUrlAsDataUrl(generatedDesignUrl);
-                const created = await postDesignStep('/api/design-box-variant-add', {
-                    ...designFrameLibraryContext, referenceImage, thickness,
-                    targetFrameAspectRatio: (() => {
-                        const ratios = designOverlayBoxes.map(box => Number(box.w) / Number(box.h)).filter(r => Number.isFinite(r) && r > 0);
-                        return ratios.length ? ratios.reduce((a, b) => a + b, 0) / ratios.length : 3;
-                    })()
-                }, 'Could not generate an additional outline.');
-                await loadSharedFrameLibrary(designFrameLibraryContext, created.id);
-                designStatus.textContent = 'New shared outline added to the library.';
+                for (const [index, weight] of weights.entries()) {
+                    designStatus.textContent = weights.length > 1
+                        ? 'Generating shared outline ' + (index + 1) + ' of ' + weights.length + ' (' + weight + ')…'
+                        : 'Generating an additional shared frame…';
+                    const created = await postDesignStep('/api/design-box-variant-add', {
+                        ...libraryContext, referenceImage, thickness:weight
+                    }, 'Could not generate an additional outline.');
+                    if (!created.id) throw new Error('The server did not return the new outline.');
+                    createdIds.push(created.id);
+                }
+                if (designFrameLibraryContext === libraryContext) {
+                    await loadSharedFrameLibrary(libraryContext, previouslySelected || createdIds[0], true);
+                    designStatus.textContent = weights.length > 1
+                        ? 'All four shared outlines added to the library.'
+                        : 'New shared outline added to the library.';
+                }
             } catch (error) {
-                designStatus.textContent = error.message || 'Could not generate another frame.';
-                renderBoxVariantPicker();
+                if (designFrameLibraryContext === libraryContext) {
+                    if (createdIds.length) {
+                        try { await loadSharedFrameLibrary(libraryContext, previouslySelected || createdIds[0], true); }
+                        catch (refreshError) { console.warn('Could not refresh the shared outline library:', refreshError); }
+                    } else renderBoxVariantPicker();
+                    designStatus.textContent = createdIds.length
+                        ? createdIds.length + ' of ' + weights.length + ' outlines saved. ' + (error.message || 'The remaining outlines could not be generated.')
+                        : (error.message || 'Could not generate another frame.');
+                }
+            } finally {
+                if (addButton?.isConnected) { addButton.disabled = false; addButton.textContent = '+'; }
             }
         }
 
@@ -2659,7 +2683,7 @@ const Facidra = (() => {
                 designCustomizePage.hidden = false;
                 $('design-canvas-remove-btn').hidden = false;
                 designGenerationSucceeded = true;
-                designSaveButton.textContent = 'Save design';
+                syncDesignSaveActions();
                 designStatus.textContent = '';
             } catch (error) {
                 designStatus.textContent = error.message || 'The design could not be generated.';
@@ -2716,13 +2740,17 @@ const Facidra = (() => {
             }
         }
 
-        async function saveGeneratedDesign() {
+        async function saveGeneratedDesign({ saveAsNew = false } = {}) {
             if (!generatedDesignUrl || !designOverlayBoxes.length) throw new Error('Generate a design before saving it.');
             if (!supabaseClient || !supabaseUser || !activeTreeId) throw new Error('Sign in and open a family tree before saving a design.');
 
-            const designId = currentSavedDesignId || crypto.randomUUID();
-            const baseImagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-base.png';
-            const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview-' + Date.now() + '.jpg';
+            const updateExisting = Boolean(currentSavedDesignId && !saveAsNew);
+            const designId = updateExisting ? currentSavedDesignId : crypto.randomUUID();
+            // Always upload new objects first; an update must not overwrite
+            // the existing design if its database write subsequently fails.
+            const saveVersion = crypto.randomUUID();
+            const baseImagePath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-base-' + saveVersion + '.png';
+            const previewPath = supabaseUser.id + '/' + activeTreeId + '/' + designId + '-preview-' + saveVersion + '.jpg';
 
             const baseResponse = await fetch(generatedDesignUrl);
             if (!baseResponse.ok) throw new Error('Could not prepare the editable base image.');
@@ -2733,14 +2761,14 @@ const Facidra = (() => {
             // Store the generated background once. Frames remain shared-library
             // references (frameId + style context) in the JSON record, not copied images.
             const baseUpload = await supabaseClient.storage.from('family-tree-designs').upload(
-                baseImagePath, baseBlob, { contentType:baseBlob.type || 'image/png', upsert:!!currentSavedDesignId }
+                baseImagePath, baseBlob, { contentType:baseBlob.type || 'image/png', upsert:false }
             );
             if (baseUpload.error) throw baseUpload.error;
             const previewUpload = await supabaseClient.storage.from('family-tree-designs').upload(
-                previewPath, previewBlob, { contentType:'image/jpeg', upsert:!!currentSavedDesignId }
+                previewPath, previewBlob, { contentType:'image/jpeg', upsert:false }
             );
             if (previewUpload.error) {
-                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath]);
+                await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath]);
                 throw previewUpload.error;
             }
 
@@ -2774,18 +2802,18 @@ const Facidra = (() => {
                 boxes, show_birth:designOverlayShowBirth, show_death:designOverlayShowDeath,
                 fill_color:selectedDesignFillColor || '#eee7d9'
             };
-            const saveQuery = currentSavedDesignId
+            const saveQuery = updateExisting
                 ? supabaseClient.from('family_tree_designs').update(savedRecord).eq('id', designId).eq('user_id', supabaseUser.id)
                 : supabaseClient.from('family_tree_designs').insert(savedRecord);
-            const { error } = await saveQuery;
-            if (error) {
-                if (!currentSavedDesignId) await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath, previewPath]);
-                throw error;
+            const { data: savedRow, error } = await saveQuery.select('id').maybeSingle();
+            if (error || !savedRow) {
+                await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath, previewPath]);
+                throw error || new Error('The saved design could not be updated. Check that you can edit this design.');
             }
             currentSavedDesignId = designId;
             designBaseImagePath = baseImagePath;
-            designStatus.textContent = '';
-            designSaveButton.textContent = 'Saved ✓';
+            syncDesignSaveActions();
+            designStatus.textContent = updateExisting ? 'Design updated.' : 'Design saved.';
             return designId;
         }
 
@@ -3112,7 +3140,7 @@ const Facidra = (() => {
             canvas.appendChild(img);
             $('tree-svg').style.display = 'none';
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
-            designActions.hidden = true; designSaveButton.hidden = false; designPrintButton.hidden = false; designSaveButton.textContent = 'Save changes';
+            designActions.hidden = true; designSaveButton.hidden = false; designPrintButton.hidden = false; syncDesignSaveActions();
             designStatus.textContent = '';
             designCanvasColorControls.hidden = !designPaletteColors.length;
             designGalleryPage.hidden = true;
@@ -3124,13 +3152,23 @@ const Facidra = (() => {
             designStyleList.hidden = true;
         }
 
-        designSaveButton.addEventListener('click', async () => {
-            if (designSaveButton.disabled) return;
-            designSaveButton.disabled = true; designSaveButton.textContent = 'Saving…';
-            try { await saveGeneratedDesign(); }
-            catch (error) { designStatus.textContent = error.message || 'Could not save this design.'; designSaveButton.textContent = 'Save design'; }
-            finally { designSaveButton.disabled = false; }
-        });
+        async function saveDesignFromEditor(saveAsNew) {
+            if (designSaveButton.disabled || designSaveAsNewButton.disabled) return;
+            designSaveButton.disabled = true;
+            designSaveAsNewButton.disabled = true;
+            const activeButton = saveAsNew ? designSaveAsNewButton : designSaveButton;
+            activeButton.textContent = 'Saving…';
+            try { await saveGeneratedDesign({ saveAsNew }); }
+            catch (error) { designStatus.textContent = error.message || 'Could not save this design.'; }
+            finally {
+                designSaveButton.disabled = false;
+                designSaveAsNewButton.disabled = false;
+                designSaveAsNewButton.textContent = 'Save as new one';
+                syncDesignSaveActions();
+            }
+        }
+        designSaveButton.addEventListener('click', () => saveDesignFromEditor(false));
+        designSaveAsNewButton.addEventListener('click', () => saveDesignFromEditor(true));
         designPrintButton.addEventListener('click', () => {
             if (!generatedDesignUrl) return;
             if (!currentSavedDesignId) { designStatus.textContent = 'Save this design before continuing.'; return; }

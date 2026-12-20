@@ -39,12 +39,24 @@ create policy "Users can save their own family tree designs"
         )
     );
 
+drop policy if exists "Users can update their own family tree designs" on public.family_tree_designs;
+create policy "Users can update their own family tree designs"
+    on public.family_tree_designs for update to authenticated
+    using ((select auth.uid()) = user_id)
+    with check (
+        (select auth.uid()) = user_id
+        and exists (
+            select 1 from public.family_trees t
+            where t.id = tree_id and t.user_id = (select auth.uid())
+        )
+    );
+
 drop policy if exists "Users can delete their own family tree designs" on public.family_tree_designs;
 create policy "Users can delete their own family tree designs"
     on public.family_tree_designs for delete to authenticated
     using (auth.uid() = user_id);
 
-grant select, insert, delete on public.family_tree_designs to authenticated;
+grant select, insert, update, delete on public.family_tree_designs to authenticated;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('family-tree-designs', 'family-tree-designs', false, 52428800, array['image/png','image/jpeg'])
