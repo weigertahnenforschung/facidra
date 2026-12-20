@@ -96,7 +96,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 <section class="panel">
 <div class="preview" id="preview"><p class="preview-note">Loading saved design…</p></div>
 <details class="export-debug" id="export-debug" hidden>
- <summary><strong>Export pipeline debug · Every stage</strong><span class="export-debug-meta" id="export-debug-meta">Waiting for export</span></summary>
+ <summary><strong>Export timing</strong><span class="export-debug-meta" id="export-debug-meta">Waiting for export</span></summary>
  <div class="export-debug-stages" id="export-debug-stages"></div>
 </details>
 </section>
@@ -365,7 +365,7 @@ function renderExportDebug(stages, timings = []){
   const image=document.createElement('img');image.src=stage.url;image.alt=stage.title||('Export debug stage '+(index+1));
   link.appendChild(image);item.append(title,link);list.appendChild(item);
  });
- meta.textContent=valid.length+' visual stages';
+ meta.textContent=timings.length ? 'Timing details' : valid.length+' visual stages';
  panel.hidden=false;
  panel.open=true;
 }
@@ -408,6 +408,7 @@ buyButton.addEventListener('click',async()=>{
    method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},
    body:JSON.stringify({
     imageUrl:signed.data.signedUrl,
+    designId:design.id,
     title:design.title||'Facidra family tree',format:selectedFormat,
     imageWidth:Number(design.image_width),imageHeight:Number(design.image_height),
     boxes,frameImages,textOverlay,frameOverlay,fillColor:design.fill_color||'#eee7d9',

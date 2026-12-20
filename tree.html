@@ -462,7 +462,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .design-debug-stage img{display:block;width:100%;height:auto;object-fit:contain}
 
 .design-remove-button{width:100%;min-height:42px;background:#fff;color:#8b4545;border:1px solid #d9bcbc;font-size:.72rem}.design-remove-button:hover{background:#fbf3f3;border-color:#a65d5d}
-.design-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.design-save-button,.design-view-button{width:100%;min-height:42px;background:#fff;color:#293e5b;border:1px solid #dce1e7}.design-save-button:hover,.design-view-button:hover{border-color:#293e5b}.design-save-button:disabled{opacity:.55;cursor:wait}.design-save-button[hidden]{display:none}.design-print-button{width:100%;min-height:42px;background:#20252d;color:#fff;border:1px solid #20252d;grid-column:1/-1}
+.design-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.design-save-button,.design-view-button{width:100%;min-height:42px;background:#fff;color:#293e5b;border:1px solid #dce1e7}.design-save-button:hover,.design-view-button:hover{border-color:#293e5b}.design-save-button:disabled{opacity:.55;cursor:wait}.design-save-button[hidden],.design-view-button[hidden],.design-actions[hidden]{display:none}.design-print-button{width:100%;min-height:42px;background:#20252d;color:#fff;border:1px solid #20252d;grid-column:1/-1}
 .design-status:empty{display:none}
 .design-print-button:hover{background:#293e5b}
 .design-print-button[hidden]{display:none}
@@ -689,6 +689,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                                 <div id="design-debug-stages" class="design-debug-stages"></div>
                             </details>
                             <div class="design-actions" id="design-actions"><button type="button" class="design-view-button" id="design-view-button">Designs</button></div>
+                            <button type="button" class="design-view-button" id="design-bought-button">Bought designs</button>
                             <button type="button" class="design-view-button" id="design-return-customize-button" hidden>Continue editing design</button>
                         </div>
                         <section class="design-style-page" id="design-style-page" hidden>
@@ -704,6 +705,13 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                             <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected outline"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all outlines</strong><span>Applies to every person</span></div><div class="design-frame-stepper"><label>Width</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="width" data-direction="-1" aria-label="Decrease Width">−</button><output id="design-frame-width-value">100%</output><button type="button" class="design-stepper-button" data-frame-step="width" data-direction="1" aria-label="Increase Width">+</button></div></div><div class="design-frame-stepper"><label>Height</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="height" data-direction="-1" aria-label="Decrease Height">−</button><output id="design-frame-height-value">100%</output><button type="button" class="design-stepper-button" data-frame-step="height" data-direction="1" aria-label="Increase Height">+</button></div></div><div class="design-frame-stepper"><label>Horizontal position</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="x" data-direction="-1" aria-label="Decrease Horizontal position">−</button><output id="design-frame-x-value">0%</output><button type="button" class="design-stepper-button" data-frame-step="x" data-direction="1" aria-label="Increase Horizontal position">+</button></div></div><div class="design-frame-stepper"><label>Vertical position</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="y" data-direction="-1" aria-label="Decrease Vertical position">−</button><output id="design-frame-y-value">0%</output><button type="button" class="design-stepper-button" data-frame-step="y" data-direction="1" aria-label="Increase Vertical position">+</button></div></div><button type="button" class="secondary" id="design-frame-reset">Reset this outline</button></section>
                             <div class="design-color-section"><div class="design-canvas-color-controls" id="design-background-color-controls"><div class="design-color-palette" id="design-color-palette"></div></div></div>
                             <div class="design-actions" id="design-customize-actions"><button type="button" class="design-save-button" id="design-save-button" hidden>Save design</button><button type="button" class="design-print-button" id="design-print-button" hidden>Buy print</button></div>
+                        </section>
+                        <section class="design-gallery-page" id="design-bought-page" hidden>
+                            <header class="design-gallery-header">
+                                <button type="button" class="design-gallery-back" id="design-bought-back">← Back</button>
+                                <h3>Bought designs</h3>
+                            </header>
+                            <div class="design-gallery" id="design-bought-list"></div>
                         </section>
                         <section class="design-gallery-page" id="design-gallery-page" hidden>
                             <header class="design-gallery-header">
@@ -1403,6 +1411,7 @@ const Facidra = (() => {
             if (designAddButton) designAddButton.hidden = false;
             if (designGallery) designGallery.innerHTML = '';
             if (designGalleryPage) designGalleryPage.hidden = true;
+            $('design-bought-page').hidden = true;
             if (designCustomizePage) designCustomizePage.hidden = true;
             const canvasRemove = $('design-canvas-remove-btn'); if (canvasRemove) canvasRemove.hidden = true;
             if (designStylePage) designStylePage.hidden = true;
@@ -2943,6 +2952,85 @@ const Facidra = (() => {
             try { await loadSavedDesigns(); }
             catch (error) { designStatus.textContent = error.message || 'Could not load saved designs.'; }
         });
+        let boughtRequest = 0;
+        let boughtEntries = [], boughtDesigns = new Map();
+        async function renderBoughtPage(page) {
+            const request = ++boughtRequest;
+            const list = $('design-bought-list');
+            list.replaceChildren();
+            if (!boughtEntries.length) { list.textContent = 'No bought designs yet.'; return; }
+            const total = Math.max(1, Math.ceil(boughtEntries.length / 5));
+            page = Math.max(1, Math.min(total, page));
+            const storage = supabaseClient.storage.from('family-tree-designs');
+            const nav = document.createElement('div'); nav.className = 'gallery-pagination';
+            const previous = document.createElement('button'), next = document.createElement('button'), label = document.createElement('span');
+            previous.type = next.type = 'button'; previous.textContent = '‹'; next.textContent = '›';
+            previous.setAttribute('aria-label', 'Previous page'); next.setAttribute('aria-label', 'Next page');
+            previous.disabled = page === 1; next.disabled = page === total;
+            label.textContent = 'Page ' + page + ' of ' + total;
+            previous.onclick = () => renderBoughtPage(page - 1); next.onclick = () => renderBoughtPage(page + 1);
+            nav.append(previous, label, next);
+            for (const entry of boughtEntries.slice((page - 1) * 5, page * 5)) {
+                const design = boughtDesigns.get(entry.designId);
+                const card = document.createElement('a'); card.className = 'design-gallery-card';
+                card.target = '_blank'; card.rel = 'noopener noreferrer';
+                const img = document.createElement('img'); img.loading = 'lazy'; img.alt = design?.title || 'Bought family tree';
+                const caption = document.createElement('span');
+                const date = entry.created_at ? new Date(entry.created_at).toLocaleDateString() : '';
+                caption.textContent = (design?.title || 'Family tree design') + (date ? ' · ' + date : '');
+                card.append(img, caption); list.append(card);
+                const [full, preview] = await Promise.all([
+                    storage.createSignedUrl(entry.path, 3600),
+                    storage.createSignedUrl(design?.preview_path || entry.path, 3600)
+                ]);
+                if (request !== boughtRequest) return;
+                if (full.error || !full.data?.signedUrl) { caption.textContent += ' · Image unavailable'; }
+                else card.href = full.data.signedUrl;
+                if (!preview.error && preview.data?.signedUrl) img.src = preview.data.signedUrl;
+            }
+            if (request === boughtRequest) list.append(nav);
+        }
+        $('design-bought-button').addEventListener('click', async () => {
+            if (!supabaseClient || !supabaseUser) { designStatus.textContent = 'Sign in to view bought designs.'; return; }
+            const request = ++boughtRequest;
+            const list = $('design-bought-list');
+            designWorkspace.hidden = true; designCustomizePage.hidden = true; designGalleryPage.hidden = true;
+            $('design-bought-page').hidden = false; list.textContent = 'Loading bought designs…';
+            try {
+                const storage = supabaseClient.storage.from('family-tree-designs');
+                const prefix = supabaseUser.id + '/purchased-designs';
+                const entries = [];
+                for (let offset = 0; ; offset += 100) {
+                    const { data, error } = await storage.list(prefix, { limit: 100, offset, sortBy: { column:'created_at', order:'desc' } });
+                    if (error) throw error;
+                    if (request !== boughtRequest) return;
+                    for (const object of data || []) {
+                        const match = /^([0-9a-f-]{36})--([0-9a-f-]{36})\.png$/i.exec(object.name || '');
+                        if (match) entries.push({ designId:match[1], path:prefix + '/' + object.name, created_at:object.created_at });
+                    }
+                    if (!data || data.length < 100) break;
+                }
+                const designs = new Map();
+                for (let offset = 0; ; offset += 500) {
+                    const {data, error} = await supabaseClient.from('family_tree_designs')
+                        .select('id,title,preview_path').eq('user_id', supabaseUser.id).range(offset, offset + 499);
+                    if (error) throw error;
+                    if (request !== boughtRequest) return;
+                    for (const design of data || []) designs.set(design.id, design);
+                    if (!data || data.length < 500) break;
+                }
+                boughtEntries = entries; boughtDesigns = designs;
+                await renderBoughtPage(1);
+            } catch (error) {
+                if (request === boughtRequest) list.textContent = error.message || 'Could not load bought designs.';
+            }
+        });
+        $('design-bought-back').addEventListener('click', () => {
+            ++boughtRequest; $('design-bought-page').hidden = true;
+            designWorkspace.hidden = false;
+            $('design-return-customize-button').hidden = !hasDesignOnCanvas();
+        });
+
         const removeCurrentDesign = () => {
             if (designIsGenerating) return;
             clearDesignResult();
@@ -2952,13 +3040,17 @@ const Facidra = (() => {
         };
         $('design-canvas-remove-btn').addEventListener('click', removeCurrentDesign);
         if (designRemoveButton) designRemoveButton.addEventListener('click', removeCurrentDesign);
+        function hasDesignOnCanvas() {
+            return Boolean(generatedDesignUrl && designOverlayActive &&
+                $('a4-canvas').querySelector('.design-result-image')?.isConnected);
+        }
         designCustomizeBack.addEventListener('click', () => {
             designCustomizePage.hidden = true;
             designWorkspace.hidden = false;
-            $('design-return-customize-button').hidden = !generatedDesignUrl;
+            $('design-return-customize-button').hidden = !hasDesignOnCanvas();
         });
         $('design-return-customize-button').addEventListener('click', () => {
-            if (!generatedDesignUrl) return;
+            if (!hasDesignOnCanvas()) return;
             designWorkspace.hidden = true;
             designCustomizePage.hidden = false;
             $('design-return-customize-button').hidden = true;
@@ -2969,6 +3061,7 @@ const Facidra = (() => {
             designGalleryPage.hidden = true;
             designCustomizePage.hidden = true;
             designWorkspace.hidden = false;
+            $('design-return-customize-button').hidden = !hasDesignOnCanvas();
         });
 
         async function restoreSavedDesign(item) {
