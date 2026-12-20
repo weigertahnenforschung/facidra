@@ -9,39 +9,39 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
-:root{--ink:#292522;--muted:#77716b;--line:#ded9d3;--paper:#f5f3f0;--accent:#914d4d}
-body{margin:0;min-height:100vh;background:var(--paper);color:var(--ink);font-family:'Plus Jakarta Sans',sans-serif;padding:clamp(18px,5vw,56px)}
+:root{--ink:#20252d;--muted:#626b77;--line:#dce1e7;--paper:#edf0f4;--accent:#293e5b}
+body{margin:0;min-height:100vh;background:var(--paper);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:clamp(18px,5vw,56px)}
 .shell{width:min(980px,100%);margin:0 auto}
 .header{display:flex;justify-content:space-between;align-items:center;padding:8px 0 22px;border-bottom:1px solid var(--line)}
 .brand img{height:36px;width:auto;display:block}
 .back{color:var(--muted);font-size:.76rem;text-decoration:none}.back:hover{color:var(--accent)}
 .kicker{margin:42px 0 8px;color:var(--accent);font-size:.66rem;font-weight:700;letter-spacing:.16em}
-h1{margin:0;font:500 clamp(2.2rem,5vw,3.3rem) 'EB Garamond',serif}
+h1{margin:0;font:500 clamp(2.2rem,5vw,3.3rem) -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .intro{margin:10px 0 28px;color:var(--muted);font-size:.85rem;line-height:1.6}
 .layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);gap:18px;align-items:start}
 .panel{background:#fff;border:1px solid var(--line);padding:22px}
-.preview{display:flex;align-items:center;justify-content:center;min-height:260px;background:#f0ede8;border:1px solid var(--line);padding:16px}
+.preview{display:flex;align-items:center;justify-content:center;min-height:260px;background:#edf0f4;border:1px solid var(--line);padding:16px}
 .preview-stage{position:relative;flex:0 1 auto;width:min(100%,calc(520px * var(--preview-ratio)));aspect-ratio:var(--preview-ratio);max-height:520px}
 .preview-stage .preview-base{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill}
 .preview-stage .preview-frame{position:absolute;max-width:none;max-height:none;object-fit:fill;pointer-events:none}
-.preview-note{color:var(--muted);font-size:.75rem;text-align:center}.result-image{display:block;width:100%;height:auto;max-height:75vh;object-fit:contain;background:#f0ede8}
+.preview-note{color:var(--muted);font-size:.75rem;text-align:center}.result-image{display:block;width:100%;height:auto;max-height:75vh;object-fit:contain;background:#edf0f4}
 .field{display:flex;flex-direction:column;gap:8px;margin-bottom:24px}
 label,.section-label{font-size:.68rem;font-weight:700;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
 .select-wrap{position:relative}
-select{appearance:none;-webkit-appearance:none;width:100%;padding:13px 42px 13px 14px;border:1px solid #cfc7bf;border-radius:0;background:#fff;color:var(--ink);font:500 .82rem 'Plus Jakarta Sans',sans-serif;cursor:pointer}
+select{appearance:none;-webkit-appearance:none;width:100%;padding:13px 42px 13px 14px;border:1px solid #dce1e7;border-radius:0;background:#fff;color:var(--ink);font:500 .82rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer}
 .select-wrap:after{content:'⌄';position:absolute;right:14px;top:50%;transform:translateY(-58%);pointer-events:none;color:var(--accent);font-size:1.1rem}
 .options{display:grid;gap:10px;margin-top:12px}
 .option{width:100%;display:flex;align-items:center;gap:13px;text-align:left;padding:15px;background:#fff;border:1px solid var(--line);cursor:pointer;color:var(--ink);font:inherit}
-.option:hover{border-color:#b78a80}
-.option.selected{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent);background:#fcf9f7}
+.option:hover{border-color:#7994b6}
+.option.selected{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent);background:#edf3fb}
 .option-icon{display:none}
 .option{gap:0;padding:14px 15px}
 .option strong{display:block;font-size:.82rem;font-weight:600}.option small{display:block;margin-top:4px;color:var(--muted);font-size:.68rem;line-height:1.45}
 h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:400}
 .kicker{margin-top:30px}
 .intro{margin:7px 0 22px}
-.buy-button{width:100%;min-height:48px;margin-top:18px;background:#292522;color:#fff;border:1px solid #292522;font:600 .85rem 'Plus Jakarta Sans',sans-serif;letter-spacing:.04em}
-.buy-button:hover:not(:disabled){background:#514943}
+.buy-button{width:100%;min-height:48px;margin-top:18px;background:#20252d;color:#fff;border:1px solid #20252d;font:600 .85rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.04em}
+.buy-button:hover:not(:disabled){background:#293e5b}
 .buy-button:disabled{opacity:.42;cursor:not-allowed}
 .status{margin-top:12px;padding:12px;background:#f8f6f3;border:1px solid var(--line);color:var(--muted);font-size:.72rem;line-height:1.5}
 .status.error{color:#a33b35;border-color:#d7aaa5;background:#fff8f7}
@@ -58,6 +58,9 @@ h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:400}
 .export-debug-stage a{display:block;max-height:360px;overflow:auto;background:#eee;border:1px solid #ddd}
 .export-debug-stage img{display:block;width:100%;height:auto;object-fit:contain}
 @media(max-width:720px){.layout{grid-template-columns:1fr}.kicker{margin-top:30px}.panel{padding:16px}.preview{min-height:180px}}
+</style>
+<style id="facidra-studio">
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.title,.panel h1{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-weight:650;letter-spacing:-.8px}button,input,select,.actions a,.tree-card,.panel,.option{border-radius:7px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #293e5b;outline-offset:2px}.tree-card:hover{transform:none}.kicker,.eyebrow{letter-spacing:.04em}.intro:empty{display:none}
 </style>
 </head>
 <body>
