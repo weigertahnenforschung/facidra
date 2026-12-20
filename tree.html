@@ -570,6 +570,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                     <div class="view-group">
                         <h3 class="view-group-title">Displayed Information</h3>
                         <div class="toggle-list">
+                            <label class="toggle-item" for="opt-hide-middle-names"><span>Hide middle names</span><input type="checkbox" id="opt-hide-middle-names"></label>
                             <label class="toggle-item" for="opt-show-birth-date">
                                 <span>Date of birth</span>
                                 <input type="checkbox" id="opt-show-birth-date" checked>
@@ -1259,6 +1260,7 @@ const Facidra = (() => {
             ancestorGenerations: 4,
             descendantGenerations: 2,
             parentOrder: 'father-left',
+            hideMiddleNames: false,
             showBirthDate: true,
             showBirthPlace: true,
             showDeathDate: true,
@@ -3984,6 +3986,7 @@ const Facidra = (() => {
             $('anc-gen-val').textContent = viewOpts.ancestorGenerations;
             $('desc-gen-val').textContent = viewOpts.descendantGenerations;
             $('opt-parent-order').value = viewOpts.parentOrder;
+            $('opt-hide-middle-names').checked = !!viewOpts.hideMiddleNames;
             $('opt-show-birth-date').checked = viewOpts.showBirthDate;
             $('opt-show-birth-place').checked = viewOpts.showBirthPlace;
             $('opt-show-death-date').checked = viewOpts.showDeathDate;
@@ -4020,7 +4023,8 @@ const Facidra = (() => {
         function getDisplayName(p, fallback = 'New Person') {
             if (!p) return fallback;
             const surname = getPersonSurname(p);
-            const full = [p.firstName, surname].filter(Boolean).join(' ').trim();
+            const given = viewOpts.hideMiddleNames ? String(p.firstName || '').trim().split(/\s+/)[0] : p.firstName;
+            const full = [given, surname].filter(Boolean).join(' ').trim();
             if (full) return full;
             if (p.id === rootId) return 'Add starting person';
             return fallback;
@@ -5075,6 +5079,10 @@ const Facidra = (() => {
         });
         $('opt-parent-order').addEventListener('change', e => {
             viewOpts.parentOrder = e.target.value;
+            draw(false);
+        });
+        $('opt-hide-middle-names').addEventListener('change', e => {
+            viewOpts.hideMiddleNames = e.target.checked;
             draw(false);
         });
         $('opt-show-birth-date').addEventListener('change', e => {
