@@ -895,7 +895,7 @@ const Facidra = (() => {
 
     function maxZoom() {
         const longest=Math.max(v.sW || cv.offsetWidth || 420,v.sH || cv.offsetHeight || 420);
-        return Math.max(2,Math.min(12,2+longest/1800));
+        return Math.max(2,Math.min(8,2+longest/1800));
     }
     function init(workspace, canvas) {
         ws = workspace; cv = canvas;
@@ -915,7 +915,7 @@ const Facidra = (() => {
         ws.addEventListener('wheel', e => {
             e.preventDefault();
             const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?ws.clientHeight:1);
-            const n = Math.min(Math.max(0.08, v.scale * Math.exp(-delta * 0.0015)), maxZoom());
+            const n = Math.min(Math.max(0.08, v.scale - delta * (0.0015 + v.scale * 0.0012)), maxZoom());
             const r = ws.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
             v.pX = x - (x - v.pX) * (n / v.scale);
             v.pY = y - (y - v.pY) * (n / v.scale);
