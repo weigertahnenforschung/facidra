@@ -2830,8 +2830,18 @@ const Facidra = (() => {
                         item.signedUrl = full.signedUrl;
                         const basePath = (item.boxes || []).find(box=>box.baseImagePath)?.baseImagePath;
                         if(basePath) { const base = await storage.createSignedUrl(basePath,3600); if(!base.error) item.baseSignedUrl=base.data.signedUrl; }
-                        if(request===galleryRequest) await restoreSavedDesign(item);
-                    } catch(error) { designStatus.textContent=error.message || 'Could not restore this design.'; }
+                        if(request!==galleryRequest)return;
+                        if(item.tree_id && item.tree_id!==activeTreeId){
+                            await save();
+                            await loadRemoteTreeRecords(item.tree_id);
+                            if(!await openFamilyTree(item.tree_id)) throw new Error('The original family tree for this design is unavailable. The saved design has not been deleted.');
+                            history.replaceState(null,'','tree.html?id='+encodeURIComponent(item.tree_id));
+                            activateBuilderTab('design');
+                        } else if(!item.tree_id) {
+                            throw new Error('This saved design has no linked family tree. Its image is still saved.');
+                        }
+                        await restoreSavedDesign(item);
+                    } catch(error) { alert(error.message || 'Could not restore this design.'); }
                     finally {card.disabled=false;}
                 };
             }
@@ -2844,8 +2854,8 @@ const Facidra = (() => {
             const groups = new Map();
             for(let offset=0;;offset+=500) {
                 const {data,error} = await supabaseClient.from('family_tree_designs')
-                    .select('id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name,created_at')
-                    .eq('tree_id',treeId).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
+                    .select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name,created_at')
+                    .eq('user_id',supabaseUser.id).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
                 if(error) throw error;
                 if(request!==galleryRequest || treeId!==activeTreeId) return;
                 for(const item of data || []) { const style=String(item.style_name || 'Other').trim() || 'Other'; if(!groups.has(style)) groups.set(style,[]); groups.get(style).push(item); }
