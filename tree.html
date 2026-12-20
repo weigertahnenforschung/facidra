@@ -468,7 +468,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .tree-back-link>span{display:inline-flex;align-items:center;justify-content:center;transform:translateY(-2px)}
 @media(min-width:769px){#focus-root-pill{top:12px;left:12px}}
 @media(max-width:768px){#design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header,#design-gallery-page>.design-gallery-header{top:107px;z-index:30}.photo-search-row>input,.photo-search-row>button{height:40px;min-height:40px;max-height:40px}}
-</style><style>@media(max-width:768px){.builder-tabs{top:64px;margin:10px 12px 0;box-shadow:0 -8px 0 8px #fff,0 5px 0 0 #fff;isolation:isolate}#design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header,#design-gallery-page>.design-gallery-header{top:115px}}</style></head>
+</style><style>@media(max-width:768px){.builder-tabs{top:64px;margin:10px 12px 0;box-shadow:0 -8px 0 8px #fff,0 5px 0 0 #fff;isolation:isolate}#design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header,#design-gallery-page>.design-gallery-header{top:115px}}</style><style>.outline-weight-dialog{width:min(320px,90vw);border:1px solid #dce1e7;border-radius:8px;padding:18px;background:#fff;color:#20252d}.outline-weight-dialog::backdrop{background:#20252d66}.outline-weight-dialog h3{margin:0 0 12px;font-size:16px}.outline-weight-dialog button{display:block;width:100%;margin:6px 0;padding:10px;border:1px solid #dce1e7;background:#f4f6f8;border-radius:6px;cursor:pointer}</style></head>
 <body>
     <div id="home-screen" class="home-screen">
         <div class="home-shell">
@@ -2093,13 +2093,25 @@ const Facidra = (() => {
                 designStatus.textContent = 'Generate or open a saved design first.';
                 return;
             }
+            const thickness = await new Promise(resolve=>{
+                const dialog=document.createElement('dialog');
+                dialog.className='outline-weight-dialog';
+                const title=document.createElement('h3');title.textContent='Choose outline thickness';dialog.append(title);
+                for(const [value,label] of [['very thin','Very thin'],['thin','Thin'],['medium','Medium'],['thick','Bold']]){
+                    const button=document.createElement('button');button.type='button';button.textContent=label;button.onclick=()=>dialog.close(value);dialog.append(button);
+                }
+                const cancel=document.createElement('button');cancel.textContent='Cancel';cancel.onclick=()=>dialog.close('');dialog.append(cancel);
+                dialog.addEventListener('close',()=>{const value=dialog.returnValue;dialog.remove();resolve(value);},{once:true});
+                document.body.append(dialog);dialog.showModal();
+            });
+            if(!thickness)return;
             const addButton = designBoxStyleOptions.querySelector('.design-box-add');
             if (addButton) { addButton.disabled = true; addButton.textContent = '…'; }
             designStatus.textContent = 'Generating an additional shared frame…';
             try {
                 const referenceImage = designFrameReferenceImage || await imageUrlAsDataUrl(generatedDesignUrl);
                 const created = await postDesignStep('/api/design-box-variant-add', {
-                    ...designFrameLibraryContext, referenceImage
+                    ...designFrameLibraryContext, referenceImage, thickness
                 }, 'Could not generate an additional outline.');
                 await loadSharedFrameLibrary(designFrameLibraryContext, created.id);
                 designStatus.textContent = 'New shared outline added to the library.';
@@ -2413,6 +2425,8 @@ const Facidra = (() => {
                         stylePrompt: boxOutlinePrompt,
                         boxAspectRatio: standardBoxAspectRatio
                     };
+                    const existingFrames = await loadSharedFrameLibrary(designFrameLibraryContext);
+                    if (!existingFrames.length) {
                     const boxGenerationPromise = postDesignStep('/api/design-box-variants', boxVariantPayload,
                         'Box outlines could not be prepared.');
                     const shownFrameCount = new Set();
@@ -2450,6 +2464,8 @@ const Facidra = (() => {
                     if (boxStyles.cached) addDesignDebugStage('3 · Reusable decorative box variants',
                         initialVariants[0], 'Loaded from shared style cache');
                     await loadSharedFrameLibrary(designFrameLibraryContext);
+                    }
+
                 } catch (boxStyleError) {
                     console.warn('[Design] Decorative box variants unavailable; using standard boxes:', boxStyleError);
                     designBoxVariants = [];
