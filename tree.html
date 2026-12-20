@@ -610,6 +610,20 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .facidra-select-option:hover,.facidra-select-option[aria-selected=true],.facidra-select-option:focus-visible{background:#edf3f7;outline:none}
 @media(max-width:768px){#sidebar .builder-tab{min-height:40px}#panel-photos .photo-search-row button{min-width:36px} .selected-person-layout{grid-template-columns:minmax(72px,96px) minmax(0,1fr);gap:10px}}
 </style>
+<style id="facidra-navigation-refinements">
+.person-search{position:relative;margin:0 0 11px}.person-search-label{display:block;margin-bottom:6px;color:#526274;font:600 11px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.person-search-field{display:flex;align-items:center;gap:3px;padding:0 9px;border:1px solid #dce3e9;border-radius:8px;background:#fff}.person-search-field:focus-within{border-color:#9bb2c4;box-shadow:0 0 0 2px #dce9f1}
+#person-search-input{min-width:0;width:100%;height:37px;padding:0;border:0;background:transparent;outline:0;box-shadow:none;font:500 12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#person-search-clear{width:28px;min-width:28px;height:28px;padding:0;border:0;border-radius:5px;background:transparent;color:#738291;cursor:pointer;font-size:19px}#person-search-clear[hidden]{display:none}
+.person-search-results{position:absolute;z-index:90;top:calc(100% + 5px);left:0;right:0;max-height:270px;overflow:auto;padding:5px;border:1px solid #dce3e9;border-radius:8px;background:#fff;box-shadow:0 10px 24px #172a3d20}.person-search-results[hidden]{display:none}
+.person-search-option{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:8px;border:0;border-radius:6px;background:#fff;color:#293e5b;text-align:left;cursor:pointer}.person-search-option[aria-selected=true],.person-search-option:hover{background:#edf3f7}.person-search-option strong{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.person-search-option small,.person-search-empty{font:400 11px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#788593}.person-search-empty{margin:0;padding:9px}
+.selected-person-layout{align-items:stretch}.selected-person-summary{height:100%;box-sizing:border-box}.selected-person-summary .selected-edit-button{margin-top:auto}
+.siblings-toggle{display:flex;align-items:center;justify-content:space-between;min-height:32px;font-size:11.5px;color:#4f5c69;cursor:pointer}.siblings-toggle input{width:16px;height:16px;accent-color:#293e5b}
+.design-style-status{margin:0;font:500 12px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#526c7c}.design-style-status:empty{display:none}
+@media(max-width:500px){.person-editor-footer{flex-wrap:wrap}.person-editor-footer>div:last-child{margin-left:auto}}
+.person-editor-secondary{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.person-root{padding:7px 10px!important;border:1px solid #dce3e9;border-radius:7px;background:#f4f6f8;color:#293e5b;font-size:11px!important}.person-root[hidden]{display:none}
+#edit-modal .facidra-select{min-width:0}#edit-modal .facidra-select-trigger{height:36px}
+</style>
 </head>
 <body>
     <div id="home-screen" class="home-screen">
@@ -648,8 +662,12 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 
             <div id="sidebar-content">
                 <section class="step-card builder-panel" id="panel-tree" role="tabpanel" aria-labelledby="tab-tree">
+                    <div class="person-search" id="person-search">
+                        <label for="person-search-input" class="person-search-label">Search person</label>
+                        <div class="person-search-field"><input type="search" id="person-search-input" placeholder="Search people…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="person-search-results"><button type="button" id="person-search-clear" aria-label="Clear person search" hidden>×</button></div>
+                        <div id="person-search-results" class="person-search-results" role="listbox" aria-label="People" hidden></div>
+                    </div>
                     <div class="active-person-banner selected-person-panel" id="sidebar-selected-card">
-                        <span class="eyebrow">SELECTED PERSON</span>
                         <div class="selected-person-layout"><div class="selected-person-photo-column">
                         <button type="button" class="selected-photo-box" id="selected-photo-box" aria-label="Add portrait">
                             <img id="selected-person-portrait" alt="Portrait" hidden>
@@ -670,7 +688,6 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                             <button type="button" class="secondary" id="quick-add-father">+ Father</button>
                             <button type="button" class="secondary" id="quick-add-mother">+ Mother</button>
                         </div>
-                        <button type="button" class="text-button selected-root-button" id="sidebar-root-btn" hidden>Set as starting person</button>
                     </div>
                 </section>
 
@@ -703,6 +720,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                                 </div>
                             </div>
                         </div>
+                        <label class="siblings-toggle" for="opt-show-siblings"><span>Show siblings</span><input type="checkbox" id="opt-show-siblings" checked></label>
                         <div class="control-group structure-field">
                             <label for="opt-parent-order">Parent position</label>
                             <select id="opt-parent-order">
@@ -805,6 +823,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                                 <button type="button" class="design-gallery-back" id="design-style-back">← Back</button>
                                 <h3>Choose a design</h3>
                             </header>
+                            <p id="design-style-status" class="design-style-status" aria-live="polite"></p>
                             <div class="design-style-list" id="design-style-list"></div>
                         </section>
                         <section class="design-customize-page" id="design-customize-page" hidden>
@@ -936,7 +955,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                 <div class="person-relative-row"><span>More family</span><div><button class="person-relative" id="e-add-spouse" type="button">＋ Partner</button><button class="person-relative" id="e-add-sibling" type="button">＋ Sibling</button><button class="person-relative" id="e-add-child" type="button">＋ Child</button></div></div>
             </section>
             <div class="person-editor-footer">
-                <button class="person-delete" id="e-del" type="button">Delete person</button>
+                <div class="person-editor-secondary"><button type="button" class="person-root" id="sidebar-root-btn" hidden>Set as starting person</button><button class="person-delete" id="e-del" type="button">Delete person</button></div>
                 <div><button class="person-cancel" id="e-cancel" type="button">Cancel</button><button class="person-save" id="e-save" type="button">Save changes</button></div>
             </div>
         </div>
@@ -1185,7 +1204,7 @@ const Facidra = (() => {
                     const options = Array.from(ui.menu.querySelectorAll('button:not(:disabled)'));
                     const index = options.indexOf(option);
                     if (event.key === 'Escape') {
-                        event.preventDefault(); closeFacidraViewSelect(); ui.trigger.focus();
+                        event.preventDefault(); event.stopPropagation(); closeFacidraViewSelect(); ui.trigger.focus();
                     } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
                         event.preventDefault();
                         const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
@@ -1199,10 +1218,11 @@ const Facidra = (() => {
             ui.trigger.setAttribute('aria-expanded', 'true');
             if (focusOption) (ui.menu.querySelector('[aria-selected="true"]:not(:disabled)') || ui.menu.querySelector('button:not(:disabled)'))?.focus();
         }
-        function installFacidraViewSelects() {
-            ['tree-orientation', 'opt-parent-order', 'opt-female-name'].forEach(id => {
-                const native = $(id);
-                if (!native || facidraViewSelects.has(native)) return;
+        let facidraSelectSequence = 0;
+        function installFacidraViewSelects(scope = document) {
+            scope.querySelectorAll('select').forEach(native => {
+                if (facidraViewSelects.has(native)) return;
+                const id = native.id || (native.id = 'facidra-source-select-' + (++facidraSelectSequence));
                 const label = document.querySelector('label[for="' + id + '"]');
                 const wrap = document.createElement('div'); wrap.className = 'facidra-select';
                 const trigger = document.createElement('button');
@@ -1214,9 +1234,11 @@ const Facidra = (() => {
                 chevron.setAttribute('aria-hidden', 'true'); chevron.textContent = '⌄';
                 trigger.append(value, chevron);
                 if (label) { label.id = id + '-label'; trigger.setAttribute('aria-labelledby', label.id + ' ' + value.id); }
+                else trigger.setAttribute('aria-label', native.getAttribute('aria-label') || 'Choose an option');
                 const menu = document.createElement('div'); menu.className = 'facidra-select-menu'; menu.id = id + '-menu';
                 menu.setAttribute('role', 'listbox'); menu.hidden = true;
                 if (label) menu.setAttribute('aria-labelledby', label.id);
+                else menu.setAttribute('aria-label', native.getAttribute('aria-label') || 'Options');
                 native.before(wrap); wrap.append(native, trigger, menu); native.hidden = true;
                 facidraViewSelects.set(native, {wrap, trigger, menu, value});
                 trigger.addEventListener('click', () => {
@@ -1226,23 +1248,23 @@ const Facidra = (() => {
                 trigger.addEventListener('keydown', event => {
                     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                         event.preventDefault(); openFacidraViewSelect(native);
-                    } else if (event.key === 'Escape') { closeFacidraViewSelect(); }
+                    } else if (event.key === 'Escape' && !menu.hidden) { event.stopPropagation(); closeFacidraViewSelect(); }
                 });
                 label?.addEventListener('click', event => { event.preventDefault(); trigger.focus(); if (menu.hidden) openFacidraViewSelect(native); });
                 native.addEventListener('change', () => refreshFacidraViewSelect(native));
                 refreshFacidraViewSelect(native);
             });
-            document.addEventListener('pointerdown', event => {
-                for (const [native, ui] of facidraViewSelects) if (!ui.wrap.contains(event.target)) {
-                    ui.menu.hidden = true; ui.trigger.setAttribute('aria-expanded', 'false');
-                }
-            });
-            document.addEventListener('focusin', event => {
-                for (const [native, ui] of facidraViewSelects) if (!ui.wrap.contains(event.target)) {
-                    ui.menu.hidden = true; ui.trigger.setAttribute('aria-expanded', 'false');
-                }
-            });
         }
+        document.addEventListener('pointerdown', event => {
+            for (const [native, ui] of facidraViewSelects) if (!ui.wrap.contains(event.target)) {
+                ui.menu.hidden = true; ui.trigger.setAttribute('aria-expanded', 'false');
+            }
+        });
+        document.addEventListener('focusin', event => {
+            for (const [native, ui] of facidraViewSelects) if (!ui.wrap.contains(event.target)) {
+                ui.menu.hidden = true; ui.trigger.setAttribute('aria-expanded', 'false');
+            }
+        });
         installFacidraViewSelects();
 
         function showFacidraDialog({ title, message = '', confirmText = 'OK', cancel = false, danger = false, inputValue = null }) {
@@ -1585,6 +1607,7 @@ const Facidra = (() => {
             ancestorGenerations: 4,
             descendantGenerations: 2,
             parentOrder: 'father-left',
+            showSiblings: true,
             hideMiddleNames: false,
             showBirthDate: true,
             showBirthPlace: true,
@@ -1791,7 +1814,7 @@ const Facidra = (() => {
             const file = personalizationEditor?.querySelector('#facidra-crest-file');
             if (file) file.value = '';
             const city = personalizationEditor?.querySelector('#facidra-city-select');
-            if (city) city.value = '';
+            if (city) { city.value = ''; refreshFacidraViewSelect(city); }
             syncPersonalizationControls();
             updatePersonalizationPreview();
         }
@@ -1964,6 +1987,9 @@ const Facidra = (() => {
             set('facidra-city-width', Math.round(designPersonalization.cityW));
             set('facidra-city-height', Math.round(designPersonalization.cityH));
             set('facidra-city-rotation', designPersonalization.cityRotation);
+            set('facidra-city-select', designPersonalization.city);
+            const citySelect = personalizationEditor.querySelector('#facidra-city-select');
+            if (citySelect) refreshFacidraViewSelect(citySelect);
             const remove = personalizationEditor.querySelector('#facidra-remove-crest');
             if (remove) remove.hidden = !designPersonalization.crestData;
         }
@@ -2029,6 +2055,7 @@ const Facidra = (() => {
                 <input id="facidra-city-rotation" type="range" min="-20" max="20" step="1" value="0">
                 <button type="button" class="design-personalization-done" id="facidra-personalization-done">Done</button>`;
             designStylePage.insertBefore(personalizationEditor, designStyleList);
+            installFacidraViewSelects(personalizationEditor);
             const byId = id => personalizationEditor.querySelector('#' + id);
             byId('facidra-crest-file').addEventListener('change', async event => {
                 const file = event.target.files && event.target.files[0]; if (!file) return;
@@ -2073,13 +2100,7 @@ const Facidra = (() => {
             byId('facidra-city-width').addEventListener('input', event => { designPersonalization.cityW=Number(event.target.value); updatePersonalizationPreview(); });
             byId('facidra-city-height').addEventListener('input', event => { designPersonalization.cityH=Number(event.target.value); updatePersonalizationPreview(); });
             byId('facidra-city-rotation').addEventListener('input', event => { designPersonalization.cityRotation=Number(event.target.value); updatePersonalizationPreview(); });
-            byId('facidra-personalization-done').addEventListener('click', () => {
-                personalizationEditor.hidden=true;
-                designStyleList.hidden=false;
-                designStyleBack.hidden=false;
-                $('tree-svg').style.pointerEvents='';
-                designStatus.textContent='Personalization saved for the next design generation.';
-            });
+            byId('facidra-personalization-done').addEventListener('click', closePersonalizationEditor);
             syncPersonalizationControls();
         }
 
@@ -2090,13 +2111,26 @@ const Facidra = (() => {
             return parts.join(' ');
         }
 
+        function closePersonalizationEditor() {
+            if (!personalizationEditor || personalizationEditor.hidden) return;
+            personalizationEditor.hidden = true;
+            designStyleList.hidden = false;
+            designStyleBack.hidden = false;
+            personalizeButton.setAttribute('aria-expanded', 'false');
+            $('tree-svg').style.pointerEvents = '';
+            designStatus.textContent = '';
+            $('design-style-status').textContent = 'Personalization saved for the next design generation.';
+        }
         function openPersonalizationEditor() {
+            if (personalizationEditor && !personalizationEditor.hidden) { closePersonalizationEditor(); return; }
             syncPersonalizationTree();
             createPersonalizationEditor();
             const z=personalizationSvgSize();
             if (!designPersonalization.cityX) { designPersonalization.cityX=z.width/2; designPersonalization.cityY=z.height*.84; }
             if (!designPersonalization.crestX) { designPersonalization.crestX=z.width*.78; designPersonalization.crestY=z.height*.78; }
             personalizationEditor.hidden=false;
+            personalizeButton.setAttribute('aria-expanded', 'true');
+            $('design-style-status').textContent = '';
             designStyleList.hidden=true;
             designStyleBack.hidden=true;
             updatePersonalizationPreview();
@@ -2120,9 +2154,11 @@ const Facidra = (() => {
         personalizeButton.type = 'button';
         personalizeButton.className = 'design-personalize-button';
         personalizeButton.textContent = 'Personalize (optional)';
+        personalizeButton.setAttribute('aria-expanded', 'false');
         personalizeButton.addEventListener('click', openPersonalizationEditor);
         designStylePage.insertBefore(personalizeButton, designStyleList);
                 designStyleBack.addEventListener('click', () => {
+            $('design-style-status').textContent = '';
             designStylePage.hidden = true;
             designWorkspace.hidden = false;
         });
@@ -4434,7 +4470,7 @@ const Facidra = (() => {
                     rootId = raw.rootId;
                     focusId = people[raw.focusId] ? raw.focusId : rootId;
                     selectedId = focusId;
-                    if (raw.viewOpts) viewOpts = { ...viewOpts, ...raw.viewOpts };
+                    viewOpts = { ...viewOpts, ...(raw.viewOpts || {}), showSiblings: raw.viewOpts?.showSiblings !== false };
                     if (typeof raw.docTitle === 'string' && !activeTreeTitle) activeTreeTitle = raw.docTitle;
                     return;
                 }
@@ -4463,6 +4499,7 @@ const Facidra = (() => {
             $('anc-gen-val').textContent = viewOpts.ancestorGenerations;
             $('desc-gen-val').textContent = viewOpts.descendantGenerations;
             $('opt-parent-order').value = viewOpts.parentOrder;
+            $('opt-show-siblings').checked = viewOpts.showSiblings !== false;
             $('opt-hide-middle-names').checked = !!viewOpts.hideMiddleNames;
             $('opt-show-birth-date').checked = viewOpts.showBirthDate;
             $('opt-show-birth-place').checked = viewOpts.showBirthPlace;
@@ -4742,7 +4779,7 @@ const Facidra = (() => {
             const dir = up ? -1 : 1; // Ancestor Y direction
 
             // 1. Collect Focus Row (focus person + siblings in stable ID order)
-            const siblings = getSiblings(focusId);
+            const siblings = viewOpts.showSiblings !== false ? getSiblings(focusId) : [];
             const spouse = getSpouses(focusId)[0] || null;
             const focusRowPeople = [focusPerson, ...(spouse ? [spouse] : []), ...siblings];
 
@@ -5519,6 +5556,112 @@ const Facidra = (() => {
         $('home-gedcom-file').addEventListener('change', event => importGedcomFile(event.target.files && event.target.files[0]));
 
         /* ---------- Sidebar & View Controls ---------- */
+
+        const personSearchInput = $('person-search-input');
+        const personSearchResults = $('person-search-results');
+        const personSearchClear = $('person-search-clear');
+        let personSearchMatches = [], personSearchActive = -1;
+        const normalizePersonSearch = text => String(text || '').normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().trim();
+        function closePersonSearch() {
+            personSearchResults.hidden = true;
+            personSearchInput.setAttribute('aria-expanded', 'false');
+            personSearchInput.removeAttribute('aria-activedescendant');
+            personSearchActive = -1;
+        }
+        function highlightPersonSearch(index) {
+            personSearchActive = index;
+            const options = personSearchResults.querySelectorAll('[role="option"]');
+            options.forEach((option, i) => option.setAttribute('aria-selected', String(i === index)));
+            if (index >= 0 && options[index]) {
+                personSearchInput.setAttribute('aria-activedescendant', options[index].id);
+                options[index].scrollIntoView({ block:'nearest' });
+            } else personSearchInput.removeAttribute('aria-activedescendant');
+        }
+        async function selectPersonFromSearch(id) {
+            const person = people[id];
+            if (!person) { closePersonSearch(); return; }
+            if (designIsGenerating) {
+                closePersonSearch();
+                Facidra.toast('Please wait for the design generation to finish.');
+                return;
+            }
+            const treeAtSelection = activeTreeId;
+            const inDesign = designOverlayActive && designOverlayBoxes.some((box, index) =>
+                String(designOverlayPersonIds[index] || box.personId) === String(person.id));
+            if (designOverlayActive && !inDesign) {
+                const approved = await showFacidraDialog({
+                    title:'Leave the current design?',
+                    message:'This person is not in the current design. Leaving it will remove it from the canvas. Save any changes first.',
+                    confirmText:'Leave design', cancel:true
+                });
+                if (!approved || activeTreeId !== treeAtSelection || people[id] !== person) return;
+                clearDesignResult();
+            }
+            selectedId = person.id;
+            if (!designOverlayActive) focusId = person.id;
+            personSearchInput.value = getDisplayName(person, 'Person');
+            personSearchClear.hidden = false;
+            closePersonSearch();
+            draw(true);
+        }
+        function renderPersonSearch() {
+            const query = normalizePersonSearch(personSearchInput.value);
+            personSearchClear.hidden = !personSearchInput.value;
+            personSearchResults.replaceChildren();
+            personSearchMatches = [];
+            personSearchActive = -1;
+            personSearchInput.removeAttribute('aria-activedescendant');
+            if (!query) { closePersonSearch(); return; }
+            personSearchMatches = Object.values(people).filter(person => {
+                const text = [person.firstName, person.lastName, person.maidenName, person.marriedName,
+                    person.birth, person.birthPlace, getDisplayName(person, '')].filter(Boolean).join(' ');
+                return normalizePersonSearch(text).includes(query);
+            }).sort((a,b) => getDisplayName(a,'').localeCompare(getDisplayName(b,''))).slice(0, 10);
+            if (!personSearchMatches.length) {
+                const empty = document.createElement('p'); empty.className = 'person-search-empty';
+                empty.textContent = 'No matching people'; personSearchResults.appendChild(empty);
+            } else personSearchMatches.forEach((person, index) => {
+                const option = document.createElement('button'); option.type = 'button';
+                option.id = 'person-search-option-' + index;
+                option.className = 'person-search-option'; option.setAttribute('role', 'option');
+                option.setAttribute('aria-selected', 'false'); option.tabIndex = -1;
+                const name = document.createElement('strong'); name.textContent = getDisplayName(person, 'Person');
+                option.appendChild(name);
+                const details = [person.birth, person.birthPlace].filter(Boolean).join(' · ');
+                if (details) { const extra = document.createElement('small'); extra.textContent = details; option.appendChild(extra); }
+                option.addEventListener('mousedown', event => event.preventDefault());
+                option.addEventListener('click', () => selectPersonFromSearch(person.id));
+                personSearchResults.appendChild(option);
+            });
+            personSearchResults.hidden = false;
+            personSearchInput.setAttribute('aria-expanded', 'true');
+        }
+        personSearchInput.addEventListener('input', renderPersonSearch);
+        personSearchInput.addEventListener('focus', () => { if (personSearchInput.value) renderPersonSearch(); });
+        personSearchInput.addEventListener('keydown', event => {
+            if (event.isComposing) return;
+            if (event.key === 'Escape' && !personSearchResults.hidden) {
+                event.preventDefault(); event.stopPropagation(); closePersonSearch();
+            } else if (['ArrowDown', 'ArrowUp'].includes(event.key) && personSearchMatches.length) {
+                event.preventDefault();
+                const next = event.key === 'ArrowDown'
+                    ? (personSearchActive + 1) % personSearchMatches.length
+                    : (personSearchActive <= 0 ? personSearchMatches.length - 1 : personSearchActive - 1);
+                highlightPersonSearch(next);
+            } else if (event.key === 'Enter' && !personSearchResults.hidden && personSearchMatches.length) {
+                event.preventDefault();
+                selectPersonFromSearch(personSearchMatches[Math.max(0, personSearchActive)].id);
+            }
+        });
+        personSearchClear.addEventListener('click', () => {
+            personSearchInput.value = ''; personSearchClear.hidden = true; closePersonSearch(); personSearchInput.focus();
+        });
+        document.addEventListener('pointerdown', event => {
+            if (!$('person-search').contains(event.target)) closePersonSearch();
+        });
+
+
         $('sidebar-edit-btn').addEventListener('click', () => openEdit(selectedId || focusId));
         $('selected-photo-box').addEventListener('click', () => addPortraitToSelectedPerson());
         $('selected-photo-upload').addEventListener('click', () => {
@@ -5533,11 +5676,12 @@ const Facidra = (() => {
         });
         $('person-photo-input').addEventListener('change', event => uploadArchivePhotos(event.target.files, selectedId || focusId));
         $('sidebar-root-btn').addEventListener('click', () => {
-            const person = people[selectedId || focusId];
+            const person = applyFields();
             if (!person) return;
             rootId = person.id;
             focusId = person.id;
             selectedId = person.id;
+            closeEdit();
             save();
             draw(true);
         });
@@ -5588,6 +5732,33 @@ const Facidra = (() => {
                 $('desc-gen-val').textContent = viewOpts.descendantGenerations;
                 draw(false);
             }
+        });
+        $('opt-show-siblings').addEventListener('change', async e => {
+            const checkbox = e.target;
+            const next = checkbox.checked;
+            if (designIsGenerating) {
+                checkbox.checked = viewOpts.showSiblings !== false;
+                Facidra.toast('Please wait for the design generation to finish.');
+                return;
+            }
+            if (designOverlayActive) {
+                const treeAtSelection = activeTreeId;
+                checkbox.disabled = true;
+                try {
+                    const approved = await showFacidraDialog({
+                        title:'Update the family tree?',
+                        message:'Changing the visible people removes the current design from the canvas. Save any changes first.',
+                        confirmText:'Update tree', cancel:true
+                    });
+                    if (!approved || activeTreeId !== treeAtSelection) {
+                        checkbox.checked = viewOpts.showSiblings !== false;
+                        return;
+                    }
+                    clearDesignResult();
+                } finally { checkbox.disabled = false; }
+            }
+            viewOpts.showSiblings = next;
+            draw(true);
         });
         $('opt-parent-order').addEventListener('change', e => {
             viewOpts.parentOrder = e.target.value;
@@ -5654,6 +5825,7 @@ const Facidra = (() => {
 
         function renderSources(sources) {
             const wrap = $('e-sources');
+            wrap.querySelectorAll('select').forEach(select => facidraViewSelects.delete(select));
             wrap.innerHTML = '';
             (sources || []).forEach((source, index) => {
                 const row = document.createElement('div');
@@ -5691,6 +5863,7 @@ const Facidra = (() => {
                 };
                 row.append(type, url, remove);
                 wrap.appendChild(row);
+                installFacidraViewSelects(row);
             });
         }
 
@@ -5829,6 +6002,7 @@ const Facidra = (() => {
             $('e-maiden-name').value = p.maidenName || p.lastName || '';
             $('e-married-name').value = p.marriedName || '';
             $('e-sex').value = p.sex || '';
+            refreshFacidraViewSelect($('e-sex'));
             updateNameFieldVisibility();
 
             $('e-birth').value = convertToNumericDate(p.birth);
@@ -5853,6 +6027,7 @@ const Facidra = (() => {
             const parentCount = (hasFather ? 1 : 0) + (hasMother ? 1 : 0);
             $('e-hint').textContent = `Parents: ${parentCount} / 2 · Known siblings: ${getSiblings(p.id).length} · Children: ${getChildren(p.id).length}`;
             $('e-del').style.display = p.id === rootId ? 'none' : '';
+            $('sidebar-root-btn').hidden = p.id === rootId;
             $('edit-modal').style.display = 'flex';
         }
 
