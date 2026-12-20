@@ -460,7 +460,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .selected-photo-box.has-image img{position:static;inset:auto;display:block;width:100%;height:auto;object-fit:contain}
 .selected-photo-box img[hidden]{display:none}
 @media(max-width:768px){body{padding-top:56px}#sidebar-scroll{overflow:visible}.builder-tabs{top:56px;margin:2px 12px 0;z-index:40}#sidebar-content{overflow:visible;padding-top:6px}#design-gallery-page>.design-gallery-header{top:107px;z-index:30}}
-</style></head>
+</style><style id="compact-person-view">.selected-photo-box.has-image{height:190px;min-height:190px;max-height:190px}.selected-photo-box.has-image img{width:100%;height:100%;object-fit:contain}.photo-person-list{max-height:none!important;height:auto!important;overflow:visible!important;flex-shrink:0}.structure-field,.generation-rows>.control-group{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);align-items:center;gap:8px}.generation-rows{display:flex;flex-direction:column;gap:8px}.generation-rows .generations-control{padding:3px 6px;min-height:38px}.structure-field select{min-width:0;font-size:12px;padding-left:8px;padding-right:24px}.view-group-title{font-size:13px;text-transform:none;letter-spacing:0;color:var(--text-main)}.structure-field label,.generation-rows label{font-size:12px}</style></head>
 <body>
     <div id="home-screen" class="home-screen">
         <div class="home-shell">
@@ -524,17 +524,17 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                 <section class="step-card builder-panel" id="panel-view" role="tabpanel" aria-labelledby="tab-view" hidden>
 
                     <div class="view-group">
-                        <h3 class="view-group-title">Structure &amp; Generations</h3>
-                        <div class="control-group">
+                        <h3 class="view-group-title">Structure &amp; generations</h3>
+                        <div class="control-group structure-field">
                             <label for="tree-orientation">Growth direction</label>
                             <select id="tree-orientation">
                                 <option value="up">Grow upwards</option>
                                 <option value="down">Grow downwards</option>
                             </select>
                         </div>
-                        <div class="row">
+                        <div class="generation-rows">
                             <div class="control-group">
-                                <label>Ancestor generations</label>
+                                <label>Ancestors</label>
                                 <div class="generations-control">
                                     <button type="button" class="generations-arrow" id="anc-gen-dec" aria-label="Decrease ancestor generations">−</button>
                                     <span class="generations-value" id="anc-gen-val">4</span>
@@ -542,7 +542,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                                 </div>
                             </div>
                             <div class="control-group">
-                                <label>Descendant generations</label>
+                                <label>Descendants</label>
                                 <div class="generations-control">
                                     <button type="button" class="generations-arrow" id="desc-gen-dec" aria-label="Decrease descendant generations">−</button>
                                     <span class="generations-value" id="desc-gen-val">2</span>
@@ -582,9 +582,9 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
                         <div class="control-group">
                             <label for="opt-female-name">Female surname display</label>
                             <select id="opt-female-name">
-                                <option value="maiden">Maiden / birth name (default)</option>
+                                <option value="maiden">Birth name</option>
                                 <option value="married">Married name (if available)</option>
-                                <option value="both">Maiden &amp; married name</option>
+                                <option value="both">Birth &amp; married name</option>
                             </select>
                         </div>
                     </div>
