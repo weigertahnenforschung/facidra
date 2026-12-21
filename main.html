@@ -25,20 +25,53 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 <style id="compact-header">.facidra-topbar{position:fixed;top:0;left:0;right:0;z-index:1000;height:56px;box-sizing:border-box;padding:8px 14px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;background:#fff;border-bottom:1px solid #dce1e7}.facidra-topbar .topbar-title{display:flex;align-items:center;gap:9px;color:#20252d;text-decoration:none;font-size:14px;font-weight:600;min-width:0}.facidra-topbar .topbar-title span{font-size:26px;line-height:1;color:#293e5b}.facidra-topbar .topbar-title img{height:30px;width:auto;display:block}.facidra-topbar .account{display:flex;flex-direction:row;align-items:center;justify-content:flex-end;width:auto;min-width:0;gap:8px}.facidra-topbar .account span{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.facidra-topbar button,.facidra-topbar .topbar-action{padding:7px 10px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;font-size:12px;text-decoration:none;white-space:nowrap}.facidra-topbar .topbar-action:hover{background:#edf3fb}@media(max-width:420px){.facidra-topbar .account span{display:none}}html,body{height:100%;height:100dvh;overflow:hidden}body{padding:72px 16px 16px;min-height:0}.shell{height:100%;min-height:0;display:flex;flex-direction:column;max-width:1200px}.title{font-size:25px;flex-shrink:0}.actions{padding:12px 0 16px;flex-shrink:0}.actions a,.actions button{min-height:40px;padding:0 12px}.list-heading{padding:0 0 8px;flex-shrink:0}.tree-list{flex:1;min-height:0;overflow:auto;align-content:start;padding:10px 2px 2px;gap:8px;overscroll-behavior:contain}.tree-card{min-height:0;padding:12px;gap:6px}.tree-actions{margin-top:4px}.tree-icon{width:28px;height:28px}.tree-title{font-size:15px}.tree-open{margin-top:4px}@media(max-width:600px){body{padding:68px 12px 12px}.tree-list{grid-template-columns:1fr}.actions{gap:6px}.actions a,.actions button{flex:1;font-size:12px}}</style><style>.tree-card{position:relative;cursor:pointer}.tree-card-link{position:absolute;inset:0;border-radius:inherit;z-index:1}.tree-card-link:focus-visible{outline:2px solid #293e5b;outline-offset:2px}.tree-actions{position:relative;z-index:2;pointer-events:none}.tree-actions button{pointer-events:auto}</style><style>#rename-dialog,#delete-dialog{width:min(360px,calc(100% - 32px));box-sizing:border-box;border:1px solid #dce1e7;border-radius:7px;padding:22px;color:#20252d;background:#fff;box-shadow:0 12px 50px #20252d30}#rename-dialog::backdrop,#delete-dialog::backdrop{background:#20252d66}#rename-form,#delete-form{display:flex;flex-direction:column;gap:12px}#rename-form h2,#delete-form h2{font-size:20px;margin:0 0 4px}#rename-form label{font-size:13px;color:#626b77}#rename-input{height:42px;border:1px solid #dce1e7;padding:0 10px;font:inherit;width:100%;box-sizing:border-box}.rename-actions{display:flex;justify-content:flex-end;gap:8px}.rename-actions button{padding:10px 16px;border:1px solid #dce1e7;cursor:pointer}.rename-actions button:not(.primary){background:#fff;color:#293e5b}</style><style>#delete-message{margin:0 0 6px;font-size:14px;line-height:1.5;color:#626b77}#delete-dialog .delete-confirm{background:#a33b35;color:#fff;border-color:#a33b35}#delete-dialog .delete-confirm:hover{background:#862f2a}</style><style>.facidra-dialog{width:min(360px,calc(100% - 32px));box-sizing:border-box;border:1px solid #dce1e7;border-radius:7px;padding:22px;color:#20252d;background:#fff;box-shadow:0 12px 50px #20252d30;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .facidra-dialog::backdrop{background:#20252d66}.facidra-dialog form{display:flex;flex-direction:column;gap:12px}.facidra-dialog h2{font-size:20px;margin:0 0 4px}.facidra-dialog p{margin:0;font-size:14px;line-height:1.5;color:#626b77;white-space:pre-wrap;overflow-wrap:anywhere}
 .facidra-dialog input{height:42px;border:1px solid #dce1e7;padding:0 10px;font:inherit;width:100%;box-sizing:border-box}.facidra-dialog-actions{display:flex;justify-content:flex-end;gap:8px}.facidra-dialog-actions button{min-height:40px;padding:9px 16px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;cursor:pointer}.facidra-dialog-actions .facidra-primary{background:#293e5b;border-color:#293e5b;color:white}.facidra-dialog-actions .facidra-danger{background:#a33b35;border-color:#a33b35;color:white}
+#gedcom-import-dialog{width:min(520px,calc(100% - 32px));box-sizing:border-box;border:1px solid #dce1e7;border-radius:7px;padding:22px;color:#20252d;background:#fff;box-shadow:0 12px 50px #20252d30;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#gedcom-import-dialog::backdrop{background:#20252d66}
+#gedcom-import-form{display:flex;flex-direction:column;gap:16px}
+#gedcom-import-form h2{font-size:20px;margin:0}
+.gedcom-title-field{display:flex;flex-direction:column;gap:7px}
+.gedcom-title-field label{font-size:12px;font-weight:650;color:#626b77}
+#gedcom-document-title{height:44px;border:1px solid #dce1e7;border-radius:7px;padding:0 10px;font:inherit;width:100%}
+.gedcom-dropzone{min-height:150px;padding:24px 18px;border:1px dashed #aab5c3;border-radius:7px;background:#f4f6f8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;text-align:center;cursor:pointer}
+.gedcom-dropzone.dragover{border-color:#293e5b;background:#edf3fb}
+.gedcom-dropzone strong{font-size:14px}.gedcom-dropzone span{font-size:12px;color:#626b77;overflow-wrap:anywhere}
+.gedcom-dropzone button{min-height:40px;padding:9px 16px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;font:600 12px inherit;cursor:pointer}
+.gedcom-import-actions{display:flex;justify-content:flex-end;gap:8px}
+.gedcom-import-actions button{min-height:40px;padding:9px 16px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;font:600 12px inherit;cursor:pointer}
+.gedcom-import-actions .primary{background:#293e5b;color:#fff;border-color:#293e5b}
+.gedcom-import-actions .primary:disabled{opacity:.45;cursor:not-allowed}
 </style><style>@media(min-width:769px){html{font-size:15px}}</style></head>
 <body><main class="shell">
 <header class="facidra-topbar"><div class="topbar-title"><img src="facidra-icon.png" alt="Facidra"></div><div class="account"><span id="email"></span><button id="signout" type="button">Sign out</button></div></header>
 <h1 class="title">Your family trees</h1>
 
 <div class="actions">
- <a class="primary" href="tree.html?new=1">＋ New family tree</a>
+ <button class="primary" id="new-tree-trigger" type="button">＋ New family tree</button>
  <button class="secondary" id="import-gedcom-trigger" type="button">Import GEDCOM</button>
- <input id="import-gedcom-file" type="file" accept=".ged,.gedcom,text/plain" hidden>
 </div>
 <div class="list-heading"><span>YOUR COLLECTION</span><span id="count">—</span></div>
 <div id="list" class="tree-list"><div class="status">Loading your family trees…</div></div>
 
 </main><dialog id="rename-dialog" aria-labelledby="rename-title"><form method="dialog" id="rename-form"><h2 id="rename-title">Rename family tree</h2><label for="rename-input">Tree name</label><input id="rename-input" required autocomplete="off"><div class="rename-actions"><button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="save" class="primary">Save</button></div></form></dialog><dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-message"><form method="dialog" id="delete-form"><h2 id="delete-title">Delete family tree</h2><p id="delete-message"></p><div class="rename-actions"><button type="submit" value="cancel" autofocus>Cancel</button><button type="submit" value="delete" class="delete-confirm">Delete</button></div></form></dialog>
+<dialog id="gedcom-import-dialog" aria-labelledby="gedcom-import-title">
+ <form id="gedcom-import-form">
+  <h2 id="gedcom-import-title">Import GEDCOM</h2>
+  <div class="gedcom-title-field">
+   <label for="gedcom-document-title">Document title</label>
+   <input id="gedcom-document-title" type="text" placeholder="Enter a title for this family tree" required autocomplete="off">
+  </div>
+  <div class="gedcom-dropzone" id="gedcom-dropzone">
+   <strong>Drop your GEDCOM file here</strong>
+   <span id="gedcom-file-status">or choose a file from your device</span>
+   <button id="gedcom-choose-file" type="button">Choose GEDCOM file</button>
+   <input id="gedcom-file-input" type="file" hidden>
+  </div>
+  <div class="gedcom-import-actions">
+   <button id="gedcom-import-cancel" type="button">Cancel</button>
+   <button id="gedcom-import-submit" class="primary" type="submit" disabled>Import</button>
+  </div>
+ </form>
+</dialog>
 <script>
 const API='https://facidra-image-grouping.onrender.com';let client=null, session=null, config=null;
 async function loadSdk(){if(window.supabase?.createClient)return;await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js';s.onload=resolve;s.onerror=()=>reject(new Error('Could not load Supabase library.'));document.head.appendChild(s);});if(!window.supabase?.createClient)throw new Error('Supabase library did not initialize.');}
@@ -234,14 +267,61 @@ async function init(){
  window.addEventListener('focus',refreshIfNeeded);
  document.addEventListener('visibilitychange',refreshIfNeeded);
 }
-document.getElementById('import-gedcom-trigger').addEventListener('click',()=>document.getElementById('import-gedcom-file').click());
-document.getElementById('import-gedcom-file').addEventListener('change',async event=>{
- const file=event.target.files&&event.target.files[0];if(!file)return;
+document.getElementById('new-tree-trigger').addEventListener('click',async()=>{
+ const title=await showFacidraDialog({title:'New family tree',message:'Choose a title for this family tree.',inputValue:'',confirmText:'Create',cancel:true});
+ if(title===null)return;
+ const trimmed=title.trim();
+ if(!trimmed){await showFacidraDialog({title:'Title required',message:'Please enter a name for the family tree.'});return;}
+ sessionStorage.setItem('facidraPendingTreeTitle',trimmed);
+ location.href='tree.html?new=1';
+});
+
+const gedcomDialog=document.getElementById('gedcom-import-dialog');
+const gedcomTitle=document.getElementById('gedcom-document-title');
+const gedcomDropzone=document.getElementById('gedcom-dropzone');
+const gedcomFileInput=document.getElementById('gedcom-file-input');
+const gedcomFileStatus=document.getElementById('gedcom-file-status');
+const gedcomSubmit=document.getElementById('gedcom-import-submit');
+let selectedGedcomFile=null;
+function setSelectedGedcomFile(file){
+ if(!file)return;
+ selectedGedcomFile=file;
+ gedcomFileStatus.textContent='Selected: '+(file.name||'GEDCOM file');
+ gedcomSubmit.disabled=false;
+}
+document.getElementById('import-gedcom-trigger').addEventListener('click',()=>{
+ selectedGedcomFile=null;
+ gedcomTitle.value='';
+ gedcomFileInput.value='';
+ gedcomFileStatus.textContent='or choose a file from your device';
+ gedcomSubmit.disabled=true;
+ gedcomDialog.showModal();
+ gedcomTitle.focus();
+});
+document.getElementById('gedcom-import-cancel').addEventListener('click',()=>gedcomDialog.close());
+document.getElementById('gedcom-choose-file').addEventListener('click',event=>{event.stopPropagation();gedcomFileInput.click();});
+gedcomDropzone.addEventListener('click',event=>{if(event.target===gedcomDropzone||event.target===gedcomFileStatus)gedcomFileInput.click();});
+gedcomFileInput.addEventListener('change',event=>setSelectedGedcomFile(event.target.files&&event.target.files[0]));
+gedcomDropzone.addEventListener('dragover',event=>{event.preventDefault();gedcomDropzone.classList.add('dragover');event.dataTransfer.dropEffect='copy';});
+gedcomDropzone.addEventListener('dragleave',event=>{if(!gedcomDropzone.contains(event.relatedTarget))gedcomDropzone.classList.remove('dragover');});
+gedcomDropzone.addEventListener('drop',event=>{event.preventDefault();gedcomDropzone.classList.remove('dragover');setSelectedGedcomFile(event.dataTransfer.files&&event.dataTransfer.files[0]);});
+async function readGedcomFile(file){
+ const buffer=await file.arrayBuffer();const bytes=new Uint8Array(buffer);let encoding='utf-8';
+ if(bytes[0]===0xff&&bytes[1]===0xfe)encoding='utf-16le';
+ else if(bytes[0]===0xfe&&bytes[1]===0xff)encoding='utf-16be';
+ else for(let i=0;i+1<bytes.length;i++){if(bytes[i]===0&&bytes[i+1]!==0){encoding='utf-16be';break;}if(bytes[i]!==0&&bytes[i+1]===0){encoding='utf-16le';break;}}
+ return new TextDecoder(encoding).decode(buffer);
+}
+document.getElementById('gedcom-import-form').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const title=gedcomTitle.value.trim();
+ if(!title){gedcomTitle.focus();return;}
+ if(!selectedGedcomFile){gedcomFileStatus.textContent='Please choose or drop a GEDCOM file first.';return;}
  try{
-  const contents=await file.text();
-  sessionStorage.setItem('facidraPendingGedcom',JSON.stringify({name:file.name,contents}));
+  const contents=await readGedcomFile(selectedGedcomFile);
+  sessionStorage.setItem('facidraPendingGedcom',JSON.stringify({name:selectedGedcomFile.name||'Imported family tree.ged',title,contents}));
   location.href='tree.html?import=1';
- }catch(error){showError('Could not read GEDCOM file: '+(error.message||error));}
+ }catch(error){gedcomFileStatus.textContent='Could not read GEDCOM file: '+(error.message||error);}
 });
 init().catch(error=>{console.error(error);showError(error.message||'Could not load Facidra.');});
 </script></body></html>
