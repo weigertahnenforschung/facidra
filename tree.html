@@ -653,7 +653,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
             <div class="home-actions">
                 <button type="button" class="home-primary" id="home-new-tree">＋ New family tree</button>
                 <button type="button" class="home-secondary" id="home-import-trigger">Import GEDCOM</button>
-                <input type="file" id="home-gedcom-file" accept=".ged,.gedcom,text/plain" hidden>
+                <input type="file" id="home-gedcom-file" accept="*/*" hidden>
             </div>
             <div class="home-list-heading"><span>YOUR COLLECTION</span><span id="home-tree-count">0 TREES</span></div>
             <div id="home-tree-list" class="home-tree-list"></div>
@@ -5758,7 +5758,11 @@ const Facidra = (() => {
         async function importGedcomFile(file) {
             if (!file) return;
             try {
-                await importGedcomContents(await file.text(), file.name);
+                const fileName = String(file.name || '');
+                if (!/\\.(ged|gedcom)$/i.test(fileName)) {
+                    throw new Error('Please choose a GEDCOM file ending in .ged or .gedcom.');
+                }
+                await importGedcomContents(await file.text(), fileName);
             } catch (error) {
                 await showFacidraDialog({ title:'Could not import GEDCOM', message:String(error.message || error) });
             } finally {
