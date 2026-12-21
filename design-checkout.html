@@ -91,7 +91,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 <style id="compact-header">.facidra-topbar{position:fixed;top:0;left:0;right:0;z-index:1000;height:56px;box-sizing:border-box;padding:8px 14px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;background:#fff;border-bottom:1px solid #dce1e7}.facidra-topbar .topbar-title{display:flex;align-items:center;gap:9px;color:#20252d;text-decoration:none;font-size:14px;font-weight:600;min-width:0}.facidra-topbar .topbar-title span{font-size:26px;line-height:1;color:#293e5b}.facidra-topbar .topbar-title img{height:30px;width:auto;display:block}.facidra-topbar .account{display:flex;flex-direction:row;align-items:center;justify-content:flex-end;width:auto;min-width:0;gap:8px}.facidra-topbar .account span{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.facidra-topbar button,.facidra-topbar .topbar-action{padding:7px 10px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;font-size:12px;text-decoration:none;white-space:nowrap}.facidra-topbar .topbar-action:hover{background:#edf3fb}@media(max-width:420px){.facidra-topbar .account span{display:none}}body{padding:72px 16px 16px}h1{font-size:25px;margin:0 0 14px}.layout{gap:12px}.panel{padding:14px}.field{margin-bottom:14px}.options{gap:6px;margin-top:8px}.option{padding:10px 12px}.buy-button{margin-top:12px}.preview{padding:8px;min-height:180px}@media(max-width:600px){body{padding:68px 12px 12px}.panel{padding:10px}.preview{min-height:140px}}</style><style>#back-link>span{display:inline-flex;align-items:center;justify-content:center;transform:translateY(-2px)}</style><style>@media(min-width:769px){html{font-size:15px}}</style></head>
 <body>
 <main class="shell">
-<header class="facidra-topbar"><a class="topbar-title" id="back-link" href="main.html"><span aria-hidden="true">‹</span>Family tree</a><a class="topbar-title" href="main.html"><img src="facidra-icon.png" alt="Facidra"></a></header>
+<header class="facidra-topbar"><a class="topbar-title" id="back-link" href="main.html"><span aria-hidden="true">‹</span>Family tree</a><a class="topbar-title" href="main.html"><img src="facidra-icon.png" alt="Facidra"></a><div class="account"><span id="account-email"></span><button type="button" id="sign-out">Sign out</button></div></header>
 
 <h1>Buy or print</h1>
 
@@ -104,24 +104,21 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 </details>
 </section>
 <section class="panel">
-<div class="field">
-<label for="tree-select">Family tree</label>
-<div class="select-wrap"><select id="tree-select" disabled><option>Loading your family trees…</option></select></div>
-</div>
+
 <div id="format-section"><p class="section-label">Choose your format</p>
 <div class="options">
 <button class="option" type="button" data-kind="print" aria-pressed="false">
 <span><strong>Physical print</strong><small>Physical print · Diginate integration pending</small></span>
 </button>
 <button class="option" type="button" data-kind="digital" aria-pressed="false">
-<span><strong>Buy digital print</strong><small>High-resolution PNG · €25.00 (test)</small></span>
+<span><strong>Buy digital print</strong><small>High-resolution PNG · €7.00 (test)</small></span>
 </button>
 </div>
-<div class="field" style="margin-top:14px"><label for="checkout-email">Email</label><input id="checkout-email" type="email" required autocomplete="email" style="padding:10px;border:1px solid var(--line);width:100%;font:inherit"><button type="button" id="fill-test-data" class="option" style="margin-top:8px">Fill in test data</button></div>
+<div class="field" style="margin-top:14px"><label for="checkout-email">Email</label><input id="checkout-email" type="email" required autocomplete="email" style="padding:10px;border:1px solid var(--line);width:100%;font:inherit"></div>
 <button class="buy-button" id="buy-button" type="button" disabled>Buy</button></div>
 <div id="diginate-placeholder" hidden><button type="button" class="option" id="physical-back">‹ Change format</button><h3>Physical print</h3><p>Diginate pricing, sizes and paper selection will appear here. For now, this is a €25.00 sandbox payment placeholder; no print will be produced.</p><button class="buy-button" id="continue-physical" type="button">Continue to test payment</button></div>
 <div id="payment-section" hidden><button type="button" class="option" id="payment-back">‹ Change format</button><p class="section-label">Stripe Sandbox · no real charge</p><div id="stripe-checkout"></div></div>
-<div id="test-card" hidden style="margin:12px 0;padding:10px;border:1px solid var(--line);font-size:.8rem;line-height:1.6"><strong>Test card</strong><br>4242 4242 4242 4242 · 12/34 · 123<br><button type="button" id="copy-test-card" class="option">Copy card number</button></div>
+<div id="test-card" style="margin:12px 0;padding:10px;border:1px solid var(--line);font-size:.8rem;line-height:1.6"><strong>Sandbox test data</strong><div style="display:grid;gap:6px;margin-top:8px"><label>Email<input readonly value="weigert.ahnenforschung@gmail.com" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><label>Card number<input readonly value="4242 4242 4242 4242" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><label>Expiration<input readonly value="12/34" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><label>CVC<input readonly value="123" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><button type="button" id="copy-test-card" class="option">Copy card number</button></div></div>
 <div class="status" id="status" role="status">Select a format to continue.</div>
 </section>
 </div>
@@ -131,29 +128,29 @@ const AUTH_API='https://facidra-image-grouping.onrender.com';
 const HERITAGEPRINT_API='https://heritageprint-backend.onrender.com';
 const params=new URLSearchParams(location.search);
 const designId=params.get('designId');
-const requestedTreeId=params.get('treeId');
+
 const statusEl=document.getElementById('status');
-const selectEl=document.getElementById('tree-select');
+
 const previewEl=document.getElementById('preview');
 const buyButton=document.getElementById('buy-button');
 let currentUser=null;
 let currentAccessToken=null;
 let selectedFormat=null;
-let selectedTreeId=requestedTreeId;
+let selectedTreeId=null;
 let design=null;
 function setError(message){statusEl.classList.add('error');statusEl.textContent=message;}
 function setFormat(kind){
  selectedFormat=kind;
- document.querySelectorAll('.option').forEach(button=>{
+ document.querySelectorAll('[data-kind]').forEach(button=>{
   const active=button.dataset.kind===kind;
   button.classList.toggle('selected',active);
   button.setAttribute('aria-pressed',String(active));
  });
  statusEl.classList.remove('error');
- statusEl.textContent=kind==='print'?'Physical print selected · sandbox placeholder.':'Digital print selected · €25.00 test payment.';
+ statusEl.textContent=kind==='print'?'Physical print selected · sandbox placeholder.':'Digital print selected · €7.00 test payment.';
  buyButton.disabled=!design;
 }
-document.querySelectorAll('.option').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
+document.querySelectorAll('[data-kind]').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
 async function renderSavedPreview(){
  const boxes=Array.isArray(design?.boxes)?design.boxes:[];
  const stage=document.createElement('div');
@@ -171,33 +168,7 @@ async function renderSavedPreview(){
  previewEl.appendChild(stage);
 
 }
-async function loadTreeDesign(treeId){
- statusEl.classList.remove('error');
- statusEl.textContent='Loading a saved design for the selected family tree…';
- document.querySelectorAll('.option').forEach(button=>button.disabled=true);
- const {data,error}=await clientRef.from('family_tree_designs')
-  .select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name').eq('tree_id',treeId).order('created_at',{ascending:false}).limit(1).maybeSingle();
- if(error)throw error;
- if(!data){
-  design=null;selectedFormat=null;buyButton.disabled=true;previewEl.innerHTML='<p class="preview-note">This family tree has no saved designs yet.</p>';
-  statusEl.textContent='Save a design for this family tree in the editor before continuing.';
-  return;
- }
- const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(data.preview_path||data.image_path,3600);
- if(signed.error)throw signed.error;
- design={...data,signedUrl:signed.data.signedUrl};
- await renderSavedPreview();
- const next=new URL(location.href);next.searchParams.set('designId',design.id);next.searchParams.set('treeId',treeId);history.replaceState(null,'',next);
- document.querySelectorAll('.option').forEach(button=>button.disabled=false);
- buyButton.disabled=!selectedFormat;
- statusEl.textContent='Saved design loaded. Select a format and press Buy.';
-}
 let clientRef=null;
-selectEl.addEventListener('change',async()=>{
- selectedTreeId=selectEl.value;selectedFormat=null;buyButton.disabled=true;
- document.querySelectorAll('.option').forEach(button=>{button.classList.remove('selected');button.setAttribute('aria-pressed','false');});
- try{await loadTreeDesign(selectedTreeId);}catch(error){setError(error.message||'Could not load a design for this family tree.');}
-});
 async function init(){
  if(!designId)throw new Error('No saved design was selected. Return to your family tree and save a design first.');
  if(!window.supabase?.createClient)throw new Error('Could not load the account service.');
@@ -214,30 +185,24 @@ async function init(){
  if(!sessionData.session){location.replace('login.html');return;}
  const user=sessionData.session.user;
  currentUser=user;
+ document.getElementById('account-email').textContent=user.email||'';
+ document.getElementById('sign-out').onclick=async()=>{const {error}=await client.auth.signOut();if(error){setError(error.message);return;}location.replace('login.html');};
  currentAccessToken=sessionData.session.access_token;
  document.getElementById('checkout-email').value=user.email||'';
- const [{data:trees,error:treeError},{data:savedDesign,error:designError}]=await Promise.all([
-  client.from('family_trees').select('id,title').order('title'),
-  client.from('family_tree_designs').select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name').eq('id',designId).single()
- ]);
- if(treeError)throw treeError;if(designError)throw designError;
+ const {data:savedDesign,error:designError}=await client.from('family_tree_designs').select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name').eq('id',designId).single();
+ if(designError)throw designError;
  design=savedDesign;
  if(!design||!design.image_path)throw new Error('The saved design could not be found.');
  const signed=await client.storage.from('family-tree-designs').createSignedUrl(design.preview_path||design.image_path,3600);
  if(signed.error)throw signed.error;
  design.signedUrl=signed.data.signedUrl;
  await renderSavedPreview();
- const options=(trees||[]).map(tree=>({id:tree.id,title:tree.title||'Untitled family tree'}));
- if(!options.some(tree=>tree.id===selectedTreeId))selectedTreeId=design.tree_id;
- selectEl.innerHTML='';
- options.forEach(tree=>{const option=document.createElement('option');option.value=tree.id;option.textContent=tree.title;option.selected=tree.id===selectedTreeId;selectEl.appendChild(option);});
- selectEl.disabled=!options.length;
- if(!options.length)throw new Error('No family trees were found in this account.');
- document.querySelectorAll('.option').forEach(button=>button.disabled=false);
+ selectedTreeId=design.tree_id;
+ document.querySelectorAll('[data-kind]').forEach(button=>button.disabled=false);
  document.getElementById('back-link').href='tree.html?id='+encodeURIComponent(selectedTreeId);
  buyButton.disabled=true;
  statusEl.textContent='Select a format and press Buy. Stripe payments are in test mode.';
- if(params.get('jobId')) {document.getElementById('format-section').hidden=true;selectEl.disabled=true;observePurchase(params.get('jobId'));}
+ if(params.get('jobId')) {document.getElementById('format-section').hidden=true;observePurchase(params.get('jobId'));}
 }
 
 const formatSection=document.getElementById('format-section');
@@ -245,24 +210,21 @@ const paymentSection=document.getElementById('payment-section');
 const physicalSection=document.getElementById('diginate-placeholder');
 const emailInput=document.getElementById('checkout-email');
 let embeddedCheckout=null, checkoutRun=0, purchaseRun=0;
-document.getElementById('fill-test-data').onclick=()=>{
- emailInput.value='weigert.ahnenforschung@gmail.com';
- document.getElementById('test-card').hidden=false;
-};
+
 document.getElementById('copy-test-card').onclick=async()=>{
  try{await navigator.clipboard.writeText('4242424242424242');document.getElementById('copy-test-card').textContent='Copied';}catch{statusEl.textContent='Test card: 4242 4242 4242 4242';}
 };
 function returnToFormats(){
  ++checkoutRun;++purchaseRun;
  if(embeddedCheckout){embeddedCheckout.destroy();embeddedCheckout=null;}
- paymentSection.hidden=true;physicalSection.hidden=true;formatSection.hidden=false;selectEl.disabled=false;
+ paymentSection.hidden=true;physicalSection.hidden=true;formatSection.hidden=false;
  buyButton.disabled=!design||!selectedFormat;statusEl.textContent='Choose your format and press Buy.';
 }
 document.getElementById('payment-back').onclick=returnToFormats;
 document.getElementById('physical-back').onclick=returnToFormats;
 async function openPayment(){
  const run=++checkoutRun;
- formatSection.hidden=true;physicalSection.hidden=true;paymentSection.hidden=false;selectEl.disabled=true;
+ formatSection.hidden=true;physicalSection.hidden=true;paymentSection.hidden=false;
  statusEl.classList.remove('error');statusEl.textContent='Loading Stripe checkout…';
  try{
   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-checkout',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,kind:selectedFormat,email:emailInput.value})});
@@ -308,7 +270,7 @@ async function observePurchase(jobId){
 buyButton.onclick=()=>{
  if(!design||!selectedFormat)return;
  if(!emailInput.reportValidity()||!emailInput.value){setError('Enter your email address.');return;}
- if(selectedFormat==='print'){formatSection.hidden=true;physicalSection.hidden=false;selectEl.disabled=true;statusEl.textContent='Physical print placeholder';}
+ if(selectedFormat==='print'){formatSection.hidden=true;physicalSection.hidden=false;statusEl.textContent='Physical print placeholder';}
  else openPayment();
 };
 document.getElementById('continue-physical').onclick=openPayment;
