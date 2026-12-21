@@ -1,1 +1,55 @@
-# facidra
+# Facidra
+
+Facidra is a browser-based family-tree application. It consists of static HTML pages, with family-tree state stored locally in IndexedDB and optional cloud sync through Supabase.
+
+## Pages
+
+- `index.html` - public landing page
+- `registration.html` - account creation
+- `login.html` - sign-in
+- `main.html` - family-tree collection
+- `tree.html` - family-tree editor, photo archive, and design tools
+- `design-checkout.html` - saved-design preview and download flow
+- `design-styles.json` - prompts used for generated design styles
+
+## Run locally
+
+This repository has no package manifest or build step. Serve the repository root over HTTP:
+
+```sh
+python3 -m http.server 4173
+```
+
+Then open `http://localhost:4173/`. Open `index.html` for the landing page, or `main.html` for the tree collection.
+
+Authentication and cloud features require the external configuration service declared in the HTML files:
+
+```text
+https://facidra-image-grouping.onrender.com/api/config
+```
+
+That endpoint must return a JSON object containing `supabase_url` and `supabase_publishable_key`. The public publishable key is loaded by the browser; service-role credentials must remain on the server and must not be added to these HTML files.
+
+## Supabase setup
+
+In a Supabase project, open the SQL Editor and run the setup scripts from this repository:
+
+1. Run `supabase_setup.sql` to create `family_trees`, user profiles, row-level security policies, and the profile-sync trigger.
+2. Run `supabase-designs.sql` to create `family_tree_designs`, its policies, and the private `family-tree-designs` Storage bucket.
+
+`supabase-schema.sql` contains the baseline `family_trees` table and policies only. It is useful for a cloud-storage-only setup, but you do not need to run it when `supabase_setup.sql` has already created the table.
+
+The configured Supabase project should use the following browser-facing services:
+
+- Supabase Auth for the sign-in and registration pages
+- The `family_trees` table for cloud tree records
+- The `family_tree_designs` table and `family-tree-designs` bucket for saved PNG/JPEG designs
+
+Sign-in, saved trees, saved designs, and the photo archive expect the RLS policies in the SQL scripts. A tree editor also keeps a local IndexedDB copy and can continue to show it while cloud synchronization is unavailable.
+
+## Data and assets
+
+- `image_assets/` contains repository image assets
+- `facidra-icon.png` is used as the site and header icon
+- `design-styles.json` contains the style prompts for server-side or external design generation
+- Generated and uploaded design data is not stored in this repository
