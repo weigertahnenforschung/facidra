@@ -653,7 +653,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
             <div class="home-actions">
                 <button type="button" class="home-primary" id="home-new-tree">＋ New family tree</button>
                 <button type="button" class="home-secondary" id="home-import-trigger">Import GEDCOM</button>
-                <input type="file" id="home-gedcom-file" accept="*/*" hidden>
+                <input type="file" id="home-gedcom-file" hidden>
             </div>
             <div class="home-list-heading"><span>YOUR COLLECTION</span><span id="home-tree-count">0 TREES</span></div>
             <div id="home-tree-list" class="home-tree-list"></div>
@@ -5758,11 +5758,9 @@ const Facidra = (() => {
         async function importGedcomFile(file) {
             if (!file) return;
             try {
-                const fileName = String(file.name || '');
-                if (!/\.(ged|gedcom)$/i.test(fileName)) {
-                    throw new Error('Please choose a GEDCOM file ending in .ged or .gedcom.');
-                }
-                await importGedcomContents(await file.text(), fileName);
+                // Some mobile file pickers report GEDCOM files as plain text or omit
+                // the extension. Let the parser validate the file contents instead.
+                await importGedcomContents(await file.text(), file.name || 'Imported family tree.ged');
             } catch (error) {
                 await showFacidraDialog({ title:'Could not import GEDCOM', message:String(error.message || error) });
             } finally {
@@ -5776,8 +5774,22 @@ const Facidra = (() => {
             if (title === null) return;
             createEmptyFamilyTree(title.trim() || 'New family tree');
         });
-        $('home-import-trigger').addEventListener('click', () => $('home-gedcom-file').click());
-        $('home-gedcom-file').addEventListener('change', event => importGedcomFile(event.target.files && event.target.files[0]));
+        const gedcomImportButton = $('home-import-trigger');
+        const gedcomFileInput = $('home-gedcom-file');
+        gedcomImportButton.addEventListener('click', () => gedcomFileInput.click());
+        gedcomImportButton.addEventListener('dragenter', event => {
+            event.preventDefault();
+        });
+        gedcomImportButton.addEventListener('dragover', event => {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+        });
+        gedcomImportButton.addEventListener('drop', event => {
+            event.preventDefault();
+            const file = event.dataTransfer.files && event.dataTransfer.files[0];
+            importGedcomFile(file);
+        });
+        gedcomFileInput.addEventListener('change', event => importGedcomFile(event.target.files && event.target.files[0]));
 
         /* ---------- Sidebar & View Controls ---------- */
 
