@@ -11,25 +11,27 @@
 </script>
 <style>
   * { box-sizing: border-box; }
-  html {
-    overflow-x: clip;
-    overscroll-behavior: none;
-    background: #e9dfc9 url('./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg') center / cover fixed;
-  }
+  html { overscroll-behavior: none; }
   body { margin: 0; color: #362820; }
-  .scroll { height: calc(100vh + var(--drawing-distance, 1400px)); height: calc(100svh + var(--drawing-distance, 1400px)); }
-  .window { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
-  .paper {
-    position: absolute; inset: 0 0 auto;
-    height: max(100%, calc(min(100vw, 780px) * 2752 / 1458));
-    will-change: transform;
+  .scroll {
+    --viewport-height: 100vh;
+    --paper-height: max(var(--viewport-height), calc(100vw * 2752 / 1458));
+    --drawing-distance: max(calc(var(--viewport-height) * 1.1), calc(var(--paper-height) - var(--viewport-height) * .52));
+    min-height: calc(var(--viewport-height) + var(--drawing-distance));
   }
-  .paper > img, .paper > canvas { display: block; position: absolute; inset-block: 0; height: 100%; }
-  .paper > img { inset-inline: 0; width: 100%; object-fit: fill; }
-  .paper > canvas { left: 50%; width: min(100%, 780px); transform: translateX(-50%); }
+  @supports (height: 100svh) {
+    .scroll { --viewport-height: 100svh; }
+  }
+  .paper {
+    position: sticky;
+    top: calc(var(--viewport-height) - var(--paper-height));
+    height: var(--paper-height);
+  }
+  .paper > img, .paper > canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+  .paper > img { object-fit: fill; }
   .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .scroll-progress {
-    position: absolute; inset: 0 0 auto; height: 3px;
+    position: fixed; inset: 0 0 auto; height: 3px;
     background: #8e3f26; transform-origin: left center; transform: scaleX(0);
   }
   .error { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; font: 16px system-ui; }
@@ -37,31 +39,31 @@
 </head>
 <body>
 <main class="scroll">
-  <div class="window">
-    <div class="paper">
-      <img id="clean" alt="" src="./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg" fetchpriority="high">
-      <canvas id="ink" aria-hidden="true"></canvas>
-      <canvas id="text" aria-hidden="true"></canvas>
-      <ol class="sr" id="labels"></ol>
-    </div>
-    <div class="scroll-progress" aria-hidden="true"></div>
-    <noscript><p class="error">Enable JavaScript to see the scroll animation.</p></noscript>
-    <div id="error" class="error" role="status"></div>
+  <div class="paper">
+    <img id="clean" alt="" src="./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg" fetchpriority="high">
+    <canvas id="ink" aria-hidden="true"></canvas>
+    <canvas id="text" aria-hidden="true"></canvas>
+    <ol class="sr" id="labels"></ol>
   </div>
+  <div class="scroll-progress" aria-hidden="true"></div>
+  <noscript><p class="error">Enable JavaScript to see the scroll animation.</p></noscript>
+  <div id="error" class="error" role="status"></div>
 </main>
 <script>
 const frames = [
-  { top: 115, bottom: 194, start: 108, lines: ['START HERE', 'ADD A PERSON'] },
-  { top: 275, bottom: 354, start: 266, lines: ['BUILD YOUR TREE', 'ADD YOUR FAMILY'] },
-  { top: 435, bottom: 514, start: 424, lines: ['CHOOSE A STYLE', 'TRY A NEW LOOK'] },
-  { top: 596, bottom: 675, start: 582, lines: ['MAKE IT YOURS', 'CHANGE THE FRAME'] },
-  { top: 756, bottom: 835, start: 740, lines: ['PRINT YOUR TREE', 'SAVE YOUR DESIGN'] }
+  { top: 115, bottom: 194, start: 108, lines: ['Hello there', 'Design your family tree.'] },
+  { top: 275, bottom: 354, start: 266, lines: ['Have a family tree?', 'Give it a new look.'] },
+  { top: 435, bottom: 514, start: 424, lines: ['Find your style', 'Try woodcut or Art Nouveau.'] },
+  { top: 596, bottom: 675, start: 582, lines: ['Make it yours', 'Choose frames and colors.'] },
+  { top: 756, bottom: 835, start: 740, lines: ['Ready to print', 'Export in high resolution.'] }
 ];
 
 const lowerFrames = [...frames].reverse();
 
-// Pen lifts separate the paths in each monoline letter.
+// Pen lifts separate the paths in each monoline glyph.
 const alphabet = {
+  '.': '3,9.5 3,10',
+  '?': '0.5,2 1.2,0.7 2.8,0 4.7,0.5 5.7,1.8 5.5,3.3 4.6,4.3 3.2,5.3 3,6.8|3,9.5 3,10',
   A: '0,10 3,0 6,10|1.2,6 4.8,6',
   B: '0,10 0,0 3.4,0 5.3,1 5.5,2.4 4.7,4.1 3.2,4.8 0,4.8|3.2,4.8 5,5.3 6,6.6 5.8,8.5 4.5,9.7 0,10',
   C: '6,1.3 4.8,0.2 2.8,0 1,1.2 0,3.8 0,6.7 1.1,9 3.1,10 5,9.6 6,8.4',
@@ -94,8 +96,6 @@ const illustration = new Image();
 illustration.src = './image_assets/IMG_6310.jpeg';
 const ink = document.querySelector('#ink');
 const text = document.querySelector('#text');
-const paper = document.querySelector('.paper');
-const viewport = document.querySelector('.window');
 const section = document.querySelector('.scroll');
 const indicator = document.querySelector('.scroll-progress');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -111,12 +111,12 @@ const glyphs = new Map(Object.entries(alphabet).map(([letter, pen]) => [
 ]));
 
 function writeLine(label, y, size, weight) {
-  const scale = size / 10;
+  const scale = Math.min(size / 10, 198 / (label.length * 8 - 2));
   const advance = scale * 8;
   const left = 246 - (label.length * advance - scale * 2) / 2;
   const segments = [];
   let distance = 0;
-  [...label].forEach((letter, index) => {
+  [...label.toUpperCase()].forEach((letter, index) => {
     if (letter === ' ') {
       distance += 3;
       return;
@@ -140,7 +140,7 @@ function writeLine(label, y, size, weight) {
 
 for (const frame of frames) {
   const name = document.createElement('li');
-  name.textContent = frame.lines.join('. ');
+  name.append(frame.lines[0], document.createElement('br'), frame.lines[1]);
   document.querySelector('#labels').append(name);
   frame.caption = [
     writeLine(frame.lines[0], frame.top + 24, 15, 1.55),
@@ -247,9 +247,7 @@ async function start() {
   const openingTime = desktopInput.matches ? introEnd : 0;
   let openingStart;
   let previous = 0;
-  let cameraOffset;
   let scrollDistance = 1;
-  let travel = 0;
   let pending = false;
   writing.setTransform(width / 504, 0, 0, height / 950, 0, 0);
   writing.strokeStyle = '#362820';
@@ -257,11 +255,7 @@ async function start() {
   writing.lineJoin = 'round';
 
   function measure() {
-    const paperHeight = paper.getBoundingClientRect().height;
-    const viewportHeight = viewport.clientHeight;
-    travel = Math.max(0, paperHeight - viewportHeight);
-    section.style.setProperty('--drawing-distance', Math.round(Math.max(viewportHeight * 1.55, paperHeight * 1.48)) + 'px');
-    scrollDistance = Math.max(1, section.offsetHeight - viewportHeight);
+    scrollDistance = Math.max(1, section.offsetHeight - document.documentElement.clientHeight);
     schedulePaint();
   }
   function paint(now) {
@@ -275,12 +269,6 @@ async function start() {
     const scrollTime = progress === 1 ? duration : reducedMotion.matches
       ? Math.round(opening + Math.floor((rawTime - opening) / 12) * 12) : Math.round(rawTime);
     const time = Math.max(previous, scrollTime);
-    const cameraProgress = clamp((progress - .11) / .81);
-    const offset = cameraProgress * travel;
-    if (offset !== cameraOffset) {
-      paper.style.transform = 'translate3d(0, ' + -offset + 'px, 0)';
-      cameraOffset = offset;
-    }
     if (openingTime && openingProgress < 1 && time < duration) schedulePaint();
     if (time === previous) return;
     indicator.style.transform = 'scaleX(' + time / duration + ')';
