@@ -12,7 +12,61 @@
 <style>
   * { box-sizing: border-box; }
   html { overscroll-behavior: none; }
-  body { margin: 0; color: #362820; }
+  body { margin: 0; color: #362820; font: 1rem/1.5 system-ui, sans-serif; }
+  .site-header { background: #fcf8ef; border-bottom: 1px solid #d6c6ab; }
+  .site-header nav, .site-footer .footer-inner {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 1rem; width: min(100% - 2rem, 72rem); margin-inline: auto;
+  }
+  .site-header nav { min-height: 4.25rem; }
+  .brand { color: inherit; font: 700 1.65rem/1 Georgia, serif; text-decoration: none; }
+  .navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem 1.1rem; }
+  button, .action {
+    color: inherit; font: 600 .91rem/1.25 system-ui, sans-serif;
+    min-height: 44px; cursor: pointer;
+  }
+  .link-button, .gallery-tabs button, .close-gallery {
+    background: transparent; border: 0; padding: .5rem; text-decoration: underline; text-underline-offset: .22em;
+  }
+  .action {
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #3b2a1e; color: #fffaf0; border: 1px solid #3b2a1e;
+    padding: .6rem .9rem; border-radius: .2rem; text-decoration: none;
+  }
+  .gallery-trigger {
+    position: absolute; z-index: 1; left: 48.8%; top: 52%; transform: translate(-50%, -50%);
+    padding: .4rem .8rem; border: 1px solid #76634a; border-radius: .18rem; background: #f5ebd7;
+    white-space: nowrap; min-height: 36px;
+  }
+  .gallery-trigger::after { content: ''; position: absolute; inset: -4px 0; }
+  .gallery-trigger:hover, .gallery-trigger:focus-visible { background: #e7d5b6; }
+  .gallery {
+    width: min(48rem, calc(100% - 1.5rem)); max-height: calc(100% - 1.5rem);
+    padding: clamp(1rem, 4vw, 2rem); color: inherit; background: #fcf8ef;
+    border: 1px solid #aa9270; border-radius: .3rem;
+  }
+  .gallery::backdrop { background: #30241899; }
+  .gallery-top, .gallery-tabs { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
+  .gallery h2, .site-footer h2 { margin: 0; font: 600 clamp(1.45rem, 4vw, 2rem)/1.15 Georgia, serif; }
+  .gallery figure { margin: 1rem 0 0; }
+  .gallery figure img { display: block; width: 100%; max-height: 58vh; object-fit: contain; background: #efe7d7; }
+  .gallery-tabs { justify-content: flex-start; }
+  .gallery-tabs button[aria-pressed="true"] { text-decoration-thickness: .14em; }
+  .gallery figcaption { margin-top: .5rem; }
+  .site-footer {
+    padding: 3.2rem 0 5rem; border-top: 1px solid #c5b18d;
+    background: #eee1c8 url('./image_assets/facidra-footer.jpg') center bottom / cover no-repeat;
+  }
+  .site-footer .footer-inner { flex-wrap: wrap; }
+  .site-footer h2 { font-size: 1.25rem; }
+  .site-footer p { margin: .45rem 0; }
+  .site-footer a:not(.action) { color: inherit; text-underline-offset: .22em; }
+  @media (max-width: 430px) {
+    .site-header nav, .site-footer .footer-inner { gap: .5rem; width: calc(100% - 1.25rem); }
+    .navigation { gap: .2rem; }
+    .navigation .action { padding-inline: .5rem; }
+    .gallery-trigger { padding-inline: .45rem; }
+  }
   .scroll {
     --viewport-height: 100vh;
     --paper-height: max(var(--viewport-height), calc(100vw * 2752 / 1458));
@@ -38,22 +92,56 @@
 </style>
 </head>
 <body>
+<header class="site-header">
+  <nav aria-label="Main navigation">
+    <a class="brand" href="index.html">Facidra</a>
+    <div class="navigation">
+      <button class="link-button" type="button" data-open-designs aria-haspopup="dialog">Designs</button>
+      <a class="action" href="main.html">Design your tree</a>
+    </div>
+  </nav>
+</header>
 <main class="scroll">
   <div class="paper">
     <img id="clean" alt="" src="./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg" fetchpriority="high">
     <canvas id="ink" aria-hidden="true"></canvas>
     <canvas id="text" aria-hidden="true"></canvas>
+    <button class="gallery-trigger" id="gallery-trigger" type="button" data-open-designs aria-haspopup="dialog" hidden>View designs</button>
     <ol class="sr" id="labels"></ol>
   </div>
   <div class="scroll-progress" aria-hidden="true"></div>
   <noscript><p class="error">Enable JavaScript to see the scroll animation.</p></noscript>
   <div id="error" class="error" role="status"></div>
 </main>
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div>
+      <h2>Legal &amp; contact</h2>
+      <p><a href="https://facidra.com/contact.html">Contact</a></p>
+      <!-- Add verified imprint and privacy links here when their pages are available. -->
+    </div>
+    <a class="action" href="main.html">Design your tree</a>
+  </div>
+</footer>
+<dialog class="gallery" id="design-gallery" aria-labelledby="gallery-title">
+  <div class="gallery-top">
+    <h2 id="gallery-title">Designs</h2>
+    <form method="dialog"><button class="close-gallery" autofocus>Close</button></form>
+  </div>
+  <figure>
+    <img id="design-image" alt="Complete family tree in the early-print woodcut style" width="2736" height="1284">
+    <figcaption>Early print / woodcut</figcaption>
+  </figure>
+  <div class="gallery-tabs" aria-label="Preview view">
+    <button type="button" data-design-view="full" aria-pressed="true">Full tree</button>
+    <button type="button" data-design-view="detail" aria-pressed="false">Print detail</button>
+  </div>
+</dialog>
 <script>
 const frames = [
-  { top: 115, bottom: 194, start: 108, lines: ['Hello there', 'Design your family tree.'] },
+  { top: 115, bottom: 194, start: 108, lines: ['Welcome to Facidra', 'Scroll to discover more.'] },
   { top: 275, bottom: 354, start: 266, lines: ['Have a family tree?', 'Give it a new look.'] },
-  { top: 435, bottom: 514, start: 424, lines: ['Find your style', 'Try woodcut or Art Nouveau.'] },
+  { top: 435, bottom: 514, start: 424, lines: ['Find your style'] },
   { top: 596, bottom: 675, start: 582, lines: ['Make it yours', 'Choose frames and colors.'] },
   { top: 756, bottom: 835, start: 740, lines: ['Ready to print', 'Export in high resolution.'] }
 ];
@@ -97,6 +185,41 @@ illustration.src = './image_assets/IMG_6310.jpeg';
 const ink = document.querySelector('#ink');
 const text = document.querySelector('#text');
 const section = document.querySelector('.scroll');
+const galleryTrigger = document.querySelector('#gallery-trigger');
+const gallery = document.querySelector('#design-gallery');
+const galleryImage = document.querySelector('#design-image');
+const designViews = {
+  full: {
+    src: './image_assets/IMG_6308.jpeg',
+    alt: 'Complete family tree in the early-print woodcut style'
+  },
+  detail: {
+    src: './image_assets/IMG_6307.png',
+    alt: 'Close-up of the early-print woodcut design'
+  }
+};
+const viewButtons = [...gallery.querySelectorAll('[data-design-view]')];
+function showDesignView(key) {
+  const view = designViews[key];
+  galleryImage.alt = view.alt;
+  galleryImage.src = view.src;
+  viewButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.designView === key)));
+}
+for (const button of document.querySelectorAll('[data-open-designs]')) {
+  button.addEventListener('click', () => {
+    if (!galleryImage.hasAttribute('src')) showDesignView('full');
+    gallery.showModal();
+  });
+}
+for (const button of viewButtons) {
+  button.addEventListener('click', () => showDesignView(button.dataset.designView));
+}
+gallery.addEventListener('click', event => {
+  if (event.target !== gallery) return;
+  const bounds = gallery.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom) gallery.close();
+});
 const indicator = document.querySelector('.scroll-progress');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const width = 756;
@@ -104,7 +227,6 @@ const height = 1427;
 const duration = 973;
 const introEnd = frames[0].start + 101;
 const introDuration = 1500;
-const desktopInput = matchMedia('(hover: hover) and (pointer: fine)');
 const clamp = (n, low = 0, high = 1) => Math.min(high, Math.max(low, n));
 const glyphs = new Map(Object.entries(alphabet).map(([letter, pen]) => [
   letter, pen.split('|').map(stroke => stroke.split(' ').map(point => point.split(',').map(Number)))
@@ -140,13 +262,18 @@ function writeLine(label, y, size, weight) {
 
 for (const frame of frames) {
   const name = document.createElement('li');
-  name.append(frame.lines[0], document.createElement('br'), frame.lines[1]);
+  name.append(frame.lines[0]);
+  if (frame.lines[1]) name.append(document.createElement('br'), frame.lines[1]);
   document.querySelector('#labels').append(name);
   frame.caption = [
-    writeLine(frame.lines[0], frame.top + 24, 15, 1.55),
-    writeLine(frame.lines[1], frame.top + 48, 9.5, 1.12)
+    writeLine(frame.lines[0], frame.top + (frame.lines[1] ? 24 : 14), 15, 1.55)
   ];
+  if (frame.lines[1]) frame.caption.push(
+    writeLine(frame.lines[1], frame.top + 48, 9.5, 1.12)
+  );
+  else name.append(' View designs.');
 }
+
 
 function frameTime(x, y, frame) {
   const left = 135;
@@ -244,10 +371,11 @@ async function start() {
     positions[inkTime(x, y, accent)].push(index);
   }
 
-  const openingTime = desktopInput.matches ? introEnd : 0;
+  const openingTime = introEnd;
   let openingStart;
   let previous = 0;
   let scrollDistance = 1;
+  let sectionTop = 0;
   let pending = false;
   writing.setTransform(width / 504, 0, 0, height / 950, 0, 0);
   writing.strokeStyle = '#362820';
@@ -255,13 +383,14 @@ async function start() {
   writing.lineJoin = 'round';
 
   function measure() {
+    sectionTop = section.getBoundingClientRect().top + window.scrollY;
     scrollDistance = Math.max(1, section.offsetHeight - document.documentElement.clientHeight);
     schedulePaint();
   }
   function paint(now) {
     pending = false;
     openingStart ??= now;
-    const progress = clamp(window.scrollY / scrollDistance);
+    const progress = clamp((window.scrollY - sectionTop) / scrollDistance);
     const openingProgress = reducedMotion.matches ? 1 : clamp((now - openingStart) / introDuration);
     const opening = openingTime * openingProgress;
     const rawTime = opening + progress * (duration - opening);
@@ -272,6 +401,7 @@ async function start() {
     if (openingTime && openingProgress < 1 && time < duration) schedulePaint();
     if (time === previous) return;
     indicator.style.transform = 'scaleX(' + time / duration + ')';
+    if (time >= frames[2].start + 74) galleryTrigger.hidden = false;
 
     // Upload only the rows containing newly drawn ink to the visible canvas.
     let firstPixel = width * height;
@@ -323,6 +453,11 @@ async function start() {
   else reducedMotion.addListener(onMotionChange);
   if (isReload) window.scrollTo(0, 0);
   measure();
+  if (matchMedia('(pointer: coarse)').matches && !reducedMotion.matches && window.scrollY === 0) {
+    const firstBoxCenter = sectionTop + ink.clientHeight * (frames[0].top + frames[0].bottom) / 1900;
+    const revealOffset = clamp(firstBoxCenter - window.innerHeight * .24, 0, sectionTop);
+    if (revealOffset > 4) window.scrollTo({ top: revealOffset, behavior: 'smooth' });
+  }
 }
 
 start().catch(error => {
