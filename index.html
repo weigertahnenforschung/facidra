@@ -3,99 +3,428 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Facidra — Your family, through time.</title>
-<meta name="description" content="Build your family tree, preserve photographs and turn your family history into a piece of art.">
+<title>Facidra — Family trees and designs</title>
+<meta name="description" content="Create a family tree, import GEDCOM files, organise photographs and export a design in high resolution.">
 <link rel="icon" href="facidra-icon.png">
 <style>
-:root{--ink:#20252d;--blue:#293e5b;--muted:#626b77;--line:#dce1e7;--paper:#f8f8f6;--wash:#edf0f4;--white:#fff;--serif:Georgia,'Times New Roman',serif;--sans:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
-*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:76px}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.6 var(--sans);-webkit-font-smoothing:antialiased}button,input,a{-webkit-tap-highlight-color:transparent}a{color:inherit;text-decoration:none}button{font:inherit;color:inherit}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:4px}h1,h2,h3,p,figure{margin:0}h1,h2,h3{font-weight:500;line-height:1.13}h1,h2{font-family:var(--serif);letter-spacing:-.045em}h2{font-size:clamp(34px,4.2vw,57px)}p{color:var(--muted)}.shell{width:min(1280px,calc(100% - 112px));margin-inline:auto}.section{padding-block:89px}.rule{border-top:1px solid var(--line)}.eyebrow{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.13em;color:var(--blue)}.button{display:inline-flex;align-items:center;justify-content:center;gap:12px;padding:12px 19px;font-size:13px;font-weight:650;border:1px solid var(--blue);border-radius:6px;min-height:44px;background:var(--blue);color:white;white-space:nowrap;cursor:pointer}.button:hover{background:#1c314c}.button.secondary{color:var(--blue);background:transparent;border-color:var(--line)}.button.secondary:hover{background:var(--wash);border-color:#b3c1d3}.arrow{font-size:19px;line-height:1;font-weight:400}.text-link{display:inline-flex;align-items:center;gap:10px;font-size:13px;font-weight:650;color:var(--blue);border-bottom:1px solid #9faab8;padding-bottom:3px}.text-link:hover{border-color:var(--blue)}
-.facidra-topbar{position:sticky;top:0;z-index:20;height:56px;padding:8px max(16px,calc((100vw - 1280px)/2));display:flex;align-items:center;justify-content:space-between;gap:24px;background:#fff;border-bottom:1px solid var(--line)}.topbar-title{display:flex;align-items:center}.topbar-title img{height:30px;width:auto;display:block}.nav{display:flex;gap:27px;align-items:center;margin-left:auto;font-size:13px;color:var(--muted)}.nav a:hover{color:var(--blue)}.header-actions{display:flex;align-items:center;gap:14px;font-size:12px;white-space:nowrap}.header-actions .button{min-height:34px;padding:6px 12px;font-size:12px}.menu-toggle{display:none}
-.hero{padding-block:64px 65px;display:grid;grid-template-columns: minmax(0,.8fr) minmax(0,1.3fr);gap:clamp(28px,5vw,76px);align-items:center}.hero h1{font-size:clamp(55px,6.1vw,94px);line-height:.98;margin:17px 0 23px}.hero h1 em{font-weight:400;color:var(--blue)}.hero-copy p{font-size:17px;max-width:390px;line-height:1.65}.hero-actions{display:flex;gap:15px;align-items:center;flex-wrap:wrap;margin-top:27px}.hero-figure{min-width:0}.hero-plate{position:relative;display:grid;place-items:center;min-height:405px;aspect-ratio:1.17;background:#e4e9ef;border:1px solid #d5dce5;overflow:hidden;padding:32px}.hero-plate:before{content:'';position:absolute;inset:15px;border:1px solid #c8d1dc;pointer-events:none}.hero-plate .mock-tree{width:91%;max-width:560px}.caption{font-size:11px;line-height:1.5;color:var(--muted);display:flex;justify-content:space-between;gap:12px;margin-top:9px}.placeholder-note{font-size:10px;font-family:var(--sans);letter-spacing:.06em;text-transform:uppercase;color:#69798a;position:absolute;bottom:25px;left:25px}.hero-plate.has-image,.plate.has-image{padding:0}.real-art{display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:contain;background:inherit}.has-image .mock-tree,.has-image .placeholder-note{visibility:hidden}
-.mock-tree{position:relative;width:100%;aspect-ratio:1.52;color:var(--blue);font-family:var(--serif);--branch:#9daabd;--node-bg:#f8fafc;--node-border:#8f9db0;--node-text:#293e5b}.mock-tree .row{position:absolute;left:0;right:0;display:grid;align-items:stretch;z-index:2;gap:0;height:14%}.mock-tree .r1{top:72%;grid-template-columns:1fr;justify-items:center}.mock-tree .r2{top:44%;grid-template-columns:repeat(2,1fr);padding-inline:13%}.mock-tree .r4{top:13%;grid-template-columns:repeat(4,1fr)}.mock-tree .person{min-width:0;display:grid;place-items:center;text-align:center;min-height:0;height:100%;margin-inline:4px;padding:5px 3px;border:1px solid var(--node-border);background:var(--node-bg);color:var(--node-text);font-size:clamp(10px,1.22vw,16px);line-height:1.12}.person small{display:block;font:10px/1.25 var(--sans);color:inherit;opacity:.72;margin-top:4px}.mock-tree .r1 .person{width:32%}.mock-tree .r2 .person{margin-inline:8%}.branch{position:absolute;border:1px solid var(--branch);border-bottom:0;z-index:1}.branch.upper{top:27%;height:7%;width:25%;left:12.5%;border-top:0;border-bottom:1px solid var(--branch)}.branch.upper.right{left:62.5%}.branch.lower{top:58%;height:10%;width:37%;left:31.5%;border-top:0;border-bottom:1px solid var(--branch)}.stem{position:absolute;border-left:1px solid var(--branch);z-index:1}.stem.s1{height:10%;top:34%;left:31.5%}.stem.s2{height:10%;top:34%;left:68.5%}.stem.s3{height:4%;top:68%;left:50%}
-/* Three connected moments in a family history, revealed by scroll position. */
-.story{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);gap:clamp(50px,10vw,150px);align-items:start}.story-copy>h2{max-width:600px;margin:12px 0 35px}.story-steps{display:grid;gap:0}.story-step{position:relative;border-top:1px solid var(--line);padding:30px 0 33px;min-height:175px}.story-step h3{font-size:24px;letter-spacing:-.03em;margin-bottom:9px}.story-step p{max-width:430px;font-size:15px}.story-step:last-child{padding-bottom:0}.story-diagram{position:sticky;top:100px;padding:28px 0 28px}.story-diagram .line-tree{height:440px;position:relative;max-width:380px;margin:0 auto}.diagram-line{position:absolute;border-color:#cdd5de;border-style:solid;border-width:0}.diagram-line.active{border-color:var(--blue)}.diagram-line.trunk{height:75px;left:50%;top:67px;border-left-width:1px}.diagram-line.fork{top:142px;left:24%;right:24%;height:45px;border-width:1px 1px 0}.diagram-line.next{left:24%;top:247px;height:53px;border-left-width:1px}.diagram-line.last{left:12%;right:64%;top:300px;height:39px;border-width:1px 1px 0}.diagram-node{position:absolute;transform:translateX(-50%);width:43%;max-width:160px;left:50%;border:1px solid #cbd4df;color:#818e9e;background:var(--paper);padding:12px 8px;text-align:center;font-family:var(--serif);font-size:17px;line-height:1.2}.diagram-node.n3,.diagram-node.n4{font-size:13px;padding-inline:1px}.diagram-node.active{color:var(--blue);border-color:var(--blue);background:#f0f3f6}.diagram-node small{display:block;font:10px/1.4 var(--sans);color:var(--muted);margin-top:5px}.diagram-node.n0{top:5px}.diagram-node.n1{top:187px;left:24%}.diagram-node.n2{top:187px;left:76%}.diagram-node.n3{top:339px;left:12%;width:23%}.diagram-node.n4{top:339px;left:36%;width:23%}.story-diagram figcaption{text-align:center;font-size:12px;color:var(--muted);margin-top:0}
-.compare-band{background:var(--wash);border-block:1px solid var(--line)}.section-head{display:flex;align-items:end;justify-content:space-between;gap:30px;margin-bottom:29px}.section-head h2{margin-top:10px}.section-head p{max-width:350px;font-size:15px}.compare{--split:55%;position:relative;overflow:hidden;aspect-ratio:2.08;background:#e8e4da;border:1px solid #d2d7dd;touch-action:pan-y}.compare-view{position:absolute;inset:0;display:grid;place-items:center;padding:22px 10%;overflow:hidden}.compare-view .mock-tree{width: min(81%,610px);aspect-ratio:1.55}.compare-view.before{background:#fbfcfd}.compare-view.after{clip-path:inset(0 0 0 var(--split));background:#e8dfcb}.compare-view.after .mock-tree{--branch:#9c8060;--node-bg:#f5e9d1;--node-border:#a88456;--node-text:#725432}.compare-view.after .person{outline:1px solid #ab946e;outline-offset:3px;border-radius:20% 20% 17% 17%}.compare-view.after:before{content:'';position:absolute;inset:17px;border:1px solid #b5a080;outline:1px solid #b5a080;outline-offset:5px;pointer-events:none}.compare-line{position:absolute;z-index:3;top:0;bottom:0;left:var(--split);width:2px;background:#fff;transform:translateX(-50%);pointer-events:none;box-shadow:0 0 0 1px #293e5b50}.compare-handle{position:absolute;left:50%;top:50%;width:43px;height:43px;display:grid;place-items:center;border:1px solid #d6dbe2;border-radius:50%;background:white;color:var(--blue);transform:translate(-50%,-50%);font-size:20px;box-shadow:0 2px 6px #0001}.compare input{position:absolute;inset:0;z-index:4;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}.compare:focus-within{outline:2px solid var(--blue);outline-offset:4px}.compare-label{position:absolute;top:14px;left:15px;font-size:11px;background:#fff;padding:6px 9px;border-radius:3px;z-index:3;pointer-events:none}.compare-label.right{left:auto;right:15px;background:#fff8e9}.compare-caption{margin-top:12px;display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:12px}
-.style-layout{display:grid;grid-template-columns:minmax(0,.51fr) minmax(0,1fr);gap:52px;align-items:start}.style-tabs{border-top:1px solid var(--line)}.style-tab{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;padding:17px 0;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;cursor:pointer}.style-tab strong{font:500 24px/1.15 var(--serif)}.style-tab span{font-size:11px;color:var(--muted);display:block;margin-top:4px}.style-tab .arrow{font-size:18px;color:var(--muted)}.style-tab[aria-pressed=true]{color:var(--blue)}.style-tab[aria-pressed=true] strong{font-weight:700}.style-tab[aria-pressed=true] .arrow{color:var(--blue)}.style-tab:hover{color:var(--blue)}.plate{position:relative;display:grid;place-items:center;aspect-ratio:1.55;padding:30px;background:var(--plate-bg,#e8dfcb);color:var(--plate-ink,#725432);border:1px solid #0001;overflow:hidden}.plate:before{content:'';position:absolute;inset:15px;border:1px solid currentColor;opacity:.27;pointer-events:none}.plate .mock-tree{width:84%;--branch:var(--plate-ink);--node-bg:var(--plate-node);--node-border:var(--plate-ink);--node-text:var(--plate-ink)}.plate .person{font-family:var(--serif);border-radius:var(--plate-radius,0)}.plate .placeholder-note{color:var(--plate-ink)}.style-info{display:flex;align-items:baseline;justify-content:space-between;gap:18px;margin-top:12px}.style-info h3{font-size:22px;font-family:var(--serif)}.style-info p{max-width:320px;font-size:13px;text-align:right}.end{background:var(--blue);color:#fff;padding-block:52px}.end .shell{display:flex;justify-content:space-between;align-items:center;gap:28px}.end h2{font-size:clamp(34px,4vw,48px);margin-bottom:6px}.end p{color:#d8e0ec;font-size:14px}.end .button{background:#fff;color:var(--blue);border-color:white}.end .button:hover{background:#e8eef6}.footer{padding-block:27px;display:flex;justify-content:space-between;align-items:center;gap:15px;font-size:12px;color:var(--muted)}.footer img{height:25px;width:auto}.footer-links{display:flex;gap:20px}
-@media(min-width:1500px){.hero-plate{min-height:490px}}
-@media(max-width:950px){.shell{width:calc(100% - 64px)}.hero{gap:28px}.hero-plate{min-height:340px;padding:25px}.hero h1{font-size:clamp(50px,7vw,72px)}.mock-tree .person{min-height:0}.section{padding-block:65px}.story{gap:54px}.style-layout{gap:32px}.nav{gap:16px}}
-@media(max-width:690px){.shell{width:calc(100% - 36px)}.facidra-topbar{padding:8px 14px;gap:10px}.header-actions{gap:8px}.header-actions .button{padding-inline:9px}.nav{display:none}.hero{grid-template-columns:1fr;padding-block:36px 36px;gap:26px}.hero h1{font-size:clamp(52px,12vw,76px);margin:12px 0 17px}.hero-copy p{font-size:15px}.hero-actions{margin-top:20px;gap:13px}.hero-plate{min-height:0;aspect-ratio:1.24;padding:20px}.hero-plate:before{inset:10px}.placeholder-note{bottom:15px;left:16px;font-size:9px}.mock-tree .person{font-size:10px;min-height:0;padding:2px 1px;margin-inline:2px}.person small{font-size:8px;margin-top:1px}.mock-tree .row{gap:0}.section{padding-block:47px}.story{grid-template-columns:1fr;gap:15px}.story-copy>h2{margin-bottom:25px}.story-step{min-height:0;padding:19px 0}.story-step h3{font-size:21px;margin-bottom:6px}.story-step p{font-size:14px}.story-diagram{position:static;padding:0 0 10px}.story-diagram .line-tree{height:290px;max-width:300px}.diagram-node{font-size:14px;padding:7px 3px}.diagram-node.n0{top:0}.diagram-line.trunk{top:44px;height:48px}.diagram-line.fork{top:92px;height:24px}.diagram-node.n1,.diagram-node.n2{top:116px}.diagram-line.next{top:165px;height:27px}.diagram-line.last{top:192px;height:25px}.diagram-node.n3,.diagram-node.n4{top:217px;font-size:10px}.section-head{display:block;margin-bottom:20px}.section-head p{margin-top:10px}.compare{aspect-ratio:1.25}.compare-view{padding:10px 6%}.compare-view .mock-tree{width:93%}.compare-view.after:before{inset:8px;outline-offset:3px}.compare-label{top:8px;left:8px;font-size:9px;padding:4px 6px}.compare-label.right{right:8px}.compare-caption{font-size:11px}.style-layout{grid-template-columns:1fr;gap:20px}.style-tabs{display:grid;grid-template-columns:1fr 1fr;border-top:0;column-gap:16px}.style-tab{border-top:1px solid var(--line);border-bottom:0;padding:12px 0}.style-tab strong{font-size:18px}.style-tab span{font-size:10px}.plate{padding:16px}.plate .mock-tree{width:90%}.style-info{display:block}.style-info p{text-align:left;margin-top:4px}.end{padding-block:34px}.end .shell{display:block}.end .button{margin-top:18px}.footer{flex-wrap:wrap;padding-block:19px}.footer-links{gap:12px}}
+:root{
+  --paper:#f8f7f3;
+  --white:#fff;
+  --ink:#232824;
+  --muted:#60665e;
+  --blue:#293e5b;
+  --line:#b7b9b1;
+  --light:#dddcd4;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+  --side: minmax(0, 302px);
+  --gutter:64px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:82px}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--font);-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,figure,ul{margin:0}
+h1,h2,h3{font-family:var(--font);font-style:normal;line-height:1.13;color:var(--ink)}
+h1{font-size:clamp(34px,3.55vw,52px);font-weight:650;letter-spacing:-.05em}
+h2{font-size:clamp(26px,2.4vw,36px);font-weight:650;letter-spacing:-.035em}
+h3{font-size:17px;font-weight:650;letter-spacing:-.02em}
+p{color:var(--muted)}
+a{color:inherit;text-decoration:none}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+img{display:block;max-width:100%}
+[hidden]{display:none!important}
+.shell{width:min(1360px,calc(100% - 96px));margin-inline:auto}
+.facidra-topbar{position:sticky;top:0;z-index:10;height:56px;padding:8px max(16px,calc((100vw - 1360px)/2));background:var(--white);border-bottom:1px solid #dce1e7;display:flex;align-items:center;justify-content:space-between;gap:24px}
+.topbar-title{display:inline-flex;align-items:center;flex-shrink:0}
+.topbar-title img{width:auto;height:30px}
+.nav{display:flex;align-items:center;gap:29px;margin-left:auto;font-size:13px;color:var(--muted)}
+.nav a:hover,.header-actions>a:not(.button):hover{color:var(--blue);text-decoration:underline;text-underline-offset:4px}
+.header-actions{display:flex;align-items:center;gap:16px;white-space:nowrap;font-size:12px}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:10px 15px;border:1px solid var(--blue);border-radius:6px;background:var(--blue);color:#fff;font-size:13px;font-weight:600;white-space:nowrap}
+.button:hover{background:#1d304a}
+.header-actions .button{min-height:34px;padding:6px 12px;font-size:12px}
+.link-button{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0;border:0;background:transparent;color:var(--blue);font-size:12px;font-weight:600;text-align:left}
+.link-button:hover{text-decoration:underline;text-underline-offset:4px}
+.arrow{font-size:17px;font-weight:400;line-height:1}
+
+/* A single family-tree spine connects the content, images and tools. */
+.tree-page{padding-top:17px;padding-bottom:26px}
+.branch-row{display:grid;grid-template-columns:var(--side) var(--gutter) minmax(0,1fr);align-items:stretch}
+.branch-copy{padding:42px 0;align-self:center;min-width:0}
+.branch-copy h1,.branch-copy h2{margin-bottom:13px}
+.branch-copy p{font-size:14px;max-width:285px}
+.branch-copy .button{margin-top:22px}
+.branch-copy .link-button{margin-top:8px}
+.branch-copy .copy-actions{display:flex;flex-direction:column;align-items:flex-start}
+.branch-content{min-width:0;padding:27px 0}
+.branch-row.hero .branch-content{padding-top:28px;padding-bottom:34px}
+.junction{position:relative;align-self:stretch;display:block;pointer-events:none;color:var(--line)}
+.junction:before{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid currentColor}
+.junction:after{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid currentColor}
+.junction .joint{position:absolute;top:50%;left:50%;width:7px;height:7px;border:1px solid currentColor;background:var(--paper);transform:translate(-50%,-50%);z-index:1}
+.branch-row:first-child .junction:before{top:50%}
+.branch-row:last-child .junction:before{bottom:50%}
+.branch-row.is-reached .junction{color:var(--blue)}
+.branch-row.is-reached .junction .joint{background:var(--blue)}
+/* The short line on the right terminates at the artwork's frame, not in white space. */
+.branch-copy{position:relative;z-index:1;background:var(--paper)}
+.branch-content{position:relative}
+.artwork-frame{
+  position:relative;
+  border:1px solid #8e928b;
+  background:#fff;
+  padding:6px;
+  box-shadow:inset 0 0 0 2px var(--paper);
+}
+.artwork-frame img{width:100%;height:auto}
+.artwork-stage{position:relative;overflow:hidden;background:#eae5d8;aspect-ratio:2778/1284}
+.artwork-stage>img{width:100%;height:100%;object-fit:contain}
+.artwork-stage.detail-stage{aspect-ratio:2736/1284}
+.artwork-stage .layout-layer{position:absolute;inset:0;overflow:hidden;clip-path:inset(0 calc(100% - var(--split,50%)) 0 0);background:#f9faf8}
+.layout-layer canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.divider-line{position:absolute;left:var(--split,50%);top:0;bottom:0;width:2px;background:white;box-shadow:0 0 0 1px #293e5b75;transform:translateX(-50%);pointer-events:none}
+.divider-handle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:34px;width:34px;display:grid;place-items:center;background:white;border:1px solid #b9bdb8;border-radius:50%;font-weight:600;color:var(--blue)}
+.compare-input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:ew-resize;touch-action:pan-y}
+.artwork-stage:focus-within{outline:2px solid var(--blue);outline-offset:-2px}
+.compare-label{position:absolute;top:10px;left:10px;padding:4px 7px;background:#fff;color:var(--blue);font-size:11px;pointer-events:none;border:1px solid #d6dacd}
+.compare-label.styled{left:auto;right:10px;background:#f8f2e6}
+.crop-marker{position:absolute;left:61.5%;top:58%;width:37.5%;height:38.2%;border:1.5px dashed var(--blue);outline:1px solid #fff;pointer-events:none;opacity:0}
+.artwork-figure:has(.detail-link:hover) .crop-marker,
+.artwork-figure:has(.detail-link:focus-visible) .crop-marker,
+.artwork-figure.locate-detail .crop-marker{opacity:1}
+.artwork-figure.comparing .crop-marker{display:none}
+.artwork-caption{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:37px;padding-top:8px}
+.artwork-caption strong{display:block;font-size:12px;font-weight:650}
+.artwork-caption span.sub{display:block;color:var(--muted);font-size:11px}
+.artwork-actions{display:flex;align-items:center;justify-content:flex-end;gap:14px;flex-shrink:0}
+.artwork-actions .link-button{min-height:29px;font-size:12px}
+.artwork-actions .link-button[aria-expanded=true]{text-decoration:underline;text-underline-offset:4px}
+.comparison-control{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:9px 0 0;font-size:11px;color:var(--muted)}
+.comparison-control input{width:min(100%,240px);accent-color:var(--blue)}
+.compare-meta{font-size:12px;color:var(--muted)}
+.detail-link{white-space:nowrap}
+.detail-row .branch-content{padding-top:18px;padding-bottom:40px}
+.detail-row .branch-copy p{max-width:265px}
+.detail-figure{position:relative}
+/* The right-hand edge of the wide print leads down to the detail. */
+.detail-figure:before{content:"";position:absolute;right:19%;height:calc(18px + 17px);top:calc(-18px - 17px);border-left:1px solid #aeb1a8;pointer-events:none}
+.detail-figure:after{content:"";position:absolute;right:calc(19% - 3px);top:-4px;width:7px;height:7px;background:var(--paper);border:1px solid #aeb1a8;pointer-events:none}
+.hero .artwork-figure{position:relative}
+.hero .artwork-figure:after{content:"";position:absolute;right:19%;bottom:-34px;height:34px;border-left:1px solid #aeb1a8;pointer-events:none}
+
+/* Three functional branches, using the same connecting lines as the artwork. */
+.tools-row .branch-content{padding-block:27px 37px}
+.tools-tree{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;position:relative;padding-top:32px}
+.tools-tree:before{content:"";position:absolute;left:calc((100% - 44px)/6);right:calc((100% - 44px)/6);top:16px;border-top:1px solid var(--line)}
+.tools-tree:after{content:"";position:absolute;left:50%;height:16px;top:0;border-left:1px solid var(--line)}
+.tool-branch{position:relative;border-top:1px solid var(--line);padding:12px 0 0}
+.tool-branch:before{content:"";position:absolute;left:50%;top:-17px;height:16px;border-left:1px solid var(--line)}
+.tool-branch h3{margin-bottom:5px}
+.tool-branch p{font-size:13px;line-height:1.5;max-width:214px}
+
+/* Styles are organised into branches rather than a collection of generic cards. */
+.styles-row .branch-content{padding-top:30px;padding-bottom:37px}
+.styles-tree{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:23px;position:relative;padding-top:22px}
+.styles-tree:before{content:"";position:absolute;left:calc((100% - 46px)/6);right:calc((100% - 46px)/6);top:6px;border-top:1px solid var(--line)}
+.style-family{position:relative;min-width:0;border-top:1px solid var(--line);padding-top:9px}
+.style-family:before{content:"";position:absolute;left:50%;top:-17px;height:16px;border-left:1px solid var(--line)}
+.style-family h3{font-weight:650;font-size:13px;margin:0 0 7px}
+.style-list{list-style:none;padding:0 0 0 9px;border-left:1px solid var(--line)}
+.style-list li{position:relative;min-width:0}
+.style-list li:before{content:"";position:absolute;left:-9px;top:50%;width:9px;border-top:1px solid var(--line)}
+.style-choice{width:100%;border:0;background:transparent;text-align:left;font-size:12px;line-height:1.3;padding:6px 4px 6px 7px;color:var(--muted);min-height:30px;border-radius:0}
+.style-choice:hover{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.style-choice[aria-pressed=true]{color:var(--blue);font-weight:700;background:#e9edf0;box-shadow:inset 2px 0 0 var(--blue)}
+.style-sample{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;align-items:center;margin-top:25px;border-top:1px solid var(--line);padding-top:20px}
+.style-sample .artwork-frame{padding:4px}
+.sample-stage{aspect-ratio:2778/1284;position:relative;overflow:hidden;background:var(--sample-bg,#e8e2d4);display:grid;place-items:center}
+.sample-stage img{width:100%;height:100%;object-fit:contain}
+.sample-placeholder{color:var(--muted);font-size:12px;text-align:center;padding:10px}
+.sample-name{font-weight:650;font-size:17px;margin-bottom:5px;line-height:1.25}
+.sample-description{font-size:13px;max-width:275px}
+.site-footer{border-top:1px solid #d6d7ce;padding:22px 0;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:18px}
+.site-footer img{height:24px;width:auto}
+.footer-links{display:flex;gap:18px;flex-wrap:wrap}
+.footer-links a:hover{text-decoration:underline;text-underline-offset:3px}
+@media(min-width:1500px){:root{--side:minmax(0,330px);--gutter:76px}}
+@media(max-width:1100px){
+  :root{--side:minmax(0,250px);--gutter:45px}
+  .shell{width:calc(100% - 56px)}
+  .branch-copy p{font-size:13px}
+  .nav{gap:18px}
+  .artwork-actions{gap:10px}
+}
+@media(max-width:850px){
+  :root{--side:minmax(0,220px);--gutter:35px}
+  .shell{width:calc(100% - 40px)}
+  h1{font-size:33px}
+  .branch-copy h2{font-size:25px}
+  .branch-copy{padding-block:26px}
+  .artwork-caption{align-items:flex-start;flex-wrap:wrap;gap:3px}
+  .artwork-actions{justify-content:flex-start;flex-wrap:wrap}
+  .tools-tree,.styles-tree{gap:12px}
+  .tools-tree:before,.styles-tree:before{left:calc((100% - 24px)/6);right:calc((100% - 24px)/6)}
+  .nav{gap:14px}
+}
+@media(max-width:680px){
+  .facidra-topbar{padding:8px 14px;gap:8px}
+  .nav{display:none}
+  .header-actions{gap:10px}
+  .header-actions .button{padding-inline:9px}
+  .shell{width:calc(100% - 28px)}
+  .tree-page{padding:10px 0 14px}
+  .branch-row{grid-template-columns:19px minmax(0,1fr);gap:0;position:relative}
+  .branch-copy{grid-column:2;grid-row:1;padding:20px 0 10px 13px;align-self:auto}
+  .branch-content{grid-column:2;grid-row:2;padding:8px 0 22px 13px}
+  .branch-row.hero .branch-content{padding-top:7px;padding-bottom:20px}
+  .junction{grid-column:1;grid-row:1/3}
+  .junction:before{top:0;bottom:0;left:6px}
+  .junction:after{left:6px;right:-13px;top:36px}
+  .junction .joint{left:6px;top:36px;width:6px;height:6px}
+  .branch-row:first-child .junction:before{top:36px}
+  .branch-row:last-child .junction:before{bottom:0}
+  h1{font-size:clamp(31px,8.5vw,43px);max-width:340px}
+  .branch-copy h1,.branch-copy h2{margin-bottom:8px}
+  .branch-copy h2{font-size:26px}
+  .branch-copy p{font-size:14px;max-width:440px}
+  .branch-copy .button{margin-top:15px}
+  .branch-copy .copy-actions{flex-direction:row;align-items:center;gap:12px;flex-wrap:wrap}
+  .branch-copy .link-button{margin-top:10px}
+  .artwork-frame{padding:4px}
+  .artwork-caption{padding-top:5px;min-height:31px}
+  .artwork-caption strong{font-size:11px}
+  .artwork-actions .link-button{font-size:11px}
+  .artwork-actions{gap:12px}
+  .detail-row .branch-content{padding-top:8px;padding-bottom:22px}
+  .hero .artwork-figure:after,.detail-figure:before,.detail-figure:after{display:none}
+  .comparison-control{display:block}
+  .comparison-control input{width:100%;max-width:none;display:block;margin:6px 0 0}
+  .tools-row .branch-content,.styles-row .branch-content{padding-top:7px;padding-bottom:20px}
+  .tools-tree{grid-template-columns:1fr;padding:0 0 0 15px;gap:15px;border-left:1px solid var(--line)}
+  .tools-tree:before,.tools-tree:after{display:none}
+  .tool-branch{padding:0 0 0 0;border:0}
+  .tool-branch:before{top:10px;left:-15px;width:15px;height:0;border-left:0;border-top:1px solid var(--line)}
+  .tool-branch h3{font-size:16px;margin-bottom:3px}
+  .tool-branch p{max-width:none;font-size:13px}
+  .styles-tree{grid-template-columns:1fr 1fr;gap:16px 14px;padding-top:14px}
+  .styles-tree:before{display:none}
+  .style-family{border-top:1px solid var(--line);padding-top:8px}
+  .style-family:before{display:none}
+  .style-family h3{font-size:12px}
+  .style-choice{font-size:12px;min-height:34px}
+  .style-sample{grid-template-columns:1fr;gap:9px;margin-top:16px;padding-top:13px}
+  .sample-name{font-size:16px;margin-bottom:3px}
+  .sample-description{max-width:none}
+  .site-footer{align-items:flex-start;flex-wrap:wrap;padding:16px 0;gap:12px}
+}
+@media(max-width:360px){.header-actions{gap:6px}.topbar-title img{height:26px}.header-actions .button{font-size:11px}.artwork-actions{gap:7px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
 <header class="facidra-topbar">
-<a class="topbar-title" href="index.html" aria-label="Facidra home"><img src="facidra-icon.png" alt="Facidra"></a>
-<nav class="nav" aria-label="Homepage"><a href="#how">Family trees</a><a href="#compare">Design</a><a href="#styles">Styles</a></nav>
-<div class="header-actions"><a href="login.html">Sign in</a><a class="button" href="main.html">Open Facidra <span class="arrow" aria-hidden="true">↗</span></a></div>
+  <a class="topbar-title" href="index.html" aria-label="Facidra home"><img src="facidra-icon.png" alt="Facidra" width="101" height="30"></a>
+  <nav class="nav" aria-label="Main navigation">
+    <a href="#family-trees">Family trees</a>
+    <a href="#detail">Print detail</a>
+    <a href="#styles">Design styles</a>
+  </nav>
+  <div class="header-actions">
+    <a href="login.html">Sign in</a>
+    <a class="button" href="main.html">Open Facidra <span class="arrow" aria-hidden="true">→</span></a>
+  </div>
 </header>
-<main>
-<section class="hero shell">
-<div class="hero-copy"><h1>Your family,<br>through <em>time.</em></h1><p>Discover the people who came before you. Build your family tree, collect their photographs and give your history a form of its own.</p><div class="hero-actions"><a class="button" href="registration.html">Start your family tree <span class="arrow" aria-hidden="true">→</span></a><a class="text-link" href="#compare">Explore designs</a></div></div>
-<figure class="hero-figure"><div class="hero-plate" data-art="hero"><div class="mock-tree" data-tree></div><span class="placeholder-note">Family tree image placeholder</span></div><figcaption class="caption"><span>Illustrative family tree · fictional names</span></figcaption></figure>
-</section>
-<section class="section rule" id="how">
-<div class="shell story">
-<div class="story-copy"><p class="eyebrow">The family archive</p><h2>Every name leads to another.</h2><div class="story-steps">
-<article class="story-step" data-step="0"><h3>Begin with yourself.</h3><p>Add a person, their parents and the dates you know. Your tree grows with your research, one connection at a time.</p></article>
-<article class="story-step" data-step="1"><h3>Put a face to the name.</h3><p>Bring family photographs into the same place as the people they belong to. Discover relationships and follow the branches of your family.</p></article>
-<article class="story-step" data-step="2"><h3>Give the tree a history of its own.</h3><p>Choose an art-historical style, personalise the outlines and colours, and create a high-resolution version of your family tree.</p><a class="text-link" style="margin-top:15px" href="main.html">Open your family trees <span aria-hidden="true">→</span></a></article>
-</div></div>
-<figure class="story-diagram" aria-label="Illustrative family tree that grows as you scroll">
-<div class="line-tree" aria-hidden="true"><i class="diagram-line trunk" data-stage="1"></i><i class="diagram-line fork" data-stage="1"></i><i class="diagram-line next" data-stage="2"></i><i class="diagram-line last" data-stage="2"></i><div class="diagram-node n0" data-stage="0">You<small>Start person</small></div><div class="diagram-node n1" data-stage="1">Mother<small>Family branch</small></div><div class="diagram-node n2" data-stage="1">Father<small>Family branch</small></div><div class="diagram-node n3" data-stage="2">Grandmother</div><div class="diagram-node n4" data-stage="2">Grandfather</div></div>
-<figcaption>A family history, one connection at a time.</figcaption></figure>
-</div>
-</section>
-<section class="section compare-band" id="compare"><div class="shell">
-<div class="section-head"><div><p class="eyebrow">From research to artwork</p><h2>Same family. Different form.</h2></div><p>Keep your family relationships and discover what the same tree can look like as a historical print. Drag the divider to compare.</p></div>
-<figure><div class="compare" id="compare-view"><div class="compare-view before" data-art="before"><div class="mock-tree" data-tree></div></div><div class="compare-view after" data-art="after"><div class="mock-tree" data-tree></div></div><span class="compare-label">Family tree</span><span class="compare-label right">Baroque design</span><div class="compare-line" aria-hidden="true"><div class="compare-handle">↔</div></div><input id="compare-slider" type="range" min="0" max="100" value="55" aria-label="Reveal original family tree on the left and styled tree on the right"></div><figcaption class="compare-caption"><span>Illustrative before / after · image placeholders</span><span>Drag to compare or use arrow keys</span></figcaption></figure>
-</div></section>
-<section class="section shell" id="styles">
-<div class="section-head"><div><p class="eyebrow">The design collection</p><h2>Inspired by the past.</h2></div><p>From illuminated manuscripts to Art Nouveau posters. Choose a visual language that feels right for your family.</p></div>
-<div class="style-layout"><div class="style-tabs" aria-label="Choose a design style" id="style-tabs"></div>
-<figure><div class="plate" data-art="style" id="style-plate"><div class="mock-tree" data-tree></div><span class="placeholder-note">Design image placeholder</span></div><figcaption class="style-info"><h3 id="style-name">Medieval</h3><p id="style-description"></p></figcaption></figure></div>
-</section>
-<section class="end"><div class="shell"><div><h2>Who came before you?</h2><p>Begin with the names you know.</p></div><a class="button" href="registration.html">Create an account <span class="arrow" aria-hidden="true">→</span></a></div></section>
+<main class="shell tree-page">
+  <section class="branch-row hero is-reached" id="family-trees" aria-labelledby="main-heading">
+    <div class="branch-copy">
+      <h1 id="main-heading">Build and design your family tree.</h1>
+      <p>Start from scratch or import a GEDCOM file. Add photographs, choose a design and export your tree in high resolution.</p>
+      <div class="copy-actions">
+        <a class="button" href="registration.html">Create an account <span class="arrow" aria-hidden="true">→</span></a>
+        <a class="link-button" href="main.html">Open your family trees</a>
+      </div>
+    </div>
+    <div class="junction" aria-hidden="true"><i class="joint"></i></div>
+    <div class="branch-content">
+      <figure class="artwork-figure" id="full-artwork">
+        <div class="artwork-frame">
+          <div class="artwork-stage" id="compare-stage">
+            <img src="image_assets/IMG_6307.png" width="2778" height="1284" fetchpriority="high" decoding="async" alt="Complete family tree in the early-print woodcut style, with finely illustrated borders and family branches">
+            <span class="crop-marker" aria-hidden="true"></span>
+            <div class="layout-layer" hidden><canvas id="plain-layout" width="1389" height="642" aria-hidden="true"></canvas></div>
+            <div class="divider-line" hidden><span class="divider-handle">↔</span></div>
+            <span class="compare-label" hidden>Layout illustration</span><span class="compare-label styled" hidden>Woodcut design</span>
+            <input id="compare-drag" class="compare-input" type="range" min="0" max="100" value="50" aria-label="Compare illustrative layout with woodcut design" hidden>
+          </div>
+        </div>
+        <figcaption class="artwork-caption">
+          <div><strong>Early print / woodcut</strong><span class="sub">Complete family tree</span></div>
+          <div class="artwork-actions">
+            <button type="button" class="link-button" id="compare-toggle" aria-expanded="false" aria-controls="comparison-control">Compare layout</button>
+            <a class="link-button detail-link" href="#detail">View detail <span class="arrow" aria-hidden="true">↓</span></a>
+          </div>
+        </figcaption>
+        <div class="comparison-control" id="comparison-control" hidden>
+          <span>Layout illustration / original design</span><input id="compare-range" type="range" min="0" max="100" value="50" aria-label="Adjust before and after comparison">
+        </div>
+      </figure>
+    </div>
+  </section>
+  <section class="branch-row detail-row" id="detail" aria-labelledby="detail-heading">
+    <div class="branch-copy">
+      <h2 id="detail-heading">Print detail</h2>
+      <p>A close-up of the same family tree. See the lettering, the outlines and the woodcut linework.</p>
+      <a class="link-button" href="image_assets/IMG_6308.jpeg" target="_blank" rel="noopener">View at full size <span class="arrow" aria-hidden="true">↗</span></a>
+    </div>
+    <div class="junction" aria-hidden="true"><i class="joint"></i></div>
+    <div class="branch-content">
+      <figure class="detail-figure">
+        <a class="artwork-frame" style="display:block" href="image_assets/IMG_6308.jpeg" target="_blank" rel="noopener" aria-label="Open the original high-resolution detail">
+          <div class="artwork-stage detail-stage">
+            <img src="image_assets/IMG_6308.jpeg" width="2736" height="1284" loading="lazy" decoding="async" alt="Enlarged detail of the lower-right part of the same woodcut family tree, showing individual name boxes and fine engraved ornament">
+          </div>
+        </a>
+        <figcaption class="artwork-caption"><div><strong>Enlarged detail</strong><span class="sub">Early print / woodcut</span></div><a class="link-button" href="image_assets/IMG_6307.png" target="_blank" rel="noopener">Full tree <span class="arrow" aria-hidden="true">↗</span></a></figcaption>
+      </figure>
+    </div>
+  </section>
+  <section class="branch-row tools-row" id="tools" aria-labelledby="tools-heading">
+    <div class="branch-copy">
+      <h2 id="tools-heading">Your family archive</h2>
+      <p>Build your tree and manage its information, photographs and designs in one place.</p>
+      <a href="main.html" class="link-button">Open Facidra <span class="arrow" aria-hidden="true">→</span></a>
+    </div>
+    <div class="junction" aria-hidden="true"><i class="joint"></i></div>
+    <div class="branch-content">
+      <div class="tools-tree">
+        <article class="tool-branch"><h3>Family tree</h3><p>Add people, relationships and dates or import a GEDCOM file.</p></article>
+        <article class="tool-branch"><h3>Photographs</h3><p>Upload family photos and organise the people in them.</p></article>
+        <article class="tool-branch"><h3>Design</h3><p>Choose a style, adjust colours and frames, and export your tree.</p></article>
+      </div>
+    </div>
+  </section>
+  <section class="branch-row styles-row" id="styles" aria-labelledby="styles-heading">
+    <div class="branch-copy">
+      <h2 id="styles-heading">Design styles</h2>
+      <p>Choose from manuscripts, historical prints and decorative art.</p>
+      <a href="main.html" class="link-button">Design your family tree <span class="arrow" aria-hidden="true">→</span></a>
+    </div>
+    <div class="junction" aria-hidden="true"><i class="joint"></i></div>
+    <div class="branch-content">
+      <div class="styles-tree" id="style-tree" aria-label="Available design styles">
+        <div class="style-family"><h3>Manuscripts</h3><ul class="style-list" data-family="manuscript"></ul></div>
+        <div class="style-family"><h3>Historical prints</h3><ul class="style-list" data-family="print"></ul></div>
+        <div class="style-family"><h3>Decorative art</h3><ul class="style-list" data-family="art"></ul></div>
+      </div>
+      <div class="style-sample">
+        <div class="artwork-frame">
+          <div class="sample-stage" id="sample-stage">
+            <img id="sample-image" src="image_assets/IMG_6307.png" width="2778" height="1284" loading="lazy" alt="Early print woodcut example">
+            <span class="sample-placeholder" id="sample-placeholder" hidden>Image not added yet</span>
+          </div>
+        </div>
+        <div aria-live="polite">
+          <h3 class="sample-name" id="sample-name">Early print / woodcut</h3>
+          <p class="sample-description" id="sample-description">Early printed books, black ink and woodcut ornament.</p>
+        </div>
+      </div>
+    </div>
+  </section>
 </main>
-<footer class="shell footer"><a href="index.html"><img src="facidra-icon.png" alt="Facidra"></a><div class="footer-links"><a href="#how">Family trees</a><a href="#styles">Design styles</a><a href="login.html">Sign in</a></div></footer>
+<footer class="shell site-footer">
+  <a href="index.html" aria-label="Facidra home"><img src="facidra-icon.png" alt="Facidra"></a>
+  <div class="footer-links"><a href="#family-trees">Family trees</a><a href="#styles">Design styles</a><a href="login.html">Sign in</a></div>
+</footer>
 <script>
-/* Replace empty strings with your own images, relative paths or HTTPS URLs.
-   For an exact slider comparison use images of the same tree and aspect ratio. */
-const artwork = {hero:'',before:'',after:'',styles:{medieval:'',baroque:'',nouveau:'',renaissance:'',carolingian:'',manuscript:''}};
-const styles=[
- {key:'medieval',name:'Medieval',period:'Parchment & ornament',desc:'Warm parchment, earthy pigments and hand-drawn decoration.',bg:'#e9ddc0',node:'#f4e8cc',ink:'#8c6842',radius:'2px'},
- {key:'baroque',name:'Baroque',period:'Copperplate engraving',desc:'Fine engraved lines, warm sepia ink and ornamental cartouches.',bg:'#e5ded2',node:'#f2ebdd',ink:'#6f5945',radius:'18%'},
- {key:'nouveau',name:'Art Nouveau',period:'Botanical poster',desc:'Flowing lines, delicate flowers and soft botanical colours.',bg:'#e2e8de',node:'#f2eddb',ink:'#637f70',radius:'22% 22% 9% 9%'},
- {key:'renaissance',name:'Renaissance',period:'Early printed books',desc:'Rag paper, crisp dark ink and restrained red ornament.',bg:'#ece4d6',node:'#f6f0e2',ink:'#684f42',radius:'0'},
- {key:'carolingian',name:'Carolingian',period:'Manuscript tradition',desc:'Vellum, brown ink and the clarity of early medieval writing.',bg:'#e8dfce',node:'#f7eedc',ink:'#715645',radius:'2px'},
- {key:'manuscript',name:'High medieval manuscript',period:'Blue ink & gold leaf',desc:'Deep manuscript blue, flourishes and touches of muted gold.',bg:'#dfe4e8',node:'#f5ead0',ink:'#526783',radius:'4px'}
+/* An illustrative plain layout corresponding to the example artwork.
+   It is not presented as an original editor screenshot. */
+const canvas=document.getElementById('plain-layout');
+const ctx=canvas.getContext('2d');
+const people=[
+ [24.45,16.3,'ERICH VON','STRADONITZ'],[37.2,16.1,'CHARLOTTE V.','MUSTEROW'],
+ [11.65,33.6,'OTTO','MUSTERMANN'],[30.8,33.6,'MARIA','STRADONITZ'],
+ [50.0,33.5,'FRANZ-XAVER','GABLER'],[62.8,33.5,'FRANZISKA','FRIEDRICH'],
+ [24.4,51.25,'MAX','MUSTERMANN'],[56.3,51.25,'ERIKA','GABLER'],
+ [37.2,68.6,'CHRISTIANE','MUSTERMANN'],[49.9,68.6,'FRIEDHELM','MÜLLER'],[75.5,68.6,'ERWIN','MUSTERMANN'],
+ [62.8,86.2,'LEON','MUSTERMANN'],[75.5,86.2,'DESIRÉ','MUSTERMANN'],[88.3,86.2,'ANNE','MUSTERMANN']
 ];
-document.querySelectorAll('[data-tree]').forEach(tree=>{
- tree.innerHTML='<i class="branch upper"></i><i class="branch upper right"></i><i class="stem s1"></i><i class="stem s2"></i><i class="branch lower"></i><i class="stem s3"></i><div class="row r4"><div class="person">Anna<small>1872–1946</small></div><div class="person">Johann<small>1868–1932</small></div><div class="person">Maria<small>1875–1951</small></div><div class="person">Joseph<small>1871–1941</small></div></div><div class="row r2"><div class="person">Elisabeth<small>1901–1988</small></div><div class="person">Franz<small>1898–1974</small></div></div><div class="row r1"><div class="person">Margarete<small>1928–2015</small></div></div>';
- tree.setAttribute('aria-hidden','true');
-});
-function setArtwork(host,url,alt){
- host.querySelector('.real-art')?.remove();host.classList.remove('has-image');if(!url)return;
- const img=new Image();img.className='real-art';img.alt=alt;
- img.onload=()=>{if(img.isConnected)host.classList.add('has-image')};img.onerror=()=>{img.remove();host.classList.remove('has-image')};host.append(img);img.src=url;
+function drawPlainLayout(){
+ if(!ctx)return;
+ const w=canvas.width,h=canvas.height, X=x=>x*w/100,Y=y=>y*h/100;
+ ctx.fillStyle='#f9faf8';ctx.fillRect(0,0,w,h);
+ ctx.strokeStyle='#7d8792';ctx.lineWidth=1.6;
+ const path=points=>{ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(X(x),Y(y)):ctx.moveTo(X(x),Y(y)));ctx.stroke()};
+ path([[24.45,16.2],[37.2,16.2]]);path([[30.8,16.2],[30.8,33.6]]);
+ path([[11.65,33.6],[30.8,33.6]]);path([[21.2,33.6],[21.2,42],[24.4,42],[24.4,51.25]]);
+ path([[50,33.5],[62.8,33.5]]);path([[56.3,33.5],[56.3,51.25]]);
+ path([[24.4,51.25],[56.3,51.25]]);path([[40.35,51.25],[40.35,60],[37.2,60],[37.2,68.6]]);
+ path([[40.35,60],[75.5,60],[75.5,68.6]]);path([[37.2,68.6],[49.9,68.6]]);
+ path([[75.5,68.6],[75.5,77.4]]);path([[62.8,86.2],[62.8,77.4],[88.3,77.4],[88.3,86.2]]);path([[75.5,77.4],[75.5,86.2]]);
+ for(const [x,y,a,b] of people){
+   const bw=X(11.7),bh=Y(9.4),left=X(x)-bw/2,top=Y(y)-bh/2;
+   ctx.fillStyle='#fff';ctx.fillRect(left,top,bw,bh);ctx.strokeStyle='#8391a0';ctx.strokeRect(left,top,bw,bh);
+   ctx.font='600 15px Arial, sans-serif';ctx.fillStyle='#293e5b';ctx.textAlign='center';ctx.textBaseline='middle';
+   ctx.fillText(a,X(x),Y(y)-8,bw-6);ctx.fillText(b,X(x),Y(y)+9,bw-6);
+ }
 }
-['hero','before','after'].forEach(key=>setArtwork(document.querySelector('[data-art="'+key+'"]'),artwork[key],key==='after'?'Styled family tree':'Family tree'));
-const slider=document.getElementById('compare-slider'), compare=document.getElementById('compare-view');
-function syncComparison(){compare.style.setProperty('--split',slider.value+'%');slider.setAttribute('aria-valuetext',slider.value+' percent original tree')}
-slider.addEventListener('input',syncComparison);syncComparison();
-const tablist=document.getElementById('style-tabs'), plate=document.getElementById('style-plate');
-styles.forEach(style=>{
- const b=document.createElement('button');b.className='style-tab';b.type='button';b.dataset.key=style.key;b.setAttribute('aria-pressed','false');
- const label=document.createElement('div'), title=document.createElement('strong'),meta=document.createElement('span'),arrow=document.createElement('span');
- title.textContent=style.name;meta.textContent=style.period;arrow.className='arrow';arrow.textContent='↗';arrow.setAttribute('aria-hidden','true');label.append(title,meta);b.append(label,arrow);
- b.addEventListener('click',()=>selectStyle(style.key));tablist.append(b);
-});
-function selectStyle(key){const s=styles.find(x=>x.key===key);if(!s)return;tablist.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===key)));plate.style.setProperty('--plate-bg',s.bg);plate.style.setProperty('--plate-node',s.node);plate.style.setProperty('--plate-ink',s.ink);plate.style.setProperty('--plate-radius',s.radius);document.getElementById('style-name').textContent=s.name;document.getElementById('style-description').textContent=s.desc;setArtwork(plate,artwork.styles[key],s.name+' family tree design')}
-selectStyle('medieval');
-const steps=[...document.querySelectorAll('[data-step]')], stages=[...document.querySelectorAll('[data-stage]')], motion=matchMedia('(prefers-reduced-motion: reduce)'), narrow=matchMedia('(max-width:690px)');
-let scheduled=false;
-function updateTree(){scheduled=false;let step=0;if(motion.matches||narrow.matches){step=2}else{steps.forEach(el=>{if(el.getBoundingClientRect().top<=window.innerHeight*.64)step=Number(el.dataset.step)})}stages.forEach(el=>el.classList.toggle('active',Number(el.dataset.stage)<=step))}
-function scheduleTree(){if(!scheduled){scheduled=true;requestAnimationFrame(updateTree)}}
-window.addEventListener('scroll',scheduleTree,{passive:true});window.addEventListener('resize',scheduleTree,{passive:true});motion.addEventListener('change',scheduleTree);scheduleTree();
+drawPlainLayout();
+const toggle=document.getElementById('compare-toggle');
+const stage=document.getElementById('compare-stage');
+const figure=document.getElementById('full-artwork');
+const drag=document.getElementById('compare-drag'),range=document.getElementById('compare-range');
+const compareElements=stage.querySelectorAll('.layout-layer,.divider-line,.compare-label,.compare-input');
+function setSplit(value){
+ const split=Math.min(100,Math.max(0,Number(value)||0));
+ stage.style.setProperty('--split',split+'%');drag.value=split;range.value=split;
+}
+function toggleCompare(){
+ const active=toggle.getAttribute('aria-expanded')!=='true';
+ toggle.setAttribute('aria-expanded',String(active));toggle.textContent=active?'Close comparison':'Compare layout';
+ compareElements.forEach(el=>{el.hidden=!active});
+ document.getElementById('comparison-control').hidden=!active;
+ figure.classList.toggle('comparing',active);if(active)setSplit(50);
+}
+toggle.addEventListener('click',toggleCompare);
+drag.addEventListener('input',()=>setSplit(drag.value));
+range.addEventListener('input',()=>setSplit(range.value));
+setSplit(50);
+// No image is substituted for a style that has no supplied example.
+const styles=[
+ ['manuscript','medieval','Medieval','Aged parchment, knotwork and warm pigments.','#e8d9ba'],
+ ['manuscript','carolingian','Carolingian minuscule','Vellum and early medieval lettering.','#e7decc'],
+ ['manuscript','high-medieval','High medieval manuscript','Parchment, fine linework and manuscript decoration.','#e5dbca'],
+ ['manuscript','illuminated','Illuminated manuscript','Manuscript ornament with blue and gold accents.','#dce0db'],
+ ['print','early','Early print / woodcut','Early printed books, black ink and woodcut ornament.','#e8e2d4','image_assets/IMG_6307.png'],
+ ['print','renaissance','Renaissance incunabula','Early letterpress, woodcut foliage and red accents.','#e7dfd1'],
+ ['print','baroque','Baroque','Fine copperplate engraving and ornamental cartouches.','#e2d9c9'],
+ ['print','copperplate','18th-century copperplate','Engraved linework and historical print decoration.','#e5ded2'],
+ ['print','1940s','1940s book print','Book-print typography and restrained decoration.','#e7e4dc'],
+ ['print','atlas','Historical family atlas','Atlas-inspired layout and historical ornament.','#dfe1d7'],
+ ['art','nouveau','Art Nouveau','Botanical motifs and flowing lines.','#dce2d2'],
+ ['art','nouveau2','Art Nouveau II','An alternative botanical decoration.','#e6dfd0'],
+ ['art','painting','Baroque painting','Painterly colour and decorative details.','#e2d1bd']
+];
+const list=document.getElementById('style-tree'),sample=document.getElementById('sample-image'),placeholder=document.getElementById('sample-placeholder');
+const styleButtons=[];
+for(const [family,key,name] of styles){
+ const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='style-choice';button.dataset.key=key;button.textContent=name;button.setAttribute('aria-pressed','false');
+ button.addEventListener('click',()=>chooseStyle(key));item.append(button);list.querySelector('[data-family="'+family+'"]').append(item);styleButtons.push(button);
+}
+function chooseStyle(key){
+ const item=styles.find(s=>s[1]===key);if(!item)return;
+ styleButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===key)));
+ document.getElementById('sample-name').textContent=item[2];document.getElementById('sample-description').textContent=item[3];document.getElementById('sample-stage').style.setProperty('--sample-bg',item[4]);
+ if(item[5]){sample.src=item[5];sample.alt=item[2]+' example';sample.hidden=false;placeholder.hidden=true}
+ else{sample.hidden=true;placeholder.hidden=false}
+}
+sample.addEventListener('error',()=>{sample.hidden=true;placeholder.hidden=false});
+chooseStyle('early');
+// The same spine is visible on mobile, without moving or flying in content.
+const branches=[...document.querySelectorAll('.branch-row')];
+function updateBranches(){let threshold=window.innerHeight*.76;branches.forEach(row=>row.classList.toggle('is-reached',row.getBoundingClientRect().top<=threshold))}
+let queued=false;function requestBranchUpdate(){if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;updateBranches()})}}
+window.addEventListener('scroll',requestBranchUpdate,{passive:true});window.addEventListener('resize',requestBranchUpdate,{passive:true});updateBranches();
 </script>
 </body>
 </html>
