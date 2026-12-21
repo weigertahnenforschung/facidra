@@ -5902,11 +5902,6 @@ const Facidra = (() => {
 
         $('tree-back-link').addEventListener('click', async event => { event.preventDefault(); try { await authActivationPromise; await save(); await cloudTreeSaveQueue; } catch (error) { await showFacidraDialog({ title:'Cloud save incomplete', message:'Your local copy is retained and will be retried.' }); } window.location.href = 'main.html'; });
         $('home-new-tree').addEventListener('click', async () => {
-            const title = await showFacidraDialog({ title:'New family tree', inputValue:'New family tree', confirmText:'Create', cancel:true });
-            if (title === null) return;
-            createEmptyFamilyTree(title.trim() || 'New family tree');
-        });
-        $('home-new-tree').addEventListener('click', async () => {
             const title = await showFacidraDialog({ title:'New family tree', message:'Choose a title for this family tree.', inputValue:'', confirmText:'Create', cancel:true });
             if (title === null) return;
             const trimmedTitle = title.trim();
