@@ -222,15 +222,72 @@ function returnToFormats(){
 }
 document.getElementById('payment-back').onclick=returnToFormats;
 document.getElementById('physical-back').onclick=returnToFormats;
+async function getDeliveryBoxes(){
+ const boxes=Array.isArray(design?.boxes)?design.boxes:[];
+ if(!boxes.length)throw new Error('This saved design has no stored box positions. Open it in the editor and save it again.');
+ let peopleById={};
+ if(boxes.some(box=>!box.name)){
+  const {data,error}=await clientRef.from('family_trees').select('data').eq('id',design.tree_id).single();
+  if(error)throw error;
+  peopleById=data?.data?.people||{};
+ }
+ return boxes.map(box=>{
+  const person=peopleById[String(box.personId)]||peopleById[box.personId]||{};
+  const surname=person.sex==='female'?(person.maidenName||person.marriedName||person.lastName||''):(person.lastName||person.maidenName||'');
+  const name=box.name||[person.firstName,surname].filter(Boolean).join(' ').trim();
+  if(!name)throw new Error('A person name is missing from this saved design. Save the design again from the editor.');
+  return {
+   x:Number(box.x),y:Number(box.y),w:Number(box.w),h:Number(box.h),
+   fillRatio:Number(box.fillRatio||0.9),name,
+   birth:box.birth??[person.birth,person.birthPlace].filter(Boolean).join(' · '),
+   death:box.death??[person.death,person.deathPlace].filter(Boolean).join(' · '),
+   frameId:box.frameId||null,
+   frameStyleName:box.frameStyleName||null,
+   frameStylePrompt:box.frameStylePrompt||null,
+   frameAspectRatio:Number(box.frameAspectRatio)||null,
+   frameAdjustment:box.frameAdjustment||null
+  };
+ });
+}
+async function createDeliveryTextOverlay(boxes) {
+ await document.fonts.ready;
+ const sourceWidth=Number(design.image_width), sourceHeight=Number(design.image_height);
+ const scale=2;
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.round(sourceWidth*scale); canvas.height=Math.round(sourceHeight*scale);
+ if(!canvas.width||!canvas.height||canvas.width*canvas.height>50000000)throw new Error('The design is too large to prepare its text overlay.');
+ const ctx=canvas.getContext('2d');
+ if(!ctx)throw new Error('Could not prepare the text overlay.');
+ ctx.scale(canvas.width/sourceWidth,canvas.height/sourceHeight);
+ ctx.textAlign='center';ctx.textBaseline='alphabetic';
+ boxes.forEach(saved=>{
+  const box={x:saved.x*sourceWidth,y:saved.y*sourceHeight,w:saved.w*sourceWidth,h:saved.h*sourceHeight};
+  const birth=design.show_birth!==false&&saved.birth?'* '+saved.birth:'';
+  const death=design.show_death!==false&&saved.death?'† '+saved.death:'';
+  const details=[birth,death].filter(Boolean).join('   ');
+  const layout=window.facidraDesignTextLayout(box,saved.name,details);
+  let y=layout.y;
+  ctx.fillStyle='#211d19';ctx.font='bold '+layout.fontSize+'px Georgia, serif';
+  layout.lines.forEach(line=>{ctx.fillText(line,box.x+box.w/2,y);y+=layout.lineGap;});
+  if(details){ctx.fillStyle='#45413b';ctx.font=layout.detailSize+'px Georgia, serif';ctx.fillText(details,box.x+box.w/2,y+layout.detailSize*0.1);}
+ });
+ return canvas.toDataURL('image/png');
+}
+
 async function openPayment(){
  const run=++checkoutRun;
  formatSection.hidden=true;physicalSection.hidden=true;paymentSection.hidden=false;
  statusEl.classList.remove('error');statusEl.textContent='Loading Stripe checkout…';
  try{
-  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-checkout',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,kind:selectedFormat,email:emailInput.value})});
+  // Prepare the identical browser-measured, transparent 2x text layer before payment.
+  // The backend stores it with the order and applies it in the background after payment.
+  const textOverlay=selectedFormat==='digital'?await createDeliveryTextOverlay(await getDeliveryBoxes()):null;
+  if(run!==checkoutRun)return;
+  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-checkout',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,kind:selectedFormat,email:emailInput.value,textOverlay})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Checkout unavailable.');
   if(run!==checkoutRun)return;
+  if(selectedFormat==='digital'&&data.textOverlayReady!==true)throw new Error('The updated print service is deploying. Please try again shortly.');
   if(!window.Stripe)throw new Error('Stripe could not load.');
   const stripe=Stripe(data.publishableKey);
   const checkout=await stripe.initEmbeddedCheckout({fetchClientSecret:async()=>data.clientSecret,onComplete:()=>{
