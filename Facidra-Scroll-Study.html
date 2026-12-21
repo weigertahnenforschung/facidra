@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Facidra scroll study</title>
 <style>
   * { box-sizing: border-box; }
@@ -10,9 +10,13 @@
   body { margin: 0; background: #e9dfc9; color: #362820; }
   .scroll { height: calc(100vh + var(--drawing-distance, 1400px)); height: calc(100svh + var(--drawing-distance, 1400px)); }
   .window { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
-  .paper { position: absolute; top: 0; left: 50%; width: min(100%, 780px); aspect-ratio: 1458 / 2752; transform: translateX(-50%); }
-  .paper > img, .paper > canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
-  .paper > img { object-fit: fill; }
+  .paper {
+    position: absolute; inset: 0 0 auto;
+    height: max(100%, calc(min(100vw, 780px) * 2752 / 1458));
+  }
+  .paper > img, .paper > canvas { display: block; position: absolute; inset-block: 0; height: 100%; }
+  .paper > img { inset-inline: 0; width: 100%; object-fit: fill; }
+  .paper > canvas { left: 50%; width: min(100%, 780px); transform: translateX(-50%); }
   .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .controls {
     position: absolute; inset: auto 0 max(18px, env(safe-area-inset-bottom)) 0;
@@ -24,7 +28,6 @@
     border-radius: 3px; color: inherit; background: #f8eed9;
     box-shadow: 0 2px 6px #36282018;
   }
-  .controls button { pointer-events: auto; font: inherit; cursor: pointer; min-height: 44px; }
   .controls [hidden] { display: none; }
   .scroll-progress {
     position: absolute; inset: 0 0 auto; height: 3px;
@@ -45,7 +48,6 @@
     <div class="scroll-progress" aria-hidden="true"></div>
     <div class="controls">
       <p id="prompt" role="status">Loading the illustration…</p>
-      <button id="restart" type="button" hidden>Start again</button>
     </div>
     <noscript><p class="error">Enable JavaScript to see the scroll animation.</p></noscript>
     <div id="error" class="error" role="status"></div>
@@ -101,11 +103,13 @@ const viewport = document.querySelector('.window');
 const section = document.querySelector('.scroll');
 const indicator = document.querySelector('.scroll-progress');
 const prompt = document.querySelector('#prompt');
-const restart = document.querySelector('#restart');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const width = 756;
 const height = 1427;
 const duration = 973;
+const introEnd = frames[0].start + 101;
+const introDuration = 1500;
+const desktopInput = matchMedia('(hover: hover) and (pointer: fine)');
 const clamp = (n, low = 0, high = 1) => Math.min(high, Math.max(low, n));
 const glyphs = new Map(Object.entries(alphabet).map(([letter, pen]) => [
   letter, pen.split('|').map(stroke => stroke.split(' ').map(point => point.split(',').map(Number)))
@@ -245,6 +249,8 @@ async function start() {
     positions[inkTime(x, y, accent)].push(index);
   }
 
+  const openingTime = desktopInput.matches ? introEnd : 0;
+  let openingStart;
   let previous = 0;
   let scrollDistance = 1;
   let travel = 0;
@@ -257,23 +263,28 @@ async function start() {
     scrollDistance = Math.max(1, section.offsetHeight - viewportHeight);
     schedulePaint();
   }
-  function paint() {
+  function paint(now) {
     pending = false;
+    openingStart ??= now;
     const progress = clamp(-section.getBoundingClientRect().top / scrollDistance);
-    const rawTime = progress * duration;
-    // Keep scroll position in control when reduced motion is enabled.
-    const time = progress === 1 ? duration : reducedMotion.matches
-      ? Math.floor(rawTime / 12) * 12 : Math.round(rawTime);
+    const openingProgress = reducedMotion.matches ? 1 : clamp((now - openingStart) / introDuration);
+    const opening = openingTime * openingProgress;
+    const rawTime = opening + progress * (duration - opening);
+    // Keep the first box complete in reduced-motion mode while scroll advances in small steps.
+    const scrollTime = progress === 1 ? duration : reducedMotion.matches
+      ? Math.round(opening + Math.floor((rawTime - opening) / 12) * 12) : Math.round(rawTime);
+    const time = Math.max(previous, scrollTime);
     const cameraProgress = clamp((progress - .11) / .81);
-    paper.style.transform = 'translate(-50%, ' + -Math.round(cameraProgress * travel) + 'px)';
-    indicator.style.transform = 'scaleX(' + progress + ')';
-    prompt.hidden = progress >= .045;
-    restart.hidden = progress < .995;
+    paper.style.transform = 'translateY(' + -Math.round(cameraProgress * travel) + 'px)';
+    indicator.style.transform = 'scaleX(' + time / duration + ')';
+    prompt.hidden = time > openingTime + duration * .04;
+    if (openingTime && openingProgress < 1 && time < duration) schedulePaint();
     if (time === previous) return;
 
-    for (let step = Math.min(previous, time) + 1; step <= Math.max(previous, time); step++) {
+    // Scrolling can move the paper in either direction, but the ink only accumulates.
+    for (let step = previous + 1; step <= time; step++) {
       for (const index of positions[step]) {
-        visible.data[index * 4 + 3] = time > previous ? opacity[index] : 0;
+        visible.data[index * 4 + 3] = opacity[index];
       }
     }
     context.putImageData(visible, 0, 0);
@@ -310,10 +321,8 @@ async function start() {
   const onMotionChange = () => schedulePaint();
   if (reducedMotion.addEventListener) reducedMotion.addEventListener('change', onMotionChange);
   else reducedMotion.addListener(onMotionChange);
-  restart.addEventListener('click', () => window.scrollTo(0, 0));
   prompt.textContent = 'Scroll to draw';
   measure();
-  paint();
 }
 
 start().catch(error => {
