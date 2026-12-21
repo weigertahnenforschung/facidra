@@ -32,10 +32,11 @@ window.facidraDesignTextLayout = (() => {
 })();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://js.stripe.com/v3/"></script>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#20252d;--muted:#626b77;--line:#dce1e7;--paper:#edf0f4;--accent:#293e5b}
-body{margin:0;min-height:100vh;background:var(--paper);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:clamp(18px,5vw,56px)}
+[hidden]{display:none!important}body{margin:0;min-height:100vh;background:var(--paper);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:clamp(18px,5vw,56px)}
 .shell{width:min(980px,100%);margin:0 auto}
 .header{display:flex;justify-content:space-between;align-items:center;padding:8px 0 22px;border-bottom:1px solid var(--line)}
 .brand img{height:36px;width:auto;display:block}
@@ -107,16 +108,20 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 <label for="tree-select">Family tree</label>
 <div class="select-wrap"><select id="tree-select" disabled><option>Loading your family trees…</option></select></div>
 </div>
-<p class="section-label">Choose your format</p>
+<div id="format-section"><p class="section-label">Choose your format</p>
 <div class="options">
 <button class="option" type="button" data-kind="print" aria-pressed="false">
-<span><strong>Physical print</strong><small>A professionally produced print, delivered to your address.</small></span>
+<span><strong>Physical print</strong><small>Physical print · Diginate integration pending</small></span>
 </button>
 <button class="option" type="button" data-kind="digital" aria-pressed="false">
-<span><strong>Buy digital print</strong><small>A high-resolution digital file, ready to download and print.</small></span>
+<span><strong>Buy digital print</strong><small>High-resolution PNG · €25.00 (test)</small></span>
 </button>
 </div>
-<button class="buy-button" id="buy-button" type="button" disabled>Buy</button>
+<div class="field" style="margin-top:14px"><label for="checkout-email">Email</label><input id="checkout-email" type="email" required autocomplete="email" style="padding:10px;border:1px solid var(--line);width:100%;font:inherit"><button type="button" id="fill-test-data" class="option" style="margin-top:8px">Fill in test data</button></div>
+<button class="buy-button" id="buy-button" type="button" disabled>Buy</button></div>
+<div id="diginate-placeholder" hidden><button type="button" class="option" id="physical-back">‹ Change format</button><h3>Physical print</h3><p>Diginate pricing, sizes and paper selection will appear here. For now, this is a €25.00 sandbox payment placeholder; no print will be produced.</p><button class="buy-button" id="continue-physical" type="button">Continue to test payment</button></div>
+<div id="payment-section" hidden><button type="button" class="option" id="payment-back">‹ Change format</button><p class="section-label">Stripe Sandbox · no real charge</p><div id="stripe-checkout"></div></div>
+<div id="test-card" hidden style="margin:12px 0;padding:10px;border:1px solid var(--line);font-size:.8rem;line-height:1.6"><strong>Test card</strong><br>4242 4242 4242 4242 · 12/34 · 123<br><button type="button" id="copy-test-card" class="option">Copy card number</button></div>
 <div class="status" id="status" role="status">Select a format to continue.</div>
 </section>
 </div>
@@ -145,7 +150,7 @@ function setFormat(kind){
   button.setAttribute('aria-pressed',String(active));
  });
  statusEl.classList.remove('error');
- statusEl.textContent=(kind==='print'?'Physical print':'Digital print')+' selected. The high-resolution result will appear here in your browser. Payment and physical production are not active yet.';
+ statusEl.textContent=kind==='print'?'Physical print selected · sandbox placeholder.':'Digital print selected · €25.00 test payment.';
  buyButton.disabled=!design;
 }
 document.querySelectorAll('.option').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
@@ -210,6 +215,7 @@ async function init(){
  const user=sessionData.session.user;
  currentUser=user;
  currentAccessToken=sessionData.session.access_token;
+ document.getElementById('checkout-email').value=user.email||'';
  const [{data:trees,error:treeError},{data:savedDesign,error:designError}]=await Promise.all([
   client.from('family_trees').select('id,title').order('title'),
   client.from('family_tree_designs').select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name').eq('id',designId).single()
@@ -230,218 +236,82 @@ async function init(){
  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
  document.getElementById('back-link').href='tree.html?id='+encodeURIComponent(selectedTreeId);
  buyButton.disabled=true;
- statusEl.textContent='Select a format and press Buy. The high-resolution result will appear here in your browser.';
+ statusEl.textContent='Select a format and press Buy. Stripe payments are in test mode.';
+ if(params.get('jobId')) {document.getElementById('format-section').hidden=true;selectEl.disabled=true;observePurchase(params.get('jobId'));}
 }
 
-async function getDeliveryBoxes(){
- const boxes=Array.isArray(design?.boxes)?design.boxes:[];
- if(!boxes.length)throw new Error('This saved design has no stored box positions. Open it in the editor and save it again.');
- let peopleById={};
- if(boxes.some(box=>!box.name)){
-  const {data,error}=await clientRef.from('family_trees').select('data').eq('id',design.tree_id).single();
-  if(error)throw error;
-  peopleById=data?.data?.people||{};
- }
- return boxes.map(box=>{
-  const person=peopleById[String(box.personId)]||peopleById[box.personId]||{};
-  const surname=person.sex==='female'?(person.maidenName||person.marriedName||person.lastName||''):(person.lastName||person.maidenName||'');
-  const name=box.name||[person.firstName,surname].filter(Boolean).join(' ').trim();
-  if(!name)throw new Error('A person name is missing from this saved design. Save the design again from the editor.');
-  return {
-   x:Number(box.x),y:Number(box.y),w:Number(box.w),h:Number(box.h),
-   fillRatio:Number(box.fillRatio||0.9),name,
-   birth:box.birth??[person.birth,person.birthPlace].filter(Boolean).join(' · '),
-   death:box.death??[person.death,person.deathPlace].filter(Boolean).join(' · '),
-   frameId:box.frameId||null,
-   frameStyleName:box.frameStyleName||null,
-   frameStylePrompt:box.frameStylePrompt||null,
-   frameAspectRatio:Number(box.frameAspectRatio)||null,
-   frameAdjustment:box.frameAdjustment||null
-  };
- });
+const formatSection=document.getElementById('format-section');
+const paymentSection=document.getElementById('payment-section');
+const physicalSection=document.getElementById('diginate-placeholder');
+const emailInput=document.getElementById('checkout-email');
+let embeddedCheckout=null, checkoutRun=0, purchaseRun=0;
+document.getElementById('fill-test-data').onclick=()=>{
+ emailInput.value='weigert.ahnenforschung@gmail.com';
+ document.getElementById('test-card').hidden=false;
+};
+document.getElementById('copy-test-card').onclick=async()=>{
+ try{await navigator.clipboard.writeText('4242424242424242');document.getElementById('copy-test-card').textContent='Copied';}catch{statusEl.textContent='Test card: 4242 4242 4242 4242';}
+};
+function returnToFormats(){
+ ++checkoutRun;++purchaseRun;
+ if(embeddedCheckout){embeddedCheckout.destroy();embeddedCheckout=null;}
+ paymentSection.hidden=true;physicalSection.hidden=true;formatSection.hidden=false;selectEl.disabled=false;
+ buyButton.disabled=!design||!selectedFormat;statusEl.textContent='Choose your format and press Buy.';
 }
-async function getDeliveryFrames(boxes){
- const unique=new Map();
- boxes.forEach(box=>{
-  if(box.frameId&&box.frameStyleName&&box.frameStylePrompt&&box.frameAspectRatio){
-   const key=[box.frameStyleName,box.frameStylePrompt,box.frameAspectRatio].join('::');
-   if(!unique.has(key))unique.set(key,{styleName:box.frameStyleName,stylePrompt:box.frameStylePrompt,boxAspectRatio:box.frameAspectRatio,ids:new Set()});
-   unique.get(key).ids.add(box.frameId);
-  }
- });
- const result=[];
- for(const context of unique.values()){
-  const response=await fetch(HERITAGEPRINT_API+'/api/design-box-variants-library',{
-   method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},
-   body:JSON.stringify({styleName:context.styleName,stylePrompt:context.stylePrompt,boxAspectRatio:context.boxAspectRatio})
-  });
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.error||'Could not load the saved box outlines for printing.');
-  for(const frame of (Array.isArray(data.frames)?data.frames:[])){
-   if(context.ids.has(frame.id)&&typeof frame.url==='string'&&frame.url.startsWith('data:image/png;base64,')){
-    const savedAdjustment=boxes.find(box=>box.frameId===frame.id&&box.frameAdjustment)?.frameAdjustment;
-    result.push({id:frame.id,dataUrl:frame.url,adjustment:savedAdjustment||frame.adjustment||{scaleX:100,scaleY:100,offsetX:0,offsetY:0}});
-   }
-  }
-  for(const id of context.ids)if(!result.some(frame=>frame.id===id))throw new Error('A saved box outline is no longer available. Reopen the design editor and select an available outline.');
- }
- return result;
-}
-async function createDeliveryTextOverlay(boxes) {
- await document.fonts.ready;
- const sourceWidth=Number(design.image_width), sourceHeight=Number(design.image_height);
- const scale=2;
- const canvas=document.createElement('canvas');
- canvas.width=Math.round(sourceWidth*scale); canvas.height=Math.round(sourceHeight*scale);
- if(!canvas.width||!canvas.height||canvas.width*canvas.height>50000000)throw new Error('The design is too large to prepare its text overlay.');
- const ctx=canvas.getContext('2d');
- if(!ctx)throw new Error('Could not prepare the text overlay.');
- ctx.scale(canvas.width/sourceWidth,canvas.height/sourceHeight);
- ctx.textAlign='center';ctx.textBaseline='alphabetic';
- boxes.forEach(saved=>{
-  const box={x:saved.x*sourceWidth,y:saved.y*sourceHeight,w:saved.w*sourceWidth,h:saved.h*sourceHeight};
-  const birth=design.show_birth!==false&&saved.birth?'* '+saved.birth:'';
-  const death=design.show_death!==false&&saved.death?'† '+saved.death:'';
-  const details=[birth,death].filter(Boolean).join('   ');
-  const layout=window.facidraDesignTextLayout(box,saved.name,details);
-  let y=layout.y;
-  ctx.fillStyle='#211d19';ctx.font='bold '+layout.fontSize+'px Georgia, serif';
-  layout.lines.forEach(line=>{ctx.fillText(line,box.x+box.w/2,y);y+=layout.lineGap;});
-  if(details){ctx.fillStyle='#45413b';ctx.font=layout.detailSize+'px Georgia, serif';ctx.fillText(details,box.x+box.w/2,y+layout.detailSize*0.1);}
- });
- return canvas.toDataURL('image/png');
-}
-async function createDeliveryFrameOverlay(boxes, frames) {
- if (!boxes.some(box => box.frameId)) return null;
- const sourceWidth = Number(design.image_width), sourceHeight = Number(design.image_height);
- const canvas = document.createElement('canvas');
- canvas.width = Math.round(sourceWidth * 2); canvas.height = Math.round(sourceHeight * 2);
- if (!canvas.width || !canvas.height || canvas.width * canvas.height > 50000000)
-  throw new Error('The design is too large to prepare its outline overlay.');
- const ctx = canvas.getContext('2d');
- if (!ctx) throw new Error('Could not prepare the outline overlay.');
- ctx.scale(canvas.width / sourceWidth, canvas.height / sourceHeight);
- ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
- const images = new Map();
- try {
-  for (const frame of frames) {
-   const response = await fetch(frame.dataUrl);
-   if (!response.ok) throw new Error('Could not load a saved outline.');
-   images.set(String(frame.id), await createImageBitmap(await response.blob()));
-  }
-  for (const box of boxes) {
-   if (!box.frameId) continue;
-   const image = images.get(String(box.frameId));
-   if (!image) throw new Error('A saved outline is missing.');
-   const x = box.x * sourceWidth, y = box.y * sourceHeight;
-   const w = box.w * sourceWidth, h = box.h * sourceHeight;
-   const a = box.frameAdjustment || frames.find(f => f.id === box.frameId)?.adjustment || {};
-   const sx = Number(a.scaleX ?? 100) / 100, sy = Number(a.scaleY ?? 100) / 100;
-   const dx = Number(a.offsetX ?? 0) / 100, dy = Number(a.offsetY ?? 0) / 100;
-   const padX = w * 0.12, padY = h * 0.14;
-   const baseW = w + padX * 2, baseH = h + padY * 2;
-   const frameW = baseW * sx, frameH = baseH * sy;
-   ctx.drawImage(image, x - padX + (baseW - frameW) / 2 + w * dx,
-    y - padY + (baseH - frameH) / 2 + h * dy, frameW, frameH);
-  }
-  return canvas.toDataURL('image/png');
- } finally { images.forEach(image => image.close()); }
-}
-function renderExportDebug(stages, timings = []){
- const panel=document.getElementById('export-debug');
- const list=document.getElementById('export-debug-stages');
- const meta=document.getElementById('export-debug-meta');
- const valid=Array.isArray(stages)?stages.filter(stage=>stage&&stage.url):[];
- if(!valid.length && !timings.length)return;
- list.innerHTML='';
- if(timings.length){
-  const summary=document.createElement('section'); summary.className='export-debug-stage';
-  const heading=document.createElement('strong'); heading.textContent='Export timing (seconds)'; summary.appendChild(heading);
-  timings.forEach(entry=>{if(!entry||!Number.isFinite(Number(entry.seconds)))return;const row=document.createElement('div');row.textContent=entry.label+': '+Number(entry.seconds).toFixed(2)+' s';summary.appendChild(row);});
-  list.appendChild(summary);
- }
- valid.forEach((stage,index)=>{
-  const item=document.createElement('section');item.className='export-debug-stage';
-  const title=document.createElement('strong');title.textContent=(stage.title||('Stage '+(index+1)))+(Number.isFinite(stage.uploadSeconds)?' · debug upload '+stage.uploadSeconds.toFixed(2)+' s':'');
-  const link=document.createElement('a');link.href=stage.url;link.target='_blank';link.rel='noopener';
-  const image=document.createElement('img');image.src=stage.url;image.alt=stage.title||('Export debug stage '+(index+1));
-  link.appendChild(image);item.append(title,link);list.appendChild(item);
- });
- meta.textContent=timings.length ? 'Timing details' : valid.length+' visual stages';
- panel.hidden=false;
- panel.open=true;
-}
-async function waitForDelivery(jobId,durable){
- for(let attempt=0;attempt<180;attempt++){
-  await new Promise(resolve=>setTimeout(resolve,3000));
-  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery/'+encodeURIComponent(jobId),{
-   headers:{'Authorization':'Bearer '+currentAccessToken}
-  });
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.error||'Could not check the delivery status.');
-  if(data.status==='completed')return data;
-  if(data.status==='failed')throw new Error(data.error||'The high-resolution file could not be created.');
-  statusEl.textContent=data.status==='processing'?'Upscaling the family tree and restoring the name boxes…':'Preparing your high-resolution file…';
-  if(!durable)statusEl.textContent+=' The persistent background queue is not configured yet.';
- }
- throw new Error('The processing is taking longer than expected. The email may still arrive once processing finishes.');
-}
-buyButton.addEventListener('click',async()=>{
- if(!design||!selectedFormat)return;
- buyButton.disabled=true;
- document.querySelectorAll('.option').forEach(button=>button.disabled=true);
- statusEl.classList.remove('error');
- statusEl.textContent='Preparing your high-resolution family tree…';
- const browserStarted=performance.now(); let browserPhase=browserStarted; const browserTimings=[];
- const markBrowser=label=>{const now=performance.now();browserTimings.push({label,seconds:(now-browserPhase)/1000});browserPhase=now;};
+document.getElementById('payment-back').onclick=returnToFormats;
+document.getElementById('physical-back').onclick=returnToFormats;
+async function openPayment(){
+ const run=++checkoutRun;
+ formatSection.hidden=true;physicalSection.hidden=true;paymentSection.hidden=false;selectEl.disabled=true;
+ statusEl.classList.remove('error');statusEl.textContent='Loading Stripe checkout…';
  try{
-  const boxes=await getDeliveryBoxes();
-  markBrowser('Browser: load box data');
-  const frameImages=await getDeliveryFrames(boxes);
-  markBrowser('Browser: load frames');
-  const textOverlay=await createDeliveryTextOverlay(boxes);
-  markBrowser('Browser: prepare text');
-  const frameOverlay=await createDeliveryFrameOverlay(boxes,frameImages);
-  markBrowser('Browser: prepare frames');
-  const signed=await clientRef.storage.from('family-tree-designs').createSignedUrl(design.image_path,604800);
-  if(signed.error)throw signed.error;
-  markBrowser('Browser: sign source image');
-  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery',{
-   method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},
-   body:JSON.stringify({
-    imageUrl:signed.data.signedUrl,
-    designId:design.id,
-    title:design.title||'Facidra family tree',format:selectedFormat,
-    imageWidth:Number(design.image_width),imageHeight:Number(design.image_height),
-    boxes,frameImages,textOverlay,frameOverlay,fillColor:design.fill_color||'#eee7d9',
-    showBirth:design.show_birth!==false,showDeath:design.show_death!==false
-   })
-  });
-  const start=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(start.error||'Could not start the high-resolution export.');
-  markBrowser('Browser: submit export');
-  const result=await waitForDelivery(start.jobId,start.durable===true);
-  markBrowser('Browser: wait for job and polling');
-  browserTimings.push({label:'Total elapsed in browser',seconds:(performance.now()-browserStarted)/1000});
-  renderExportDebug(result.debugStages, [...browserTimings, ...(Array.isArray(result.timings)?result.timings:[])]);
-  if(!result.downloadUrl)throw new Error('The export finished but no image URL was returned.');
-  const finalImage=document.createElement('img');
-  finalImage.className='result-image';
-  finalImage.src=result.downloadUrl;
-  finalImage.alt=(design.title||'Family tree')+' — high-resolution export';
-  previewEl.innerHTML='';
-  previewEl.appendChild(finalImage);
-  statusEl.textContent='Your high-resolution family tree is ready and displayed above.';
-  const link=document.createElement('a');link.href=result.downloadUrl;link.target='_blank';link.rel='noopener';link.textContent='Open or download high-resolution image';
-  link.style.display='block';link.style.marginTop='8px';link.style.color='var(--accent)';
-  statusEl.appendChild(document.createElement('br'));statusEl.appendChild(link);
- }catch(error){
-  setError(error.message||'The order could not be processed.');
-  buyButton.disabled=false;
-  document.querySelectorAll('.option').forEach(button=>button.disabled=false);
+  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-checkout',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,kind:selectedFormat,email:emailInput.value})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Checkout unavailable.');
+  if(run!==checkoutRun)return;
+  if(!window.Stripe)throw new Error('Stripe could not load.');
+  const stripe=Stripe(data.publishableKey);
+  const checkout=await stripe.initEmbeddedCheckout({fetchClientSecret:async()=>data.clientSecret,onComplete:()=>{
+    if(run!==checkoutRun)return;
+    if(embeddedCheckout){embeddedCheckout.destroy();embeddedCheckout=null;}
+    paymentSection.hidden=true;
+    const url=new URL(location.href);url.searchParams.set('jobId',data.jobId);history.replaceState(null,'',url);
+    observePurchase(data.jobId);
+  }});
+  if(run!==checkoutRun){checkout.destroy();return;}
+  embeddedCheckout=checkout;checkout.mount('#stripe-checkout');
+  statusEl.textContent='Complete the test payment in the Stripe form. No real money will be charged.';
+ }catch(error){if(run===checkoutRun){returnToFormats();setError(error.message||'Checkout failed.');}}
+}
+async function observePurchase(jobId){
+ const run=++purchaseRun;
+ statusEl.classList.remove('error');
+ statusEl.textContent='Waiting for payment confirmation…';
+ for(let attempt=0;attempt<120&&run===purchaseRun;attempt++){
+  try{
+   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-design-delivery/'+encodeURIComponent(jobId),{headers:{Authorization:'Bearer '+currentAccessToken}});
+   const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not check purchase.');
+   if(run!==purchaseRun)return;
+   if(data.status==='payment_failed'){setError('Payment failed. Please return to the editor and try again.');return;}
+   if(data.status==='failed'){setError('Your payment was received, but export failed. See Bought designs for the status.');return;}
+   if(data.status==='completed'){
+    statusEl.textContent=data.paymentKind==='print'?'Test payment complete. No physical print has been ordered.':'Your purchase is ready in Bought designs.';
+    if(data.downloadUrl){const link=document.createElement('a');link.href=data.downloadUrl;link.target='_blank';link.rel='noopener';link.textContent='Open high-resolution image';link.style.display='block';statusEl.append(link);}
+    return;
+   }
+   statusEl.textContent=data.paid?'Payment confirmed. Your design is being prepared on the server. You can close this page and find it in Bought designs.':'Waiting for Stripe payment confirmation…';
+  }catch(error){statusEl.textContent='Checking purchase status… You can return to Bought designs later.';}
+  await new Promise(resolve=>setTimeout(resolve,3000));
  }
-});
-
+ if(run===purchaseRun)statusEl.textContent='You can close this page. Check Bought designs for the latest status.';
+}
+buyButton.onclick=()=>{
+ if(!design||!selectedFormat)return;
+ if(!emailInput.reportValidity()||!emailInput.value){setError('Enter your email address.');return;}
+ if(selectedFormat==='print'){formatSection.hidden=true;physicalSection.hidden=false;selectEl.disabled=true;statusEl.textContent='Physical print placeholder';}
+ else openPayment();
+};
+document.getElementById('continue-physical').onclick=openPayment;
 init().catch(error=>{console.error(error);setError(error.message||'Could not load the saved design.');previewEl.innerHTML='<p class="preview-note">The saved design could not be loaded.</p>';buyButton.disabled=true;});
 </script>
 </body>

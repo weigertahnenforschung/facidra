@@ -3445,12 +3445,13 @@ const Facidra = (() => {
             nav.append(previous, label, next);
             for (const entry of boughtEntries.slice((page - 1) * 5, page * 5)) {
                 const design = boughtDesigns.get(entry.designId);
+                if(!entry.path){const pending=document.createElement('div');pending.className='design-gallery-card';pending.textContent=(entry.title||design?.title||'Family tree design')+' · '+(entry.status==='failed'?'Export failed after processing':'Payment received — preparing print');list.append(pending);continue;}
                 const card = document.createElement('a'); card.className = 'design-gallery-card';
                 card.target = '_blank'; card.rel = 'noopener noreferrer';
                 const img = document.createElement('img'); img.loading = 'lazy'; img.alt = design?.title || 'Bought family tree';
                 const caption = document.createElement('span');
                 const date = entry.created_at ? new Date(entry.created_at).toLocaleDateString() : '';
-                caption.textContent = (design?.title || 'Family tree design') + (date ? ' · ' + date : '');
+                caption.textContent = (entry.title || design?.title || 'Family tree design') + (date ? ' · ' + date : '');
                 card.append(img, caption); list.append(card);
                 const [full, preview] = await Promise.all([
                     storage.createSignedUrl(entry.path, 3600),
@@ -3492,7 +3493,14 @@ const Facidra = (() => {
                     for (const design of data || []) designs.set(design.id, design);
                     if (!data || data.length < 500) break;
                 }
-                boughtEntries = entries; boughtDesigns = designs;
+                const {data:sessionData}=await supabaseClient.auth.getSession();
+                const purchaseResponse=await fetch(HERITAGEPRINT_API+'/api/facidra-purchases',{headers:{Authorization:'Bearer '+sessionData.session.access_token}});
+                const purchaseData=await purchaseResponse.json();
+                if(!purchaseResponse.ok)throw new Error(purchaseData.error||'Could not load paid orders.');
+                if(request!==boughtRequest)return;
+                const paid=purchaseData.purchases||[];
+                const paidPaths=new Set(paid.map(p=>p.path).filter(Boolean));
+                boughtEntries = [...paid,...entries.filter(e=>!paidPaths.has(e.path))].sort((a,b)=>Date.parse(b.created_at||0)-Date.parse(a.created_at||0)); boughtDesigns = designs;
                 await renderBoughtPage(1);
             } catch (error) {
                 if (request === boughtRequest) list.textContent = error.message || 'Could not load bought designs.';
