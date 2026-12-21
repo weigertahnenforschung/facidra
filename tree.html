@@ -558,6 +558,18 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .facidra-dialog{width:min(360px,calc(100% - 32px));box-sizing:border-box;border:1px solid #dce1e7;border-radius:7px;padding:22px;color:#20252d;background:#fff;box-shadow:0 12px 50px #20252d30;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .facidra-dialog::backdrop{background:#20252d66}.facidra-dialog form{display:flex;flex-direction:column;gap:12px}.facidra-dialog h2{font-size:20px;margin:0 0 4px}.facidra-dialog p{margin:0;font-size:14px;line-height:1.5;color:#626b77;white-space:pre-wrap;overflow-wrap:anywhere}
 .facidra-dialog input{height:42px;border:1px solid #dce1e7;padding:0 10px;font:inherit;width:100%;box-sizing:border-box}.facidra-dialog-actions{display:flex;justify-content:flex-end;gap:8px}.facidra-dialog-actions button{min-height:40px;padding:9px 16px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;cursor:pointer}.facidra-dialog-actions .facidra-primary{background:#293e5b;border-color:#293e5b;color:white}.facidra-dialog-actions .facidra-danger{background:#a33b35;border-color:#a33b35;color:white}
+.facidra-gedcom-dialog{width:min(520px,calc(100% - 32px))}
+.facidra-gedcom-dialog form{gap:16px}
+.facidra-gedcom-dialog label{font-size:12px;font-weight:650;color:#626b77}
+.facidra-gedcom-dialog .gedcom-title-field{display:flex;flex-direction:column;gap:7px}
+.facidra-gedcom-dialog .gedcom-title-field input{height:44px}
+.gedcom-dialog-dropzone{border:1px dashed #aab5c3;background:#f4f6f8;padding:26px 18px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:9px;cursor:pointer;min-height:130px;justify-content:center;box-sizing:border-box}
+.gedcom-dialog-dropzone.dragover{border-color:#293e5b;background:#edf3fb}
+.gedcom-dialog-dropzone strong{font-size:.88rem;font-weight:650;color:#20252d}
+.gedcom-dialog-dropzone span{font-size:.75rem;color:#626b77;overflow-wrap:anywhere}
+.gedcom-dialog-dropzone button{min-height:40px;padding:9px 16px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;cursor:pointer}
+.gedcom-dialog-dropzone button:hover{border-color:#293e5b;background:#fff}
+.facidra-gedcom-dialog .facidra-primary:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:600px){#edit-modal .person-editor{padding:14px 14px 0;max-height:calc(100dvh - 16px)}.person-editor-heading{margin-bottom:8px}.person-profile{padding:8px;gap:10px}.person-portrait{height:76px;width:clamp(54px,calc(76px * var(--edit-portrait-ratio,1)),130px)}.person-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 9px}.person-section,.person-relatives{padding:9px 0}.person-event-grid{gap:7px 9px}.person-editor-footer{margin:0 -14px;padding:9px 14px}.person-family-hint{font-size:10px}.person-disclosure summary{padding:9px 0}}
 </style>
 <style id="facidra-refined-controls">
@@ -1339,6 +1351,114 @@ const Facidra = (() => {
         else if (!cancel) accept.focus();
     });
 }
+
+        function showGedcomImportDialog() {
+            return new Promise(resolve => {
+                let selectedFile = null;
+                const dialog = document.createElement('dialog');
+                dialog.className = 'facidra-dialog facidra-gedcom-dialog';
+                const form = document.createElement('form');
+
+                const heading = document.createElement('h2');
+                heading.textContent = 'Import GEDCOM';
+                form.appendChild(heading);
+
+                const titleField = document.createElement('div');
+                titleField.className = 'gedcom-title-field';
+                const titleLabel = document.createElement('label');
+                titleLabel.textContent = 'Document title';
+                const titleInput = document.createElement('input');
+                titleInput.type = 'text';
+                titleInput.placeholder = 'Enter a title for this family tree';
+                titleInput.autocomplete = 'off';
+                titleInput.required = true;
+                titleField.append(titleLabel, titleInput);
+                form.appendChild(titleField);
+
+                const dropzone = document.createElement('div');
+                dropzone.className = 'gedcom-dialog-dropzone';
+                const dropHeading = document.createElement('strong');
+                dropHeading.textContent = 'Drop your GEDCOM file here';
+                const dropStatus = document.createElement('span');
+                dropStatus.textContent = 'or choose a file from your device';
+                const choose = document.createElement('button');
+                choose.type = 'button';
+                choose.textContent = 'Choose GEDCOM file';
+                const fileInput = document.createElement('input');
+                fileInput.type = 'file';
+                fileInput.hidden = true;
+                dropzone.append(dropHeading, dropStatus, choose, fileInput);
+                form.appendChild(dropzone);
+
+                function setFile(file) {
+                    if (!file) return;
+                    selectedFile = file;
+                    dropStatus.textContent = file.name ? 'Selected: ' + file.name : 'GEDCOM file selected';
+                    importButton.disabled = false;
+                }
+                choose.addEventListener('click', event => {
+                    event.stopPropagation();
+                    fileInput.click();
+                });
+                dropzone.addEventListener('click', event => {
+                    if (event.target === dropzone || event.target === dropHeading || event.target === dropStatus) fileInput.click();
+                });
+                fileInput.addEventListener('change', event => setFile(event.target.files && event.target.files[0]));
+                dropzone.addEventListener('dragover', event => {
+                    event.preventDefault();
+                    dropzone.classList.add('dragover');
+                    event.dataTransfer.dropEffect = 'copy';
+                });
+                dropzone.addEventListener('dragleave', event => {
+                    if (!dropzone.contains(event.relatedTarget)) dropzone.classList.remove('dragover');
+                });
+                dropzone.addEventListener('drop', event => {
+                    event.preventDefault();
+                    dropzone.classList.remove('dragover');
+                    setFile(event.dataTransfer.files && event.dataTransfer.files[0]);
+                });
+
+                const actions = document.createElement('div');
+                actions.className = 'facidra-dialog-actions';
+                const cancel = document.createElement('button');
+                cancel.type = 'button';
+                cancel.textContent = 'Cancel';
+                cancel.addEventListener('click', () => dialog.close('cancel'));
+                actions.appendChild(cancel);
+                const importButton = document.createElement('button');
+                importButton.type = 'submit';
+                importButton.textContent = 'Import';
+                importButton.className = 'facidra-primary';
+                importButton.disabled = true;
+                actions.appendChild(importButton);
+                form.appendChild(actions);
+
+                form.addEventListener('submit', event => {
+                    event.preventDefault();
+                    if (!titleInput.value.trim()) {
+                        titleInput.focus();
+                        return;
+                    }
+                    if (!selectedFile) {
+                        dropStatus.textContent = 'Please choose or drop a GEDCOM file first.';
+                        return;
+                    }
+                    dialog.close('accept');
+                });
+
+                dialog.appendChild(form);
+                document.body.appendChild(dialog);
+                dialog.addEventListener('close', () => {
+                    const result = dialog.returnValue === 'accept'
+                        ? { title: titleInput.value.trim(), file: selectedFile }
+                        : null;
+                    dialog.remove();
+                    resolve(result);
+                }, { once:true });
+                dialog.showModal();
+                titleInput.focus();
+            });
+        }
 
         const KEY = 'facidraCustomTreeV2';
         const LEGACY_KEY = 'facidraCustomTree';
