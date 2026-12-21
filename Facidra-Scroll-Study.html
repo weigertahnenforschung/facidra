@@ -4,31 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Facidra scroll study</title>
+<script>
+  history.scrollRestoration = 'manual';
+  const isReload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+  if (isReload) window.scrollTo(0, 0);
+</script>
 <style>
   * { box-sizing: border-box; }
-  html { overflow-x: clip; }
-  body { margin: 0; background: #e9dfc9; color: #362820; }
+  html {
+    overflow-x: clip;
+    overscroll-behavior: none;
+    background: #e9dfc9 url('./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg') center / cover fixed;
+  }
+  body { margin: 0; color: #362820; }
   .scroll { height: calc(100vh + var(--drawing-distance, 1400px)); height: calc(100svh + var(--drawing-distance, 1400px)); }
   .window { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
   .paper {
     position: absolute; inset: 0 0 auto;
     height: max(100%, calc(min(100vw, 780px) * 2752 / 1458));
+    will-change: transform;
   }
   .paper > img, .paper > canvas { display: block; position: absolute; inset-block: 0; height: 100%; }
   .paper > img { inset-inline: 0; width: 100%; object-fit: fill; }
   .paper > canvas { left: 50%; width: min(100%, 780px); transform: translateX(-50%); }
   .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .controls {
-    position: absolute; inset: auto 0 max(18px, env(safe-area-inset-bottom)) 0;
-    display: flex; justify-content: center; pointer-events: none;
-    font: 500 .9rem/1.2 system-ui, sans-serif;
-  }
-  .controls > * {
-    margin: 0; padding: .65rem .9rem; border: 1px solid #8a7255;
-    border-radius: 3px; color: inherit; background: #f8eed9;
-    box-shadow: 0 2px 6px #36282018;
-  }
-  .controls [hidden] { display: none; }
   .scroll-progress {
     position: absolute; inset: 0 0 auto; height: 3px;
     background: #8e3f26; transform-origin: left center; transform: scaleX(0);
@@ -46,9 +45,6 @@
       <ol class="sr" id="labels"></ol>
     </div>
     <div class="scroll-progress" aria-hidden="true"></div>
-    <div class="controls">
-      <p id="prompt" role="status">Loading the illustration…</p>
-    </div>
     <noscript><p class="error">Enable JavaScript to see the scroll animation.</p></noscript>
     <div id="error" class="error" role="status"></div>
   </div>
@@ -102,7 +98,6 @@ const paper = document.querySelector('.paper');
 const viewport = document.querySelector('.window');
 const section = document.querySelector('.scroll');
 const indicator = document.querySelector('.scroll-progress');
-const prompt = document.querySelector('#prompt');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const width = 756;
 const height = 1427;
@@ -140,7 +135,7 @@ function writeLine(label, y, size, weight) {
     }
     distance += 3.2;
   });
-  return { segments, distance, weight };
+  return { segments, distance, weight, y, size };
 }
 
 for (const frame of frames) {
@@ -252,9 +247,15 @@ async function start() {
   const openingTime = desktopInput.matches ? introEnd : 0;
   let openingStart;
   let previous = 0;
+  let cameraOffset;
   let scrollDistance = 1;
   let travel = 0;
   let pending = false;
+  writing.setTransform(width / 504, 0, 0, height / 950, 0, 0);
+  writing.strokeStyle = '#362820';
+  writing.lineCap = 'round';
+  writing.lineJoin = 'round';
+
   function measure() {
     const paperHeight = paper.getBoundingClientRect().height;
     const viewportHeight = viewport.clientHeight;
@@ -266,7 +267,7 @@ async function start() {
   function paint(now) {
     pending = false;
     openingStart ??= now;
-    const progress = clamp(-section.getBoundingClientRect().top / scrollDistance);
+    const progress = clamp(window.scrollY / scrollDistance);
     const openingProgress = reducedMotion.matches ? 1 : clamp((now - openingStart) / introDuration);
     const opening = openingTime * openingProgress;
     const rawTime = opening + progress * (duration - opening);
@@ -275,29 +276,36 @@ async function start() {
       ? Math.round(opening + Math.floor((rawTime - opening) / 12) * 12) : Math.round(rawTime);
     const time = Math.max(previous, scrollTime);
     const cameraProgress = clamp((progress - .11) / .81);
-    paper.style.transform = 'translateY(' + -Math.round(cameraProgress * travel) + 'px)';
-    indicator.style.transform = 'scaleX(' + time / duration + ')';
-    prompt.hidden = time > openingTime + duration * .04;
+    const offset = cameraProgress * travel;
+    if (offset !== cameraOffset) {
+      paper.style.transform = 'translate3d(0, ' + -offset + 'px, 0)';
+      cameraOffset = offset;
+    }
     if (openingTime && openingProgress < 1 && time < duration) schedulePaint();
     if (time === previous) return;
+    indicator.style.transform = 'scaleX(' + time / duration + ')';
 
-    // Scrolling can move the paper in either direction, but the ink only accumulates.
+    // Upload only the rows containing newly drawn ink to the visible canvas.
+    let firstPixel = width * height;
+    let lastPixel = -1;
     for (let step = previous + 1; step <= time; step++) {
       for (const index of positions[step]) {
         visible.data[index * 4 + 3] = opacity[index];
+        firstPixel = Math.min(firstPixel, index);
+        lastPixel = Math.max(lastPixel, index);
       }
     }
-    context.putImageData(visible, 0, 0);
-    previous = time;
-
-    writing.setTransform(width / 504, 0, 0, height / 950, 0, 0);
-    writing.clearRect(0, 0, 504, 950);
-    writing.strokeStyle = '#362820';
-    writing.lineCap = 'round';
-    writing.lineJoin = 'round';
+    if (lastPixel >= 0) {
+      const firstRow = Math.floor(firstPixel / width);
+      const lastRow = Math.floor(lastPixel / width);
+      context.putImageData(visible, 0, 0, 0, firstRow, width, lastRow - firstRow + 1);
+    }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
       const windowStart = frame.start + 43 + index * 31;
-      const length = clamp((time - windowStart) / (index ? 27 : 31)) * line.distance;
+      const lineDuration = index ? 27 : 31;
+      if (time <= windowStart || previous >= windowStart + lineDuration) return;
+      const length = clamp((time - windowStart) / lineDuration) * line.distance;
+      writing.clearRect(0, line.y - 2, 504, line.size + 4);
       writing.lineWidth = line.weight;
       writing.beginPath();
       for (const pen of line.segments) {
@@ -309,6 +317,7 @@ async function start() {
       }
       writing.stroke();
     }));
+    previous = time;
   }
   function schedulePaint() {
     if (pending) return;
@@ -317,16 +326,18 @@ async function start() {
   }
   addEventListener('scroll', schedulePaint, { passive: true });
   addEventListener('resize', measure, { passive: true });
-  addEventListener('pageshow', measure);
+  addEventListener('pageshow', event => {
+    if (isReload && !event.persisted) window.scrollTo(0, 0);
+    measure();
+  });
   const onMotionChange = () => schedulePaint();
   if (reducedMotion.addEventListener) reducedMotion.addEventListener('change', onMotionChange);
   else reducedMotion.addListener(onMotionChange);
-  prompt.textContent = 'Scroll to draw';
+  if (isReload) window.scrollTo(0, 0);
   measure();
 }
 
 start().catch(error => {
-  prompt.hidden = true;
   document.querySelector('#error').textContent = 'The illustration could not be loaded.';
   console.error(error);
 });
