@@ -283,9 +283,6 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .home-intro{max-width:520px;margin:12px 0 0;color:#77716b;font-size:.92rem;line-height:1.6}
 .home-actions{display:flex;gap:10px;flex-wrap:wrap;padding:26px 0 34px}
 .home-actions button{min-height:44px;padding:0 18px;font:600 .78rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;box-sizing:border-box}
-.home-actions .gedcom-dropzone{min-width:220px}
-.home-actions .gedcom-dropzone button{width:100%;background:transparent;color:#514943;border:1px solid #cfc7bf}
-.home-actions .gedcom-dropzone button:hover{background:#eee9e4}
 .home-primary{background:#914D4D;color:#fff;border:1px solid #914D4D}
 .home-primary:hover{background:#783E3E}
 .home-secondary{background:transparent;color:#514943;border:1px solid #cfc7bf}
@@ -655,11 +652,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
             </header>
             <div class="home-actions">
                 <button type="button" class="home-primary" id="home-new-tree">＋ New family tree</button>
-                <div class="gedcom-dropzone photo-dropzone" id="home-gedcom-dropzone">
-                    <strong>Drop GEDCOM file here</strong>
-                    <button type="button" class="home-secondary" id="home-import-trigger">Import GEDCOM</button>
-                    <input type="file" id="home-gedcom-file" hidden>
-                </div>
+                <button type="button" class="home-secondary" id="home-import-trigger">Import GEDCOM</button>
             </div>
             <div class="home-list-heading"><span>YOUR COLLECTION</span><span id="home-tree-count">0 TREES</span></div>
             <div id="home-tree-list" class="home-tree-list"></div>
@@ -5739,9 +5732,9 @@ const Facidra = (() => {
             return { uid:nextId, people:imported, rootId:root.id, focusId:root.id, viewOpts, docTitle:'Imported family tree' };
         }
 
-        async function importGedcomContents(contents, fileName) {
+        async function importGedcomContents(contents, fileName, documentTitle = '') {
             const snapshot = parseGedcom(contents);
-            const baseName = String(fileName || 'Imported family tree').replace(/\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
+            const baseName = String(documentTitle || fileName || 'Imported family tree').replace(/\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
             snapshot.docTitle = baseName;
             activeTreeId = treeId();
             const record = { id:activeTreeId, ownerId:supabaseUser?.id, pendingSync:true, title:baseName, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:new Date().toISOString() };
@@ -5776,16 +5769,14 @@ const Facidra = (() => {
             return new TextDecoder(encoding).decode(buffer);
         }
 
-        async function importGedcomFile(file) {
+        async function importGedcomFile(file, documentTitle = '') {
             if (!file) return;
             try {
                 // Mobile file pickers may report GEDCOM files as plain text or omit
                 // the extension. The parser validates the file contents.
-                await importGedcomContents(await readGedcomFile(file), file.name || 'Imported family tree.ged');
+                await importGedcomContents(await readGedcomFile(file), file.name || 'Imported family tree.ged', documentTitle);
             } catch (error) {
                 await showFacidraDialog({ title:'Could not import GEDCOM', message:String(error.message || error) });
-            } finally {
-                $('home-gedcom-file').value = '';
             }
         }
 
@@ -5795,27 +5786,21 @@ const Facidra = (() => {
             if (title === null) return;
             createEmptyFamilyTree(title.trim() || 'New family tree');
         });
-        const gedcomDropzone = $('home-gedcom-dropzone');
-        const gedcomImportButton = $('home-import-trigger');
-        const gedcomFileInput = $('home-gedcom-file');
-        gedcomImportButton.addEventListener('click', () => gedcomFileInput.click());
-        gedcomDropzone.addEventListener('click', event => {
-            if (event.target === gedcomDropzone) gedcomFileInput.click();
+        $('home-new-tree').addEventListener('click', async () => {
+            const title = await showFacidraDialog({ title:'New family tree', message:'Choose a title for this family tree.', inputValue:'', confirmText:'Create', cancel:true });
+            if (title === null) return;
+            const trimmedTitle = title.trim();
+            if (!trimmedTitle) {
+                await showFacidraDialog({ title:'Title required', message:'Please enter a name for the family tree.' });
+                return;
+            }
+            createEmptyFamilyTree(trimmedTitle);
         });
-        gedcomDropzone.addEventListener('dragover', event => {
-            event.preventDefault();
-            gedcomDropzone.classList.add('dragover');
-            event.dataTransfer.dropEffect = 'copy';
+        $('home-import-trigger').addEventListener('click', async () => {
+            const selection = await showGedcomImportDialog();
+            if (!selection) return;
+            await importGedcomFile(selection.file, selection.title);
         });
-        gedcomDropzone.addEventListener('dragleave', event => {
-            if (!gedcomDropzone.contains(event.relatedTarget)) gedcomDropzone.classList.remove('dragover');
-        });
-        gedcomDropzone.addEventListener('drop', event => {
-            event.preventDefault();
-            gedcomDropzone.classList.remove('dragover');
-            importGedcomFile(event.dataTransfer.files && event.dataTransfer.files[0]);
-        });
-        gedcomFileInput.addEventListener('change', event => importGedcomFile(event.target.files && event.target.files[0]));
 
         /* ---------- Sidebar & View Controls ---------- */
 
