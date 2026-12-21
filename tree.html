@@ -1588,7 +1588,9 @@ const Facidra = (() => {
                     .then(results => results.filter(result => result.status === 'rejected')
                         .forEach(result => console.warn('Background tree sync failed:', result.reason)));
                 if (isNewTree) {
-                    createEmptyFamilyTree('New family tree');
+                    const pendingTitle = String(sessionStorage.getItem('facidraPendingTreeTitle') || '').trim();
+                    sessionStorage.removeItem('facidraPendingTreeTitle');
+                    createEmptyFamilyTree(pendingTitle || 'New family tree');
                 } else if (isImport) {
                     let pendingImport = null;
                     try { pendingImport = JSON.parse(sessionStorage.getItem('facidraPendingGedcom') || 'null'); } catch (error) {}
@@ -1598,7 +1600,7 @@ const Facidra = (() => {
                         return;
                     }
                     sessionStorage.removeItem('facidraPendingGedcom');
-                    await importGedcomContents(pendingImport.contents, pendingImport.name);
+                    await importGedcomContents(pendingImport.contents, pendingImport.name, pendingImport.title || '');
                 }
                 // Photo archive data is fetched on demand when the Photos tab or face picker is opened.
             })();
