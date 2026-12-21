@@ -282,9 +282,10 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .home-header h1{margin:0;font:500 clamp(2.2rem,5vw,3.8rem) 'EB Garamond',serif;color:#292522}
 .home-intro{max-width:520px;margin:12px 0 0;color:#77716b;font-size:.92rem;line-height:1.6}
 .home-actions{display:flex;gap:10px;flex-wrap:wrap;padding:26px 0 34px}
-.home-actions button,.home-actions .home-secondary{min-height:44px;padding:0 18px;font:600 .78rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;box-sizing:border-box}
-.home-actions .home-secondary{position:relative;display:inline-flex;align-items:center;justify-content:center;overflow:hidden}
-.home-actions .home-secondary input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.home-actions button{min-height:44px;padding:0 18px;font:600 .78rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;box-sizing:border-box}
+.home-actions .gedcom-dropzone{min-width:220px}
+.home-actions .gedcom-dropzone button{width:100%;background:transparent;color:#514943;border:1px solid #cfc7bf}
+.home-actions .gedcom-dropzone button:hover{background:#eee9e4}
 .home-primary{background:#914D4D;color:#fff;border:1px solid #914D4D}
 .home-primary:hover{background:#783E3E}
 .home-secondary{background:transparent;color:#514943;border:1px solid #cfc7bf}
@@ -654,9 +655,11 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
             </header>
             <div class="home-actions">
                 <button type="button" class="home-primary" id="home-new-tree">＋ New family tree</button>
-                <label class="home-secondary" id="home-import-trigger">Import GEDCOM
-                    <input type="file" id="home-gedcom-file">
-                </label>
+                <div class="gedcom-dropzone photo-dropzone" id="home-gedcom-dropzone">
+                    <strong>Drop GEDCOM file here</strong>
+                    <button type="button" class="home-secondary" id="home-import-trigger">Import GEDCOM</button>
+                    <input type="file" id="home-gedcom-file" hidden>
+                </div>
             </div>
             <div class="home-list-heading"><span>YOUR COLLECTION</span><span id="home-tree-count">0 TREES</span></div>
             <div id="home-tree-list" class="home-tree-list"></div>
@@ -5792,19 +5795,25 @@ const Facidra = (() => {
             if (title === null) return;
             createEmptyFamilyTree(title.trim() || 'New family tree');
         });
+        const gedcomDropzone = $('home-gedcom-dropzone');
         const gedcomImportButton = $('home-import-trigger');
         const gedcomFileInput = $('home-gedcom-file');
-        gedcomImportButton.addEventListener('dragenter', event => {
-            event.preventDefault();
+        gedcomImportButton.addEventListener('click', () => gedcomFileInput.click());
+        gedcomDropzone.addEventListener('click', event => {
+            if (event.target === gedcomDropzone) gedcomFileInput.click();
         });
-        gedcomImportButton.addEventListener('dragover', event => {
+        gedcomDropzone.addEventListener('dragover', event => {
             event.preventDefault();
+            gedcomDropzone.classList.add('dragover');
             event.dataTransfer.dropEffect = 'copy';
         });
-        gedcomImportButton.addEventListener('drop', event => {
+        gedcomDropzone.addEventListener('dragleave', event => {
+            if (!gedcomDropzone.contains(event.relatedTarget)) gedcomDropzone.classList.remove('dragover');
+        });
+        gedcomDropzone.addEventListener('drop', event => {
             event.preventDefault();
-            const file = event.dataTransfer.files && event.dataTransfer.files[0];
-            importGedcomFile(file);
+            gedcomDropzone.classList.remove('dragover');
+            importGedcomFile(event.dataTransfer.files && event.dataTransfer.files[0]);
         });
         gedcomFileInput.addEventListener('change', event => importGedcomFile(event.target.files && event.target.files[0]));
 
