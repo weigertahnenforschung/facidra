@@ -57,7 +57,7 @@ button.secondary:hover:not(:disabled){background:var(--border-color);color:var(-
 button.secondary:disabled{opacity:.45;cursor:not-allowed}
 button.danger{background:#fee2e2;color:#b91c1c;font-size:.8rem;padding:10px}
 button.danger:hover{background:#fecaca}
-#viewport-container{flex-grow:1;position:relative;display:flex;flex-direction:column;overflow:hidden}
+#viewport-container{flex-grow:1;position:relative;display:flex;flex-direction:column;overflow:hidden;isolation:isolate;z-index:0}
 #top-ruler{height:24px;background:#e2e8f0;border-bottom:1px solid #cbd5e1;position:relative;margin-left:24px}
 #main-area{display:flex;flex-grow:1;position:relative;overflow:hidden}
 #left-ruler{width:24px;background:#e2e8f0;border-right:1px solid #cbd5e1;position:relative}
@@ -282,7 +282,9 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .home-header h1{margin:0;font:500 clamp(2.2rem,5vw,3.8rem) 'EB Garamond',serif;color:#292522}
 .home-intro{max-width:520px;margin:12px 0 0;color:#77716b;font-size:.92rem;line-height:1.6}
 .home-actions{display:flex;gap:10px;flex-wrap:wrap;padding:26px 0 34px}
-.home-actions button{min-height:44px;padding:0 18px;font:600 .78rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer}
+.home-actions button,.home-actions .home-secondary{min-height:44px;padding:0 18px;font:600 .78rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;box-sizing:border-box}
+.home-actions .home-secondary{position:relative;display:inline-flex;align-items:center;justify-content:center;overflow:hidden}
+.home-actions .home-secondary input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .home-primary{background:#914D4D;color:#fff;border:1px solid #914D4D}
 .home-primary:hover{background:#783E3E}
 .home-secondary{background:transparent;color:#514943;border:1px solid #cfc7bf}
@@ -379,7 +381,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
  html,body{height:auto;min-height:0;overscroll-behavior-y:none}
  body{min-height:0;height:auto;overflow-x:hidden;overflow-y:auto;padding-top:62px}
  #sidebar{order:2;width:100%;min-width:0;height:auto;max-height:none;overflow:visible}
- #sidebar .tree-topbar{position:fixed;top:0;left:0;right:0;z-index:1000;height:56px;min-height:56px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--border-color);box-shadow:0 2px 8px rgba(35,25,20,.06)}
+ #sidebar .tree-topbar{position:fixed;top:0;left:0;right:0;z-index:1000!important;height:56px;min-height:56px;padding:8px 14px;background:#fff;border-bottom:1px solid var(--border-color);box-shadow:0 2px 8px rgba(35,25,20,.06)}
  #sidebar-scroll{margin-top:0;min-height:0;overflow:hidden;flex:1 1 auto}
  #sidebar-content{overflow-y:auto;overscroll-behavior:contain;max-height:none;min-height:0;padding:12px 14px 16px}
  #viewport-container{order:1;height:44dvh;min-height:220px;max-height:44dvh;flex:0 0 44dvh}
@@ -652,8 +654,9 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
             </header>
             <div class="home-actions">
                 <button type="button" class="home-primary" id="home-new-tree">＋ New family tree</button>
-                <button type="button" class="home-secondary" id="home-import-trigger">Import GEDCOM</button>
-                <input type="file" id="home-gedcom-file" hidden>
+                <label class="home-secondary" id="home-import-trigger">Import GEDCOM
+                    <input type="file" id="home-gedcom-file">
+                </label>
             </div>
             <div class="home-list-heading"><span>YOUR COLLECTION</span><span id="home-tree-count">0 TREES</span></div>
             <div id="home-tree-list" class="home-tree-list"></div>
@@ -5755,12 +5758,27 @@ const Facidra = (() => {
             await cloudTreeSaveQueue;
         }
 
+        async function readGedcomFile(file) {
+            const buffer = await file.arrayBuffer();
+            const bytes = new Uint8Array(buffer);
+            let encoding = 'utf-8';
+            if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = 'utf-16le';
+            else if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = 'utf-16be';
+            else {
+                for (let i = 0; i + 1 < bytes.length; i += 1) {
+                    if (bytes[i] === 0 && bytes[i + 1] !== 0) { encoding = 'utf-16be'; break; }
+                    if (bytes[i] !== 0 && bytes[i + 1] === 0) { encoding = 'utf-16le'; break; }
+                }
+            }
+            return new TextDecoder(encoding).decode(buffer);
+        }
+
         async function importGedcomFile(file) {
             if (!file) return;
             try {
-                // Some mobile file pickers report GEDCOM files as plain text or omit
-                // the extension. Let the parser validate the file contents instead.
-                await importGedcomContents(await file.text(), file.name || 'Imported family tree.ged');
+                // Mobile file pickers may report GEDCOM files as plain text or omit
+                // the extension. The parser validates the file contents.
+                await importGedcomContents(await readGedcomFile(file), file.name || 'Imported family tree.ged');
             } catch (error) {
                 await showFacidraDialog({ title:'Could not import GEDCOM', message:String(error.message || error) });
             } finally {
@@ -5776,7 +5794,6 @@ const Facidra = (() => {
         });
         const gedcomImportButton = $('home-import-trigger');
         const gedcomFileInput = $('home-gedcom-file');
-        gedcomImportButton.addEventListener('click', () => gedcomFileInput.click());
         gedcomImportButton.addEventListener('dragenter', event => {
             event.preventDefault();
         });
