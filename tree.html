@@ -5759,7 +5759,7 @@ const Facidra = (() => {
             if (!file) return;
             try {
                 const fileName = String(file.name || '');
-                if (!/\\.(ged|gedcom)$/i.test(fileName)) {
+                if (!/\.(ged|gedcom)$/i.test(fileName)) {
                     throw new Error('Please choose a GEDCOM file ending in .ged or .gedcom.');
                 }
                 await importGedcomContents(await file.text(), fileName);
