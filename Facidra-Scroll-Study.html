@@ -437,10 +437,20 @@ async function start() {
       // Fade the actual Art Nouveau pixels into the existing parchment layer,
       // rather than blending two different photographed paper backgrounds.
       const entry = boundaries[1];
-      const fadeWidth = 12;
+      const fadeWidth = 22;
       if (stage === 2 && images[2] !== illustration && t < entry + fadeWidth) {
         const f = clamp((t - entry) / fadeWidth);
-        paperFade[pixel] = f * f * (3 - 2 * f);
+        const a = f * f * (3 - 2 * f);
+        const normal = sourceOffset(1);
+        const nr = samples[1][normal], ng = samples[1][normal+1], nb = samples[1][normal+2];
+        const light = nr * .22 + ng * .69 + nb * .09;
+        const inkAlpha = clamp((185 - light) / 111);
+        const under = inkAlpha * (1 - a);
+        const combined = a + under;
+        if (combined > 0) {
+          for (let c = 0; c < 3; c++) rgba[to+c] = Math.round((rgba[to+c] * a + samples[1][normal+c] * under) / combined);
+        }
+        paperFade[pixel] = combined;
       }
       const feather = 5;
       for (const [left, right, seam] of [[2, 3, boundaries[2]]]) {
