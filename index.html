@@ -78,27 +78,29 @@
   #closing-lettering { width: min(100%, 48rem); }
   .closing-lettering.print-lettering { margin: clamp(.6rem, 2vw, 1.5rem) auto clamp(1.2rem, 3vw, 2.5rem); }
   .frame-showcase { width: min(100%, 64rem); margin: 0 auto; color: #38291e; }
-  .frame-stage { position: relative; display: grid; place-items: center; width: min(100%, 34rem); height: clamp(145px, 23vw, 215px); margin: 0 auto; }
-  .frame-stage-art { position: relative; display: grid; place-items: center; width: 100%; height: 100%; isolation: isolate; }
-  .frame-stage-card { position: absolute; width: 66%; aspect-ratio: 2.65; background: rgba(240,223,191,.8); border-radius: 2px; }
-  .frame-stage-art.has-frame .frame-stage-card { background: transparent; }
+  .frame-stage { position: relative; display: grid; place-items: center; width: min(100%, 36rem); min-height: 120px; padding: 1.2rem 0; margin: 0 auto; }
+  .frame-stage-art { position: relative; display: grid; place-items: center; width: 72%; aspect-ratio: 2.5 / 1; isolation: isolate; }
+  .frame-stage-card { position: absolute; inset:0; background:#eee7d9; border-radius:2px; }
   .frame-stage-name { position: relative; z-index: 1; text-align: center; font: 500 clamp(20px,4.2vw,33px)/1.2 Georgia, "Times New Roman",serif; color:#38291e; }
   .frame-stage-name small { display:block; font-size:.55em; margin-top:.4em; letter-spacing:.04em; }
-  .frame-stage-image { position:absolute; inset:0; z-index:2; width:100%;height:100%;object-fit:contain;pointer-events:none; opacity:1; }
+  .frame-stage-image, .frame-thumb-image { position:absolute; left:var(--frame-x,50%); top:var(--frame-y,50%); width:var(--frame-w,124%); height:var(--frame-h,128%); transform:translate(-50%,-50%); object-fit:fill; pointer-events:none; }
+  .frame-stage-image { z-index:2; }
   .frame-stage-image[hidden] { display:none; }
   .frame-current { margin: 0 0 .1rem; min-height: 1.25em; font: 500 1rem/1.5 Georgia,serif; }
   .frame-strip-shell { position:relative; margin:0 auto; }
   .frame-strip-shell::before { content:""; position:absolute; z-index:2; top:0; left:50%; transform:translateX(-50%); width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid #795339;pointer-events:none; }
   .frame-strip {
-    position:relative; display:flex; align-items:center; gap:clamp(12px,2.4vw,25px);
-    overflow-x:auto; overflow-y:hidden; padding: 9px 0 3px; scrollbar-width:none; scroll-behavior:auto;
+    position:relative; display:block; overflow:hidden; overflow:clip; padding:9px 0 3px; scrollbar-width:none;
     overscroll-behavior-x:contain; touch-action:pan-y; cursor:grab; -webkit-mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent);
     mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent);
   }
   .frame-strip::-webkit-scrollbar { display:none; }
+  .frame-belt { position:relative; display:flex; align-items:center; gap:clamp(12px,2.4vw,25px); width:max-content; will-change:transform; }
   .frame-strip.is-dragging,.frame-strip.is-dragging button { cursor:grabbing; }
   .frame-option { flex:0 0 clamp(112px, 18vw, 174px); height:clamp(70px, 11vw, 105px); display:grid;place-items:center; background:none;border:0;border-bottom:1px solid transparent; padding:6px 3px; border-radius:0; opacity:.72; transition:opacity .2s,border-color .2s; user-select:none; -webkit-user-select:none; }
-  .frame-option img { width:100%;height:100%;object-fit:contain;pointer-events:none; -webkit-user-drag:none; }
+  .frame-option { width:clamp(112px, 18vw, 174px); overflow:hidden; }
+  .frame-thumb-card { position:relative; display:block; width:70%; aspect-ratio:2.5 / 1; background:#eee7d9; border-radius:1px; }
+  .frame-thumb-image { -webkit-user-drag:none; }
   .frame-option.is-selected { opacity:1;border-bottom-color:#795339; }
   .frame-option:hover { opacity:1; }
   .frame-option:focus-visible,.frame-strip:focus-visible,.frame-showcase-controls button:focus-visible { outline:2px solid #795339; outline-offset:-2px; }
@@ -106,8 +108,16 @@
   .frame-showcase-controls button { display:inline-grid;place-items:center;background:transparent;border:0;color:#62482e;padding:4px 10px; min-width:44px;min-height:44px;font:500 1rem Georgia,serif; }
   .frame-status { color:#62482e;font: .9rem/1.4 Georgia,serif;margin:0 auto; }
   .frame-status[hidden],.frame-showcase-controls[hidden],.frame-strip-shell[hidden] { display:none; }
-  @media(max-width:767px){.frame-stage { height:clamp(128px,41vw,190px); }.frame-stage-card { width:70%; }.frame-strip { gap:15px; }.frame-option { flex-basis:125px; height:78px; }}
+  @media(max-width:767px){.frame-stage{padding:1rem 0;min-height:110px}.frame-stage-art{width:72%}.frame-belt{gap:15px}.frame-option{flex-basis:125px;width:125px;height:78px}}
   @media(prefers-reduced-motion:reduce){.frame-option{transition:none}}
+  .print-showcase { position:relative; width:min(100%, 64rem); margin:0 auto clamp(2.4rem,5vw,4rem); isolation:isolate; overflow:hidden; border:1px solid #b5a285; cursor:crosshair; touch-action:pan-y; }
+  .print-showcase > img { display:block; width:100%; height:auto; }
+  .print-showcase:focus-visible { outline:2px solid #795339;outline-offset:3px; }
+  .print-loupe { --lens-size:clamp(95px,23vw,224px); position:absolute; z-index:1; width:var(--lens-size); height:var(--lens-size); left:68%;top:51%;transform:translate(-50%,-50%);pointer-events:none; opacity:0; }
+  .print-loupe.is-ready { opacity:1; }
+  .print-loupe-glass { position:relative; width:100%;height:100%;border-radius:50%;border:5px solid #614a30; box-shadow:0 0 0 2px #c5aa7d,0 5px 16px #392a2055; background-repeat:no-repeat; background-color:#eee1c8; }
+  .print-loupe::after { content:""; position:absolute;top:82%;left:82%;width:13%;height:38%;transform:rotate(-43deg);transform-origin:top center;border-radius:4px;background:#614a30;border:1px solid #a68a62;z-index:-1; }
+  @media(max-width:767px){.print-loupe-glass{border-width:3px;}.print-showcase{margin-bottom:2rem}}
   .examples { width: min(100%, 64rem); margin: 0 auto; scroll-margin-top: 5rem; }
   .examples h2 { font: 600 clamp(1.45rem, 3vw, 2rem)/1.2 Georgia, serif; margin: 0 0 1.15rem; }
   .example-track {
@@ -238,8 +248,8 @@
   <div id="error" class="error" role="status"></div>
 </main>
 <section class="closing-section" aria-label="Make it yours">
-  <canvas class="closing-lettering" id="closing-lettering" width="1008" height="216" aria-hidden="true"></canvas>
-  <p class="sr">Make it yours. Choose frames and colors.</p>
+  <canvas class="closing-lettering" id="closing-lettering" width="1008" height="106" aria-hidden="true"></canvas>
+  <p class="sr">Choose frames.</p>
   <section class="frame-showcase" id="frame-showcase" aria-label="Decorative frame preview">
     <div class="frame-stage">
       <div class="frame-stage-art" id="frame-stage-art" role="img" aria-label="Sample family tree name box">
@@ -261,6 +271,10 @@
   </section>
   <canvas class="closing-lettering print-lettering" id="print-lettering" width="1008" height="170" aria-hidden="true"></canvas>
   <p class="sr">Ready to print. Export in high resolution.</p>
+  <figure class="print-showcase" id="print-showcase" tabindex="0" aria-label="Move the magnifying glass to explore fine printed details. Use arrow keys, mouse or touch.">
+    <img id="print-artwork" src="./image_assets/IMG_6308.jpeg" width="2736" height="1284" loading="lazy" decoding="async" alt="Early-print woodcut family tree in high resolution">
+    <div class="print-loupe" id="print-loupe" aria-hidden="true"><div class="print-loupe-glass" id="print-loupe-glass"></div></div>
+  </figure>
   <section class="examples" id="examples" aria-labelledby="examples-title">
     <h2 id="examples-title">Family tree examples</h2>
     <div class="example-track" id="example-track" tabindex="0" aria-label="Swipe or use arrow keys to browse family tree examples">
@@ -696,7 +710,7 @@ for (const frame of frames) {
 
 // Keep the handwritten headings, with the actual frame showcase between them.
 for(const [id,labels] of [
-  ['closing-lettering',[['Make it yours',1,12,1.5],['Choose frames',18,38,3.8,440],['and colors',65,38,3.8,440]]],
+  ['closing-lettering',[['Choose frames',5,40,4,440]]],
   ['print-lettering',[['Ready to print',12,21,1.85],['Export in high resolution.',43,13,1.35]]]
 ]){
   const closing=document.getElementById(id).getContext('2d');
@@ -1521,6 +1535,6 @@ start().catch(error => {
   console.error(error);
 });
 </script>
-<script defer src="./homepage-frames.js?v=2"></script>
+<script defer src="./homepage-frames.js?v=3"></script>
 </body>
 </html>
