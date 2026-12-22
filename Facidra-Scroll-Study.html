@@ -88,7 +88,7 @@
   }
   .scroll {
     --viewport-height: 100vh;
-    --paper-height: max(var(--viewport-height), calc(100vw * 1740 / 504));
+    --paper-height: max(var(--viewport-height), calc(100vw * var(--paper-units, 1424) / 504));
     --drawing-distance: max(calc(var(--viewport-height) * 1.1), calc(var(--paper-height) - var(--viewport-height) * .52));
     min-height: calc(var(--viewport-height) + var(--drawing-distance));
   }
@@ -105,6 +105,16 @@
   .paper > img { object-fit: fill; }
   .paper { background: #eee1c8; }
   .paper > img { object-fit: cover; }
+  .style-showcase {
+    position: absolute; left: 0; right: 0; overflow: hidden;
+    pointer-events: none; isolation: isolate;
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--style-feather), #000 calc(100% - var(--style-feather)), transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 var(--style-feather), #000 calc(100% - var(--style-feather)), transparent);
+  }
+  .style-showcase > img {
+    position: absolute; left: 0; width: 100%; display: block;
+    object-fit: fill; opacity: 0;
+  }
   .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .scroll-progress {
     position: fixed; inset: 0 0 auto; height: 3px; z-index: 21;
@@ -124,7 +134,7 @@
     .navigation .action { min-height: 38px; }
     .scroll {
       --visible-height: calc(var(--viewport-height) - var(--mobile-header-height));
-      --paper-height: max(var(--visible-height), calc(100vw * 1740 / 504));
+      --paper-height: max(var(--visible-height), calc(100vw * var(--paper-units, 1424) / 504));
       margin-top: var(--mobile-header-height);
       min-height: calc(var(--visible-height) + var(--mobile-distance, var(--paper-height)));
     }
@@ -153,6 +163,7 @@
   <div class="paper-viewport"><div class="paper">
     <img id="clean" alt="" src="./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg" fetchpriority="high">
     <canvas id="ink" aria-hidden="true"></canvas>
+    <div class="style-showcase" id="style-showcase" aria-hidden="true"></div>
     <canvas id="text" aria-hidden="true"></canvas>
     <ol class="sr" id="labels"></ol>
   </div></div>
@@ -209,10 +220,8 @@ const captions = [
   exampleAncestor,
   ['Well...', 'It could look like this:'],
   ['Art Nouveau'],
-  [''],
   ['Baroque Painting'],
-  [''],
-  ['Medieval', ''],
+  ['Medieval'],
   ['And so much more']
 ];
 const extraHeight = (captions.length - 5) * 158;
@@ -274,6 +283,17 @@ illustration.src = './image_assets/Gemini_Generated_Image_3b7a516b0a9df658.jpeg'
 const ink = document.querySelector('#ink');
 const text = document.querySelector('#text');
 const section = document.querySelector('.scroll');
+section.style.setProperty('--paper-units', pageHeight);
+const showcase = document.querySelector('#style-showcase');
+const frameCenter = index => (frames[index].top + frames[index].bottom) / 2;
+const styleStart = frameCenter(3);
+const styleEnd = frameCenter(7);
+const styleSpan = styleEnd - styleStart;
+const styleFeather = 28;
+const styleSourceTop = styleStart - 3 * 158;
+showcase.style.top = (100 * styleStart / pageHeight) + '%';
+showcase.style.height = (100 * styleSpan / pageHeight) + '%';
+showcase.style.setProperty('--style-feather', (100 * styleFeather / styleSpan) + '%');
 const track = document.querySelector('#example-track');
 const slides = [...track.querySelectorAll('.example-slide')];
 const prevButton = document.querySelector('#example-prev');
@@ -447,14 +467,28 @@ async function start() {
   }
   const context = ink.getContext('2d');
   const writing = text.getContext('2d');
-  const styleFiles = ['homepage_normal.jpeg', 'homepage_art_nouveau.jpeg',
-    'homepage_baroque_painting.jpeg', 'homepage_medieval.jpeg'];
-  const stylesReady = Promise.all(styleFiles.map(async file => {
+  // Style images are complete, aligned layers. Scroll changes their opacity,
+  // never their crop, so there is no seam between Art Nouveau, Baroque and Medieval.
+  const styleFiles = ['homepage_art_nouveau.jpeg', 'homepage_baroque_painting.jpeg', 'homepage_medieval.jpeg'];
+  const styleLayers = styleFiles.map(file => {
     const img = new Image();
+    img.alt = '';
+    img.decoding = 'async';
+    img.style.top = (-100 * styleSourceTop / styleSpan) + '%';
+    img.style.height = (100 * 950 / styleSpan) + '%';
+    showcase.append(img);
     img.src = './image_assets/' + file;
-    try { await img.decode(); return img; } catch { return illustration; }
-  }));
-  const images = [illustration, illustration, illustration, illustration, illustration];
+    const layer = { img, ready: false };
+    img.decode().then(() => {
+      layer.ready = true;
+      schedulePaint();
+    }).catch(() => { /* Keep the previous available image or drawn parchment. */ });
+    return layer;
+  });
+  const normal = new Image();
+  normal.decoding = 'async';
+  normal.src = './image_assets/homepage_normal.jpeg';
+  const normalReady = normal.decode().then(() => normal).catch(() => illustration);
   const sampleHeight = Math.round(width * 950 / 504);
   const sample = document.createElement('canvas');
   sample.width = width; sample.height = sampleHeight;
@@ -466,86 +500,31 @@ async function start() {
     sampler.drawImage(img, 0, 0, width, sampleHeight);
     return sampler.getImageData(0, 0, width, sampleHeight).data;
   }
-  const samples = Array(5).fill(sampleImage(illustration));
-  // Repeat the central frame-and-vine motif, keeping the original top and bottom.
-  // The first entrance follows the ink wave; the color-to-color seams are straight.
-  const boundaries = [frames[2].start - 24, (frames[3].top + frames[3].bottom) / 2,
-    (frames[5].top + frames[5].bottom) / 2, (frames[7].top + frames[7].bottom) / 2, (frames[9].top + frames[9].bottom) / 2];
+  const originalSample = sampleImage(illustration);
+  let normalSample = originalSample;
+  const normalEntry = frames[2].start - 24;
   const rgba = new Uint8ClampedArray(width * height * 4);
-  const fullColor = new Uint8Array(width * height);
-  const revealTimes = new Uint16Array(width * height);
-  const paperFade = new Float32Array(width * height);
-  paperFade.fill(1);
-  // One continuous wave across the entire image, independent of frame edges.
   function waveTime(x, y) {
     return Math.round(clamp(y + 7 * Math.sin(x * .025 + y * .012)
       + 3.5 * Math.sin(x * .061 - y * .019)
       + 1.5 * Math.sin(x * .137 + y * .043), 1, duration));
   }
   function prepareColors(startRow, endRow) {
-  for (let py = startRow; py < endRow; py++) {
-    const y = py * pageHeight / height;
-    const sy = y < 425 ? y : y >= 425 + extraHeight ? y - extraHeight : 425 + (y - 425) % 158;
-    const row = Math.min(sampleHeight - 1, Math.floor(sy * sampleHeight / 950));
-    for (let px = 0; px < width; px++) {
-      const x = px * 504 / width;
-      const t = waveTime(x, y);
-      const stage = y >= boundaries[4] ? 5 : y >= boundaries[3] ? 4 :
-        y >= boundaries[2] ? 3 : t >= boundaries[1] ? 2 : t >= boundaries[0] ? 1 : 0;
-      const data = samples[stage === 5 ? 0 : stage];
-      const pixel = py * width + px;
-      if (stage >= 2 && stage <= 4 && images[stage] !== illustration) {
-        fullColor[pixel] = 1;
-        revealTimes[pixel] = t;
-      }
-      // Each style uses its own corresponding frame and surrounding artwork.
-      // Never restart the source image at the top edge of a frame.
-      function sourceOffset(style) {
-        const sourceY = style >= 1 && style <= 4
-          ? y - ([0, 0, 3, 3, 6][style]) * 158
-          : sy;
-        const sourceRow = Math.max(0, Math.min(sampleHeight - 1, Math.floor(sourceY * sampleHeight / 950)));
-        return (sourceRow * width + px) * 4;
-      }
-      const from = sourceOffset(stage);
-      const to = (py * width + px) * 4;
-      rgba[to] = data[from]; rgba[to+1] = data[from+1]; rgba[to+2] = data[from+2]; rgba[to+3] = 255;
-      // Feather both incoming and outgoing Art Nouveau seams.
-      // Fade the actual Art Nouveau pixels into the existing parchment layer,
-      // rather than blending two different photographed paper backgrounds.
-      const entry = boundaries[1];
-      const fadeWidth = 22;
-      if (stage === 2 && images[2] !== illustration && t < entry + fadeWidth) {
-        const f = clamp((t - entry) / fadeWidth);
-        const a = f * f * (3 - 2 * f);
-        const normal = sourceOffset(1);
-        const nr = samples[1][normal], ng = samples[1][normal+1], nb = samples[1][normal+2];
-        const light = nr * .22 + ng * .69 + nb * .09;
-        const inkAlpha = clamp((185 - light) / 111);
-        const under = inkAlpha * (1 - a);
-        const combined = a + under;
-        if (combined > 0) {
-          for (let c = 0; c < 3; c++) rgba[to+c] = Math.round((rgba[to+c] * a + samples[1][normal+c] * under) / combined);
-        }
-        paperFade[pixel] = combined;
-      }
-      const feather = 5;
-      for (const [left, right, seam] of [[2, 3, boundaries[2]], [3, 4, boundaries[3]]]) {
-        if (Math.abs(y - seam) >= feather || images[left] === illustration || images[right] === illustration) continue;
-        const f = clamp((y - seam + feather) / (2 * feather));
-        const mix = f * f * (3 - 2 * f);
-        for (let c = 0; c < 3; c++) rgba[to+c] = Math.round(samples[left][sourceOffset(left)+c] * (1-mix) + samples[right][sourceOffset(right)+c] * mix);
-        fullColor[pixel] = 1;
-        revealTimes[pixel] = t;
-      }
-      // Medieval is a complete color image, feathered back into the original
-      // parchment at the final half-frame. The drawn ink resumes below it.
-      if (stage === 4 && images[4] !== illustration && y > boundaries[4] - 25) {
-        const f = clamp((boundaries[4] - y) / 25);
-        paperFade[pixel] = f * f * (3 - 2 * f);
+    for (let py = startRow; py < endRow; py++) {
+      const y = py * pageHeight / height;
+      const sy = y < 425 ? y : y >= 425 + extraHeight ? y - extraHeight : 425 + (y - 425) % 158;
+      const sourceRow = units => Math.max(0, Math.min(sampleHeight - 1, Math.floor(units * sampleHeight / 950)));
+      const originalRow = sourceRow(sy) * width * 4;
+      const normalRow = sourceRow(y) * width * 4;
+      for (let px = 0; px < width; px++) {
+        const x = px * 504 / width;
+        const useNormal = y < styleStart + styleFeather && waveTime(x, y) >= normalEntry;
+        const data = useNormal ? normalSample : originalSample;
+        const from = (useNormal ? normalRow : originalRow) + px * 4;
+        const to = (py * width + px) * 4;
+        rgba[to] = data[from]; rgba[to+1] = data[from+1]; rgba[to+2] = data[from+2]; rgba[to+3] = 255;
       }
     }
-  }
   }
   const visible = context.createImageData(width, height);
   const positions = Array.from({ length: duration + 1 }, () => []);
@@ -560,12 +539,12 @@ async function start() {
     const blue = rgba[offset + 2];
     const light = red * .22 + green * .69 + blue * .09;
     const accent = red - green > 42 && red - blue > 45 && green < 158;
-    const strength = fullColor[index] ? paperFade[index] : accent ? clamp((red - green - 30) / 48) : clamp((185 - light) / 111);
+    const strength = accent ? clamp((red - green - 30) / 48) : clamp((185 - light) / 111);
     if (strength < .04) continue;
     const x = (index % width) * 504 / width;
     const y = Math.floor(index / width) * pageHeight / height;
-    if (!fullColor[index] && (x < 10 || x > 494 || y < 30 || y > 930 + extraHeight)) continue;
-    if (!fullColor[index] && x > 70 && x < 435 && y > 96 && y < 850 + extraHeight) {
+    if (x < 10 || x > 494 || y < 30 || y > 930 + extraHeight) continue;
+    if (x > 70 && x < 435 && y > 96 && y < 850 + extraHeight) {
       const inFrame = x > 80 && x < 417 && frames.some(box => y > box.top - 13 && y < box.bottom + 12);
       const inVine = x > 207 && x < 288 && y > 200 && y < 750 + extraHeight;
       if (!inFrame && !inVine) continue;
@@ -574,16 +553,14 @@ async function start() {
     visible.data[offset] = rgba[offset];
     visible.data[offset + 1] = rgba[offset + 1];
     visible.data[offset + 2] = rgba[offset + 2];
-    // The painting section is revealed as one continuous sweep at its entrance.
-    // Its fixed wavy seams remain part of the image, not the scroll reveal.
-    const paintingEntry = boundaries[1];
-    const paintingExit = boundaries[4];
+    // Prepare the entire showcase at its entrance. Below it normal ink
+    // resumes its existing scroll-driven drawing schedule.
     const sweepStart = frames[2].start + 90;
     const sweepEnd = sweepStart + 12;
     const sweepFrom = frames[2].bottom;
-    const reveal = y >= sweepFrom && y <= paintingExit && (fullColor[index] || y < paintingEntry)
-      ? Math.round(sweepStart + clamp((y - sweepFrom) / (paintingExit - sweepFrom)) * (sweepEnd - sweepStart))
-      : fullColor[index] ? revealTimes[index] : inkTime(x, y, accent);
+    const reveal = y >= sweepFrom && y <= styleEnd
+      ? Math.round(sweepStart + clamp((y - sweepFrom) / (styleEnd - sweepFrom)) * (sweepEnd - sweepStart))
+      : Math.max(y > styleEnd ? styleEnd : 1, inkTime(x, y, accent));
     const step = clamp(reveal, 1, duration);
     if (step <= previous) visible.data[offset + 3] = opacity[index];
     else positions[step].push(index);
@@ -629,6 +606,30 @@ async function start() {
     }
     schedulePaint();
   }
+  function updateShowcase(time, localScroll) {
+    // Use the physical midpoint of the visible paper, including on mobile.
+    // The art changes in both directions while the ink remains drawn.
+    const rect = paper.getBoundingClientRect();
+    const viewportTop = mobile.matches ? header.offsetHeight : 0;
+    const center = (viewportTop + (window.innerHeight - viewportTop) / 2 - rect.top) * pageHeight / Math.max(1, rect.height);
+    // Tall phone screens reach the bottom of the paper before every box can
+    // reach the viewport midpoint. Continue the virtual focus during the
+    // existing final pinned scroll distance so neither style is skipped.
+    const tailStart = mobile.matches ? mobilePin + mobileTravel : Math.max(0, rect.height - window.innerHeight);
+    const tailProgress = clamp((localScroll - tailStart) / Math.max(1, scrollDistance - tailStart));
+    const focus = center + Math.max(0, pageHeight - center) * tailProgress;
+    const smooth = value => {
+      const f = clamp(value);
+      return f * f * (3 - 2 * f);
+    };
+    const transition = at => reducedMotion.matches ? Number(focus >= at) : smooth((focus - at) / 64);
+    const entered = smooth((time - (frames[2].start + 90)) / 12);
+    showcase.style.opacity = String(entered);
+    const [art, baroque, medieval] = styleLayers;
+    art.img.style.opacity = art.ready ? '1' : '0';
+    baroque.img.style.opacity = baroque.ready ? String(transition(frameCenter(5))) : '0';
+    medieval.img.style.opacity = medieval.ready ? String(transition(frameCenter(6))) : '0';
+  }
   function paint(now) {
     pending = false;
     openingStart ??= now;
@@ -651,6 +652,7 @@ async function start() {
       ? Math.round(opening + Math.floor((rawTime - opening) / 12) * 12) : Math.round(rawTime);
     const time = Math.max(previous, scrollTime);
     if (openingTime && openingProgress < 1 && time < duration) schedulePaint();
+    updateShowcase(time, localScroll);
     if (time === previous) return;
     indicator.style.transform = 'scaleX(' + time / duration + ')';
 
@@ -670,7 +672,7 @@ async function start() {
       context.putImageData(visible, 0, 0, 0, firstRow, width, lastRow - firstRow + 1);
     }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
-      const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 8;
+      const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 6;
       const windowStart = staticPainting ? frames[2].start + 102 : frame.start + 43 + index * 31;
       const lineDuration = staticPainting ? 1 : index ? 27 : 31;
       if (time <= windowStart || previous >= windowStart + lineDuration) return;
@@ -711,12 +713,7 @@ async function start() {
   measure();
   // Let the first animation frame paint before preparing the remaining artwork.
   await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-  const styles = await stylesReady;
-  for (let i = 0; i < styles.length; i++) {
-    images[i + 1] = styles[i];
-    samples[i + 1] = sampleImage(styles[i]);
-    await new Promise(resolve => setTimeout(resolve, 0));
-  }
+  normalSample = sampleImage(await normalReady);
   for (let row = introRows; row < height; row += 24) {
     const end = Math.min(height, row + 24);
     prepareColors(row, end);
