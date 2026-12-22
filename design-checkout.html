@@ -163,7 +163,21 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
 <div id="frame-config" hidden><div class="field"><label for="print-frame-size">Frame size</label><div class="select-wrap"><select id="print-frame-size"><option value="a4">A4 · 21 × 29.7 cm</option><option value="a3">A3 · 29.7 × 42 cm</option><option value="a2" selected>A2 · 42 × 59.4 cm</option></select></div></div>
 <div class="field"><label for="print-frame-color">Frame colour</label><div class="select-wrap"><select id="print-frame-color"><option value="black">Matt black aluminium</option><option value="white">Gloss white aluminium</option></select></div><p class="print-note">The whole design fits inside the frame without cropping. White margins may appear.</p></div></div>
 <div class="print-summary"><span>Print price</span><output id="print-price" aria-live="polite">—</output></div>
-<p class="print-note">Diginate sandbox · no markup. Shipping and tax not included.</p>
+<p class="print-note">Diginate sandbox · tax included, no markup.</p>
+<h3>Delivery address</h3><div class="field"><label for="print-country">Country</label><div class="select-wrap"><select id="print-country" disabled><option value="">Loading countries…</option></select></div></div>
+<div class="field"><label for="print-shipping">Shipping method</label><div class="select-wrap"><select id="print-shipping" disabled><option value="">Select a country</option></select></div></div>
+<div class="print-size-fields" id="print-address">
+<label>First name<input data-address="first_name" required autocomplete="given-name" maxlength="150"></label>
+<label>Last name<input data-address="last_name" required autocomplete="family-name" maxlength="150"></label>
+<label>Street<input data-address="street1" required autocomplete="address-line1" maxlength="150"></label>
+<label>House number<input data-address="house_number" required maxlength="150"></label>
+<label>Postal code<input data-address="postal_code" required autocomplete="postal-code" maxlength="150"></label>
+<label>City<input data-address="city" required autocomplete="address-level2" maxlength="150"></label>
+<label>Phone<input data-address="phone" type="tel" required autocomplete="tel" maxlength="150"></label>
+<label>Address line 2 (optional)<input data-address="street2" autocomplete="address-line2" maxlength="150"></label>
+</div><p class="print-note">Use test details only. The delivery address is also used for billing.</p>
+<div class="print-summary"><span>Shipping</span><output id="print-shipping-price">—</output></div>
+<div class="print-summary"><strong>Total</strong><output id="print-total" aria-live="polite">—</output></div>
 <button type="button" id="retry-print-quote" class="option" hidden>Retry price</button><button class="buy-button" id="continue-physical" type="button" disabled>Continue to test payment</button></div>
 <div id="payment-section" hidden><button type="button" class="option" id="payment-back">‹ Change format</button><p class="section-label">Stripe Sandbox · no real charge</p><div id="stripe-checkout"></div></div>
 <div id="test-card" style="margin:12px 0;padding:10px;border:1px solid var(--line);font-size:.8rem;line-height:1.6"><strong>Sandbox test data</strong><div style="display:grid;gap:6px;margin-top:8px"><label>Email<input readonly value="weigert.ahnenforschung@gmail.com" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><label>Card number<input readonly value="4242 4242 4242 4242" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><label>Expiration<input readonly value="12/34" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><label>CVC<input readonly value="123" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><button type="button" id="copy-test-card" class="option">Copy card number</button></div></div>
@@ -265,6 +279,39 @@ const el=id=>document.getElementById(id);
 const paperOptions=[['matt','Matt poster · 230 gsm'],['satin','Satin poster · 260 gsm'],['gloss','Gloss poster · 260 gsm'],['smooth','Smooth art paper · 300 gsm'],['textured','Textured art paper · 310 gsm']];
 const frameSizes={a4:[297,210],a3:[420,297],a2:[594,420]};
 let printLong=600,quoteRun=0,quoteTimer=null,printQuote=null;
+let shippingCountries=[], shippingLoading=false;
+function euro(cents){return new Intl.NumberFormat('en',{style:'currency',currency:'EUR'}).format(cents/100)}
+function selectedShipping(){return shippingCountries.find(c=>c.code===el('print-country').value)?.options.find(o=>String(o.id)===el('print-shipping').value)}
+function refreshPrintTotal(){
+ const ship=selectedShipping();
+ el('print-shipping-price').textContent=ship?euro(ship.amount):'—';
+ el('print-total').textContent=ship&&printQuote?euro(ship.amount+printQuote.amount):'—';
+ el('continue-physical').disabled=!(ship&&printQuote);
+}
+function refreshShippingOptions(){
+ const country=shippingCountries.find(c=>c.code===el('print-country').value);
+ const select=el('print-shipping');select.replaceChildren();
+ if(!country){select.append(new Option('Select a country',''));select.disabled=true;refreshPrintTotal();return;}
+ country.options.forEach(o=>select.append(new Option(o.name+' · '+euro(o.amount)+(o.min&&o.max?' · '+o.min+'–'+o.max+' days':''),String(o.id))));
+ if(country.options.some(o=>o.id===country.defaultOption))select.value=String(country.defaultOption);
+ select.disabled=false;refreshPrintTotal();
+}
+async function loadShipping(){
+ if(shippingCountries.length||shippingLoading)return;shippingLoading=true;
+ try{
+  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-print-shipping',{headers:{Authorization:'Bearer '+currentAccessToken}});
+  const data=await response.json();if(!response.ok||data.sandbox!==true||!Array.isArray(data.countries)||!data.countries.length)throw Error(data.error||'No delivery destinations found.');
+  shippingCountries=data.countries.sort((a,b)=>a.name.localeCompare(b.name));el('print-country').replaceChildren(...shippingCountries.map(c=>new Option(c.name,c.code)));
+  if(shippingCountries.some(c=>c.code==='DE'))el('print-country').value='DE';el('print-country').disabled=false;refreshShippingOptions();
+ }catch(error){el('print-country').replaceChildren(new Option('Shipping unavailable',''));el('retry-print-quote').hidden=false;setError(error.message||'Unable to load shipping.');}
+ finally{shippingLoading=false;refreshPrintTotal()}
+}
+el('print-country').onchange=refreshShippingOptions;el('print-shipping').onchange=refreshPrintTotal;
+function shippingAddress(){
+ const address={};
+ for(const input of document.querySelectorAll('[data-address]')){if(!input.reportValidity()||(input.required&&!input.value.trim())){setError('Complete the shipping address, including phone number.');return null;}address[input.dataset.address]=input.value.trim();}
+ return address;
+}
 function artworkRatio(){return Number(design.image_width)/Number(design.image_height)}
 function isFramed(){return el('print-type').value==='framed'}
 function printInput(){return {type:el('print-type').value,paper:el('print-paper').value,longMm:printLong,frame:el('print-frame-color').value,size:el('print-frame-size').value}}
@@ -297,7 +344,7 @@ function updatePrintPreview(w,h){
  measure.querySelector('.measure-height').textContent=(h/10).toFixed(1)+' cm';
 }
 function invalidatePrintQuote(){
- clearTimeout(quoteTimer);++quoteRun;printQuote=null;el('continue-physical').disabled=true;el('retry-print-quote').hidden=true;el('print-price').textContent='—';
+ clearTimeout(quoteTimer);++quoteRun;printQuote=null;el('continue-physical').disabled=true;el('retry-print-quote').hidden=true;el('print-price').textContent='—';refreshPrintTotal();
 }
 function updatePrintOptions(){
  invalidatePrintQuote();const framed=isFramed();el('poster-size').hidden=framed;el('frame-config').hidden=!framed;
@@ -310,7 +357,7 @@ function updatePrintOptions(){
    const data=await response.json();if(run!==quoteRun||physicalSection.hidden)return;
    if(!response.ok||data.sandbox!==true||!Number.isInteger(data.amount))throw new Error(data.error||'No price available.');
    printQuote=data;el('print-price').textContent=new Intl.NumberFormat('en',{style:'currency',currency:data.currency.toUpperCase()}).format(data.amount/100);
-   el('continue-physical').disabled=false;statusEl.textContent='Sandbox price received. No real charge or print order.';
+   refreshPrintTotal();statusEl.textContent=selectedShipping()?'Sandbox prices received. No real charges or shipment.':'Sandbox print price received. Select shipping.';if(!shippingCountries.length)el('retry-print-quote').hidden=false;
   }catch(error){if(run===quoteRun&&!physicalSection.hidden){el('print-price').textContent='—';el('retry-print-quote').hidden=false;setError(error.message||'Could not get print price.');}}
  },350);
 }
@@ -322,7 +369,7 @@ el('print-range').oninput=()=>{printLong=Number(el('print-range').value);updateP
  if(Number.isFinite(value)&&value>0)printLong=id==='print-width'?(ratio>=1?value:value/ratio):(ratio>=1?value*ratio:value);
  updatePrintOptions();
 }});
-el('retry-print-quote').onclick=updatePrintOptions;
+el('retry-print-quote').onclick=()=>{updatePrintOptions();loadShipping()};
 
 document.getElementById('copy-test-card').onclick=async()=>{
  try{await navigator.clipboard.writeText('4242424242424242');document.getElementById('copy-test-card').textContent='Copied';}catch{statusEl.textContent='Test card: 4242 4242 4242 4242';}
@@ -333,7 +380,7 @@ function returnToFormats(){
  paymentSection.hidden=true;physicalSection.hidden=true;formatSection.hidden=false;
  buyButton.disabled=!design||!selectedFormat;statusEl.textContent='Choose your format and press Buy.';
 }
-document.getElementById('payment-back').onclick=()=>{returnToFormats();if(selectedFormat==='print'){formatSection.hidden=true;physicalSection.hidden=false;updatePrintOptions();}};
+document.getElementById('payment-back').onclick=()=>{returnToFormats();if(selectedFormat==='print'){formatSection.hidden=true;physicalSection.hidden=false;updatePrintOptions();loadShipping();}};
 document.getElementById('physical-back').onclick=returnToFormats;
 async function getDeliveryBoxes(){
  const boxes=Array.isArray(design?.boxes)?design.boxes:[];
@@ -390,20 +437,21 @@ async function createDeliveryTextOverlay(boxes) {
 async function openPayment(){
  const run=++checkoutRun;
  const physical=selectedFormat==='print';
- if(physical&&!printQuote)return;
- const physicalPayload=physical?{print:printInput(),expectedAmount:printQuote.amount,expectedCurrency:printQuote.currency}:{};
+ const ship=physical?selectedShipping():null,address=physical?shippingAddress():null;
+ if(physical&&(!printQuote||!ship||!address))return;
+ const physicalPayload=physical?{print:printInput(),expectedAmount:printQuote.amount,expectedCurrency:printQuote.currency,shippingCountry:el('print-country').value,shippingOption:ship.id,expectedShipping:ship.amount,address}:{};
  formatSection.hidden=true;physicalSection.hidden=true;paymentSection.hidden=false;
  statusEl.classList.remove('error');statusEl.textContent='Loading Stripe checkout…';
  try{
   // Prepare the identical browser-measured, transparent 2x text layer before payment.
   // The backend stores it with the order and applies it in the background after payment.
-  const textOverlay=selectedFormat==='digital'?await createDeliveryTextOverlay(await getDeliveryBoxes()):null;
+  const textOverlay=await createDeliveryTextOverlay(await getDeliveryBoxes());
   if(run!==checkoutRun)return;
   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-checkout',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,kind:selectedFormat,email:emailInput.value,textOverlay,...physicalPayload})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Checkout unavailable.');
   if(run!==checkoutRun)return;
-  if(selectedFormat==='digital'&&data.textOverlayReady!==true)throw new Error('The updated print service is deploying. Please try again shortly.');
+  if(data.textOverlayReady!==true)throw new Error('The updated print service is deploying. Please try again shortly.');
   if(!window.Stripe)throw new Error('Stripe could not load.');
   const stripe=Stripe(data.publishableKey);
   const checkout=await stripe.initEmbeddedCheckout({fetchClientSecret:async()=>data.clientSecret,onComplete:()=>{
@@ -428,22 +476,22 @@ async function observePurchase(jobId){
    const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not check purchase.');
    if(run!==purchaseRun)return;
    if(data.status==='payment_failed'){setError('Payment failed. Please return to the editor and try again.');return;}
-   if(data.status==='failed'){setError('Your payment was received, but export failed. See Bought designs for the status.');return;}
+   if(data.status==='failed'){setError(data.paymentKind==='print'?'Test payment received, but print submission could not be completed. Do not pay again. '+(data.error||'Check the sandbox order.'): 'Your payment was received, but export failed. See Bought designs for the status.');return;}
    if(data.status==='completed'){
-    statusEl.textContent=data.paymentKind==='print'?'Test payment complete. No physical print has been ordered.':'Your purchase is ready in Bought designs.';
+    statusEl.textContent=data.paymentKind==='print'?(data.printOrder?'Diginate sandbox order #'+data.printOrder.id+' received. No real shipment.':'Test payment complete. No physical print has been ordered.'):'Your purchase is ready in Bought designs.';
     if(data.downloadUrl){const link=document.createElement('a');link.href=data.downloadUrl;link.target='_blank';link.rel='noopener';link.textContent='Open high-resolution image';link.style.display='block';statusEl.append(link);}
     return;
    }
-   statusEl.textContent=data.paid?'Payment confirmed. Your design is being prepared on the server. You can close this page and find it in Bought designs.':'Waiting for Stripe payment confirmation…';
+   statusEl.textContent=data.paid?(data.paymentKind==='print'?'Test payment confirmed. Preparing high-resolution print for Diginate sandbox…':'Payment confirmed. Your design is being prepared on the server. You can close this page and find it in Bought designs.'):'Waiting for Stripe payment confirmation…';
   }catch(error){statusEl.textContent='Checking purchase status… You can return to Bought designs later.';}
   await new Promise(resolve=>setTimeout(resolve,3000));
  }
- if(run===purchaseRun)statusEl.textContent='You can close this page. Check Bought designs for the latest status.';
+ if(run===purchaseRun)statusEl.textContent='Processing continues on the server. Reload this page to check the status.';
 }
 buyButton.onclick=()=>{
  if(!design||!selectedFormat)return;
  if(!emailInput.reportValidity()||!emailInput.value){setError('Enter your email address.');return;}
- if(selectedFormat==='print'){formatSection.hidden=true;physicalSection.hidden=false;updatePaperChoices();updatePrintOptions();}
+ if(selectedFormat==='print'){formatSection.hidden=true;physicalSection.hidden=false;updatePaperChoices();updatePrintOptions();loadShipping();}
  else openPayment();
 };
 document.getElementById('continue-physical').onclick=openPayment;
