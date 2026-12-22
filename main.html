@@ -4,6 +4,9 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
 <script src="/facidra-account-security.js"></script>
+<script>
+  if(window.facidraHasStoredSession?.()===false && !window.facidraIsAuthCallback?.()) location.replace("login.html");
+</script>
 <link rel="icon" type="image/png" href="/favicon.png?v=2">
 
 <meta charset="utf-8">
@@ -23,7 +26,8 @@
 .tree-actions button:hover{border-color:#293e5b;background:#f4f6f8}
 @media(max-width:600px){.tree-list{grid-template-columns:1fr}.tree-card{min-height:0}.tree-actions button{min-height:38px;flex:1}}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://iehjmgwvdocbtawulduc.supabase.co">
 <style id="facidra-studio">
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.title,.panel h1{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-weight:650;letter-spacing:-.8px}button,input,select,.actions a,.tree-card,.panel,.option{border-radius:7px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #293e5b;outline-offset:2px}.tree-card:hover{transform:none}.kicker,.eyebrow{letter-spacing:.04em}.intro:empty{display:none}
 </style>
@@ -53,6 +57,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 .design-gallery-card .hydra-preview img{width:76px;height:76px;object-fit:contain;background:transparent;opacity:0;animation:hydra-reveal .01s linear .35s forwards}
 .hydra-page{position:fixed;inset:0;z-index:99999;background:rgba(255,255,255,.82);display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none}
 .hydra-page.visible{opacity:1;pointer-events:auto}.hydra-page img{width:110px;height:110px;object-fit:contain}
+</style>
+<style>
+ .main-footer{flex-shrink:0;margin:12px -16px -16px;padding:12px 16px max(12px,env(safe-area-inset-bottom));background:#eee1c8 url("./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg") center bottom / cover no-repeat;border-top:1px solid #c5b18d;color:#3b2a1e}
+ .main-footer nav{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 18px;font:14px/1.5 Georgia,serif}
+ .main-footer a{color:inherit;text-underline-offset:3px;padding:4px 0}
+ .actions button:disabled,.account button:disabled{opacity:.55;cursor:wait}
+ .status a{color:inherit;text-decoration:underline}
+ @media(max-width:600px){.main-footer{margin:8px -12px -12px;padding:7px 12px max(7px,env(safe-area-inset-bottom))}.main-footer nav{gap:0 12px;font-size:13px}}
 </style></head>
 <body><script>
 (function(){
@@ -60,22 +72,27 @@ const src='image_assets/loading.gif';
 function loader(label){const w=document.createElement('div');w.className='hydra-wait';w.setAttribute('role','status');w.setAttribute('aria-label',label||'Loading');const img=document.createElement('img');img.src=src;img.alt='';w.append(img);return w}
 window.facidraLoading=loader;
 window.facidraPreview=function(img){const w=document.createElement('div');w.className='hydra-preview';w.setAttribute('role','status');w.setAttribute('aria-label','Loading preview');const a=document.createElement('img');a.src=src;a.alt='';w.append(a);img.insertAdjacentElement('beforebegin',w);img.hidden=true;let done=false;function finish(){if(done)return;done=true;w.remove();img.hidden=false}img.addEventListener('load',finish,{once:true});img.addEventListener('error',finish,{once:true});return finish};
-const overlay=document.createElement('div');overlay.className='hydra-page';overlay.setAttribute('role','status');overlay.setAttribute('aria-label','Loading');const image=document.createElement('img');image.src=src;image.alt='';overlay.append(image);
-let timer=setTimeout(()=>{if(document.readyState!=='complete'){document.body.append(overlay);overlay.classList.add('visible')}},400);
-window.addEventListener('load',()=>{clearTimeout(timer);overlay.remove()},{once:true});
-window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
+// List loading is scoped to the collection; never block the whole page.
 })();
 </script><main class="shell">
-<header class="facidra-topbar"><div class="topbar-title"><img src="facidra-icon.png" alt="Facidra"></div><div class="account"><span id="email"></span><button id="signout" type="button">Sign out</button></div></header>
+<header class="facidra-topbar"><div class="topbar-title"><img src="facidra-icon.png" alt="Facidra"></div><div class="account"><span id="email"></span><button id="signout" type="button" disabled>Sign out</button></div></header>
 <h1 class="title">Your family trees</h1>
 
 <div class="actions">
- <button class="primary" id="new-tree-trigger" type="button">＋ New family tree</button>
- <button class="secondary" id="import-gedcom-trigger" type="button">Import GEDCOM</button>
+ <button class="primary" id="new-tree-trigger" type="button" disabled>＋ New family tree</button>
+ <button class="secondary" id="import-gedcom-trigger" type="button" disabled>Import GEDCOM</button>
 </div>
 <div class="list-heading"><span>YOUR COLLECTION</span><span id="count">—</span></div>
 <div id="list" class="tree-list"><div class="status hydra-wait" role="status" aria-label="Loading family trees"><img src="image_assets/loading.gif" alt=""></div></div>
 
+<footer class="main-footer"><nav aria-label="Legal and contact">
+ <a href="legal.html#imprint">Imprint</a>
+ <a href="legal.html#privacy">Privacy</a>
+ <a href="legal.html#terms">Terms</a>
+ <a href="legal.html#withdrawal">Returns &amp; withdrawal</a>
+ <a href="legal.html#shipping">Shipping &amp; delivery</a>
+ <a href="legal.html#contact">Contact</a>
+</nav></footer>
 </main><dialog id="rename-dialog" aria-labelledby="rename-title"><form method="dialog" id="rename-form"><h2 id="rename-title">Rename family tree</h2><label for="rename-input">Tree name</label><input id="rename-input" required autocomplete="off"><div class="rename-actions"><button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="save" class="primary">Save</button></div></form></dialog><dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-message"><form method="dialog" id="delete-form"><h2 id="delete-title">Delete family tree</h2><p id="delete-message"></p><div class="rename-actions"><button type="submit" value="cancel" autofocus>Cancel</button><button type="submit" value="delete" class="delete-confirm">Delete</button></div></form></dialog>
 <dialog id="gedcom-import-dialog" aria-labelledby="gedcom-import-title">
  <form id="gedcom-import-form">
@@ -98,7 +115,6 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
 </dialog>
 <script>
 const API='https://facidra-image-grouping.onrender.com';let client=null, session=null, config=null;
-async function loadSdk(){if(window.supabase?.createClient)return;await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js';s.onload=resolve;s.onerror=()=>reject(new Error('Could not load Supabase library.'));document.head.appendChild(s);});if(!window.supabase?.createClient)throw new Error('Supabase library did not initialize.');}
 async function getLocalTrees(){
  try{
   const db=await new Promise((resolve,reject)=>{
@@ -274,18 +290,22 @@ async function deleteTree(row){
 
 function showError(message){const list=document.getElementById('list');list.innerHTML='';const box=document.createElement('div');box.className='status error';box.textContent=message;list.append(box);}
 async function init(){
- await loadSdk();
- config=null;
- try{const cached=JSON.parse(localStorage.getItem('facidraSupabaseConfigV1')||'null');if(window.facidraValidPublicConfig(cached))config=cached;}catch(error){}
- if(config){
-  fetch(API+'/api/config').then(r=>r.ok?r.json():null).then(fresh=>{if(window.facidraValidPublicConfig(fresh))localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(fresh));}).catch(()=>{});
- }else{
-  const configResponse=await fetch(API+'/api/config');if(!configResponse.ok)throw new Error('Authentication service is unavailable. Check the Render deployment.');config=await configResponse.json();localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(config));
- }
- if(!window.facidraValidPublicConfig(config))throw new Error('The account service returned an invalid configuration.');
+ if(window.facidraHasStoredSession?.()===false && !window.facidraIsAuthCallback?.()){location.replace('login.html');return;}
+ [config]=await Promise.all([window.facidraGetPublicConfig(),window.facidraLoadAuthSdk()]);
  client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
- const {data,error}=await client.auth.getSession();if(error)throw error;if(!data.session){location.replace('login.html');return;}session=data.session;
- const verified=await client.auth.getUser();if(verified.error||verified.data.user?.id!==session.user.id){location.replace('login.html');return;}
+ const {data,error}=await client.auth.getSession();
+ if(error){
+  if([400,401,403].includes(error.status)){location.replace('login.html?reauth=1');return;}
+  throw error;
+ }
+ if(!data.session){location.replace('login.html');return;}
+ session=data.session;
+ const verified=await client.auth.getUser();
+ if(verified.error){
+  if([400,401,403].includes(verified.error.status)){location.replace('login.html?reauth=1');return;}
+  throw new Error('Could not verify your account. Check your connection and try again.');
+ }
+ if(verified.data.user?.id!==session.user.id){location.replace('login.html?reauth=1');return;}
  client.auth.onAuthStateChange((_event,next)=>{if(next&&next.user.id===session.user.id)session=next;else if(!next||next.user.id!==session.user.id)location.replace('login.html');});
  document.getElementById('email').textContent=data.session.user.email||'';
  document.getElementById('signout').addEventListener('click',async()=>{
@@ -295,8 +315,9 @@ async function init(){
   }catch(error){await showFacidraDialog({title:'Sign out unavailable',message:error.message});}
  });
  const ownerKey='facidraLocalTreeOwnerV1';const owner=localStorage.getItem(ownerKey);if(owner!==session.user.id){await window.facidraPurgeTreeCache();}localStorage.setItem(ownerKey,session.user.id);
+ for(const id of ['new-tree-trigger','import-gedcom-trigger','signout'])document.getElementById(id).disabled=false;
  const localRows=await getLocalTrees();
- renderTrees(localRows);
+ if(localRows.length)renderTrees(localRows);
  try{await refreshTreeList();}
  catch(error){if(!localRows.length)throw error;console.warn('Showing cached family trees because cloud refresh failed:',error);}
  let lastRefresh=Date.now();
@@ -361,5 +382,9 @@ document.getElementById('gedcom-import-form').addEventListener('submit',async ev
   location.href='tree.html?import=1';
  }catch(error){gedcomFileStatus.textContent='Could not read GEDCOM file: '+(error.message||error);}
 });
-init().catch(error=>{console.error(error);showError(error.message||'Could not load Facidra.');});
+init().catch(error=>{
+ console.error(error);showError(error.message||'Could not load Facidra.');
+ const retry=document.createElement('a');retry.href='main.html';retry.textContent='Try again';
+ document.querySelector('#list .status')?.append(document.createElement('br'),retry);
+});
 </script></body></html>
