@@ -322,6 +322,9 @@
   #step-design-select{font:inherit;font-size:clamp(10px,1.7vw,19px);color:inherit;background:transparent;border:0;border-bottom:1px solid currentColor;border-radius:0;max-width:90%;width:80%;padding:2px 4px;cursor:pointer;}
   .step-demo .step-design-options{display:none!important;}
   .step-demo .step-design-gap{min-height:0;}
+  .step-intro{text-align:center;padding:clamp(24px,4vw,56px) 20px 12px;color:#40362b;background:transparent;}
+  .step-intro p{font:500 12px/1.4 system-ui,sans-serif;letter-spacing:.13em;text-transform:uppercase;margin:0 0 8px;}
+  .step-intro h2{font:400 clamp(30px,4vw,48px)/1.15 Georgia,serif;margin:0;}
 </style>
 </head>
 <body>
@@ -346,6 +349,7 @@
   <noscript><p class="error">Enable JavaScript to see the scroll animation.</p></noscript>
   <div id="error" class="error" role="status"></div>
 </main>
+<div class="step-intro"><p>Step by step</p><h2>How it works</h2></div>
 <section class="step-demo" id="step-by-step" aria-label="Try designing a family tree" data-template="./image_assets/step_by_step.png">
   <div class="step-slice step-first" style="--slice-height:354;--art-scale:472.598870%;--art-position:0.000000%">
     <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
