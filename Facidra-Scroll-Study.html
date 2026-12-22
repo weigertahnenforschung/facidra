@@ -431,13 +431,13 @@ async function start() {
       const from = sourceOffset(stage);
       const to = (py * width + px) * 4;
       rgba[to] = data[from]; rgba[to+1] = data[from+1]; rgba[to+2] = data[from+2]; rgba[to+3] = 255;
-      // Feather only the seam between the two full-color paintings.
-      const seam = boundaries[2];
+      // Feather both incoming and outgoing Art Nouveau seams.
       const feather = 5;
-      if (Math.abs(t - seam) < feather && images[2] !== illustration && images[3] !== illustration) {
+      for (const [left, right, seam] of [[1, 2, boundaries[1]], [2, 3, boundaries[2]]]) {
+        if (Math.abs(t - seam) >= feather || images[left] === illustration || images[right] === illustration) continue;
         const f = clamp((t - seam + feather) / (2 * feather));
         const mix = f * f * (3 - 2 * f);
-        for (let c = 0; c < 3; c++) rgba[to+c] = Math.round(samples[2][sourceOffset(2)+c] * (1-mix) + samples[3][sourceOffset(3)+c] * mix);
+        for (let c = 0; c < 3; c++) rgba[to+c] = Math.round(samples[left][sourceOffset(left)+c] * (1-mix) + samples[right][sourceOffset(right)+c] * mix);
         fullColor[pixel] = 1;
         revealTimes[pixel] = t;
       }
