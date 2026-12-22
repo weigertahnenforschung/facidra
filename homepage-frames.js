@@ -12,13 +12,23 @@
   const caption = document.getElementById('frame-current');
   const play = document.getElementById('frame-play');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const endpoint = 'https://heritageprint-backend.onrender.com/api/homepage-frames?v=2';
-  let frames = [], tiles = [], cycle = 0, cycleStart = 0, pos = 0, middleCopy = 2;
-  let active = -1, activeTile = null, inView = false, paused = reduced.matches;
+  const endpoint = 'https://heritageprint-backend.onrender.com/api/homepage-frames?v=3';
+  const belt=document.createElement('div');belt.className='frame-belt';track.replaceChildren(belt);
+  let frames = [], tiles = [], centers = [], viewportWidth=0, cycle = 0, cycleStart = 0, pos = 0, middleCopy = 2;
+  let active = -1, activeTile = null, inView = true, paused = false;
   let dragging = false, motion = null, resumeAt = 0, last = 0, raf = 0;
   let gesture = null, suppressUntil = 0, loaded = false, loading = false;
   const delayAuto = (ms = 2600) => { resumeAt = performance.now() + ms; };
   const mod = (value, n) => ((value % n) + n) % n;
+  // Match the editor's frame geometry on a fixed 2.5:1 name box.
+  function applyFrameGeometry(img,frame) {
+    const a=frame.adjustment||{};
+    const number=(value,fallback)=>Number.isFinite(Number(value))&&value!=null?Number(value):fallback;
+    img.style.setProperty('--frame-w', (1.24*Math.max(1,number(a.scaleX,100)))+'%');
+    img.style.setProperty('--frame-h', (1.28*Math.max(1,number(a.scaleY,100)))+'%');
+    img.style.setProperty('--frame-x', (50+Math.max(-30,Math.min(30,number(a.offsetX,0))))+'%');
+    img.style.setProperty('--frame-y', (50+Math.max(-30,Math.min(30,number(a.offsetY,0))))+'%');
+  }
   function show(index, tile) {
     if (!frames[index]) return;
     if (tile !== activeTile) {
@@ -29,6 +39,7 @@
     if (index === active) return;
     active = index;
     const frame = frames[index];
+    applyFrameGeometry(preview,frame);
     preview.src = frame.url;
     preview.hidden = false;
     art.classList.add('has-frame');
@@ -38,14 +49,14 @@
       if (t.dataset.primary === 'true') t.setAttribute('aria-pressed', String(Number(t.dataset.index) === index));
     });
   }
-  function centerOf(tile) { return tile.offsetLeft + tile.offsetWidth / 2 - track.clientWidth / 2; }
+  function centerOf(tile) { return centers[tiles.indexOf(tile)] - viewportWidth / 2; }
   function nearest() {
     if (!tiles.length) return null;
-    const middle = track.scrollLeft + track.clientWidth / 2;
+    const middle = pos + viewportWidth / 2;
     let selected = tiles[0], distance = Infinity;
-    for (const tile of tiles) {
-      const d = Math.abs(tile.offsetLeft + tile.offsetWidth / 2 - middle);
-      if (d < distance) { distance = d; selected = tile; }
+    for (let i=0;i<centers.length;i++) {
+      const d = Math.abs(centers[i] - middle);
+      if (d < distance) { distance = d; selected = tiles[i]; }
     }
     return selected;
   }
@@ -54,22 +65,25 @@
     if (tile) show(Number(tile.dataset.index), tile);
     return tile;
   }
-  // Every input uses the same cyclic coordinate. The real scrollbar is only
-  // a rendering surface: it is always rebased into the central identical copy.
+  // Move a compositor-transformed belt, not a browser scrollbar. The cyclic
+  // coordinate is always rebased into the central identical copy.
   function normalize(value) {
     return cycle > 0 ? cycleStart + mod(value - cycleStart, cycle) : value;
   }
   function applyPosition(value) {
     pos = normalize(value);
-    track.scrollLeft = pos;
+    belt.style.transform='translate3d('+(-pos)+'px,0,0)';
     sync();
   }
   function measure(keep = active >= 0 ? active : 0) {
     if (!tiles.length || !track.clientWidth) return;
     motion = null;
-    cycle = tiles[frames.length].offsetLeft - tiles[0].offsetLeft;
+    viewportWidth=track.clientWidth;
+    centers=tiles.map(tile=>tile.offsetLeft+tile.offsetWidth/2);
+    cycle = centers[frames.length]-centers[0];
     cycleStart = centerOf(tiles[frames.length * middleCopy]);
     applyPosition(centerOf(tiles[frames.length * middleCopy + keep]));
+    wake();
   }
   function setPlayLabel() {
     play.textContent = paused ? 'Play' : 'Pause';
@@ -88,13 +102,12 @@
       applyPosition(motion.from + motion.distance * ease);
       if (t >= 1) motion = null;
     } else if (shouldMove(now)) {
-      // Keep fractional movement to avoid stalling on rounded scrollLeft.
-      applyPosition(pos + 44 * dt);
+      applyPosition(pos + (reduced.matches?35:64) * dt);
     }
-    if (inView && !document.hidden && loaded && (motion || (!paused && frames.length > 1))) raf = requestAnimationFrame(tick);
+    if (!document.hidden && loaded && (motion || (!paused && frames.length > 1))) raf = requestAnimationFrame(tick);
   }
   function wake() {
-    if (!raf && inView && loaded && !document.hidden && (motion || (!paused && frames.length > 1))) {
+    if (!raf && loaded && !document.hidden && (motion || (!paused && frames.length > 1))) {
       last = 0; raf = requestAnimationFrame(tick);
     }
   }
@@ -110,7 +123,7 @@
   function chooseTile(tile) {
     if (!tile) return;
     delayAuto();
-    animateBy(centerOf(tile) - track.scrollLeft);
+    animateBy(centerOf(tile) - pos);
   }
   function step(direction) {
     if (!tiles.length) return;
@@ -121,13 +134,6 @@
     const current=nearest();
     chooseTile(tiles[tiles.indexOf(current)+direction]);
   }
-  track.addEventListener('scroll', () => {
-    // Programmatic writes may round by a pixel. Do not lose fractional
-    // motion, but keep focus/native scroll actions cyclic as well.
-    if (!cycle) return;
-    if (Math.abs(track.scrollLeft - pos) > 1.1) applyPosition(track.scrollLeft);
-    else sync();
-  }, {passive:true});
   track.addEventListener('wheel', event => {
     if (!cycle || (!event.shiftKey && Math.abs(event.deltaX) <= Math.abs(event.deltaY))) return;
     event.preventDefault();
@@ -205,8 +211,10 @@
   play.addEventListener('click',()=>{
     paused=!paused; setPlayLabel(); delayAuto(0); wake();
   });
-  reduced.addEventListener('change',()=>{paused=reduced.matches;setPlayLabel();wake();});
-  document.addEventListener('visibilitychange',wake);
+  reduced.addEventListener('change',wake);
+  document.addEventListener('visibilitychange',()=>{last=0;wake();});
+  window.addEventListener('pageshow',()=>{last=0;wake();});
+  window.addEventListener('blur',()=>{if(gesture){gesture=null;dragging=false;track.classList.remove('is-dragging');delayAuto(700);wake();}});
   function preload(frame) {
     return new Promise(resolve=>{
       const image=new Image();
@@ -229,10 +237,11 @@
       const primary=copy===middleCopy;
       if(primary){tile.dataset.primary='true';tile.setAttribute('aria-pressed','false');}
       else{tile.tabIndex=-1;tile.setAttribute('aria-hidden','true');}
-      const img=document.createElement('img');img.src=frame.url;img.alt='';img.draggable=false;
-      tile.append(img);fragment.append(tile);tiles.push(tile);
+      const card=document.createElement('span');card.className='frame-thumb-card';
+      const img=document.createElement('img');img.className='frame-thumb-image';img.src=frame.url;img.alt='';img.draggable=false;applyFrameGeometry(img,frame);
+      card.append(img);tile.append(card);fragment.append(tile);tiles.push(tile);
     });
-    track.replaceChildren(fragment);
+    belt.replaceChildren(fragment);
     shell.hidden=false;
     controls.hidden=frames.length<2;
     status.hidden=true;
@@ -276,8 +285,52 @@
       inView=entries[0].isIntersecting;
       if (inView) wake();
     },{threshold:0});
-    visibilityObserver.observe(section);
+    visibilityObserver.observe(track);
   } else {inView=true;load();}
   if('ResizeObserver' in window) new ResizeObserver(()=>{if(loaded)measure();}).observe(track);
   else window.addEventListener('resize',()=>{if(loaded)measure();},{passive:true});
+})();
+
+/* High-resolution print detail: the lens enlarges the exact point beneath it. */
+(() => {
+  const figure=document.getElementById('print-showcase');
+  const image=document.getElementById('print-artwork');
+  const lens=document.getElementById('print-loupe');
+  const glass=document.getElementById('print-loupe-glass');
+  if(!figure||!image||!lens||!glass)return;
+  let fx=.68,fy=.50;
+  function paint(){
+    if(!image.complete||!image.naturalWidth)return;
+    const w=image.clientWidth,h=image.clientHeight;
+    if(!w||!h)return;
+    const radius=lens.offsetWidth/2;
+    const x=Math.max(radius,Math.min(w-radius,fx*w));
+    const y=Math.max(radius,Math.min(h-radius,fy*h));
+    const zoom=Math.max(2,Math.min(3.2,image.naturalWidth/w));
+    lens.style.left=x+'px';lens.style.top=y+'px';
+    glass.style.backgroundImage='url("'+image.currentSrc+'")';
+    glass.style.backgroundSize=(w*zoom)+'px '+(h*zoom)+'px';
+    glass.style.backgroundPosition=(glass.clientWidth/2-x*zoom)+'px '+(glass.clientHeight/2-y*zoom)+'px';
+    lens.classList.add('is-ready');
+  }
+  function point(event){
+    const rect=image.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
+    fx=(event.clientX-rect.left)/rect.width;
+    fy=(event.clientY-rect.top)/rect.height;
+    paint();
+  }
+  figure.addEventListener('pointermove',point,{passive:true});
+  figure.addEventListener('pointerdown',point,{passive:true});
+  figure.addEventListener('keydown',event=>{
+    const moves={ArrowLeft:[-.04,0],ArrowRight:[.04,0],ArrowUp:[0,-.06],ArrowDown:[0,.06]};
+    const delta=moves[event.key];if(!delta)return;
+    event.preventDefault();
+    fx=Math.max(0,Math.min(1,fx+delta[0]));fy=Math.max(0,Math.min(1,fy+delta[1]));
+    paint();
+  });
+  image.addEventListener('load',paint);
+  if('ResizeObserver' in window)new ResizeObserver(paint).observe(image);
+  else window.addEventListener('resize',paint,{passive:true});
+  paint();
 })();
