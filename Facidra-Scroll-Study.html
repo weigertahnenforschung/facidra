@@ -47,7 +47,7 @@
     padding: .6rem .9rem; border-radius: .2rem; text-decoration: none;
   }
   .gallery-trigger {
-    position: absolute; z-index: 1; left: 49.4%; top: 69.8%; transform: translate(-50%, -50%);
+    position: absolute; z-index: 1; left: 49.4%; top: 72.1%; transform: translate(-50%, -50%);
     padding: .4rem .8rem; border: 1px solid #76634a; border-radius: .18rem; background: #f5ebd7;
     white-space: nowrap; min-height: 36px;
   }
@@ -82,7 +82,7 @@
   }
   .scroll {
     --viewport-height: 100vh;
-    --paper-height: max(var(--viewport-height), calc(100vw * 1582 / 504));
+    --paper-height: max(var(--viewport-height), calc(100vw * 1740 / 504));
     --drawing-distance: max(calc(var(--viewport-height) * 1.1), calc(var(--paper-height) - var(--viewport-height) * .52));
     min-height: calc(var(--viewport-height) + var(--drawing-distance));
   }
@@ -158,13 +158,14 @@ const captions = [
   ['Have a family tree?', 'And it looks like this:'],
   ['Well...', 'It could look like this:'],
   ['Art Nouveau'],
+  ['OR'],
   ['Baroque Painting'],
   ['Copper engraving', '18th century'],
   ['And so much more'],
   ['Make it yours', 'Choose frames and colors.'],
   ['Ready to print', 'Export in high resolution.']
 ];
-const extraHeight = 4 * 158;
+const extraHeight = 5 * 158;
 const pageHeight = 950 + extraHeight;
 const frames = captions.map((lines, i) => ({
   top: 110 + i * 158, bottom: 210 + i * 158, start: 108 + i * 158, lines
@@ -300,12 +301,12 @@ for (const frame of frames) {
   if (frame.lines[1]) name.append(document.createElement('br'), frame.lines[1]);
   document.querySelector('#labels').append(name);
   frame.caption = [
-    writeLine(frame.lines[0], frame.top + (frame.lines[1] ? 26 : frame === frames[6] ? 20 : 39), 21, 1.85)
+    writeLine(frame.lines[0], frame.top + (frame.lines[1] ? 26 : frame === frames[7] ? 20 : frame.lines[0] === 'OR' ? 30 : 39), frame.lines[0] === 'OR' ? 40 : 21, frame.lines[0] === 'OR' ? 2.5 : 1.85)
   ];
   if (frame.lines[1]) frame.caption.push(
     writeLine(frame.lines[1], frame.top + 60, 13, 1.35)
   );
-  else if (frame === frames[6]) name.append(' View designs.');
+  else if (frame === frames[7]) name.append(' View designs.');
 }
 
 
@@ -394,7 +395,7 @@ async function start() {
   // Repeat the central frame-and-vine motif, keeping the original top and bottom.
   // Style boundaries follow the same irregular drawing-time field as the ink reveal.
   const boundaries = [frames[2].start - 24, frames[3].start - 24,
-    frames[4].start - 24, frames[5].start - 24, frames[6].start - 24];
+    (frames[4].top + frames[4].bottom) / 2, frames[6].start - 24, frames[7].start - 24];
   const rgba = new Uint8ClampedArray(width * height * 4);
   const fullColor = new Uint8Array(width * height);
   const revealTimes = new Uint16Array(width * height);
@@ -422,7 +423,7 @@ async function start() {
       // Never restart the source image at the top edge of a frame.
       function sourceOffset(style) {
         const sourceY = style >= 1 && style <= 4
-          ? y - (style - 1) * 158
+          ? y - (style - 1 + (style >= 3 ? 1 : 0)) * 158
           : sy;
         const sourceRow = Math.max(0, Math.min(sampleHeight - 1, Math.floor(sourceY * sampleHeight / 950)));
         return (sourceRow * width + px) * 4;
@@ -501,7 +502,7 @@ async function start() {
     if (openingTime && openingProgress < 1 && time < duration) schedulePaint();
     if (time === previous) return;
     indicator.style.transform = 'scaleX(' + time / duration + ')';
-    if (time >= frames[6].start + 74) galleryTrigger.hidden = false;
+    if (time >= frames[7].start + 74) galleryTrigger.hidden = false;
 
     // Upload only the rows containing newly drawn ink to the visible canvas.
     let firstPixel = width * height;
