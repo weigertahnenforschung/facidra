@@ -38,7 +38,8 @@
     color: inherit; font: 600 .91rem/1.25 system-ui, sans-serif;
     min-height: 44px; cursor: pointer;
   }
-  .link-button, .gallery-tabs button, .close-gallery {
+  .link-button {
+    display: inline-flex; min-height: 44px; align-items: center; color: inherit;
     background: transparent; border: 0; padding: .5rem; text-decoration: underline; text-underline-offset: .22em;
   }
   .action {
@@ -46,26 +47,32 @@
     background: #3b2a1e; color: #fffaf0; border: 1px solid #3b2a1e;
     padding: .6rem .9rem; border-radius: .2rem; text-decoration: none;
   }
-  .gallery-trigger {
-    position: absolute; z-index: 1; left: 49.4%; top: 78.1%; transform: translate(-50%, -50%);
-    padding: .4rem .8rem; border: 1px solid #76634a; border-radius: .18rem; background: #f5ebd7;
-    white-space: nowrap; min-height: 36px;
+  .closing-section {
+    background: #eee1c8 url('./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg') center / 100% 100% no-repeat;
+    padding: clamp(2.4rem, 6vw, 5rem) 1rem clamp(3rem, 7vw, 5.5rem);
+    text-align: center;
   }
-  .gallery-trigger::after { content: ''; position: absolute; inset: -4px 0; }
-  .gallery-trigger:hover, .gallery-trigger:focus-visible { background: #e7d5b6; }
-  .gallery {
-    width: min(48rem, calc(100% - 1.5rem)); max-height: calc(100% - 1.5rem);
-    padding: clamp(1rem, 4vw, 2rem); color: inherit; background: #fcf8ef;
-    border: 1px solid #aa9270; border-radius: .3rem;
+  .closing-lettering { display: block; width: min(100%, 38rem); height: auto; margin: 0 auto clamp(2rem, 5vw, 4rem); }
+  .examples { width: min(100%, 64rem); margin: 0 auto; scroll-margin-top: 5rem; }
+  .examples h2 { font: 600 clamp(1.45rem, 3vw, 2rem)/1.2 Georgia, serif; margin: 0 0 1.15rem; }
+  .example-track {
+    display: flex; overflow-x: auto; scroll-snap-type: x mandatory;
+    scroll-behavior: smooth; overscroll-behavior-x: contain; scrollbar-width: none;
+    border: 1px solid #b5a285; background: rgba(255,251,242,.5);
+    border-radius: .25rem;
   }
-  .gallery::backdrop { background: #30241899; }
-  .gallery-top, .gallery-tabs { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
-  .gallery h2, .site-footer h2 { margin: 0; font: 600 clamp(1.45rem, 4vw, 2rem)/1.15 Georgia, serif; }
-  .gallery figure { margin: 1rem 0 0; }
-  .gallery figure img { display: block; width: 100%; max-height: 58vh; object-fit: contain; background: #efe7d7; }
-  .gallery-tabs { justify-content: flex-start; }
-  .gallery-tabs button[aria-pressed="true"] { text-decoration-thickness: .14em; }
-  .gallery figcaption { margin-top: .5rem; }
+  .example-track::-webkit-scrollbar { display: none; }
+  .example-slide { flex: 0 0 100%; min-width: 0; scroll-snap-align: center; scroll-snap-stop: always; margin: 0; }
+  .example-slide img { display: block; width: 100%; height: auto; aspect-ratio: 2.15; object-fit: contain; }
+  .example-slide figcaption { text-align: center; padding: .8rem .75rem; border-top: 1px solid #c5b495; }
+  .example-controls { display: flex; justify-content: center; align-items: center; gap: .75rem; margin-top: .9rem; }
+  .example-controls button {
+    display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0;
+    border: 1px solid #9b8768; background: rgba(255,251,242,.56); border-radius: 50%; font-size: 1.2rem;
+  }
+  .example-controls button:disabled { opacity: .35; cursor: default; }
+  .example-controls output { min-width: 4rem; font-variant-numeric: tabular-nums; }
+  @media (prefers-reduced-motion: reduce) { .example-track { scroll-behavior: auto; } }
   .site-footer {
     padding: 3.2rem 0 5rem; border-top: 1px solid #c5b18d;
     background: #eee1c8 url('./image_assets/facidra-footer.jpg') center bottom / cover no-repeat;
@@ -78,17 +85,17 @@
     .site-header nav, .site-footer .footer-inner { gap: .5rem; width: calc(100% - 1.25rem); }
     .navigation { gap: .2rem; }
     .navigation .action { padding-inline: .5rem; }
-    .gallery-trigger { padding-inline: .45rem; }
   }
   .scroll {
     --viewport-height: 100vh;
-    --paper-height: max(var(--viewport-height), calc(100vw * 2056 / 504));
+    --paper-height: max(var(--viewport-height), calc(100vw * 1740 / 504));
     --drawing-distance: max(calc(var(--viewport-height) * 1.1), calc(var(--paper-height) - var(--viewport-height) * .52));
     min-height: calc(var(--viewport-height) + var(--drawing-distance));
   }
   @supports (height: 100svh) {
     .scroll { --viewport-height: 100svh; }
   }
+  .paper-viewport { display: contents; }
   .paper {
     position: sticky;
     top: calc(var(--viewport-height) - var(--paper-height));
@@ -103,6 +110,32 @@
     position: fixed; inset: 0 0 auto; height: 3px; z-index: 21;
     background: #8e3f26; transform-origin: left center; transform: scaleX(0);
   }
+  @media (max-width: 767px) {
+    :root { --mobile-header-height: calc(3.5rem + env(safe-area-inset-top, 0px)); }
+    .site-header, .site-header.is-scrolled {
+      background: rgba(252,248,239,.76); border-bottom-color: rgba(160,137,103,.25);
+      -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+      padding-top: env(safe-area-inset-top, 0px);
+    }
+    .site-header nav { height: 3.5rem; min-height: 0; width: calc(100% - 1.25rem); gap: .4rem; }
+    .brand { font-size: 1.4rem; flex-shrink: 0; }
+    .navigation { flex-wrap: nowrap; gap: .25rem; }
+    .navigation .action, .navigation .link-button { font-size: .79rem; white-space: nowrap; padding-inline: .44rem; }
+    .navigation .action { min-height: 38px; }
+    .scroll {
+      --visible-height: calc(var(--viewport-height) - var(--mobile-header-height));
+      --paper-height: max(var(--visible-height), calc(100vw * 1740 / 504));
+      margin-top: var(--mobile-header-height);
+      min-height: calc(var(--visible-height) + var(--mobile-distance, var(--paper-height)));
+    }
+    .paper-viewport {
+      display: block; position: sticky; top: var(--mobile-header-height);
+      height: var(--visible-height); overflow: hidden;
+    }
+    .paper { position: relative; top: 0; transform: translateY(var(--paper-shift, 0px)); }
+    .scroll-progress { height: 2px; top: calc(var(--mobile-header-height) - 2px); }
+    .examples { scroll-margin-top: calc(var(--mobile-header-height) + 1rem); }
+  }
   .error { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; font: 16px system-ui; }
 </style>
 </head>
@@ -111,23 +144,48 @@
   <nav aria-label="Main navigation">
     <a class="brand" href="index.html">Facidra</a>
     <div class="navigation">
-      <button class="link-button" type="button" data-open-designs aria-haspopup="dialog">Designs</button>
+      <a class="link-button" href="#examples">Designs</a>
       <a class="action" href="main.html">Design your tree</a>
     </div>
   </nav>
 </header>
 <main class="scroll">
-  <div class="paper">
+  <div class="paper-viewport"><div class="paper">
     <img id="clean" alt="" src="./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg" fetchpriority="high">
     <canvas id="ink" aria-hidden="true"></canvas>
     <canvas id="text" aria-hidden="true"></canvas>
-    <button class="gallery-trigger" id="gallery-trigger" type="button" data-open-designs aria-haspopup="dialog" hidden>View designs</button>
     <ol class="sr" id="labels"></ol>
-  </div>
+  </div></div>
   <div class="scroll-progress" aria-hidden="true"></div>
   <noscript><p class="error">Enable JavaScript to see the scroll animation.</p></noscript>
   <div id="error" class="error" role="status"></div>
 </main>
+<section class="closing-section" aria-label="Make it yours">
+  <canvas class="closing-lettering" id="closing-lettering" width="1008" height="340" aria-hidden="true"></canvas>
+  <div class="sr"><p>Make it yours. Choose frames and colors.</p><p>Ready to print. Export in high resolution.</p></div>
+  <section class="examples" id="examples" aria-labelledby="examples-title">
+    <h2 id="examples-title">Family tree examples</h2>
+    <div class="example-track" id="example-track" tabindex="0" aria-label="Swipe or use arrow keys to browse family tree examples">
+      <figure class="example-slide">
+        <img src="./image_assets/IMG_6308.jpeg" width="2736" height="1284" loading="lazy" decoding="async" alt="Complete family tree in the early-print woodcut style">
+        <figcaption>Early print / woodcut</figcaption>
+      </figure>
+      <figure class="example-slide">
+        <img src="./image_assets/IMG_6309.png" width="2778" height="1284" loading="lazy" decoding="async" alt="Complete family tree with Art Nouveau floral ornaments">
+        <figcaption>Art Nouveau</figcaption>
+      </figure>
+      <figure class="example-slide">
+        <img src="./image_assets/IMG_6307.png" width="2778" height="1284" loading="lazy" decoding="async" alt="Close-up of the woodcut tree showing the names, dates, and fine printed lines">
+        <figcaption>Print detail</figcaption>
+      </figure>
+    </div>
+    <div class="example-controls">
+      <button id="example-prev" type="button" aria-label="Previous example" disabled>‹</button>
+      <output id="example-count" aria-live="polite">1 / 3</output>
+      <button id="example-next" type="button" aria-label="Next example">›</button>
+    </div>
+  </section>
+</section>
 <footer class="site-footer">
   <div class="footer-inner">
     <div>
@@ -138,20 +196,6 @@
     <a class="action" href="main.html">Design your tree</a>
   </div>
 </footer>
-<dialog class="gallery" id="design-gallery" aria-labelledby="gallery-title">
-  <div class="gallery-top">
-    <h2 id="gallery-title">Designs</h2>
-    <form method="dialog"><button class="close-gallery" autofocus>Close</button></form>
-  </div>
-  <figure>
-    <img id="design-image" alt="Complete family tree in the early-print woodcut style" width="2736" height="1284">
-    <figcaption>Early print / woodcut</figcaption>
-  </figure>
-  <div class="gallery-tabs" aria-label="Preview view">
-    <button type="button" data-design-view="full" aria-pressed="true">Full tree</button>
-    <button type="button" data-design-view="detail" aria-pressed="false">Print detail</button>
-  </div>
-</dialog>
 <script>
 const firstNames = ['Elisabeth','Anna','Maria','Catherine','Margaret','Sarah','Johann','Thomas','Alexander','William','Henry','Joseph','Michael','George','Clara','Louise'];
 const lastNames = ['Miller','Smith','Brown','Taylor','Martin','Weber','Fischer','Wagner','Bauer','Schmidt','Wilson','Clark','Anderson','Meyer'];
@@ -169,11 +213,9 @@ const captions = [
   ['Baroque Painting'],
   [''],
   ['Medieval', ''],
-  ['And so much more'],
-  ['Make it yours', 'Choose frames and colors.'],
-  ['Ready to print', 'Export in high resolution.']
+  ['And so much more']
 ];
-const extraHeight = 7 * 158;
+const extraHeight = (captions.length - 5) * 158;
 const pageHeight = 950 + extraHeight;
 const frames = captions.map((lines, i) => ({
   top: 110 + i * 158, bottom: 210 + i * 158, start: 108 + i * 158, lines
@@ -232,41 +274,35 @@ illustration.src = './image_assets/Gemini_Generated_Image_3b7a516b0a9df658.jpeg'
 const ink = document.querySelector('#ink');
 const text = document.querySelector('#text');
 const section = document.querySelector('.scroll');
-const galleryTrigger = document.querySelector('#gallery-trigger');
-const gallery = document.querySelector('#design-gallery');
-const galleryImage = document.querySelector('#design-image');
-const designViews = {
-  full: {
-    src: './image_assets/IMG_6308.jpeg',
-    alt: 'Complete family tree in the early-print woodcut style'
-  },
-  detail: {
-    src: './image_assets/IMG_6307.png',
-    alt: 'Close-up of the early-print woodcut design'
-  }
-};
-const viewButtons = [...gallery.querySelectorAll('[data-design-view]')];
-function showDesignView(key) {
-  const view = designViews[key];
-  galleryImage.alt = view.alt;
-  galleryImage.src = view.src;
-  viewButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.designView === key)));
+const track = document.querySelector('#example-track');
+const slides = [...track.querySelectorAll('.example-slide')];
+const prevButton = document.querySelector('#example-prev');
+const nextButton = document.querySelector('#example-next');
+const counter = document.querySelector('#example-count');
+let activeExample = 0;
+let intendedExample = 0;
+let galleryTimer;
+function updateExample() {
+  activeExample = Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / (track.clientWidth || 1))));
+  counter.value = (activeExample + 1) + ' / ' + slides.length;
+  prevButton.disabled = activeExample === 0;
+  nextButton.disabled = activeExample === slides.length - 1;
+  clearTimeout(galleryTimer);
+  galleryTimer = setTimeout(() => { intendedExample = activeExample; }, 130);
 }
-for (const button of document.querySelectorAll('[data-open-designs]')) {
-  button.addEventListener('click', () => {
-    if (!galleryImage.hasAttribute('src')) showDesignView('full');
-    gallery.showModal();
-  });
+function moveExample(step) {
+  intendedExample = Math.max(0, Math.min(slides.length - 1, intendedExample + step));
+  track.scrollTo({ left: intendedExample * track.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
-for (const button of viewButtons) {
-  button.addEventListener('click', () => showDesignView(button.dataset.designView));
-}
-gallery.addEventListener('click', event => {
-  if (event.target !== gallery) return;
-  const bounds = gallery.getBoundingClientRect();
-  if (event.clientX < bounds.left || event.clientX > bounds.right ||
-      event.clientY < bounds.top || event.clientY > bounds.bottom) gallery.close();
+track.addEventListener('scroll', updateExample, { passive: true });
+track.addEventListener('pointerdown', () => { intendedExample = activeExample; });
+track.addEventListener('keydown', event => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  moveExample(event.key === 'ArrowLeft' ? -1 : 1);
 });
+prevButton.addEventListener('click', () => moveExample(-1));
+nextButton.addEventListener('click', () => moveExample(1));
 const indicator = document.querySelector('.scroll-progress');
 const header = document.querySelector('.site-header');
 function updateHeader() {
@@ -276,7 +312,8 @@ addEventListener('scroll', updateHeader, { passive: true });
 addEventListener('pageshow', updateHeader);
 updateHeader();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const width = 1008;
+const mobile = matchMedia('(max-width: 767px)');
+const width = mobile.matches ? 756 : 1008;
 const height = Math.round(width * pageHeight / 504);
 const duration = 973 + extraHeight;
 const introEnd = frames[0].start + 101;
@@ -320,14 +357,34 @@ for (const frame of frames) {
   if (frame.lines[1]) name.append(document.createElement('br'), frame.lines[1]);
   document.querySelector('#labels').append(name);
   frame.caption = frame.lines[0] ? [
-    writeLine(frame.lines[0], frame.top + (frame.lines[1] ? 26 : frame === frames[9] ? 20 : frame.lines[0] === 'OR' ? 30 : 39), frame.lines[0] === 'OR' ? 40 : 21, frame.lines[0] === 'OR' ? 2.5 : 1.85)
+    writeLine(frame.lines[0], frame.top + (frame.lines[1] ? 26 : frame.lines[0] === 'OR' ? 30 : 39), frame.lines[0] === 'OR' ? 40 : 21, frame.lines[0] === 'OR' ? 2.5 : 1.85)
   ] : [];
   if (frame.lines[1]) frame.caption.push(
     writeLine(frame.lines[1], frame.top + 60, 13, 1.35)
   );
-  else if (frame === frames[9]) name.append(' View designs.');
+
 }
 
+// Keep the same hand-drawn glyphs for the two messages on the separate parchment.
+const closing = document.querySelector('#closing-lettering').getContext('2d');
+closing.scale(2, 2);
+closing.strokeStyle = '#362820';
+closing.lineCap = closing.lineJoin = 'round';
+for (const [label, y, size, weight] of [
+  ['Make it yours', 12, 21, 1.85],
+  ['Choose frames and colors.', 43, 13, 1.35],
+  ['Ready to print', 96, 21, 1.85],
+  ['Export in high resolution.', 127, 13, 1.35]
+]) {
+  const line = writeLine(label, y, size, weight);
+  closing.lineWidth = line.weight;
+  closing.beginPath();
+  for (const pen of line.segments) {
+    closing.moveTo(pen.x0, pen.y0);
+    closing.lineTo(pen.x1, pen.y1);
+  }
+  closing.stroke();
+}
 
 function frameTime(x, y, frame) {
   const left = 88;
@@ -390,10 +447,6 @@ async function start() {
   }
   const context = ink.getContext('2d');
   const writing = text.getContext('2d');
-  const original = document.createElement('canvas');
-  original.width = width;
-  original.height = height;
-  const source = original.getContext('2d');
   const styleFiles = ['homepage_normal.jpeg', 'homepage_art_nouveau.jpeg',
     'homepage_baroque_painting.jpeg', 'homepage_medieval.jpeg'];
   const stylesReady = Promise.all(styleFiles.map(async file => {
@@ -415,9 +468,9 @@ async function start() {
   }
   const samples = Array(5).fill(sampleImage(illustration));
   // Repeat the central frame-and-vine motif, keeping the original top and bottom.
-  // Style boundaries follow the same irregular drawing-time field as the ink reveal.
+  // The first entrance follows the ink wave; the color-to-color seams are straight.
   const boundaries = [frames[2].start - 24, (frames[3].top + frames[3].bottom) / 2,
-    (frames[5].top + frames[5].bottom) / 2, (frames[7].top + frames[7].bottom) / 2, frames[9].start - 24];
+    (frames[5].top + frames[5].bottom) / 2, (frames[7].top + frames[7].bottom) / 2, (frames[9].top + frames[9].bottom) / 2];
   const rgba = new Uint8ClampedArray(width * height * 4);
   const fullColor = new Uint8Array(width * height);
   const revealTimes = new Uint16Array(width * height);
@@ -437,10 +490,11 @@ async function start() {
     for (let px = 0; px < width; px++) {
       const x = px * 504 / width;
       const t = waveTime(x, y);
-      const stage = boundaries.filter((b, i) => (i === 2 ? y : t) >= b).length;
+      const stage = y >= boundaries[4] ? 5 : y >= boundaries[3] ? 4 :
+        y >= boundaries[2] ? 3 : t >= boundaries[1] ? 2 : t >= boundaries[0] ? 1 : 0;
       const data = samples[stage === 5 ? 0 : stage];
       const pixel = py * width + px;
-      if ((stage === 2 || stage === 3) && images[stage] !== illustration) {
+      if (stage >= 2 && stage <= 4 && images[stage] !== illustration) {
         fullColor[pixel] = 1;
         revealTimes[pixel] = t;
       }
@@ -476,13 +530,19 @@ async function start() {
         paperFade[pixel] = combined;
       }
       const feather = 5;
-      for (const [left, right, seam] of [[2, 3, boundaries[2]]]) {
+      for (const [left, right, seam] of [[2, 3, boundaries[2]], [3, 4, boundaries[3]]]) {
         if (Math.abs(y - seam) >= feather || images[left] === illustration || images[right] === illustration) continue;
         const f = clamp((y - seam + feather) / (2 * feather));
         const mix = f * f * (3 - 2 * f);
         for (let c = 0; c < 3; c++) rgba[to+c] = Math.round(samples[left][sourceOffset(left)+c] * (1-mix) + samples[right][sourceOffset(right)+c] * mix);
         fullColor[pixel] = 1;
         revealTimes[pixel] = t;
+      }
+      // Medieval is a complete color image, feathered back into the original
+      // parchment at the final half-frame. The drawn ink resumes below it.
+      if (stage === 4 && images[4] !== illustration && y > boundaries[4] - 25) {
+        const f = clamp((boundaries[4] - y) / 25);
+        paperFade[pixel] = f * f * (3 - 2 * f);
       }
     }
   }
@@ -517,7 +577,7 @@ async function start() {
     // The painting section is revealed as one continuous sweep at its entrance.
     // Its fixed wavy seams remain part of the image, not the scroll reveal.
     const paintingEntry = boundaries[1];
-    const paintingExit = boundaries[3];
+    const paintingExit = boundaries[4];
     const sweepStart = frames[2].start + 90;
     const sweepEnd = sweepStart + 12;
     const sweepFrom = frames[2].bottom;
@@ -536,6 +596,10 @@ async function start() {
   let previous = 0;
   let scrollDistance = 1;
   let sectionTop = 0;
+  let mobileTravel = 0, mobilePin = 0, mobileTail = 0, mobileScale = 1;
+  let mobileMidTime = 0, mobileTravelEnd = 0;
+  const paper = document.querySelector('.paper');
+  const paperViewport = document.querySelector('.paper-viewport');
   let pending = false;
   writing.setTransform(width / 504, 0, 0, height / pageHeight, 0, 0);
   writing.strokeStyle = '#362820';
@@ -544,16 +608,44 @@ async function start() {
 
   function measure() {
     sectionTop = section.getBoundingClientRect().top + window.scrollY;
-    scrollDistance = Math.max(1, section.offsetHeight - document.documentElement.clientHeight);
+    if (mobile.matches) {
+      // A pinned viewport consumes the first scroll gestures without moving
+      // the artwork. Once the pen reaches its middle, the paper travels at
+      // the same speed as the scroll, then finishes on its bottom ornament.
+      const viewportHeight = paperViewport.clientHeight;
+      mobileScale = paper.clientHeight / pageHeight;
+      mobileMidTime = clamp(viewportHeight / 2 / mobileScale, openingTime, duration);
+      mobilePin = Math.max(24, (mobileMidTime - openingTime) * mobileScale);
+      mobileTravel = Math.max(0, paper.clientHeight - viewportHeight);
+      mobileTravelEnd = clamp(mobileMidTime + mobileTravel / mobileScale, mobileMidTime, duration);
+      mobileTail = Math.max(48, (duration - mobileTravelEnd) * mobileScale);
+      scrollDistance = mobilePin + mobileTravel + mobileTail;
+      section.style.setProperty('--mobile-distance', scrollDistance + 'px');
+      sectionTop -= header.offsetHeight;
+    } else {
+      section.style.removeProperty('--mobile-distance');
+      paper.style.removeProperty('--paper-shift');
+      scrollDistance = Math.max(1, section.offsetHeight - document.documentElement.clientHeight);
+    }
     schedulePaint();
   }
   function paint(now) {
     pending = false;
     openingStart ??= now;
-    const progress = clamp((window.scrollY - sectionTop) / scrollDistance);
+    const localScroll = clamp(window.scrollY - sectionTop, 0, scrollDistance);
+    const progress = localScroll / scrollDistance;
     const openingProgress = reducedMotion.matches ? 1 : clamp((now - openingStart) / introDuration);
     const opening = openingTime * openingProgress;
-    const rawTime = opening + progress * (duration - opening);
+    let rawTime = opening + progress * (duration - opening);
+    if (mobile.matches) {
+      const travel = clamp(localScroll - mobilePin, 0, mobileTravel);
+      paper.style.setProperty('--paper-shift', -travel + 'px');
+      let target;
+      if (localScroll <= mobilePin) target = openingTime + (mobileMidTime - openingTime) * (localScroll / mobilePin);
+      else if (localScroll <= mobilePin + mobileTravel) target = mobileMidTime + travel / mobileScale;
+      else target = mobileTravelEnd + (duration - mobileTravelEnd) * clamp((localScroll - mobilePin - mobileTravel) / mobileTail);
+      rawTime = opening + (target - openingTime);
+    }
     // Keep the first box complete in reduced-motion mode while scroll advances in small steps.
     const scrollTime = progress === 1 ? duration : reducedMotion.matches
       ? Math.round(opening + Math.floor((rawTime - opening) / 12) * 12) : Math.round(rawTime);
@@ -561,7 +653,6 @@ async function start() {
     if (openingTime && openingProgress < 1 && time < duration) schedulePaint();
     if (time === previous) return;
     indicator.style.transform = 'scaleX(' + time / duration + ')';
-    if (time >= frames[9].start + 74) galleryTrigger.hidden = false;
 
     // Upload only the rows containing newly drawn ink to the visible canvas.
     let firstPixel = width * height;
@@ -579,7 +670,7 @@ async function start() {
       context.putImageData(visible, 0, 0, 0, firstRow, width, lastRow - firstRow + 1);
     }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
-      const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 7;
+      const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 8;
       const windowStart = staticPainting ? frames[2].start + 102 : frame.start + 43 + index * 31;
       const lineDuration = staticPainting ? 1 : index ? 27 : 31;
       if (time <= windowStart || previous >= windowStart + lineDuration) return;
@@ -605,6 +696,7 @@ async function start() {
   }
   addEventListener('scroll', schedulePaint, { passive: true });
   addEventListener('resize', measure, { passive: true });
+  mobile.addEventListener('change', measure);
   addEventListener('pageshow', event => {
     if (isReload && !event.persisted) window.scrollTo(0, 0);
     measure();
@@ -617,11 +709,6 @@ async function start() {
   prepareInk(0, introRows);
   if (isReload) window.scrollTo(0, 0);
   measure();
-  if (matchMedia('(pointer: coarse)').matches && !reducedMotion.matches && window.scrollY === 0) {
-    const firstBoxCenter = sectionTop + ink.clientHeight * (frames[0].top + frames[0].bottom) / (2 * pageHeight);
-    const revealOffset = clamp(firstBoxCenter - Math.max(header.offsetHeight + 20, window.innerHeight * .40), 0, sectionTop + scrollDistance);
-    if (revealOffset > 4) window.scrollTo({ top: revealOffset, behavior: 'smooth' });
-  }
   // Let the first animation frame paint before preparing the remaining artwork.
   await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
   const styles = await stylesReady;
@@ -645,3 +732,4 @@ start().catch(error => {
 </script>
 </body>
 </html>
+
