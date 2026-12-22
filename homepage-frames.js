@@ -14,12 +14,12 @@
   const confirm=document.getElementById('frame-confirm');
   let confirmedId=null,hasSeenFrameStep=false;
   const row=art.closest('.step-frame-row');
-  row.append(shell); art.style.pointerEvents='none'; preview.style.display='none';
+  if(row)row.append(shell); art.style.pointerEvents='none'; preview.style.display='none';
   const style=document.createElement('style'); style.textContent=`
-  .step-frame-row #frame-strip-shell{position:absolute;inset:0;z-index:5;display:grid;align-items:center;width:100%;margin:0}
+  .step-frame-row #frame-strip-shell{position:absolute;inset:0;z-index:5;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;width:100%;margin:0}
   .step-frame-row #frame-strip-shell[hidden]{display:none}
   .step-frame-row #frame-strip-shell::before{display:none}
-  .step-frame-row .frame-strip{padding:0;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+  .step-frame-row .frame-strip{padding:0;overflow:hidden;width:100%;min-width:0;background:transparent;mask-image:none;-webkit-mask-image:none}
   .step-frame-row .frame-belt{gap:4vw}
   .step-frame-row .frame-option{flex:0 0 30.05vw;width:30.05vw;height:13.8vw;min-height:0;padding:0;overflow:visible;border:0;opacity:1;background:none}
   .step-frame-row .frame-thumb-card{width:100%;background:transparent;transition:none}
@@ -111,7 +111,7 @@
     belt.style.transform='translate3d('+(-pos)+'px,0,0)';
     sync();
     const middle=pos+viewportWidth/2;
-    tiles.forEach((tile,i)=>{const d=Math.abs(centers[i]-middle)/Math.max(1,tile.offsetWidth);const t=Math.max(0,1-d);const card=tile.firstElementChild;card.style.transform='scale('+(.36+.64*t*t)+')';card.style.opacity=String(.48+.52*t);});
+    tiles.forEach((tile,i)=>{const d=Math.abs(centers[i]-middle)/Math.max(1,tile.offsetWidth);const t=Math.max(0,1-d);const card=tile.firstElementChild;card.style.transform='scale('+(.36+.64*t*t)+')';card.style.opacity='1';});
   }
   function measure(keep = active >= 0 ? active : 0) {
     if (!tiles.length || !track.clientWidth) return;
@@ -304,7 +304,7 @@
     status.hidden=false;status.textContent='Loading frames…';
     try {
       const controller=new AbortController();
-      const timeout=setTimeout(()=>controller.abort(),60000);
+      const timeout=setTimeout(()=>controller.abort(),20000);
       let result;
       try{
         const response=await fetch(endpoint,{signal:controller.signal});
@@ -319,7 +319,7 @@
       if(!ready.length)throw Error('No frame images could be loaded');
       render(ready);
     } catch (error) {
-      status.textContent='Frame preview is temporarily unavailable.';
+      status.textContent='Frames could not be loaded.';
       const retry=document.createElement('button');retry.type='button';retry.textContent='Try again';
       retry.style.cssText='display:block;margin:4px auto;background:transparent;border:0;text-decoration:underline;color:inherit;font:inherit;';
       retry.addEventListener('click',load,{once:true});status.append(retry);
@@ -330,12 +330,13 @@
     const preloadObserver=new IntersectionObserver(entries=>{
       if(entries.some(entry=>entry.isIntersecting)){preloadObserver.disconnect();load();}
     },{rootMargin:'1200px 0px'});
-    preloadObserver.observe(section);
+    preloadObserver.observe(row||section);
+    load();
     const visibilityObserver=new IntersectionObserver(entries=>{
       inView=entries[0].isIntersecting;
       if (inView) {hasSeenFrameStep=true;if(active>=0){preview.hidden=false;applyAll(frames[active]);}wake();}
     },{threshold:0});
-    visibilityObserver.observe(track);
+    visibilityObserver.observe(row||track);
   } else {inView=true;hasSeenFrameStep=true;load();}
   if('ResizeObserver' in window) new ResizeObserver(()=>{if(loaded)measure();}).observe(track);
   else window.addEventListener('resize',()=>{if(loaded)measure();},{passive:true});
