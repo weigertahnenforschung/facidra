@@ -622,13 +622,14 @@ async function start() {
       const f = clamp(value);
       return f * f * (3 - 2 * f);
     };
-    const transition = at => reducedMotion.matches ? Number(focus >= at) : smooth((focus - at) / 64);
+    const transition = at => reducedMotion.matches ? Number(focus >= at) : smooth((focus - at + 32) / 64);
+    const betweenBoxes = index => (frames[index - 1].bottom + frames[index].top) / 2;
     const entered = smooth((time - (frames[2].start + 90)) / 12);
     showcase.style.opacity = String(entered);
     const [art, baroque, medieval] = styleLayers;
     art.img.style.opacity = art.ready ? '1' : '0';
-    baroque.img.style.opacity = baroque.ready ? String(transition(frameCenter(5))) : '0';
-    medieval.img.style.opacity = medieval.ready ? String(transition(frameCenter(6))) : '0';
+    baroque.img.style.opacity = baroque.ready ? String(transition(betweenBoxes(5))) : '0';
+    medieval.img.style.opacity = medieval.ready ? String(transition(betweenBoxes(6))) : '0';
   }
   function paint(now) {
     pending = false;
