@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head>
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
+<script src="/facidra-account-security.js"></script>
 <link rel="icon" type="image/png" href="/favicon.png?v=2">
 
 <meta charset="utf-8">
@@ -174,19 +177,21 @@ async function init(){
  if(!window.supabase?.createClient)throw new Error('Could not load the account service.');
  let config=null;
  try{config=JSON.parse(localStorage.getItem('facidraSupabaseConfigV1')||'null');}catch(e){}
- if(!config?.supabase_url||!config?.supabase_publishable_key){
+ if(!window.facidraValidPublicConfig(config)){
   const response=await fetch(AUTH_API+'/api/config');if(!response.ok)throw new Error('Authentication service is unavailable.');
   config=await response.json();
  }
+ if(!window.facidraValidPublicConfig(config))throw new Error('The account service returned an invalid configuration.');
  const client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
  clientRef=client;
  const {data:sessionData,error:sessionError}=await client.auth.getSession();
  if(sessionError)throw sessionError;
  if(!sessionData.session){location.replace('login.html');return;}
+ const verified=await client.auth.getUser();if(verified.error||verified.data.user?.id!==sessionData.session.user.id){location.replace('login.html');return;}
  const user=sessionData.session.user;
  currentUser=user;
  document.getElementById('account-email').textContent=user.email||'';
- document.getElementById('sign-out').onclick=async()=>{const {error}=await client.auth.signOut();if(error){setError(error.message);return;}location.replace('login.html');};
+ document.getElementById('sign-out').onclick=async()=>{try{await window.facidraPurgeTreeCache({refusePending:true});const {error}=await client.auth.signOut();if(error)throw error;location.replace('login.html');}catch(error){setError(error.message);}};
  currentAccessToken=sessionData.session.access_token;
  document.getElementById('checkout-email').value=user.email||'';
  const {data:savedDesign,error:designError}=await client.from('family_tree_designs').select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name').eq('id',designId).single();

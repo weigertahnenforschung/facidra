@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
+<script src="/facidra-account-security.js"></script>
 <link rel="icon" type="image/png" href="/favicon.png?v=2">
 
     <meta charset="UTF-8">
@@ -678,6 +681,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
             <a class="tree-back-link" id="tree-back-link" href="main.html"><span aria-hidden="true">‹</span><strong id="active-tree-title">Family tree</strong></a>
             <div class="account-controls">
                 <span class="account-email" id="facidra-account-email"></span>
+                <span class="account-email" id="facidra-sync-status" role="status" title="Cloud save status"></span>
                 <button type="button" class="account-signout" id="facidra-signout">Sign out</button>
             </div>
         </div>
@@ -1037,7 +1041,8 @@ const Facidra = (() => {
     function toast(msg, d = 4000) {
         const c = document.getElementById('toast-container'), t = document.createElement('div');
         t.className = 'toast-message';
-        t.innerHTML = `<span>⚠️</span><span>${msg}</span>`;
+        const icon=document.createElement('span'),message=document.createElement('span');
+        icon.textContent='⚠️';message.textContent=String(msg);t.append(icon,message);
         c.appendChild(t);
         setTimeout(() => t.classList.add('show'), 10);
         setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, d);
@@ -1496,11 +1501,11 @@ const Facidra = (() => {
             let config = null;
             try {
                 const cached = JSON.parse(localStorage.getItem(configCacheKey) || 'null');
-                if (cached && cached.supabase_url && cached.supabase_publishable_key) config = cached;
+                if (window.facidraValidPublicConfig(cached)) config = cached;
             } catch (error) {}
             if (config) {
                 fetch(SUPABASE_AUTH_API + '/api/config').then(response => response.ok ? response.json() : null)
-                    .then(fresh => { if (fresh && fresh.supabase_url && fresh.supabase_publishable_key) localStorage.setItem(configCacheKey, JSON.stringify(fresh)); })
+                    .then(fresh => { if (window.facidraValidPublicConfig(fresh)) localStorage.setItem(configCacheKey, JSON.stringify(fresh)); })
                     .catch(() => {});
             } else {
                 const configResponse = await fetch(SUPABASE_AUTH_API + '/api/config');
@@ -1510,11 +1515,12 @@ const Facidra = (() => {
             }
             window.__facidraSupabaseUrl = config.supabase_url;
             window.__facidraSupabaseKey = config.supabase_publishable_key;
-            if (!window.supabase || !config.supabase_url || !config.supabase_publishable_key) throw new Error('Supabase konnte nicht geladen werden.');
+            if (!window.supabase || !window.facidraValidPublicConfig(config)) throw new Error('Supabase konnte nicht geladen werden.');
             supabaseClient = window.supabase.createClient(config.supabase_url, config.supabase_publishable_key, {
                 auth: { persistSession:true, autoRefreshToken:true, detectSessionInUrl:true }
             });
             const { data } = await supabaseClient.auth.getSession();
+            if(data.session){const verified=await supabaseClient.auth.getUser();if(verified.error||verified.data.user?.id!==data.session.user.id)throw new Error('Please sign in again to verify your account.');}
             supabaseSession = data.session;
             supabaseUser = data.session && data.session.user;
             supabaseClient.auth.onAuthStateChange((_event, session) => {
@@ -1558,7 +1564,7 @@ const Facidra = (() => {
             authActivationPromise = (async () => {
                 const ownerKey = 'facidraLocalTreeOwnerV1';
                 const previousOwner = localStorage.getItem(ownerKey);
-                if (previousOwner && previousOwner !== supabaseUser.id) await clearLocalTreeRecords();
+                if (previousOwner !== supabaseUser.id) await clearLocalTreeRecords();
                 localStorage.setItem(ownerKey, supabaseUser.id);
                 activeAuthUserId = supabaseUser.id;
                 if (!previousOwner || previousOwner === supabaseUser.id) load();
@@ -1586,7 +1592,7 @@ const Facidra = (() => {
                 renderTreeLibrary();
                 $('facidra-auth-gate').hidden = true;
                 // Migrate local-only trees to the account in the background, never blocking the editor.
-                Promise.allSettled(treeCatalog.map(record => syncTreeRecordToCloud(record)))
+                Promise.allSettled(treeCatalog.filter(record=>record.pendingSync===true&&record.ownerId===supabaseUser.id).map(record => syncTreeRecordToCloud(record)))
                     .then(results => results.filter(result => result.status === 'rejected')
                         .forEach(result => console.warn('Background tree sync failed:', result.reason)));
                 if (isNewTree) {
@@ -1612,8 +1618,10 @@ const Facidra = (() => {
         async function apiFetch(url, options = {}) {
             if (!supabaseSession || !supabaseSession.access_token) throw new Error('Bitte melde dich erneut an.');
             const headers = new Headers(options.headers || {});
+            const target=new URL(url,location.href);
+            if(target.origin!==new URL(PHOTO_API_DEFAULT).origin)throw new Error('Untrusted photo archive address.');
             headers.set('Authorization', 'Bearer ' + supabaseSession.access_token);
-            return fetch(url, { ...options, headers });
+            return fetch(target.href, { ...options, headers });
         }
         const protectedImageCache = new Map();
         const protectedImageObserver = 'IntersectionObserver' in window
@@ -1742,7 +1750,7 @@ const Facidra = (() => {
         let photoArchive = { apiBase: PHOTO_API_DEFAULT, user: '', persons: [], photos: [], connected: false };
         try {
             const savedPhotoConfig = JSON.parse(localStorage.getItem(PHOTO_CONFIG_KEY) || '{}');
-            if (savedPhotoConfig.apiBase) photoArchive.apiBase = savedPhotoConfig.apiBase;
+            photoArchive.apiBase = PHOTO_API_DEFAULT;
             if (savedPhotoConfig.user) photoArchive.user = savedPhotoConfig.user;
         } catch (e) {}
 
@@ -1781,6 +1789,7 @@ const Facidra = (() => {
             if (name === 'design') {
                 warmDesignBackend();
                 loadDesignStyles();
+                showPendingGeneration();
             }
         }
         $('tab-tree').addEventListener('click', () => activateBuilderTab('tree'));
@@ -2890,6 +2899,58 @@ const Facidra = (() => {
             });
         }
 
+        async function openQueuedDesign(designId,sourceTreeId) {
+            if(activeTreeId!==sourceTreeId) return;
+            const {data:item,error}=await supabaseClient.from('family_tree_designs')
+                .select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name,created_at')
+                .eq('id',designId).eq('user_id',supabaseUser.id).single();
+            if(error||!item)throw new Error('Your generated design is saved. Open it from View designs.');
+            const signed=await supabaseClient.storage.from('family-tree-designs').createSignedUrl(item.image_path,3600);
+            if(signed.error)throw signed.error;
+            item.signedUrl=signed.data.signedUrl;
+            item.baseSignedUrl=signed.data.signedUrl;
+            await restoreSavedDesign(item);
+            designStatus.textContent='Design created and saved to your account.';
+        }
+        async function waitForQueuedDesign(jobId,sourceTreeId) {
+            let failures=0;
+            for(let attempt=0;attempt<360;attempt++){
+                if(!supabaseUser||activeTreeId!==sourceTreeId)return false;
+                try{
+                    const {data:auth}=await supabaseClient.auth.getSession();
+                    if(!auth?.session?.access_token)throw new Error('Sign in to check the design.');
+                    const response=await fetch(HERITAGEPRINT_API+'/api/facidra-generation/'+encodeURIComponent(jobId),{headers:{Authorization:'Bearer '+auth.session.access_token},cache:'no-store'});
+                    const result=await response.json();
+                    if(response.status===404&&failures===0&&attempt===0)throw Object.assign(new Error('The server has not received the generation yet. Please try again.'),{permanent:true});
+                    if(!response.ok)throw new Error('Could not check the generation.');
+                    failures=0;
+                    if(result.status==='failed')throw Object.assign(new Error(result.error||'Design creation failed.'),{permanent:true});
+                    if(result.status==='completed'){
+                        await openQueuedDesign(result.designId,sourceTreeId);
+                        return true;
+                    }
+                    designStatus.textContent=result.status==='queued'?'Design queued on the server. You can close this page.':'Design is being created and saved on the server. You can close this page.';
+                }catch(error){
+                    if(error.permanent)throw error;
+                    failures++;
+                    designStatus.textContent='Connection interrupted. The server will continue if it received your request. Check View designs later.';
+                }
+                await new Promise(resolve=>setTimeout(resolve,failures?Math.min(15000,3000+failures*1500):3000));
+            }
+            designStatus.textContent='Your design job is saved on the server. Check View designs later.';
+            return false;
+        }
+        async function showPendingGeneration(){
+            if(!supabaseUser||designIsGenerating)return;
+            try{
+                const {data:auth}=await supabaseClient.auth.getSession();
+                if(!auth?.session?.access_token)return;
+                const response=await fetch(HERITAGEPRINT_API+'/api/facidra-generation',{headers:{Authorization:'Bearer '+auth.session.access_token},cache:'no-store'});
+                if(!response.ok)return;
+                const {jobs=[]}=await response.json();
+                if(jobs.length&&!designIsGenerating)designStatus.textContent='A design is being created on the server. It will appear under View designs.';
+            }catch(error){}
+        }
         async function generateHeritageDesign(style) {
             if (designIsGenerating) return;
             syncPersonalizationTree();
@@ -2898,53 +2959,25 @@ const Facidra = (() => {
                 designStatus.textContent = 'Add at least one person to the family tree first.';
                 return;
             }
-            selectedDesignStyle = style.name;
-            designIsGenerating = true;
-            renderDesignStyles();
-            designStatus.textContent = 'Preparing family tree…';
+            const sourceTreeId=activeTreeId;
+            const jobId=crypto.randomUUID();
+            designIsGenerating=true;
             clearDesignResult();
-            designPrintButton.hidden = true;
-            $('design-debug').hidden = false;
-            $('design-debug-stages').innerHTML = '';
-            $('design-debug-meta').textContent = 'Running…';
-            let rawAiImageUrl = null;
-            let designGenerationSucceeded = false;
-            designWave.style.display = 'block';
-            try {
-                await warmDesignBackend();
-                const image = await svgToPngBase64($('tree-svg'));
-                designStatus.textContent = 'Creating the artistic design…';
-                const generated = await postDesignStep('/api/generate-ai-tree', {
-                    svgMarkup: image.svgMarkup,
-                    renderWidth: image.sourceWidth,
-                    renderHeight: image.sourceHeight,
-                    stylePrompt: [style.prompt, personalizationPrompt()].filter(Boolean).join('\n\n')
-                }, 'The design could not be generated.');
-                if (generated.sourceImageUrl) {
-                    addDesignDebugStage('1 · Source image rendered on server', generated.sourceImageUrl,
-                        image.expectedBoxes.length + ' original SVG boxes · ' + image.sourceWidth + ' × ' + image.sourceHeight);
-                }
-                rawAiImageUrl = generated.aiImageUrl || null;
-                if (!rawAiImageUrl) throw new Error('The design engine returned no raw AI image.');
-                addDesignDebugStage('2 · Raw Gemini output', rawAiImageUrl, 'Before detection and before any compositing · ' + generated._elapsedSeconds + 's');
-                designStatus.textContent = 'Image generated in ' + generated._elapsedSeconds + 's. Mapping original SVG box positions and restoring text…';
-                const expectedBoxes = image.expectedBoxes || [];
-                if (!expectedBoxes.length || expectedBoxes.length !== designNodes.length) {
-                    throw new Error('The expected marker count is invalid: ' + expectedBoxes.length + ' markers for ' + designNodes.length + ' people.');
-                }
-                // The first user creating a style generates its four shared frames;
-                // subsequent users receive the persistent Cloudinary-cached variants.
-                designStatus.textContent = 'Preparing reusable box outlines…';
-                try {
-                    const standardBoxAspectRatios = expectedBoxes
-                        .map(box => Number(box.w) / Math.max(1, Number(box.h)))
-                        .filter(ratio => Number.isFinite(ratio) && ratio > 1);
-                    const standardBoxAspectRatio = standardBoxAspectRatios.length
-                        ? standardBoxAspectRatios.reduce((sum, ratio) => sum + ratio, 0) / standardBoxAspectRatios.length
-                        : 2.5;
-                    // "Frame" here means the outline of each person box, not a
-                    // decorative picture frame. Keep the outline style tied to the
-                    // selected design and never assume it must be gold or ornate.
+            selectedDesignStyle=style.name;
+            designIsGenerating=true;
+            renderDesignStyles();
+            designWave.style.display='block';
+            designStatus.textContent='Preparing family tree…';
+            let completed=false;
+            try{
+                // The tree itself must exist in the authenticated cloud account
+                // before placing its durable generation request.
+                await save();await cloudTreeSaveQueue;
+                const image=await svgToPngBase64($('tree-svg'));
+                const expectedBoxes=image.expectedBoxes||[];
+                if(!expectedBoxes.length||expectedBoxes.length!==designNodes.length)throw new Error('The expected marker count is invalid.');
+                const ratios=expectedBoxes.map(b=>Number(b.w)/Math.max(1,Number(b.h))).filter(r=>Number.isFinite(r)&&r>1);
+                const standardBoxAspectRatio=Math.max(1.2,Math.min(8,ratios.length?ratios.reduce((s,v)=>s+v,0)/ratios.length:2.5));
                     const boxOutlinePrompt = [
                         style.prompt,
                         'Create a transparent PNG overlay containing only a clean outline/border for a rectangular genealogy person-information box.',
@@ -2956,232 +2989,45 @@ const Facidra = (() => {
                         'Use high-resolution clean vector-like geometry, smooth continuous curves, crisp anti-aliased edges and consistent line weight. Avoid rough, fuzzy, pixelated, broken or jagged edges.',
                         'The output must have a true transparent alpha background. Do not simulate transparency with a white, grey or coloured matte; preserve clean edge pixels without a hard colour fringe.'
                     ].join('\n\n');
-                    designFrameLibraryContext = {
-                        styleName: style.name,
-                        stylePrompt: boxOutlinePrompt,
-                        boxAspectRatio: standardBoxAspectRatio
-                    };
-                    designFrameReferenceImage = rawAiImageUrl;
-                    const boxVariantPayload = {
-                        ...designFrameLibraryContext,
-                        referenceImage: rawAiImageUrl
-                    };
-                    const boxStatusPayload = {
-                        styleName: style.name,
-                        stylePrompt: boxOutlinePrompt,
-                        boxAspectRatio: standardBoxAspectRatio
-                    };
-                    const existingFrames = await loadSharedFrameLibrary(designFrameLibraryContext);
-                    if (!existingFrames.length) {
-                    const boxGenerationPromise = postDesignStep('/api/design-box-variants', boxVariantPayload,
-                        'Box outlines could not be prepared.');
-                    const shownFrameCount = new Set();
-                    let boxGenerationFinished = false;
-                    let boxGenerationError = null;
-                    boxGenerationPromise.then(() => { boxGenerationFinished = true; })
-                        .catch(error => { boxGenerationError = error; boxGenerationFinished = true; });
-                    while (!boxGenerationFinished) {
-                        const progress = await postDesignStep('/api/design-box-variants-status', boxStatusPayload,
-                            'Could not read outline generation progress.');
-                        const frames = Array.isArray(progress.variants) ? progress.variants : [];
-                        frames.forEach((frame, index) => {
-                            if (!frame || shownFrameCount.has(index)) return;
-                            shownFrameCount.add(index);
-                            designBoxVariants[index] = frame;
-                            if (!selectedDesignBoxVariant) selectedDesignBoxVariant = frame;
-                            renderBoxVariantPicker();
-                            addDesignDebugStage('3.' + (index + 1) + ' · Frame ' + (index + 1) + '/4',
-                                frame, 'Frame ' + (index + 1) + ' of 4 generated and saved');
-                        });
-                        designStatus.textContent = 'Box outlines: ' + progress.completed + '/4 created' +
-                            (progress.status === 'waiting' ? ' · waiting for generation…' : ' · updating previews…');
-                        if (progress.status === 'failed') throw new Error(progress.error || 'Outline generation failed.');
-                        if (progress.status === 'complete') break;
-                        await new Promise(resolve => setTimeout(resolve, 900));
-                    }
-                    const boxStyles = await boxGenerationPromise;
-                    const initialVariants = Array.isArray(boxStyles.variants) ? boxStyles.variants.slice(0, 4) : [];
-                    if (initialVariants.length !== 4) {
-                        throw boxGenerationError || new Error('Only ' + initialVariants.length + ' of 4 outlines were returned.');
-                    }
-                    designBoxVariants = initialVariants;
-                    selectedDesignBoxVariant = initialVariants[0] || null;
-                    renderBoxVariantPicker();
-                    if (boxStyles.cached) addDesignDebugStage('3 · Reusable decorative box variants',
-                        initialVariants[0], 'Loaded from shared style cache');
-                    await loadSharedFrameLibrary(designFrameLibraryContext);
-                    }
 
-                } catch (boxStyleError) {
-                    console.warn('[Design] Decorative box variants unavailable; using standard boxes:', boxStyleError);
-                    designBoxVariants = [];
-                    designBoxVariantIds = [];
-                    selectedDesignBoxVariant = null;
-                    selectedDesignBoxVariantId = null;
-                    renderBoxVariantPicker();
-                    designStatus.textContent = 'Using standard boxes. You can still add a shared outline below.';
-                }
-                // Keep the palette local. A separate server-side image scan is
-                // unnecessary for a small set of curated box-fill colours.
-                designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae', '#d8c6a5', '#f4eee2', '#343434'];
-                selectedDesignFillColor = designPaletteColors[0];
-                renderDesignColorPalette(designPaletteColors);
-                // Reuse the exact SVG box geometry and map it to the generated
-                // image dimensions. The editable SVG overlay covers the black
-                // markers and restores names/dates without a server-side image scan,
-                // canvas re-encode or second image upload.
-                const overlayImage = new Image();
-                await new Promise((resolve, reject) => {
-                    overlayImage.onload = resolve;
-                    overlayImage.onerror = () => reject(new Error('Could not load the generated design image.'));
-                    overlayImage.src = generated.aiImageUrl;
+                const detailVisibility={showBirthDate:!!viewOpts.showBirthDate,showBirthPlace:!!viewOpts.showBirthPlace,showDeathDate:!!viewOpts.showDeathDate,showDeathPlace:!!viewOpts.showDeathPlace};
+                const sortedNodes=[...designNodes].sort((a,b)=>Number(a.depth||0)-Number(b.depth||0)||Number(a.svgX||0)-Number(b.svgX||0));
+                const sortedBoxes=[...expectedBoxes].sort((a,b)=>a.cy-b.cy||a.cx-b.cx);
+                const boxes=sortedBoxes.map((b,index)=>{
+                    const personId=b.personId||sortedNodes[index]?.personId;
+                    const person=people[personId];
+                    const data=sortedNodes[index]?.data||{};
+                    const details=person?designVisiblePersonDetails(person):data;
+                    return {personId,x:b.x/image.sourceWidth,y:b.y/image.sourceHeight,w:b.w/image.sourceWidth,h:b.h/image.sourceHeight,
+                        name:person?(getDisplayName(person)||'Unknown'):(data.name||'Unknown'),birth:details.birth||'',death:details.death||'',detailVisibility};
                 });
-
-                const aiW = overlayImage.naturalWidth || image.sourceWidth;
-                const aiH = overlayImage.naturalHeight || image.sourceHeight;
-                // Map each source box by normalized (relative) coordinates.
-                // Keep its personId attached throughout; never infer identity from
-                // two independently sorted arrays.
-                const sortedBoxes = expectedBoxes.map(box => {
-                    const relativeX = Number(box.x) / image.sourceWidth;
-                    const relativeY = Number(box.y) / image.sourceHeight;
-                    const relativeW = Number(box.w) / image.sourceWidth;
-                    const relativeH = Number(box.h) / image.sourceHeight;
-                    return {
-                        x: relativeX * aiW,
-                        y: relativeY * aiH,
-                        w: relativeW * aiW,
-                        h: relativeH * aiH,
-                        cx: (relativeX + relativeW / 2) * aiW,
-                        cy: (relativeY + relativeH / 2) * aiH,
-                        relativeX, relativeY, relativeW, relativeH,
-                        personId: box.personId || null,
-                        fillRatio: 0.9,
-                        uniform: true
-                    };
-                }).sort((a, b) => a.cy - b.cy || a.cx - b.cx);
-                const sortedNodes = [...designNodes].sort((a, b) =>
-                    Number(a.depth || 0) - Number(b.depth || 0) ||
-                    Number(a.svgX || 0) - Number(b.svgX || 0)
-                );
-
-                designPaletteColors = ['#eee7d9', '#b9a58a', '#786653', '#59636a', '#d2c4ae', '#d8c6a5', '#f4eee2', '#343434'];
-                selectedDesignFillColor = designPaletteColors[0];
-                renderDesignColorPalette(designPaletteColors);
-                designDetailVisibility = { showBirthDate:!!viewOpts.showBirthDate, showBirthPlace:!!viewOpts.showBirthPlace, showDeathDate:!!viewOpts.showDeathDate, showDeathPlace:!!viewOpts.showDeathPlace };
-                generatedDesignUrl = generated.aiImageUrl;
-                if (designRemoveButton) designRemoveButton.hidden = false;
-                designImageWidth = aiW;
-                designImageHeight = aiH;
-                currentSavedDesignId = null;
-                designOverlayBoxes = sortedBoxes;
-                // Source SVG boxes already carry their owning person ID. The
-                // sorted-node order is only a fallback for older/missing IDs.
-                designOverlayPersonIds = sortedBoxes.map((box, index) =>
-                    box.personId || sortedNodes[index]?.personId || null
-                );
-                designOverlayActive = true;
-                $('a4-canvas').style.width=aiW+'px';
-                $('a4-canvas').style.height=aiH+'px';
-                Facidra.view.sW=aiW; Facidra.view.sH=aiH;
-
-                overlayImage.className = 'design-result-image';
-                overlayImage.alt = 'Generated family tree design';
-                $('a4-canvas').appendChild(overlayImage);
-                $('tree-svg').style.display = 'none';
-                ensureDesignOverlayControls();
-                renderInteractiveDesignOverlay(aiW, aiH);
-                // Build a lightweight diagnostic image so box alignment can
-                // be checked against the raw generated image without changing it.
-                const debugScale = Math.min(1, 1200 / aiW);
-                const debugCanvas = document.createElement('canvas');
-                debugCanvas.width = Math.max(1, Math.round(aiW * debugScale));
-                debugCanvas.height = Math.max(1, Math.round(aiH * debugScale));
-                const debugCtx = debugCanvas.getContext('2d');
-                debugCtx.drawImage(overlayImage, 0, 0, debugCanvas.width, debugCanvas.height);
-                debugCtx.lineWidth = Math.max(1.5, 2 / debugScale);
-                debugCtx.strokeStyle = '#00d7ff';
-                debugCtx.fillStyle = '#00d7ff';
-                debugCtx.font = 'bold ' + Math.max(12, 16 / debugScale) + 'px sans-serif';
-                sortedBoxes.forEach((box, index) => {
-                    const x = box.x * debugScale, y = box.y * debugScale;
-                    const w = box.w * debugScale, h = box.h * debugScale;
-                    debugCtx.strokeRect(x, y, w, h);
-                    debugCtx.fillText(String(index + 1), x + 3, y + Math.max(14, 17 / debugScale));
-                });
-                addDesignDebugStage(
-                    '3 · Relative box-position check',
-                    debugCanvas.toDataURL('image/jpeg', 0.88),
-                    sortedBoxes.length + ' cyan outlines · positions mapped as x/sourceWidth and y/sourceHeight · person IDs preserved from source SVG'
-                );
-                addDesignDebugStage(
-                    '4 · Editable SVG overlay',
-                    generated.aiImageUrl,
-                    sortedBoxes.length + ' boxes · fixed 3 px corner radius · names and dates restored as editable vectors'
-                );
-                $('design-debug-meta').textContent = 'All stages completed';
-                renderBoxVariantPicker();
-                designActions.hidden = true;
-                designSaveButton.hidden = false;
-                designPrintButton.hidden = false;
-                designWorkspace.hidden = true;
-                designCustomizePage.hidden = false;
-                $('design-canvas-remove-btn').hidden = false;
-                designGenerationSucceeded = true;
-                syncDesignSaveActions();
-                designStatus.textContent = '';
-            } catch (error) {
-                designStatus.textContent = error.message || 'The design could not be generated.';
-                $('design-debug-meta').textContent = 'Stopped at failed stage · ' + (error.message || 'unknown error');
-                const failedData = error.responseData || {};
-                if (failedData.detectionMaskUrl) {
-                    addDesignDebugStage('3 · Pure-black detection mask', failedData.detectionMaskUrl,
-                        'White = background · black = pixels classified as pure-black marker material');
+                const payload={jobId,treeId:sourceTreeId,svgMarkup:image.svgMarkup,renderWidth:image.sourceWidth,renderHeight:image.sourceHeight,
+                    styleName:style.name,stylePrompt:[style.prompt,personalizationPrompt()].filter(Boolean).join('\n\n'),
+                    frameContext:{styleName:style.name,stylePrompt:boxOutlinePrompt,boxAspectRatio:standardBoxAspectRatio},
+                    boxes,showBirth:designOverlayShowBirth,showDeath:designOverlayShowDeath};
+                designStatus.textContent='Submitting design to the server…';
+                // Retry the same ID on a lost response: never submit another AI job.
+                let accepted=false, lastError;
+                for(let attempt=0;attempt<3&&!accepted;attempt++){
+                    try{
+                        const {data:auth}=await supabaseClient.auth.getSession();
+                        const response=await fetch(HERITAGEPRINT_API+'/api/facidra-generation',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.session.access_token},body:JSON.stringify(payload)});
+                        const result=await response.json();
+                        if(!response.ok)throw Object.assign(new Error(result.error||'Could not queue generation.'),{permanent:response.status>=400&&response.status<500});
+                        accepted=true;
+                    }catch(error){lastError=error;if(error.permanent)throw error;await new Promise(r=>setTimeout(r,1500));}
                 }
-                if (rawAiImageUrl && Array.isArray(failedData.detectedBoxes)) {
-                    try {
-                        const candidatePreview = await makeDetectionDebugImage(
-                            rawAiImageUrl,
-                            failedData.detectedBoxes,
-                            failedData.aiW || 1,
-                            failedData.aiH || 1
-                        );
-                        addDesignDebugStage(
-                            '3 · All detected candidates',
-                            candidatePreview,
-                            (failedData.candidateCount ?? failedData.detectedBoxes.length) +
-                            ' candidates · green = accepted black rectangle · orange = rejected candidate · ' +
-                            (failedData.detectedCount ?? 0) + ' accepted · expected ' + (failedData.expectedCount ?? 0)
-                        );
-                    } catch (previewError) {
-                        console.warn('[Design] Could not render candidate preview:', previewError);
-                    }
+                if(!accepted){
+                    designStatus.textContent='Connection interrupted. Checking whether the server accepted the request…';
                 }
-                if (rawAiImageUrl && !$('a4-canvas').querySelector('.design-result-image')) {
-                    const canvas = $('a4-canvas');
-                    const previousDebugImage = canvas.querySelector('.design-debug-canvas-image');
-                    if (previousDebugImage) previousDebugImage.remove();
-                    const rawPreview = document.createElement('img');
-                    rawPreview.className = 'design-debug-canvas-image';
-                    rawPreview.alt = 'Raw AI-generated family tree image';
-                    rawPreview.src = rawAiImageUrl;
-                    canvas.appendChild(rawPreview);
-                }
-            } finally {
-                designWave.style.display = 'none';
-                designIsGenerating = false;
-                designStyleList.hidden = true;
-                designStylePage.hidden = true;
-                if (!designGenerationSucceeded) {
-                    designWorkspace.hidden = false;
-                    designCustomizePage.hidden = true;
-                    designAddButton.hidden = false;
-                } else {
-                    designWorkspace.hidden = true;
-                    designCustomizePage.hidden = false;
-                }
-                renderDesignStyles();
-                renderDesignColorPalette(designPaletteColors);
+                completed=await waitForQueuedDesign(jobId,sourceTreeId);
+            }catch(error){
+                designStatus.textContent=error.message||'Could not check design creation. Check View designs.';
+            }finally{
+                designWave.style.display='none';designIsGenerating=false;
+                designStyleList.hidden=true;designStylePage.hidden=true;
+                if(!completed){designWorkspace.hidden=false;designCustomizePage.hidden=true;designAddButton.hidden=false;}
+                renderDesignStyles();renderDesignColorPalette(designPaletteColors);
             }
         }
 
@@ -3632,8 +3478,8 @@ const Facidra = (() => {
         function normalizePhotoApiBase(value) {
             const raw = (value || '').trim().replace(/\/+$/, '');
             const parsed = new URL(raw);
-            if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Use an HTTP or HTTPS API address.');
-            return raw;
+            if(parsed.origin!==new URL(PHOTO_API_DEFAULT).origin)throw new Error('Only the Facidra photo service is allowed.');
+            return PHOTO_API_DEFAULT;
         }
 
         function photoApiUrl(path) {
@@ -3647,8 +3493,8 @@ const Facidra = (() => {
 
         function getPersonPhotoUrl(person) {
             if (!person || !person.photoFaceId || !person.photoUser) return '';
-            const base = (person.photoApiBase || photoArchive.apiBase || PHOTO_API_DEFAULT).replace(/\/+$/, '');
-            return base + '/api/crop/' + encodeURIComponent(person.photoFaceId) + '?viewer_id=' + encodeURIComponent(person.photoUser);
+            const base = PHOTO_API_DEFAULT;
+            return base + '/api/crop/' + encodeURIComponent(person.photoFaceId) + '?viewer_id=' + encodeURIComponent(supabaseUser?.id||'');
         }
 
         function savePhotoArchiveConfig() {
@@ -4434,7 +4280,21 @@ const Facidra = (() => {
         }
 
         photoArchive.apiBase = PHOTO_API_DEFAULT;
-        $('facidra-signout').addEventListener('click', async () => { if (supabaseClient) await supabaseClient.auth.signOut(); });
+        async function flushPendingTreeSaves(){
+            if(!supabaseUser||!supabaseSession)return;
+            const pending=(await getAllTreeRecords()).filter(r=>r.ownerId===supabaseUser.id&&r.pendingSync);
+            for(const record of pending)await syncTreeRecordToCloud(record);
+        }
+        window.addEventListener('online',()=>{cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(flushPendingTreeSaves);cloudTreeSaveQueue.catch(()=>{});showPendingGeneration();});
+        $('facidra-signout').addEventListener('click', async () => {
+            if(!supabaseClient)return;
+            try{
+                await cloudTreeSaveQueue.catch(()=>{});await flushPendingTreeSaves();
+                await clearLocalTreeRecords();
+                protectedImageCache.clear();
+                await supabaseClient.auth.signOut();
+            }catch(error){await showFacidraDialog({title:'Unsaved changes',message:'Your tree still has unsynced changes. Reconnect and resolve them before signing out.'});}
+        });
         initializeSupabaseAuth().catch(error => {
             console.error('Facidra editor initialization failed:', error);
             window.location.replace('login.html?error=' + encodeURIComponent(error.message || 'Could not initialize your account.'));
@@ -4560,10 +4420,11 @@ const Facidra = (() => {
         }
 
         let cloudTreeSaveQueue = Promise.resolve();
+        function showTreeSyncStatus(text){const el=$('facidra-sync-status');if(el)el.textContent=text;}
         function save() {
             try {
                 if (!activeTreeId) return Promise.resolve();
-                const snapshot = getTreeSnapshot();
+                const snapshot = structuredClone(getTreeSnapshot());
                 const entry = treeCatalog.find(item => item.id === activeTreeId);
                 const updatedAt = new Date().toISOString();
                 if (entry) {
@@ -4577,10 +4438,11 @@ const Facidra = (() => {
                     id:item.id, title:item.title, peopleCount:item.peopleCount || 0, updatedAt:item.updatedAt
                 }))));
                 const record = { id:activeTreeId, ownerId:supabaseUser?.id, pendingSync:true, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot };
-                const localSave = putTreeRecord(record).catch(error => { console.error('Could not save family tree to IndexedDB:', error); throw error; });
+                showTreeSyncStatus('Saving…');
+                const localSave = putTreeRecord(record).catch(error => { showTreeSyncStatus('Save failed');console.error('Could not save family tree to IndexedDB:', error); throw error; });
                 if (supabaseUser && supabaseSession) {
-                    cloudTreeSaveQueue = cloudTreeSaveQueue.catch(() => {}).then(() => syncTreeRecordToCloud(record));
-                    cloudTreeSaveQueue.catch(error => console.error('Cloud tree sync failed:', error));
+                    cloudTreeSaveQueue = cloudTreeSaveQueue.catch(() => {}).then(()=>localSave).then(() => syncTreeRecordToCloud(record));
+                    cloudTreeSaveQueue.catch(error => {showTreeSyncStatus('Not synced');console.warn('Cloud tree sync failed');});
                     // Local IndexedDB is awaited; cloud synchronisation continues in the background.
                 }
                 return localSave;
@@ -5594,7 +5456,7 @@ const Facidra = (() => {
 
         /* ---------- Family tree library & GEDCOM import ---------- */
         function treeId() {
-            return 'tree-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+            return 'tree-' + crypto.randomUUID();
         }
 
         async function supabaseRest(path, options = {}) {
@@ -5614,12 +5476,24 @@ const Facidra = (() => {
                 const response = await supabaseRest(query);
                 if (!response.ok) { const detail = await response.text(); throw new Error('Cloud trees could not be loaded (' + response.status + '): ' + detail); }
                 const rows = await response.json();
+                const localRecords=await getAllTreeRecords();
+                const localById=new Map(localRecords.map(r=>[r.id,r]));
+                if(requestedId&&!rows.length){
+                    const stale=localById.get(requestedId);
+                    if(stale&&!stale.pendingSync){
+                        const db=await openTreeDatabase();
+                        await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');tx.objectStore('trees').delete(requestedId);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+                    }
+                }
                 for (const row of rows) {
-                    const record = { id:row.id, title:row.title, peopleCount:row.people_count || 0, updatedAt:row.updated_at, data:row.data };
+                    const cached=localById.get(row.id);
+                    // Never destroy unsent edits or resubmit a stale cached snapshot.
+                    if(cached?.pendingSync&&cached.ownerId===supabaseUser.id)continue;
+                    const record = { id:row.id, ownerId:supabaseUser.id,pendingSync:false,title:row.title, peopleCount:row.people_count || 0, updatedAt:row.updated_at, data:row.data };
                     await putTreeRecord(record);
                 }
                 const local = await getAllTreeRecords();
-                treeCatalog = local;
+                treeCatalog = local.filter(r=>r.ownerId===supabaseUser.id||(!r.ownerId&&localStorage.getItem('facidraLocalTreeOwnerV1')===supabaseUser.id));
                 remoteTreeSyncReady = true;
             } catch (error) {
                 remoteTreeSyncReady = false;
@@ -5628,26 +5502,25 @@ const Facidra = (() => {
             }
         }
         async function syncTreeRecordToCloud(record) {
-            if (!supabaseSession || !supabaseUser) return;
-            const response = await supabaseRest('family_trees?on_conflict=id', {
-                method:'POST', headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},
-                body:JSON.stringify({
-                    id:record.id, user_id:supabaseUser.id, title:record.title || 'Untitled family tree',
-                    people_count:record.peopleCount || 0, updated_at:record.updatedAt || new Date().toISOString(), data:record.data
-                })
+            if (!supabaseSession || !supabaseUser || record.ownerId!==supabaseUser.id) throw new Error('No matching signed-in account for this save.');
+            const response = await supabaseRest('rpc/save_facidra_tree', {
+                method:'POST',
+                body:JSON.stringify({p_id:record.id,p_title:record.title||'Untitled family tree',p_people_count:record.peopleCount||0,p_updated_at:record.updatedAt||new Date().toISOString(),p_data:record.data})
             });
             if (!response.ok) {
                 const detail = await response.text();
                 throw new Error('Cloud tree could not be saved: ' + detail);
             }
+            if(await response.json()!==true){showTreeSyncStatus('Sync conflict');throw new Error('A newer cloud version exists. Your unsent edits remain on this device.');}
             const db = await openTreeDatabase();
             await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');const store=tx.objectStore('trees');const req=store.get(record.id);req.onsuccess=()=>{const current=req.result;if(current && current.updatedAt===record.updatedAt)store.put({...current,pendingSync:false,ownerId:supabaseUser.id});};tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+            if(activeTreeId===record.id)showTreeSyncStatus('Cloud saved');
         }
 
         async function initializeTreeLibrary(createIfEmpty = true) {
             let storedMeta = [];
             try { storedMeta = JSON.parse(localStorage.getItem(TREES_KEY) || '[]'); } catch (e) { storedMeta = []; }
-            const records = await getAllTreeRecords();
+            const records = (await getAllTreeRecords()).filter(r=>r.ownerId===supabaseUser?.id||(!r.ownerId&&localStorage.getItem('facidraLocalTreeOwnerV1')===supabaseUser?.id));
             const byId = new Map(records.map(record => [record.id, record]));
             treeCatalog = (Array.isArray(storedMeta) ? storedMeta : []).map(meta => {
                 const record = byId.get(meta.id);
@@ -5760,10 +5633,10 @@ const Facidra = (() => {
             $('active-tree-title').textContent = activeTreeTitle;
             activeTreeId = treeId();
             const snapshot = getTreeSnapshot();
-            const record = { id:activeTreeId, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:new Date().toISOString() };
+            const record = { id:activeTreeId,ownerId:supabaseUser?.id,pendingSync:true, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people).length, data:structuredClone(snapshot), updatedAt:new Date().toISOString() };
             treeCatalog.push(record);
             putTreeRecord(record).catch(error => console.error('Could not create family tree:', error));
-            if (supabaseUser && supabaseSession) syncTreeRecordToCloud(record).catch(error => console.error('Could not sync new family tree:', error));
+            if (supabaseUser && supabaseSession){cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(()=>syncTreeRecordToCloud(record));cloudTreeSaveQueue.catch(error=>console.warn('New tree not yet synced'));}
             localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
             localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({id:item.id,title:item.title,peopleCount:item.peopleCount,updatedAt:item.updatedAt}))));
             $('home-screen').hidden = true;
@@ -6349,7 +6222,7 @@ const Facidra = (() => {
                 const viewer = person.photoUser || photoArchive.user || supabaseUser?.id;
                 if (!archivePerson || !Array.isArray(archivePerson.faces)) {
                     if (!viewer) throw new Error('Sign in to load detected portraits.');
-                    const base = (person.photoApiBase || photoArchive.apiBase || PHOTO_API_DEFAULT).replace(/\/$/, '');
+                    const base = PHOTO_API_DEFAULT;
                     const response = await apiFetch(base + '/api/persons/' + encodeURIComponent(viewer));
                     if (!response.ok) throw new Error('Could not load detected portraits.');
                     const persons = await response.json();

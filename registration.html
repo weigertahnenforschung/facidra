@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head>
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
+<script src="/facidra-account-security.js"></script>
 <link rel="icon" type="image/png" href="/favicon.png?v=2">
 
 <meta charset="utf-8">
@@ -44,7 +47,7 @@ async function init(){
  const response=await fetch(API+'/api/config');
  if(!response.ok)throw new Error('Authentication is not configured on the server. Check Render environment variables.');
  const config=await response.json();
- if(!config.supabase_url||!config.supabase_publishable_key)throw new Error('Supabase URL or publishable key is missing.');
+ if(!window.facidraValidPublicConfig(config))throw new Error('The account service returned an invalid configuration.');
  client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
  const {data}=await client.auth.getSession();
  if(data.session)location.replace('main.html');

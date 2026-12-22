@@ -1,6 +1,6 @@
 # Facidra
 
-Facidra is a browser-based family-tree application. It consists of static HTML pages, with family-tree state stored locally in IndexedDB and optional cloud sync through Supabase.
+Facidra is a browser-based family-tree application. It consists of static HTML pages, with account-scoped family trees stored in Supabase. IndexedDB is only a temporary offline cache and outbox for edits that have not yet reached the cloud.
 
 ## Pages
 
@@ -45,7 +45,7 @@ The configured Supabase project should use the following browser-facing services
 - The `family_trees` table for cloud tree records
 - The `family_tree_designs` table and `family-tree-designs` bucket for saved PNG/JPEG designs
 
-Sign-in, saved trees, saved designs, and the photo archive expect the RLS policies in the SQL scripts. A tree editor also keeps a local IndexedDB copy and can continue to show it while cloud synchronization is unavailable.
+Sign-in, saved trees, saved designs, and the photo archive expect the RLS policies in the SQL scripts. The active tree can continue to be edited while temporarily offline; pending changes sync when the connection resumes, and stale snapshots do not overwrite newer server records. New design generation jobs and paid exports are queued and processed server-side. The editor displays an automatically saved design when ready.
 
 ## Data and assets
 

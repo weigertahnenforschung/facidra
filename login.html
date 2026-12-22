@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head>
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
+<script src="/facidra-account-security.js"></script>
 <link rel="icon" type="image/png" href="/favicon.png?v=2">
 
 <meta charset="utf-8">
@@ -42,15 +45,15 @@ async function loadSdk(){
 async function init(){
  await loadSdk();
  let config=null;
- try{const cached=JSON.parse(localStorage.getItem('facidraSupabaseConfigV1')||'null');if(cached&&cached.supabase_url&&cached.supabase_publishable_key)config=cached;}catch(error){}
+ try{const cached=JSON.parse(localStorage.getItem('facidraSupabaseConfigV1')||'null');if(window.facidraValidPublicConfig(cached))config=cached;}catch(error){}
  if(config){
-  fetch(API+'/api/config').then(r=>r.ok?r.json():null).then(fresh=>{if(fresh&&fresh.supabase_url&&fresh.supabase_publishable_key)localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(fresh));}).catch(()=>{});
+  fetch(API+'/api/config').then(r=>r.ok?r.json():null).then(fresh=>{if(window.facidraValidPublicConfig(fresh))localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(fresh));}).catch(()=>{});
  }else{
   const response=await fetch(API+'/api/config');
   if(!response.ok)throw new Error('Authentication is not configured on the server. Check Render environment variables.');
   config=await response.json();localStorage.setItem('facidraSupabaseConfigV1',JSON.stringify(config));
  }
- if(!config.supabase_url||!config.supabase_publishable_key)throw new Error('Supabase URL or publishable key is missing.');
+ if(!window.facidraValidPublicConfig(config))throw new Error('The account service returned an invalid configuration.');
  client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
  const {data}=await client.auth.getSession();
  if(data.session)location.replace('main.html');
