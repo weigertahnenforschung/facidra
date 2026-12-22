@@ -279,9 +279,9 @@ const el=id=>document.getElementById(id);
 const paperOptions=[['matt','Matt poster · 230 gsm'],['satin','Satin poster · 260 gsm'],['gloss','Gloss poster · 260 gsm'],['smooth','Smooth art paper · 300 gsm'],['textured','Textured art paper · 310 gsm']];
 const frameSizes={a4:[297,210],a3:[420,297],a2:[594,420]};
 let printLong=600,quoteRun=0,quoteTimer=null,printQuote=null;
-let shippingCountries=[], shippingLoading=false;
+let shippingCountries=[],shippingHost=null,shippingLoading=null,shippingRun=0;
 function euro(cents){return new Intl.NumberFormat('en',{style:'currency',currency:'EUR'}).format(cents/100)}
-function selectedShipping(){return shippingCountries.find(c=>c.code===el('print-country').value)?.options.find(o=>String(o.id)===el('print-shipping').value)}
+function selectedShipping(){if(printQuote&&shippingHost!==(printQuote.providerHost||'main'))return null;return shippingCountries.find(c=>c.code===el('print-country').value)?.options.find(o=>String(o.id)===el('print-shipping').value)}
 function refreshPrintTotal(){
  const ship=selectedShipping();
  el('print-shipping-price').textContent=ship?euro(ship.amount):'—';
@@ -296,15 +296,20 @@ function refreshShippingOptions(){
  if(country.options.some(o=>o.id===country.defaultOption))select.value=String(country.defaultOption);
  select.disabled=false;refreshPrintTotal();
 }
-async function loadShipping(){
- if(shippingCountries.length||shippingLoading)return;shippingLoading=true;
+async function loadShipping(host=printQuote?.providerHost||'main'){
+ if((shippingHost===host&&shippingCountries.length)||shippingLoading===host)return;
+ const run=++shippingRun,previous=el('print-country').value;
+ shippingLoading=host;shippingCountries=[];shippingHost=null;
+ el('print-country').disabled=true;el('print-shipping').disabled=true;
+ el('print-country').replaceChildren(new Option('Loading countries…',''));refreshPrintTotal();
  try{
-  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-print-shipping',{headers:{Authorization:'Bearer '+currentAccessToken}});
-  const data=await response.json();if(!response.ok||data.sandbox!==true||!Array.isArray(data.countries)||!data.countries.length)throw Error(data.error||'No delivery destinations found.');
-  shippingCountries=data.countries.sort((a,b)=>a.name.localeCompare(b.name));el('print-country').replaceChildren(...shippingCountries.map(c=>new Option(c.name,c.code)));
-  if(shippingCountries.some(c=>c.code==='DE'))el('print-country').value='DE';el('print-country').disabled=false;refreshShippingOptions();
- }catch(error){el('print-country').replaceChildren(new Option('Shipping unavailable',''));el('retry-print-quote').hidden=false;setError(error.message||'Unable to load shipping.');}
- finally{shippingLoading=false;refreshPrintTotal()}
+  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-print-shipping?host='+encodeURIComponent(host),{headers:{Authorization:'Bearer '+currentAccessToken}});
+  const data=await response.json();if(run!==shippingRun)return;
+  if(!response.ok||data.sandbox!==true||!Array.isArray(data.countries)||!data.countries.length||(data.providerHost||'main')!==host)throw Error(data.error||'No delivery destinations found.');
+  shippingHost=host;shippingCountries=data.countries.sort((a,b)=>a.name.localeCompare(b.name));el('print-country').replaceChildren(...shippingCountries.map(c=>new Option(c.name,c.code)));
+  if(shippingCountries.some(c=>c.code===previous))el('print-country').value=previous;else if(shippingCountries.some(c=>c.code==='DE'))el('print-country').value='DE';el('print-country').disabled=false;refreshShippingOptions();
+ }catch(error){if(run!==shippingRun)return;el('print-country').replaceChildren(new Option('Shipping unavailable',''));el('retry-print-quote').hidden=false;setError(error.message||'Unable to load shipping.');}
+ finally{if(run===shippingRun){shippingLoading=null;refreshPrintTotal()}}
 }
 el('print-country').onchange=refreshShippingOptions;el('print-shipping').onchange=refreshPrintTotal;
 function shippingAddress(){
@@ -356,7 +361,7 @@ function updatePrintOptions(){
    const response=await fetch(HERITAGEPRINT_API+'/api/facidra-print-quote',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,print:printInput()})});
    const data=await response.json();if(run!==quoteRun||physicalSection.hidden)return;
    if(!response.ok||data.sandbox!==true||!Number.isInteger(data.amount))throw new Error(data.error||'No price available.');
-   printQuote=data;el('print-price-note').textContent=data.orderEnabled?'Diginate sandbox · tax included, no markup.':'Diginate quote · tax included, no markup. Test payment only; no print order will be submitted.';el('print-price').textContent=new Intl.NumberFormat('en',{style:'currency',currency:data.currency.toUpperCase()}).format(data.amount/100);
+   printQuote=data;loadShipping(data.providerHost||'main');el('print-price-note').textContent=data.orderEnabled?'Diginate sandbox · tax included, no markup.':'Diginate quote · tax included, no markup. Test payment only; no print order will be submitted.';el('print-price').textContent=new Intl.NumberFormat('en',{style:'currency',currency:data.currency.toUpperCase()}).format(data.amount/100);
    refreshPrintTotal();statusEl.textContent=data.orderEnabled?'Sandbox pricing received. No real charges or shipment.':'Pricing received. Stripe test payment only until Diginate confirms sandbox ordering.';if(!shippingCountries.length)el('retry-print-quote').hidden=false;
   }catch(error){if(run===quoteRun&&!physicalSection.hidden){el('print-price').textContent='—';el('retry-print-quote').hidden=false;setError(error.message||'Could not get print price.');}}
  },350);
@@ -439,7 +444,7 @@ async function openPayment(){
  const physical=selectedFormat==='print';
  const ship=physical?selectedShipping():null,address=physical?shippingAddress():null;
  if(physical&&(!printQuote||!ship||!address))return;
- const physicalPayload=physical?{print:printInput(),expectedAmount:printQuote.amount,expectedCurrency:printQuote.currency,expectedOrderEnabled:printQuote.orderEnabled===true,shippingCountry:el('print-country').value,shippingOption:ship.id,expectedShipping:ship.amount,address}:{};
+ const physicalPayload=physical?{print:printInput(),expectedAmount:printQuote.amount,expectedCurrency:printQuote.currency,expectedOrderEnabled:printQuote.orderEnabled===true,expectedProviderHost:printQuote.providerHost||'main',shippingCountry:el('print-country').value,shippingOption:ship.id,expectedShipping:ship.amount,address}:{};
  formatSection.hidden=true;physicalSection.hidden=true;paymentSection.hidden=false;
  statusEl.classList.remove('error');statusEl.textContent='Loading Stripe checkout…';
  try{
