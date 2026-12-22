@@ -16,7 +16,8 @@
 .brand{display:flex;align-items:center;min-height:38px}.brand img{display:block;width:auto;height:38px;max-width:150px;object-fit:contain}
 @media(max-width:600px){body{padding:18px}.panel{padding:24px 20px}.brand img{height:34px}}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://iehjmgwvdocbtawulduc.supabase.co">
 <style id="facidra-studio">
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.title,.panel h1{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-weight:650;letter-spacing:-.8px}button,input,select,.actions a,.tree-card,.panel,.option{border-radius:7px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #293e5b;outline-offset:2px}.tree-card:hover{transform:none}.kicker,.eyebrow{letter-spacing:.04em}.intro:empty{display:none}
 </style>
@@ -37,29 +38,26 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 <script>
 const API='https://facidra-image-grouping.onrender.com';
 let client=null;
-async function loadSdk(){
- if(window.supabase?.createClient)return;
- await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js';s.onload=resolve;s.onerror=()=>reject(new Error('Could not load Supabase. Check your connection or content blocker.'));document.head.appendChild(s);});
- if(!window.supabase?.createClient)throw new Error('Supabase library did not initialize.');
-}
-async function init(){
- await loadSdk();
- const response=await fetch(API+'/api/config');
- if(!response.ok)throw new Error('Authentication is not configured on the server. Check Render environment variables.');
- const config=await response.json();
- if(!window.facidraValidPublicConfig(config))throw new Error('The account service returned an invalid configuration.');
- client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
- const {data}=await client.auth.getSession();
- if(data.session)location.replace('main.html');
+let authReady;
+function init(){
+ if(!authReady)authReady=(async()=>{
+  const [config]=await Promise.all([window.facidraGetPublicConfig(),window.facidraLoadAuthSdk()]);
+  client=window.supabase.createClient(config.supabase_url,config.supabase_publishable_key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+  const {data}=await client.auth.getSession();
+  if(data.session && !new URLSearchParams(location.search).has('reauth'))location.replace('main.html');
+ })().catch(error=>{authReady=null;throw error;});
+ return authReady;
 }
 document.getElementById('auth-form').addEventListener('submit',async e=>{
  e.preventDefault();const button=document.getElementById('submit'),message=document.getElementById('message');
  message.textContent='';message.className='message';button.disabled=true;
  try{
-  if(!client)throw new Error('Authentication is still loading. Please reload this page.');
+  if(!client)message.textContent='Connecting to the account service…';
+  await init();
+  message.textContent='';
   const {data,error}=await client.auth.signUp({email:document.getElementById('email').value.trim(),password:document.getElementById('password').value});if(error)throw error;if(data.session){location.replace('main.html');}else{message.textContent='Account created. Check your email to confirm it, then sign in.';message.className='message success';}
  }catch(error){message.textContent=error.message||'Authentication failed.';}
  finally{button.disabled=false;}
 });
-init().catch(error=>{const m=document.getElementById('message');m.textContent=error.message;m.className='message';});
+init().catch(error=>{const m=document.getElementById('message');m.textContent='Could not connect to the account service. Please try again.';m.className='message';console.error(error);});
 </script></body></html>
