@@ -303,8 +303,8 @@ const styleStart = frames[2].top;
 const styleEnd = frameCenter(7);
 const styleSpan = pageHeight - styleStart;
 const styleFeather = 28;
-// Let the original side vines run underneath the entire feathered transition.
-const ornamentEnd = styleStart + styleFeather + 8;
+// Stop the original side vines exactly at the top edge of box 3.
+const ornamentEnd = frames[2].top;
 const simpleSweepFrom = frames[2].bottom;
 const simpleSweepStart = frames[2].start + 90;
 const simpleSweepEnd = styleTrigger - 44;
@@ -814,18 +814,7 @@ async function start() {
   }
   function loadLayer(layer) {
     return loadArtwork(layer.img, layer.file, layer.mobileFile).then(async () => {
-      // Repeat the first decorated box one frame above the original image.
-      // Blend its connector into the unchanged artwork before box 4.
-      const extension = layer.img.cloneNode();
-      extension.style.top = (-100 * frames[0].top / styleSpan) + '%';
-      const blendEnd = frames[1].top;
-      const blend = 'linear-gradient(to bottom, #000 ' +
-        ((blendEnd - 28) / 950 * 100) + '%, transparent ' +
-        (blendEnd / 950 * 100) + '%)';
-      extension.style.maskImage = blend;
-      extension.style.webkitMaskImage = blend;
-      layer.node.append(extension);
-      await imageReady(extension);
+      // Use each original artwork just once; never clone or repeat its boxes.
       if (layer.medieval) {
         try {
           layer.ending = await makeMedievalEnding(layer.img, layer.node);
@@ -849,8 +838,19 @@ async function start() {
     img.alt = '';
     img.decoding = 'async';
     if (mobileInk) img.fetchPriority = i === 0 ? 'high' : 'low';
-    img.style.top = (-100 * styleSourceTop / styleSpan) + '%';
+    // Art Nouveau starts with its actual first box at box 3. It is replaced
+    // by Baroque long before its lower edge enters the active showcase.
+    // The later images keep their original positioning (including the ending).
+    const sourceTop = i === 0 ? frames[0].top : styleSourceTop;
+    img.style.top = (-100 * sourceTop / styleSpan) + '%';
     img.style.height = (100 * 950 / styleSpan) + '%';
+    if (i !== 0) {
+      // Fade the upper edge of later artwork into the preceding illustration.
+      const edgeFade = 'linear-gradient(to bottom, transparent, #000 ' +
+        (styleFeather / 950 * 100) + '%, #000)';
+      img.style.maskImage = edgeFade;
+      img.style.webkitMaskImage = edgeFade;
+    }
     // Fade the Medieval image and its removable parchment cover as a unit.
     // The full-resolution image itself is never clipped or regenerated.
     const node = document.createElement('div');
