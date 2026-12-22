@@ -74,10 +74,11 @@
   }
   .closing-lettering { display: block; width: min(100%, 38rem); height: auto; margin: 0 auto clamp(2rem, 5vw, 4rem); }
   /* Frame showcase — the same parchment as the handwritten closing section. */
-  .closing-lettering { margin-bottom: clamp(.5rem, 2vw, 1.5rem); }
-  .closing-lettering.print-lettering { margin: clamp(2.5rem, 7vw, 5rem) auto clamp(1.2rem, 3vw, 2.5rem); }
+  .closing-lettering { margin-bottom: 0; }
+  #closing-lettering { width: min(100%, 48rem); }
+  .closing-lettering.print-lettering { margin: clamp(.6rem, 2vw, 1.5rem) auto clamp(1.2rem, 3vw, 2.5rem); }
   .frame-showcase { width: min(100%, 64rem); margin: 0 auto; color: #38291e; }
-  .frame-stage { position: relative; display: grid; place-items: center; width: min(100%, 34rem); height: clamp(190px, 30vw, 290px); margin: 0 auto; }
+  .frame-stage { position: relative; display: grid; place-items: center; width: min(100%, 34rem); height: clamp(145px, 23vw, 215px); margin: 0 auto; }
   .frame-stage-art { position: relative; display: grid; place-items: center; width: 100%; height: 100%; isolation: isolate; }
   .frame-stage-card { position: absolute; width: 66%; aspect-ratio: 2.65; background: rgba(240,223,191,.8); border-radius: 2px; }
   .frame-stage-art.has-frame .frame-stage-card { background: transparent; }
@@ -85,13 +86,13 @@
   .frame-stage-name small { display:block; font-size:.55em; margin-top:.4em; letter-spacing:.04em; }
   .frame-stage-image { position:absolute; inset:0; z-index:2; width:100%;height:100%;object-fit:contain;pointer-events:none; opacity:1; }
   .frame-stage-image[hidden] { display:none; }
-  .frame-current { margin: 0 0 .4rem; min-height: 1.5em; font: 500 1rem/1.5 Georgia,serif; }
+  .frame-current { margin: 0 0 .1rem; min-height: 1.25em; font: 500 1rem/1.5 Georgia,serif; }
   .frame-strip-shell { position:relative; margin:0 auto; }
   .frame-strip-shell::before { content:""; position:absolute; z-index:2; top:0; left:50%; transform:translateX(-50%); width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid #795339;pointer-events:none; }
   .frame-strip {
     position:relative; display:flex; align-items:center; gap:clamp(12px,2.4vw,25px);
-    overflow-x:auto; overflow-y:hidden; padding: 18px 0 12px; scrollbar-width:none; scroll-behavior:auto;
-    overscroll-behavior-x:contain; cursor:grab; -webkit-mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent);
+    overflow-x:auto; overflow-y:hidden; padding: 9px 0 3px; scrollbar-width:none; scroll-behavior:auto;
+    overscroll-behavior-x:contain; touch-action:pan-y; cursor:grab; -webkit-mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent);
     mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent);
   }
   .frame-strip::-webkit-scrollbar { display:none; }
@@ -101,11 +102,11 @@
   .frame-option.is-selected { opacity:1;border-bottom-color:#795339; }
   .frame-option:hover { opacity:1; }
   .frame-option:focus-visible,.frame-strip:focus-visible,.frame-showcase-controls button:focus-visible { outline:2px solid #795339; outline-offset:-2px; }
-  .frame-showcase-controls { display:flex;justify-content:center;align-items:center;gap:12px;min-height:44px; margin:0 auto; }
+  .frame-showcase-controls { display:flex;justify-content:center;align-items:center;gap:12px;min-height:36px; margin:0 auto; }
   .frame-showcase-controls button { display:inline-grid;place-items:center;background:transparent;border:0;color:#62482e;padding:4px 10px; min-width:44px;min-height:44px;font:500 1rem Georgia,serif; }
   .frame-status { color:#62482e;font: .9rem/1.4 Georgia,serif;margin:0 auto; }
   .frame-status[hidden],.frame-showcase-controls[hidden],.frame-strip-shell[hidden] { display:none; }
-  @media(max-width:767px){.frame-stage { height:clamp(170px,57vw,245px); }.frame-stage-card { width:70%; }.frame-strip { gap:15px; }.frame-option { flex-basis:125px; height:78px; }}
+  @media(max-width:767px){.frame-stage { height:clamp(128px,41vw,190px); }.frame-stage-card { width:70%; }.frame-strip { gap:15px; }.frame-option { flex-basis:125px; height:78px; }}
   @media(prefers-reduced-motion:reduce){.frame-option{transition:none}}
   .examples { width: min(100%, 64rem); margin: 0 auto; scroll-margin-top: 5rem; }
   .examples h2 { font: 600 clamp(1.45rem, 3vw, 2rem)/1.2 Georgia, serif; margin: 0 0 1.15rem; }
@@ -237,7 +238,7 @@
   <div id="error" class="error" role="status"></div>
 </main>
 <section class="closing-section" aria-label="Make it yours">
-  <canvas class="closing-lettering" id="closing-lettering" width="1008" height="170" aria-hidden="true"></canvas>
+  <canvas class="closing-lettering" id="closing-lettering" width="1008" height="216" aria-hidden="true"></canvas>
   <p class="sr">Make it yours. Choose frames and colors.</p>
   <section class="frame-showcase" id="frame-showcase" aria-label="Decorative frame preview">
     <div class="frame-stage">
@@ -651,8 +652,8 @@ const glyphs = new Map(Object.entries(alphabet).map(([letter, pen]) => [
   letter, pen.split('|').map(stroke => stroke.split(' ').map(point => point.split(',').map(Number)))
 ]));
 
-function writeLine(label, y, size, weight) {
-  const scale = Math.min(size / 10, 290 / (label.length * 8 - 2));
+function writeLine(label, y, size, weight, maxWidth = 290) {
+  const scale = Math.min(size / 10, maxWidth / (label.length * 8 - 2));
   const advance = scale * 8;
   const left = 249 - (label.length * advance - scale * 2) / 2;
   const segments = [];
@@ -695,15 +696,15 @@ for (const frame of frames) {
 
 // Keep the handwritten headings, with the actual frame showcase between them.
 for(const [id,labels] of [
-  ['closing-lettering',[['Make it yours',12,21,1.85],['Choose frames and colors.',43,13,1.35]]],
+  ['closing-lettering',[['Make it yours',1,12,1.5],['Choose frames',18,38,3.8,440],['and colors',65,38,3.8,440]]],
   ['print-lettering',[['Ready to print',12,21,1.85],['Export in high resolution.',43,13,1.35]]]
 ]){
   const closing=document.getElementById(id).getContext('2d');
   closing.scale(2,2);
   closing.strokeStyle='#362820';
   closing.lineCap=closing.lineJoin='round';
-  for(const [label,y,size,weight] of labels){
-    const line=writeLine(label,y,size,weight);
+  for(const [label,y,size,weight,maxWidth] of labels){
+    const line=writeLine(label,y,size,weight,maxWidth);
     closing.lineWidth=line.weight;
     closing.beginPath();
     for(const pen of line.segments){
@@ -1520,6 +1521,6 @@ start().catch(error => {
   console.error(error);
 });
 </script>
-<script defer src="./homepage-frames.js"></script>
+<script defer src="./homepage-frames.js?v=2"></script>
 </body>
 </html>
