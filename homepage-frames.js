@@ -11,6 +11,8 @@
   const preview = document.getElementById('frame-stage-image');
   const caption = document.getElementById('frame-current');
   const play = document.getElementById('frame-play');
+  const confirm=document.getElementById('frame-confirm');
+  let confirmedId=null,hasSeenFrameStep=false;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const endpoint = 'https://heritageprint-backend.onrender.com/api/homepage-frames?v=3';
   const belt=document.createElement('div');belt.className='frame-belt';track.replaceChildren(belt);
@@ -29,6 +31,14 @@
     img.style.setProperty('--frame-x', (50+Math.max(-30,Math.min(30,number(a.offsetX,0))))+'%');
     img.style.setProperty('--frame-y', (50+Math.max(-30,Math.min(30,number(a.offsetY,0))))+'%');
   }
+  function updateConfirmation(){
+    if(!confirm)return;
+    const selected=frames[active];
+    confirm.disabled=!selected;
+    const confirmed=!!selected&&confirmedId===selected.id;
+    confirm.textContent=confirmed?'Selected ✓':'OK';
+    confirm.setAttribute('aria-pressed',String(confirmed));
+  }
   function show(index, tile) {
     if (!frames[index]) return;
     if (tile !== activeTile) {
@@ -41,10 +51,12 @@
     const frame = frames[index];
     applyFrameGeometry(preview,frame);
     preview.src = frame.url;
-    preview.hidden = false;
+    preview.hidden = !hasSeenFrameStep;
     art.classList.add('has-frame');
+    if(confirmedId && confirmedId!==frame.id)confirmedId=null;
+    updateConfirmation();
     caption.textContent = frame.label;
-    art.setAttribute('aria-label', frame.label + ' decoration around a sample genealogy name box');
+    art.setAttribute('aria-label', 'Choose your frame: '+frame.label);
     tiles.forEach(t => {
       if (t.dataset.primary === 'true') t.setAttribute('aria-pressed', String(Number(t.dataset.index) === index));
     });
@@ -209,7 +221,17 @@
   document.getElementById('frame-prev').addEventListener('click',()=>step(-1));
   document.getElementById('frame-next').addEventListener('click',()=>step(1));
   play.addEventListener('click',()=>{
-    paused=!paused; setPlayLabel(); delayAuto(0); wake();
+    paused=!paused;
+    if(!paused){confirmedId=null;updateConfirmation();}
+    setPlayLabel(); delayAuto(0); wake();
+  });
+  if(confirm)confirm.addEventListener('click',()=>{
+    if(!frames[active])return;
+    motion=null;
+    paused=true;hasSeenFrameStep=true;preview.hidden=false;
+    const tile=nearest();if(tile)applyPosition(centerOf(tile));
+    confirmedId=frames[active].id;
+    setPlayLabel();updateConfirmation();
   });
   reduced.addEventListener('change',wake);
   document.addEventListener('visibilitychange',()=>{last=0;wake();});
@@ -243,10 +265,11 @@
     });
     belt.replaceChildren(fragment);
     shell.hidden=false;
-    controls.hidden=frames.length<2;
+    controls.hidden=frames.length<2&&!confirm;
+    if(frames.length<2){play.disabled=true;document.getElementById('frame-prev').disabled=true;document.getElementById('frame-next').disabled=true;}
     status.hidden=true;
     loaded=true;setPlayLabel();
-    measure(0); wake();
+    measure(0); updateConfirmation(); wake();
   }
   async function load() {
     if (loading || loaded) return;
@@ -283,10 +306,10 @@
     preloadObserver.observe(section);
     const visibilityObserver=new IntersectionObserver(entries=>{
       inView=entries[0].isIntersecting;
-      if (inView) wake();
+      if (inView) {hasSeenFrameStep=true;if(active>=0)preview.hidden=false;wake();}
     },{threshold:0});
     visibilityObserver.observe(track);
-  } else {inView=true;load();}
+  } else {inView=true;hasSeenFrameStep=true;load();}
   if('ResizeObserver' in window) new ResizeObserver(()=>{if(loaded)measure();}).observe(track);
   else window.addEventListener('resize',()=>{if(loaded)measure();},{passive:true});
 })();
