@@ -238,7 +238,7 @@
     }
     wake();
   }
-  window.addEventListener('pointerup,endDrag);
+  window.addEventListener('pointerup',endDrag);
   window.addEventListener('pointercancel',endDrag);
   track.addEventListener('lostpointercapture',endDrag);
   track.addEventListener('click', event => {
