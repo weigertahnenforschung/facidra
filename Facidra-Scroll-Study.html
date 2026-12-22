@@ -397,16 +397,27 @@ async function start() {
     frames[4].start - 24, frames[5].start - 24, frames[6].start - 24];
   const rgba = new Uint8ClampedArray(width * height * 4);
   const fullColor = new Uint8Array(width * height);
+  const revealTimes = new Uint16Array(width * height);
+  // One continuous wave across the entire image, independent of frame edges.
+  function waveTime(x, y) {
+    return Math.round(clamp(y + 17 * Math.sin(x * .025 + y * .012)
+      + 9 * Math.sin(x * .061 - y * .019)
+      + 4 * Math.sin(x * .137 + y * .043), 1, duration));
+  }
   for (let py = 0; py < height; py++) {
     const y = py * pageHeight / height;
     const sy = y < 425 ? y : y >= 425 + extraHeight ? y - extraHeight : 425 + (y - 425) % 158;
     const row = Math.min(sampleHeight - 1, Math.floor(sy * sampleHeight / 950));
     for (let px = 0; px < width; px++) {
       const x = px * 504 / width;
-      const t = inkTime(x, y, false);
+      const t = waveTime(x, y);
       const stage = boundaries.filter(b => t >= b).length;
       const data = samples[stage === 5 ? 0 : stage];
-      if (stage === 2 && images[2] !== illustration) fullColor[py * width + px] = 1;
+      const pixel = py * width + px;
+      if ((stage === 2 || stage === 3) && images[stage] !== illustration) {
+        fullColor[pixel] = 1;
+        revealTimes[pixel] = t;
+      }
       const from = (row * width + px) * 4;
       const to = (py * width + px) * 4;
       rgba[to] = data[from]; rgba[to+1] = data[from+1]; rgba[to+2] = data[from+2]; rgba[to+3] = 255;
@@ -438,7 +449,7 @@ async function start() {
     visible.data[offset] = rgba[offset];
     visible.data[offset + 1] = rgba[offset + 1];
     visible.data[offset + 2] = rgba[offset + 2];
-    positions[inkTime(x, y, fullColor[index] ? false : accent)].push(index);
+    positions[fullColor[index] ? revealTimes[index] : inkTime(x, y, accent)].push(index);
   }
 
   const openingTime = introEnd;
