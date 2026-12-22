@@ -13,11 +13,34 @@
   const play = document.getElementById('frame-play');
   const confirm=document.getElementById('frame-confirm');
   let confirmedId=null,hasSeenFrameStep=false;
+  const row=art.closest('.step-frame-row');
+  row.append(shell); art.style.pointerEvents='none'; preview.style.display='none';
+  const style=document.createElement('style'); style.textContent=`
+  .step-frame-row #frame-strip-shell{position:absolute;inset:0;z-index:5;display:grid;align-items:center;width:100%;margin:0}
+  .step-frame-row #frame-strip-shell[hidden]{display:none}
+  .step-frame-row #frame-strip-shell::before{display:none}
+  .step-frame-row .frame-strip{padding:0;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+  .step-frame-row .frame-belt{gap:4vw}
+  .step-frame-row .frame-option{flex:0 0 30.05vw;width:30.05vw;height:13.8vw;min-height:0;padding:0;overflow:visible;border:0;opacity:1;background:none}
+  .step-frame-row .frame-thumb-card{width:100%;background:transparent;transition:none}
+  .step-frame-row .frame-thumb-image{opacity:1}
+  .step-frame-gap{min-height:70px!important}
+  .step-frame-gap .frame-showcase{background:none;width:100%}
+  .step-frame-gap #frame-confirm{background:none;border:0;border-bottom:1px solid currentColor;padding:0 4px;min-width:0;font:500 1rem Georgia,serif}
+  .step-frame-gap #frame-play{display:none}
+  .step-node .step-applied-frame{position:absolute;inset:0;pointer-events:none;width:100%;height:100%;object-fit:fill;transform:scale(1.12);z-index:4}
+  .step-design-options{background:none;gap:clamp(12px,3vw,40px);padding:12px 0;max-width:90%}
+  .step-design-option,.step-design-option[aria-pressed=true]{border:0;background:none;padding:0 0 5px;min-height:0;flex-basis:clamp(85px,15vw,180px)}
+  .step-design-option img{height:clamp(50px,8vw,100px);object-fit:cover;object-position:center 35%;border-radius:0}
+  .step-design-option[aria-pressed=true]{box-shadow:0 1px 0 #795339}
+  .step-design-option:hover{background:none;color:#795339}
+  `;document.head.append(style);
+  function applyAll(frame){document.querySelectorAll('.step-node:not(.step-frame-mask)').forEach(node=>{let img=node.querySelector('.step-applied-frame');if(!img){img=document.createElement('img');img.className='step-applied-frame';img.alt='';node.append(img);}img.src=frame.url;applyFrameGeometry(img,frame);img.style.width='var(--frame-w)';img.style.height='var(--frame-h)';img.style.left='var(--frame-x)';img.style.top='var(--frame-y)';img.style.transform='translate(-50%,-50%)';});}
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const endpoint = 'https://heritageprint-backend.onrender.com/api/homepage-frames?v=3';
   const belt=document.createElement('div');belt.className='frame-belt';track.replaceChildren(belt);
   let frames = [], tiles = [], centers = [], viewportWidth=0, cycle = 0, cycleStart = 0, pos = 0, middleCopy = 2;
-  let active = -1, activeTile = null, inView = true, paused = false;
+  let active = -1, activeTile = null, inView = true, paused = true;
   let dragging = false, motion = null, resumeAt = 0, last = 0, raf = 0;
   let gesture = null, suppressUntil = 0, loaded = false, loading = false;
   const delayAuto = (ms = 2600) => { resumeAt = performance.now() + ms; };
@@ -36,7 +59,7 @@
     const selected=frames[active];
     confirm.disabled=!selected;
     const confirmed=!!selected&&confirmedId===selected.id;
-    confirm.textContent=confirmed?'Selected ✓':'OK';
+    confirm.textContent=confirmed?'Frame selected ✓':'Use this frame';
     confirm.setAttribute('aria-pressed',String(confirmed));
   }
   function show(index, tile) {
@@ -56,6 +79,7 @@
     if(confirmedId && confirmedId!==frame.id)confirmedId=null;
     updateConfirmation();
     caption.textContent = frame.label;
+    if(hasSeenFrameStep)applyAll(frame);
     art.setAttribute('aria-label', 'Choose your frame: '+frame.label);
     tiles.forEach(t => {
       if (t.dataset.primary === 'true') t.setAttribute('aria-pressed', String(Number(t.dataset.index) === index));
@@ -86,6 +110,8 @@
     pos = normalize(value);
     belt.style.transform='translate3d('+(-pos)+'px,0,0)';
     sync();
+    const middle=pos+viewportWidth/2;
+    tiles.forEach((tile,i)=>{const d=Math.abs(centers[i]-middle)/Math.max(1,tile.offsetWidth);const t=Math.max(0,1-d);const card=tile.firstElementChild;card.style.transform='scale('+(.36+.64*t*t)+')';card.style.opacity=String(.48+.52*t);});
   }
   function measure(keep = active >= 0 ? active : 0) {
     if (!tiles.length || !track.clientWidth) return;
@@ -206,12 +232,13 @@
     if(finished.moved){
       suppressUntil=performance.now()+350;
       if(finished.type==='touch' && event.type!=='pointercancel' && performance.now()-finished.lastT<100 && !reduced.matches){
-        animateBy(Math.max(-480,Math.min(480,finished.velocity*170)),380);
+        chooseTile(nearest());
       }
+      else chooseTile(nearest());
     }
     wake();
   }
-  window.addEventListener('pointerup',endDrag);
+  window.addEventListener('pointerup,endDrag);
   window.addEventListener('pointercancel',endDrag);
   track.addEventListener('lostpointercapture',endDrag);
   track.addEventListener('click', event => {
@@ -230,7 +257,7 @@
     motion=null;
     paused=true;hasSeenFrameStep=true;preview.hidden=false;
     const tile=nearest();if(tile)applyPosition(centerOf(tile));
-    confirmedId=frames[active].id;
+    confirmedId=frames[active].id;applyAll(frames[active]);
     setPlayLabel();updateConfirmation();
   });
   reduced.addEventListener('change',wake);
@@ -306,7 +333,7 @@
     preloadObserver.observe(section);
     const visibilityObserver=new IntersectionObserver(entries=>{
       inView=entries[0].isIntersecting;
-      if (inView) {hasSeenFrameStep=true;if(active>=0)preview.hidden=false;wake();}
+      if (inView) {hasSeenFrameStep=true;if(active>=0){preview.hidden=false;applyAll(frames[active]);}wake();}
     },{threshold:0});
     visibilityObserver.observe(track);
   } else {inView=true;hasSeenFrameStep=true;load();}
