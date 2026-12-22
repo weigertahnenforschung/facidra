@@ -6,6 +6,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Facidra</title>
+<script src="./facidra-account-security.js"></script>
 <link rel="preload" as="image" href="./image_assets/Gemini_Generated_Image_3b7a516b0a9df658.jpeg" fetchpriority="high">
 <script>
   history.scrollRestoration = 'manual';
@@ -18,14 +19,11 @@
   body { margin: 0; color: #362820; font: 1rem/1.5 system-ui, sans-serif; }
   .site-header {
     position: fixed; inset: 0 0 auto; z-index: 20;
-    background: transparent; border-bottom: 1px solid transparent;
+    background: #eee1c8 url("./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg") center top / 100% auto no-repeat; border-bottom: 1px solid rgba(98,70,43,.27);
     transition: background-color .22s ease, border-color .22s ease, backdrop-filter .22s ease;
   }
   .site-header.is-scrolled {
-    background: rgba(252, 248, 239, .72);
-    border-bottom-color: rgba(160, 137, 103, .25);
-    -webkit-backdrop-filter: blur(7px);
-    backdrop-filter: blur(7px);
+    border-bottom-color: rgba(98,70,43,.32);
   }
   @media (prefers-reduced-motion: reduce) { .site-header { transition: none; } }
   .site-header nav, .site-footer .footer-inner {
@@ -33,6 +31,26 @@
     gap: 1rem; width: min(100% - 2rem, 72rem); margin-inline: auto;
   }
   .site-header nav { min-height: 4.25rem; }
+  .site-header .navigation { gap: clamp(.6rem, 3vw, 2rem); }
+  .site-header .navigation a {
+    font: 500 1.08rem/1.2 Georgia, "Times New Roman", serif;
+    display: inline-flex; align-items: center; gap: .55rem;
+    color: #38291e; background: none; border: 0; border-radius: 0;
+    padding: .5rem 0; min-height: 44px; text-decoration: none; white-space: nowrap;
+  }
+  .site-header .navigation .start-link span:first-child { border-bottom: 1px solid #795339; padding-bottom: .15rem; }
+  .site-header .navigation .start-link { font-weight: 600; }
+  .site-header .navigation a:hover { color: #8e3f26; }
+  .site-header a:focus-visible { outline: 2px solid #795339; outline-offset: 4px; }
+  @media(max-width:767px) {
+    .site-header .navigation { gap: .95rem; }
+    .site-header .navigation a { font-size: .96rem; padding-inline: 0; }
+  }
+  @media(max-width:340px) {
+    .site-header .navigation { gap: .65rem; }
+    .site-header .navigation a { font-size: .88rem; }
+    .site-header .brand img { max-width: 103px; object-fit: contain; }
+  }
   .brand { color: inherit; font: 700 1.65rem/1 Georgia, serif; text-decoration: none; }
   .brand img { display: block; width: auto; height: 38px; max-width: 150px; object-fit: contain; }
   .navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem 1.1rem; }
@@ -80,6 +98,7 @@
     background: #eee1c8 url('./image_assets/facidra-footer.jpg') center bottom / cover no-repeat;
   }
   .site-footer .footer-inner { flex-wrap: wrap; }
+  .legal-links { display: flex; flex-wrap: wrap; gap: .45rem 1.25rem; font: 1rem/1.6 Georgia, serif; }
   .site-footer h2 { font-size: 1.25rem; }
   .site-footer p { margin: .45rem 0; }
   .site-footer a:not(.action) { color: inherit; text-underline-offset: .22em; }
@@ -128,7 +147,7 @@
   @media (max-width: 767px) {
     :root { --mobile-header-height: calc(3.5rem + env(safe-area-inset-top, 0px)); }
     .site-header, .site-header.is-scrolled {
-      background: rgba(252,248,239,.76); border-bottom-color: rgba(160,137,103,.25);
+      border-bottom-color: rgba(98,70,43,.27);
       /* Live backdrop blur forces iOS to repaint the moving artwork. Keep the translucent header without that costly filter. */
       -webkit-backdrop-filter: none; backdrop-filter: none;
       padding-top: env(safe-area-inset-top, 0px);
@@ -167,7 +186,7 @@
     <a class="brand" href="index.html" aria-label="Facidra"><img src="./facidra-icon.png" alt="Facidra"></a>
     <div class="navigation">
       <a class="link-button" href="#examples">Designs</a>
-      <a class="action" href="main.html">Design your tree</a>
+      <a class="start-link" data-start href="login.html"><span>Get started</span><span aria-hidden="true">→</span></a>
     </div>
   </nav>
 </header>
@@ -212,13 +231,30 @@
 <footer class="site-footer">
   <div class="footer-inner">
     <div>
-      <h2>Legal &amp; contact</h2>
-      <p><a href="https://facidra.com/contact.html">Contact</a></p>
-      <!-- Add verified imprint and privacy links here when their pages are available. -->
+      <nav class="legal-links" aria-label="Legal and contact">
+        <a href="legal.html#imprint">Imprint</a>
+        <a href="legal.html#privacy">Privacy</a>
+        <a href="legal.html#terms">Terms</a>
+        <a href="legal.html#withdrawal">Returns &amp; withdrawal</a>
+        <a href="legal.html#shipping">Shipping &amp; delivery</a>
+        <a href="legal.html#contact">Contact</a>
+      </nav>
     </div>
-    <a class="action" href="main.html">Design your tree</a>
+    <a class="action" data-start href="login.html">Design your tree</a>
   </div>
 </footer>
+<script>
+  // Route immediately from local session presence, without a network request on click.
+  function updateStartLinks(){
+    const target=window.facidraHasStoredSession?.()===true?"main.html":"login.html";
+    document.querySelectorAll("[data-start]").forEach(link=>link.href=target);
+  }
+  updateStartLinks();
+  addEventListener("pageshow",updateStartLinks);
+  addEventListener("storage",updateStartLinks);
+  // Prepare public auth configuration in the background, never blocking the animation or navigation.
+  setTimeout(()=>window.facidraGetPublicConfig?.().catch(()=>{}), 500);
+</script>
 <script>
 const firstNames = ['Elisabeth','Anna','Maria','Catherine','Margaret','Sarah','Johann','Thomas','Alexander','William','Henry','Joseph','Michael','George','Clara','Louise'];
 const lastNames = ['Miller','Smith','Brown','Taylor','Martin','Weber','Fischer','Wagner','Bauer','Schmidt','Wilson','Clark','Anderson','Meyer'];
