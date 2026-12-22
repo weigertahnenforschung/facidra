@@ -163,7 +163,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
 <div id="frame-config" hidden><div class="field"><label for="print-frame-size">Frame size</label><div class="select-wrap"><select id="print-frame-size"><option value="a4">A4 · 21 × 29.7 cm</option><option value="a3">A3 · 29.7 × 42 cm</option><option value="a2" selected>A2 · 42 × 59.4 cm</option></select></div></div>
 <div class="field"><label for="print-frame-color">Frame colour</label><div class="select-wrap"><select id="print-frame-color"><option value="black">Matt black aluminium</option><option value="white">Gloss white aluminium</option></select></div><p class="print-note">The whole design fits inside the frame without cropping. White margins may appear.</p></div></div>
 <div class="print-summary"><span>Print price</span><output id="print-price" aria-live="polite">—</output></div>
-<p class="print-note">Diginate sandbox · tax included, no markup.</p>
+<p class="print-note" id="print-price-note">Diginate · tax included, no markup.</p>
 <h3>Delivery address</h3><div class="field"><label for="print-country">Country</label><div class="select-wrap"><select id="print-country" disabled><option value="">Loading countries…</option></select></div></div>
 <div class="field"><label for="print-shipping">Shipping method</label><div class="select-wrap"><select id="print-shipping" disabled><option value="">Select a country</option></select></div></div>
 <div class="print-size-fields" id="print-address">
@@ -356,8 +356,8 @@ function updatePrintOptions(){
    const response=await fetch(HERITAGEPRINT_API+'/api/facidra-print-quote',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,print:printInput()})});
    const data=await response.json();if(run!==quoteRun||physicalSection.hidden)return;
    if(!response.ok||data.sandbox!==true||!Number.isInteger(data.amount))throw new Error(data.error||'No price available.');
-   printQuote=data;el('print-price').textContent=new Intl.NumberFormat('en',{style:'currency',currency:data.currency.toUpperCase()}).format(data.amount/100);
-   refreshPrintTotal();statusEl.textContent=selectedShipping()?'Sandbox prices received. No real charges or shipment.':'Sandbox print price received. Select shipping.';if(!shippingCountries.length)el('retry-print-quote').hidden=false;
+   printQuote=data;el('print-price-note').textContent=data.orderEnabled?'Diginate sandbox · tax included, no markup.':'Diginate quote · tax included, no markup. Test payment only; no print order will be submitted.';el('print-price').textContent=new Intl.NumberFormat('en',{style:'currency',currency:data.currency.toUpperCase()}).format(data.amount/100);
+   refreshPrintTotal();statusEl.textContent=data.orderEnabled?'Sandbox pricing received. No real charges or shipment.':'Pricing received. Stripe test payment only until Diginate confirms sandbox ordering.';if(!shippingCountries.length)el('retry-print-quote').hidden=false;
   }catch(error){if(run===quoteRun&&!physicalSection.hidden){el('print-price').textContent='—';el('retry-print-quote').hidden=false;setError(error.message||'Could not get print price.');}}
  },350);
 }
@@ -439,7 +439,7 @@ async function openPayment(){
  const physical=selectedFormat==='print';
  const ship=physical?selectedShipping():null,address=physical?shippingAddress():null;
  if(physical&&(!printQuote||!ship||!address))return;
- const physicalPayload=physical?{print:printInput(),expectedAmount:printQuote.amount,expectedCurrency:printQuote.currency,shippingCountry:el('print-country').value,shippingOption:ship.id,expectedShipping:ship.amount,address}:{};
+ const physicalPayload=physical?{print:printInput(),expectedAmount:printQuote.amount,expectedCurrency:printQuote.currency,expectedOrderEnabled:printQuote.orderEnabled===true,shippingCountry:el('print-country').value,shippingOption:ship.id,expectedShipping:ship.amount,address}:{};
  formatSection.hidden=true;physicalSection.hidden=true;paymentSection.hidden=false;
  statusEl.classList.remove('error');statusEl.textContent='Loading Stripe checkout…';
  try{
