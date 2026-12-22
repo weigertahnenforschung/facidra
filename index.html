@@ -72,11 +72,7 @@
     padding: clamp(2.4rem, 6vw, 5rem) 1rem clamp(3rem, 7vw, 5.5rem);
     text-align: center;
   }
-  .closing-lettering { display: block; width: min(100%, 38rem); height: auto; margin: 0 auto clamp(2rem, 5vw, 4rem); }
-  /* Frame showcase — the same parchment as the handwritten closing section. */
-  .closing-lettering { margin-bottom: 0; }
-  #closing-lettering { width: min(100%, 48rem); }
-  .closing-lettering.print-lettering { margin: clamp(.6rem, 2vw, 1.5rem) auto clamp(1.2rem, 3vw, 2.5rem); }
+  /* Frame showcase — embedded between the third and fourth template boxes. */
   .frame-showcase { width: min(100%, 64rem); margin: 0 auto; color: #38291e; }
   .frame-stage { position: relative; display: grid; place-items: center; width: min(100%, 36rem); min-height: 120px; padding: 1.2rem 0; margin: 0 auto; }
   .frame-stage-art { position: relative; display: grid; place-items: center; width: 72%; aspect-ratio: 2.5 / 1; isolation: isolate; }
@@ -110,6 +106,101 @@
   .frame-status[hidden],.frame-showcase-controls[hidden],.frame-strip-shell[hidden] { display:none; }
   @media(max-width:767px){.frame-stage{padding:1rem 0;min-height:110px}.frame-stage-art{width:72%}.frame-belt{gap:15px}.frame-option{flex-basis:125px;width:125px;height:78px}}
   @media(prefers-reduced-motion:reduce){.frame-option{transition:none}}
+  /* A continuous, full-width interactive version of the supplied 1311 × 1673 template.
+     We stretch only the spacer slices when the controls need extra room. */
+  .step-demo{
+    position:relative;width:100%;margin:0;isolation:isolate;text-align:center;
+    background:#eee1c8 url('./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg') center / 100% 100% no-repeat;
+    color:#352820;font-family:Georgia,"Times New Roman",serif;
+  }
+  .step-slice{position:relative;width:100%;aspect-ratio:1311 / var(--slice-height);isolation:isolate;}
+  .step-art{position:absolute;inset:0;pointer-events:none;z-index:0;opacity:0;
+    background-image:var(--step-art,none);background-repeat:no-repeat;background-size:100% var(--art-scale);
+    background-position:center var(--art-position);transition:opacity .68s ease-out;}
+  .step-demo.is-painted .step-art{opacity:1}
+  .step-demo.is-switching .step-art:not(.step-art-back){transition:none;opacity:0}
+  .step-demo .step-art-back{background-image:var(--step-art-back,none);opacity:1;transition:none}
+  .step-demo .step-art-back[hidden]{display:none}
+  .step-plain-link{position:absolute;background:#78634b;opacity:.72;pointer-events:none;z-index:-1;}
+  .step-plain-link.vertical{width:clamp(1.5px,.25vw,4px);left:50%;transform:translateX(-50%);inset-block:0;}
+  .step-first .step-plain-link.vertical{top:76%;}
+  .step-first .step-plain-link.horizontal{left:48%;right:48%;height:clamp(1.5px,.25vw,4px);top:76%;}
+  .step-export-gap .step-plain-link.vertical{top:0;bottom:53.6%;}
+  .step-export-gap .step-plain-link.horizontal{left:33%;right:33%;height:clamp(1.5px,.25vw,4px);top:46.4%;}
+  .step-export-gap .step-plain-link.branch{width:clamp(1.5px,.25vw,4px);top:46.4%;bottom:0;}
+  .step-last .step-plain-link.branch{width:clamp(1.5px,.25vw,4px);top:0;height:4.46%;}
+  .step-plain-link.branch.left{left:33%}.step-plain-link.branch.right{left:67%}
+  .step-node{
+    position:absolute;display:flex;align-items:center;justify-content:center;flex-direction:column;
+    width:30.05%;height:81.18%;top:9.41%;left:35.01%;
+    margin:0;padding:4px 5px;border:0;border-radius:0;color:#29231d;
+    background:var(--step-fill,#eee7da);text-align:center;
+    font:700 clamp(13px,2.2vw,38px)/1.08 Georgia,"Times New Roman",serif;
+    text-transform:uppercase;overflow-wrap:normal;z-index:2;
+  }
+  .step-node:is(button){cursor:pointer;min-height:0;transition:box-shadow .16s ease,color .16s ease}
+  .step-node:is(button):hover,.step-node[aria-pressed=true]{box-shadow:inset 0 0 0 2px #8b6a43;color:#795339;}
+  .step-node:focus-visible,.step-design-option:focus-visible{outline:2px solid #795339;outline-offset:3px;}
+  .step-first .step-node,.step-last .step-node{height:38.98%;top:56.5%;}
+  .step-first .step-left,.step-last .step-left{left:18.08%;}
+  .step-first .step-right,.step-last .step-right{left:51.95%;}
+  .step-last .step-node{top:4.46%;height:38.44%;}
+  .step-first{min-height:120px;}
+  .step-last{min-height:125px;}
+  .step-row{min-height:66px;}
+  .step-gap{min-height:36px;}
+  .step-design-gap{min-height:110px;display:grid;place-items:center;}
+  .step-design-options{
+    position:relative;z-index:3;display:flex;justify-content:safe center;align-items:center;gap:12px;
+    max-width:76%;width:max-content;margin:auto;overflow:auto;scrollbar-width:thin;padding:8px;
+    background:rgba(247,238,218,.88);border-radius:1px;
+  }
+  .step-design-option{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+    flex:0 0 clamp(91px,12vw,155px);min-height:80px;padding:4px 6px;
+    background:transparent;border:1px solid #a48f72;border-radius:1px;color:#392a20;
+    font:600 clamp(12px,1.3vw,16px)/1.15 Georgia,serif;
+  }
+  .step-design-option img{height:38px;width:100%;object-fit:cover;object-position:center 4%;display:block}
+  .step-design-option[aria-pressed=true]{border:2px solid #795339;background:#e6d7bb;padding:3px 5px}
+  .step-design-option:hover{background:#e8ddc4}
+  .step-design-status{margin:0;font:14px/1.3 Georgia,serif;white-space:nowrap}
+  .step-design-status[hidden]{display:none}
+  .step-frame-row{min-height:max(80px,13.8vw)}
+  .step-frame-row .step-frame-mask{pointer-events:none;color:transparent;}
+  .step-frame-row .frame-stage-art{
+    position:absolute;z-index:3;left:35.01%;top:50%;transform:translateY(-50%);width:30.05%;
+    aspect-ratio:2.5/1;display:grid;place-items:center;isolation:isolate;
+  }
+  .step-frame-row .frame-stage-card{background:var(--step-fill,#eee7da);}
+  .step-frame-row .frame-stage-name{font:700 clamp(13px,2.2vw,38px)/1.08 Georgia,serif;color:#29231d;text-transform:uppercase;padding:3px;}
+  .step-frame-gap{min-height:clamp(144px,14vw,194px);display:grid;place-items:center;overflow:hidden;}
+  .step-frame-gap .frame-showcase{
+    width:76%;max-width:980px;position:relative;z-index:3;padding:3px 0;
+    background:rgba(247,238,218,.92);color:#392a20;
+  }
+  .step-frame-gap .frame-current{font-size:clamp(11px,1.4vw,16px);min-height:1em;margin:0;}
+  .step-frame-gap .frame-strip{padding:5px 0 1px}
+  .step-frame-gap .frame-option{height:clamp(50px,7vw,85px);flex-basis:clamp(90px,13vw,150px);width:clamp(90px,13vw,150px)}
+  .step-frame-gap .frame-showcase-controls{gap:7px;min-height:30px}
+  .step-frame-gap .frame-showcase-controls button{min-height:36px;min-width:36px;padding:4px 8px;font-size:14px}
+  .step-frame-gap #frame-confirm{min-width:65px;border:1px solid #8e7657;font-weight:700;background:#f3e7d0}
+  .step-frame-gap #frame-confirm:disabled{opacity:.6;cursor:default}
+  .step-completion{padding:clamp(1.8rem,5vw,4rem) 1rem;text-align:center;background:#eee1c8 url('./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg') center / cover;}
+  .step-completion h2{margin:0 auto .8rem;font:600 clamp(1.6rem,4vw,3rem)/1.15 Georgia,serif;max-width:48rem;}
+  .step-completion p{font:1rem/1.5 Georgia,serif;margin:0 auto 1.2rem;max-width:32rem;}
+  .step-completion a{font:600 1rem Georgia,serif;color:#392a20;text-decoration:none;border-bottom:1px solid #795339;padding:.5rem;}
+  @media(max-width:767px){
+    .step-demo .step-node{font-size:clamp(12px,3.8vw,22px)}
+    .step-frame-row .frame-stage-name{font-size:clamp(11px,3.5vw,20px)}
+    .step-design-gap{min-height:96px}
+    .step-design-option{min-height:66px;flex-basis:100px}
+    .step-design-option img{height:30px}
+    .step-frame-gap .frame-showcase{width:76%}
+    .step-frame-gap .frame-showcase-controls{gap:2px}
+    .step-frame-gap .frame-showcase-controls button{min-width:34px;padding:4px 6px}
+  }
+  @media(prefers-reduced-motion:reduce){.step-art{transition:none}}
   .print-showcase { position:relative; width:min(100%, 64rem); margin:0 auto clamp(2.4rem,5vw,4rem); isolation:isolate; overflow:hidden; border:1px solid #b5a285; cursor:crosshair; touch-action:pan-y; }
   .print-showcase > img { display:block; width:100%; height:auto; }
   .print-showcase:focus-visible { outline:2px solid #795339;outline-offset:3px; }
@@ -247,30 +338,79 @@
   <noscript><p class="error">Enable JavaScript to see the scroll animation.</p></noscript>
   <div id="error" class="error" role="status"></div>
 </main>
-<section class="closing-section" aria-label="Make it yours">
-  <canvas class="closing-lettering" id="closing-lettering" width="1008" height="106" aria-hidden="true"></canvas>
-  <p class="sr">Choose frames.</p>
-  <section class="frame-showcase" id="frame-showcase" aria-label="Decorative frame preview">
-    <div class="frame-stage">
-      <div class="frame-stage-art" id="frame-stage-art" role="img" aria-label="Sample family tree name box">
-        <div class="frame-stage-card"></div>
-        <div class="frame-stage-name" aria-hidden="true">Elisabeth Weber<small>1842 – 1911</small></div>
-        <img class="frame-stage-image" id="frame-stage-image" hidden alt="">
+<section class="step-demo" id="step-by-step" aria-label="Try designing a family tree" data-template="./image_assets/step_by_step.png">
+  <div class="step-slice step-first" style="--slice-height:354;--art-scale:472.598870%;--art-position:0.000000%">
+    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
+    <span class="step-plain-link vertical" aria-hidden="true"></span>
+    <span class="step-plain-link horizontal" aria-hidden="true"></span>
+    <button class="step-node step-left" type="button" data-step-origin="build" data-fill="build" aria-pressed="false">Build your<br>tree</button>
+    <button class="step-node step-right" type="button" data-step-origin="import" data-fill="import" aria-pressed="false">Import your<br>tree</button>
+  </div>
+  <div class="step-slice step-gap" style="--slice-height:112;--art-scale:1493.750000%;--art-position:22.677771%">
+    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
+    <span class="step-plain-link vertical" aria-hidden="true"></span>
+  </div>
+  <div class="step-slice step-row" style="--slice-height:170;--art-scale:984.117647%;--art-position:31.004657%">
+    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
+    <span class="step-plain-link vertical" aria-hidden="true"></span>
+    <h2 class="step-node" id="step-design-title" data-fill="design">Choose your<br>design</h2>
+  </div>
+  <div class="step-slice step-design-gap" style="--slice-height:113;--art-scale:1480.530973%;--art-position:40.769231%">
+    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
+    <span class="step-plain-link vertical" aria-hidden="true"></span>
+    <div class="step-design-options" id="step-design-options" role="group" aria-labelledby="step-design-title"><p class="step-design-status" id="step-design-status" role="status">Loading designs…</p></div>
+  </div>
+  <div class="step-slice step-row step-frame-row" style="--slice-height:170;--art-scale:984.117647%;--art-position:49.833666%">
+    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
+    <span class="step-plain-link vertical" aria-hidden="true"></span>
+    <div class="step-node step-frame-mask" data-fill="frame" aria-hidden="true"></div>
+    <div class="frame-stage-art" id="frame-stage-art" role="img" aria-label="Choose your frame" data-fill="frame">
+      <div class="frame-stage-card"></div>
+      <div class="frame-stage-name" aria-hidden="true">Choose your<br>frame</div>
+      <img class="frame-stage-image" id="frame-stage-image" hidden alt="">
+    </div>
+  </div>
+  <div class="step-slice step-frame-gap" style="--slice-height:113;--art-scale:1480.530973%;--art-position:58.910256%">
+    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
+    <span class="step-plain-link vertical" aria-hidden="true"></span>
+    <section class="frame-showcase" id="frame-showcase" aria-label="Choose a decorative frame">
+      <p class="frame-current" id="frame-current" aria-hidden="true"></p>
+      <div class="frame-strip-shell" id="frame-strip-shell" hidden>
+        <div class="frame-strip" id="frame-strip" tabindex="0" role="group" aria-label="Swipe, drag or use arrow keys to browse frames"></div>
       </div>
-    </div>
-    <p class="frame-current" id="frame-current" aria-hidden="true"></p>
-    <div class="frame-strip-shell" id="frame-strip-shell" hidden>
-      <div class="frame-strip" id="frame-strip" tabindex="0" role="group" aria-label="Browse decorative frames with a swipe, drag or the arrow keys"></div>
-    </div>
-    <div class="frame-showcase-controls" id="frame-showcase-controls" hidden>
-      <button id="frame-prev" type="button" aria-label="Previous frame">←</button>
-      <button id="frame-play" type="button" aria-label="Pause automatic frame scrolling">Pause</button>
-      <button id="frame-next" type="button" aria-label="Next frame">→</button>
-    </div>
-    <p class="frame-status" id="frame-status" role="status">Loading frames…</p>
-  </section>
-  <canvas class="closing-lettering print-lettering" id="print-lettering" width="1008" height="170" aria-hidden="true"></canvas>
-  <p class="sr">Ready to print. Export in high resolution.</p>
+      <div class="frame-showcase-controls" id="frame-showcase-controls" hidden>
+        <button id="frame-prev" type="button" aria-label="Previous frame">←</button>
+        <button id="frame-play" type="button" aria-label="Pause automatic frame scrolling">Pause</button>
+        <button id="frame-next" type="button" aria-label="Next frame">→</button>
+        <button id="frame-confirm" type="button" disabled>OK</button>
+      </div>
+      <p class="frame-status" id="frame-status" role="status">Loading frames…</p>
+    </section>
+  </div>
+  <div class="step-slice step-row" style="--slice-height:170;--art-scale:984.117647%;--art-position:68.662675%">
+    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
+    <span class="step-plain-link vertical" aria-hidden="true"></span>
+    <h2 class="step-node" data-fill="export">Export</h2>
+  </div>
+  <div class="step-slice step-gap step-export-gap" style="--slice-height:112;--art-scale:1493.750000%;--art-position:77.001922%">
+    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
+    <span class="step-plain-link vertical" aria-hidden="true"></span>
+    <span class="step-plain-link horizontal" aria-hidden="true"></span>
+    <span class="step-plain-link branch left" aria-hidden="true"></span><span class="step-plain-link branch right" aria-hidden="true"></span>
+  </div>
+  <div class="step-slice step-last" style="--slice-height:359;--art-scale:466.016713%;--art-position:100.000000%">
+    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
+    <span class="step-plain-link branch left" aria-hidden="true"></span><span class="step-plain-link branch right" aria-hidden="true"></span>
+    <button class="step-node step-left" type="button" data-step-export="digital" data-fill="digital" aria-pressed="false">Digital</button>
+    <button class="step-node step-right" type="button" data-step-export="physical" data-fill="physical" aria-pressed="false">Physical</button>
+  </div>
+</section>
+<section class="step-completion" aria-labelledby="step-completion-title">
+  <h2 id="step-completion-title">Ready to make your own family tree?</h2>
+  <p id="step-completion-detail" hidden></p>
+  <a data-start href="login.html">Start your own family tree →</a>
+</section>
+<section class="closing-section" aria-label="Print quality and family tree examples">
   <figure class="print-showcase" id="print-showcase" tabindex="0" aria-label="Move the magnifying glass to explore fine printed details. Use arrow keys, mouse or touch.">
     <img id="print-artwork" src="./image_assets/IMG_6308.jpeg" width="2736" height="1284" loading="lazy" decoding="async" alt="Early-print woodcut family tree in high resolution">
     <div class="print-loupe" id="print-loupe" aria-hidden="true"><div class="print-loupe-glass" id="print-loupe-glass"></div></div>
@@ -708,26 +848,6 @@ for (const frame of frames) {
 
 }
 
-// Keep the handwritten headings, with the actual frame showcase between them.
-for(const [id,labels] of [
-  ['closing-lettering',[['Choose frames',5,40,4,440]]],
-  ['print-lettering',[['Ready to print',12,21,1.85],['Export in high resolution.',43,13,1.35]]]
-]){
-  const closing=document.getElementById(id).getContext('2d');
-  closing.scale(2,2);
-  closing.strokeStyle='#362820';
-  closing.lineCap=closing.lineJoin='round';
-  for(const [label,y,size,weight,maxWidth] of labels){
-    const line=writeLine(label,y,size,weight,maxWidth);
-    closing.lineWidth=line.weight;
-    closing.beginPath();
-    for(const pen of line.segments){
-      closing.moveTo(pen.x0,pen.y0);
-      closing.lineTo(pen.x1,pen.y1);
-    }
-    closing.stroke();
-  }
-}
 
 function frameTime(x, y, frame) {
   const left = 88;
@@ -1535,6 +1655,7 @@ start().catch(error => {
   console.error(error);
 });
 </script>
-<script defer src="./homepage-frames.js?v=3"></script>
+<script defer src="./homepage-steps.js?v=1"></script>
+<script defer src="./homepage-frames.js?v=4"></script>
 </body>
 </html>
