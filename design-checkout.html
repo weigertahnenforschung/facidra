@@ -286,7 +286,7 @@ function refreshPrintTotal(){
  const ship=selectedShipping();
  el('print-shipping-price').textContent=ship?euro(ship.amount):'—';
  el('print-total').textContent=ship&&printQuote?euro(ship.amount+printQuote.amount):'—';
- el('continue-physical').disabled=!(ship&&printQuote);
+ el('continue-physical').disabled=!(ship&&printQuote?.orderEnabled===true);
 }
 function refreshShippingOptions(){
  const country=shippingCountries.find(c=>c.code===el('print-country').value);
@@ -362,7 +362,7 @@ function updatePrintOptions(){
    const response=await fetch(HERITAGEPRINT_API+'/api/facidra-print-quote',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,print:printInput()})});
    const data=await response.json();if(run!==quoteRun||physicalSection.hidden)return;
    if(!response.ok||data.sandbox!==true||!Number.isInteger(data.amount))throw new Error(data.error||'No price available.');
-   printQuote=data;loadShipping(data.providerHost||'main',data.providerAuth||'Token');el('print-price-note').textContent=data.orderEnabled?'Diginate sandbox · tax included, no markup.':'Diginate quote · tax included, no markup. Test payment only. Sandbox order mode: '+(data.providerHost||'main')+':'+(data.providerAuth||'Token')+' (not enabled).';el('print-price').textContent=new Intl.NumberFormat('en',{style:'currency',currency:data.currency.toUpperCase()}).format(data.amount/100);
+   printQuote=data;loadShipping(data.providerHost||'main',data.providerAuth||'Token');el('print-price-note').textContent=data.orderEnabled?'Diginate sandbox · tax included, no markup.':'Diginate quote · tax included, no markup. Payment disabled. Sandbox order mode: '+(data.providerHost||'main')+':'+(data.providerAuth||'Token')+' (not enabled).';el('print-price').textContent=new Intl.NumberFormat('en',{style:'currency',currency:data.currency.toUpperCase()}).format(data.amount/100);
    refreshPrintTotal();statusEl.textContent=data.orderEnabled?'Sandbox pricing received. No real charges or shipment.':'Price received. To enable sandbox orders, confirm the successful Diginate mode in the backend settings.';if(!shippingCountries.length)el('retry-print-quote').hidden=false;
   }catch(error){if(run===quoteRun&&!physicalSection.hidden){el('print-price').textContent='—';el('retry-print-quote').hidden=false;setError(error.message||'Could not get print price.');}}
  },350);
@@ -496,7 +496,7 @@ async function observePurchase(jobId){
    if(data.status==='payment_failed'){setError('Payment failed. Please return to the editor and try again.');return;}
    if(data.status==='failed'){setError(data.paymentKind==='print'?'Test payment received, but print submission could not be completed. Do not pay again. '+(data.error||'Check the sandbox order.'): 'Your payment was received, but export failed. See Bought designs for the status.');return;}
    if(data.status==='completed'){
-    statusEl.textContent=data.paymentKind==='print'?(data.printOrder?'Diginate sandbox order #'+data.printOrder.id+' received. No real shipment.':'Test payment complete. No physical print has been ordered.'):'Your purchase is ready in Bought designs.';
+    statusEl.textContent=data.paymentKind==='print'?(data.printOrder?'Diginate sandbox order #'+data.printOrder.id+' received. No real shipment.':'Test payment received, but no Diginate order was submitted. Do not pay again; contact support.'):'Your purchase is ready in Bought designs.';
     if(data.downloadUrl){const link=document.createElement('a');link.href=data.downloadUrl;link.target='_blank';link.rel='noopener';link.textContent='Open high-resolution image';link.style.display='block';statusEl.append(link);}
     return;
    }
