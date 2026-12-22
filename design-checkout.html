@@ -362,8 +362,8 @@ function updatePrintOptions(){
    const response=await fetch(HERITAGEPRINT_API+'/api/facidra-print-quote',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,print:printInput()})});
    const data=await response.json();if(run!==quoteRun||physicalSection.hidden)return;
    if(!response.ok||data.sandbox!==true||!Number.isInteger(data.amount))throw new Error(data.error||'No price available.');
-   printQuote=data;loadShipping(data.providerHost||'main',data.providerAuth||'Token');el('print-price-note').textContent=data.orderEnabled?'Diginate sandbox · tax included, no markup.':'Diginate quote · tax included, no markup. Test payment only; no print order will be submitted.';el('print-price').textContent=new Intl.NumberFormat('en',{style:'currency',currency:data.currency.toUpperCase()}).format(data.amount/100);
-   refreshPrintTotal();statusEl.textContent=data.orderEnabled?'Sandbox pricing received. No real charges or shipment.':'Pricing received. Stripe test payment only until Diginate confirms sandbox ordering.';if(!shippingCountries.length)el('retry-print-quote').hidden=false;
+   printQuote=data;loadShipping(data.providerHost||'main',data.providerAuth||'Token');el('print-price-note').textContent=data.orderEnabled?'Diginate sandbox · tax included, no markup.':'Diginate quote · tax included, no markup. Test payment only. Sandbox order mode: '+(data.providerHost||'main')+':'+(data.providerAuth||'Token')+' (not enabled).';el('print-price').textContent=new Intl.NumberFormat('en',{style:'currency',currency:data.currency.toUpperCase()}).format(data.amount/100);
+   refreshPrintTotal();statusEl.textContent=data.orderEnabled?'Sandbox pricing received. No real charges or shipment.':'Price received. To enable sandbox orders, confirm the successful Diginate mode in the backend settings.';if(!shippingCountries.length)el('retry-print-quote').hidden=false;
   }catch(error){if(run===quoteRun&&!physicalSection.hidden){el('print-price').textContent='—';el('retry-print-quote').hidden=false;setError(error.message||'Could not get print price.');}}
  },350);
 }
