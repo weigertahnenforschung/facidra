@@ -417,7 +417,7 @@ async function start() {
   // Repeat the central frame-and-vine motif, keeping the original top and bottom.
   // Style boundaries follow the same irregular drawing-time field as the ink reveal.
   const boundaries = [frames[2].start - 24, (frames[3].top + frames[3].bottom) / 2,
-    (frames[5].top + frames[5].bottom) / 2, (frames[7].top + frames[7].bottom) / 2, (frames[9].top + frames[9].bottom) / 2];
+    (frames[5].top + frames[5].bottom) / 2, (frames[7].top + frames[7].bottom) / 2, frames[9].start - 24];
   const rgba = new Uint8ClampedArray(width * height * 4);
   const fullColor = new Uint8Array(width * height);
   const revealTimes = new Uint16Array(width * height);
@@ -437,10 +437,10 @@ async function start() {
     for (let px = 0; px < width; px++) {
       const x = px * 504 / width;
       const t = waveTime(x, y);
-      const stage = boundaries.slice(0, 4).filter(b => y >= b).length;
+      const stage = boundaries.filter(b => y >= b).length;
       const data = samples[stage === 5 ? 0 : stage];
       const pixel = py * width + px;
-      if ((stage >= 2 && stage <= 4) && images[stage] !== illustration) {
+      if (stage >= 2 && images[stage] !== illustration) {
         fullColor[pixel] = 1;
         revealTimes[pixel] = t;
       }
@@ -456,8 +456,9 @@ async function start() {
       const from = sourceOffset(stage);
       const to = (py * width + px) * 4;
       rgba[to] = data[from]; rgba[to+1] = data[from+1]; rgba[to+2] = data[from+2]; rgba[to+3] = 255;
-      // Keep style boundaries straight and softly feathered.
-      const fadeWidth = 28;
+      // Keep every style boundary straight and softly blended.
+      // The full artwork remains visible for Art Nouveau, Baroque, and Medieval.
+      const fadeWidth = 18;
       for (let seamIndex = 1; seamIndex < boundaries.length; seamIndex++) {
         const seam = boundaries[seamIndex];
         if (Math.abs(y - seam) >= fadeWidth) continue;
@@ -471,12 +472,8 @@ async function start() {
         for (let c = 0; c < 3; c++) {
           rgba[to+c] = Math.round(samples[left][leftOffset+c] * (1-smooth) + samples[right][rightOffset+c] * smooth);
         }
-        // The normal-to-Art Nouveau seam keeps the original drawn line
-        // visible underneath as the full Art Nouveau image fades in.
-        if (seamIndex === 1 && stage === 2) paperFade[pixel] = smooth;
         fullColor[pixel] = 1;
         revealTimes[pixel] = t;
-      }
       }
     }
   }
@@ -515,10 +512,8 @@ async function start() {
     const sweepStart = frames[2].start + 90;
     const sweepEnd = sweepStart + 12;
     const sweepFrom = frames[2].bottom;
-    const medievalEnd = boundaries[4];
     const reveal = y >= sweepFrom && y <= paintingExit && (fullColor[index] || y < paintingEntry)
       ? Math.round(sweepStart + clamp((y - sweepFrom) / (paintingExit - sweepFrom)) * (sweepEnd - sweepStart))
-      : y > medievalEnd && y < frames[10].start ? Math.round(sweepEnd + clamp((y - medievalEnd) / (frames[10].start - medievalEnd)) * (sweepEnd + 8 - sweepEnd))
       : fullColor[index] ? revealTimes[index] : inkTime(x, y, accent);
     const step = clamp(reveal, 1, duration);
     if (step <= previous) visible.data[offset + 3] = opacity[index];
