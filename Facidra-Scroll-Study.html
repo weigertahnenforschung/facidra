@@ -152,18 +152,12 @@
     .paper { position: relative; top: 0; transform: translate3d(0, 0, 0); will-change: transform; }
     .style-showcase { will-change: opacity; }
     .style-showcase > img, .medieval-style-layer { will-change: opacity; }
-    html:not([data-reduce-motion]) .style-showcase,
-    html:not([data-reduce-motion]) .style-showcase > img,
-    html:not([data-reduce-motion]) .medieval-style-layer { transition: opacity .20s linear; }
+    .style-showcase, .style-showcase > img, .medieval-style-layer {
+      transition: opacity .24s ease-in-out;
+    }
     .scroll-progress { height: 2px; top: calc(var(--mobile-header-height) - 2px); }
     .examples { scroll-margin-top: calc(var(--mobile-header-height) + 1rem); }
   }
-  .motion-choice {
-    position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    z-index: 22; padding: .5rem .85rem; background: #f5ebd7; color: #362820;
-    border: 1px solid #a68d6e; border-radius: .25rem; box-shadow: 0 2px 6px #36282022;
-  }
-  .motion-choice[hidden] { display: none; }
   .error { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; font: 16px system-ui; }
 </style>
 </head>
@@ -177,7 +171,6 @@
     </div>
   </nav>
 </header>
-<button class="motion-choice" id="motion-choice" type="button" hidden>Enable &amp; replay animations</button>
 <main class="scroll">
   <div class="paper-viewport"><div class="paper">
     <img id="clean" alt="" src="./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg" fetchpriority="high">
@@ -197,15 +190,15 @@
     <h2 id="examples-title">Family tree examples</h2>
     <div class="example-track" id="example-track" tabindex="0" aria-label="Swipe or use arrow keys to browse family tree examples">
       <figure class="example-slide">
-        <img src="./image_assets/IMG_6308.jpeg" width="2736" height="1284" loading="lazy" decoding="async" alt="Complete family tree in the early-print woodcut style">
+        <picture><source media="(max-width: 767px)" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-mobile-example="./image_assets/IMG_6308_mobile.webp"><img src="./image_assets/IMG_6308.jpeg" width="2736" height="1284" loading="lazy" decoding="async" alt="Complete family tree in the early-print woodcut style"></picture>
         <figcaption>Early print / woodcut</figcaption>
       </figure>
       <figure class="example-slide">
-        <img src="./image_assets/IMG_6309.png" width="2778" height="1284" loading="lazy" decoding="async" alt="Complete family tree with Art Nouveau floral ornaments">
+        <picture><source media="(max-width: 767px)" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-mobile-example="./image_assets/IMG_6309.png"><img src="./image_assets/IMG_6309.png" width="2778" height="1284" loading="lazy" decoding="async" alt="Complete family tree with Art Nouveau floral ornaments"></picture>
         <figcaption>Art Nouveau</figcaption>
       </figure>
       <figure class="example-slide">
-        <img src="./image_assets/IMG_6307.png" width="2778" height="1284" loading="lazy" decoding="async" alt="Close-up of the woodcut tree showing the names, dates, and fine printed lines">
+        <picture><source media="(max-width: 767px)" srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" data-mobile-example="./image_assets/IMG_6307_mobile.webp"><img src="./image_assets/IMG_6307.png" width="2778" height="1284" loading="lazy" decoding="async" alt="Close-up of the woodcut tree showing the names, dates, and fine printed lines"></picture>
         <figcaption>Print detail</figcaption>
       </figure>
     </div>
@@ -322,6 +315,28 @@ const slides = [...track.querySelectorAll('.example-slide')];
 const prevButton = document.querySelector('#example-prev');
 const nextButton = document.querySelector('#example-next');
 const counter = document.querySelector('#example-count');
+// On mobile, even native lazy-loading can decode a huge gallery image while
+// the earlier style showcase is scrolling. Request a slide only when it
+// actually enters the horizontal gallery's visible viewport.
+function loadMobileExample(slide) {
+  const source = slide.querySelector('source[data-mobile-example]');
+  if (!source || source.dataset.loaded) return;
+  source.dataset.loaded = 'yes';
+  const image = slide.querySelector('img');
+  image.addEventListener('error', () => { source.srcset = image.getAttribute('src'); }, { once: true });
+  source.srcset = source.dataset.mobileExample;
+}
+if ('IntersectionObserver' in window) {
+  const galleryObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) if (entry.isIntersecting) {
+      loadMobileExample(entry.target);
+      galleryObserver.unobserve(entry.target);
+    }
+  }, { threshold: .01 });
+  slides.forEach(slide => galleryObserver.observe(slide));
+} else {
+  slides.forEach(loadMobileExample);
+}
 let activeExample = 0;
 let intendedExample = 0;
 let galleryTimer;
@@ -335,6 +350,7 @@ function updateExample() {
 }
 function moveExample(step) {
   intendedExample = Math.max(0, Math.min(slides.length - 1, intendedExample + step));
+  if (matchMedia('(max-width: 767px)').matches) loadMobileExample(slides[intendedExample]);
   track.scrollTo({ left: intendedExample * track.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
 track.addEventListener('scroll', updateExample, { passive: true });
@@ -354,31 +370,8 @@ function updateHeader() {
 addEventListener('scroll', updateHeader, { passive: true });
 addEventListener('pageshow', updateHeader);
 updateHeader();
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const motionChoice = document.querySelector('#motion-choice');
-let enableMotion = false;
-try { enableMotion = localStorage.getItem('facidra-animate') === 'yes'; } catch (_) {}
-const motionReduced = () => reducedMotion.matches && !enableMotion;
-function syncMotionChoice() {
-  document.documentElement.toggleAttribute('data-reduce-motion', motionReduced());
-  motionChoice.hidden = !reducedMotion.matches;
-  motionChoice.textContent = enableMotion ? 'Reduce animations' : 'Enable & replay animations';
-}
-syncMotionChoice();
-motionChoice.addEventListener('click', () => {
-  enableMotion = !enableMotion;
-  try { localStorage.setItem('facidra-animate', enableMotion ? 'yes' : 'no'); } catch (_) {
-    syncMotionChoice();
-    dispatchEvent(new Event('resize'));
-    return;
-  }
-  // The drawing is deliberately persistent on scroll-up; replay from the beginning.
-  if (enableMotion) location.reload();
-  else {
-    syncMotionChoice();
-    dispatchEvent(new Event('resize'));
-  }
-});
+// The Facidra illustrated homepage always plays its short drawing animations.
+const motionReduced = () => false;
 const mobile = matchMedia('(max-width: 767px)');
 const width = mobile.matches ? 756 : 1008;
 const height = Math.round(width * pageHeight / 504);
@@ -714,6 +707,10 @@ async function start() {
   // so iPhones need not reconstruct the paper or alter the original JPEG.
   async function makeMedievalEnding(img, parent) {
     const startY = frames[7].top, top = startY - 15;
+    // The mask stays in exactly the same place. Begin growing the outer
+    // vines while the viewer leaves Medieval and finish around the middle
+    // of the last box, rather than waiting until its lower ornament.
+    const triggerY = startY - 96, finishY = frameCenter(7) + 10;
     const innerBottom = 865.3 + extraHeight;
     const endY = pageHeight;
     const maskImage = new Image();
@@ -768,8 +765,7 @@ async function start() {
       get progress() { return completed / stepCount; },
       advance(focus) {
         if (completed === stepCount) return;
-        const amount = focus < startY ? 0 : motionReduced() ? 1
-          : clamp((focus - startY) / (endY - 24 - startY));
+        const amount = clamp((focus - triggerY) / (finishY - triggerY));
         target = Math.max(target, Math.floor(amount * stepCount));
         if (target <= completed) return;
         // A fast flick never dumps the entire lower ornament in one frame,
@@ -801,9 +797,19 @@ async function start() {
     };
   }
   const styleFiles = ['homepage_art_nouveau.jpeg', 'homepage_baroque_painting.jpeg', 'homepage_medieval.jpeg'];
+  async function loadArtwork(img, file, mobileFile) {
+    // Smaller pre-sized images reduce iOS decoding, texture upload and GPU
+    // memory, without changing the original artwork on desktop.
+    img.src = './image_assets/' + (mobileInk && mobileFile ? mobileFile : file);
+    try { return await imageReady(img); }
+    catch (error) {
+      if (!mobileInk || !mobileFile) throw error;
+      img.src = './image_assets/' + file;
+      return imageReady(img);
+    }
+  }
   function loadLayer(layer) {
-    layer.img.src = './image_assets/' + layer.file;
-    return imageReady(layer.img).then(async () => {
+    return loadArtwork(layer.img, layer.file, layer.mobileFile).then(async () => {
       if (layer.medieval) {
         try {
           layer.ending = await makeMedievalEnding(layer.img, layer.node);
@@ -817,8 +823,7 @@ async function start() {
     }).catch(() => { /* Leave the preceding available artwork visible. */ });
   }
   function loadLabel(label) {
-    label.image.src = './image_assets/' + label.file;
-    return imageReady(label.image).then(() => {
+    return loadArtwork(label.image, label.file, label.mobileFile).then(() => {
       label.ready = true;
       schedulePaint();
     }).catch(() => {});
@@ -838,7 +843,7 @@ async function start() {
       node.append(img);
     }
     showcase.append(node);
-    const layer = { img, node, file, ready: false, medieval: i === 2 };
+    const layer = { img, node, file, mobileFile: file.replace(/\.jpeg$/, '_mobile.webp'), ready: false, medieval: i === 2 };
     if (!mobileInk) loadLayer(layer);
     return layer;
   });
@@ -846,14 +851,16 @@ async function start() {
   for (const [i, file] of [[4, 'art_nouveau_text.png'], [5, 'baroque_painting_text.png'], [6, 'medieval_text.png']]) {
     const image = new Image();
     image.decoding = 'async';
-    const label = styleLabels[i] = { image, file, ready: false };
+    const label = styleLabels[i] = { image, file, mobileFile: file.replace(/\.png$/, '_mobile.webp'), ready: false };
     if (!mobileInk) loadLabel(label);
   }
   async function loadMobileShowcase() {
-    // Start only once the opening ink is already painting; load in viewing order.
-    for (let i = 0; i < styleLayers.length; i++) {
-      await Promise.all([loadLayer(styleLayers[i]), loadLabel(styleLabels[i + 4])]);
-    }
+    // Start only after the opening ink has painted. The compact mobile
+    // assets are small enough to preload together, so no later style has
+    // to wait for its large predecessor to decode during a swipe.
+    await Promise.all(styleLayers.flatMap((layer, i) => [
+      loadLayer(layer), loadLabel(styleLabels[i + 4])
+    ]));
   }
   const normal = new Image();
   normal.decoding = 'async';
@@ -1103,7 +1110,7 @@ async function start() {
   let pending = false;
   let animationReady = !mobileInk;
   let lastPaintNow = 0, lastPaperShift = NaN, mobileViewportHeight = 1, mobileViewportWidth = 0;
-  let lastShowcaseOpacity = -1, resizePending = false;
+  let lastShowcaseOpacity = -1, resizePending = false, opaqueSince = null;
   writing.setTransform(width / 504, 0, 0, height / pageHeight, 0, 0);
   writing.strokeStyle = '#362820';
   writing.lineCap = 'round';
@@ -1155,7 +1162,10 @@ async function start() {
       const f = clamp(value);
       return f * f * (3 - 2 * f);
     };
-    const transition = at => motionReduced() ? Number(focus >= at) : smooth((focus - at + 32) / 64);
+    // On touch, a single compositor opacity transition starts at the same
+    // scroll boundary. Rapid scrolling must not continually interrupt and
+    // restart a CSS transition. Desktop keeps the existing scrubbed fade.
+    const transition = at => mobile.matches ? Number(focus >= at) : smooth((focus - at + 32) / 64);
     const betweenBoxes = index => (frames[index - 1].bottom + frames[index].top) / 2;
     const entered = smooth((time - (frames[2].start + 90)) / 12);
     if (lastShowcaseOpacity !== entered) {
@@ -1204,7 +1214,33 @@ async function start() {
       ).render(label.image, progress);
       writing.drawImage(source, 249 - w / 2, (frame.top + frame.bottom - h) / 2, w, h);
     }
+    // Match the style titles: "And so much more" starts at the actual
+    // upper edge of its own box, independent of the background ink clock.
+    const lastFrame = frames[7], lastLine = lastFrame.caption[0];
+    if (centerFocus >= lastFrame.top) lastLine.finalStartedAt ??= now;
+    if (lastLine.finalStartedAt != null && lastLine.finalFraction !== 1) {
+      const fraction = clamp((now - lastLine.finalStartedAt) / 440);
+      if (lastLine.finalFraction !== fraction) {
+        lastLine.finalFraction = fraction;
+        drawCaptionLine(lastLine, fraction);
+      }
+      if (fraction < 1) schedulePaint();
+    }
     return focus;
+  }
+  function drawCaptionLine(line, fraction) {
+    const length = fraction * line.distance;
+    writing.clearRect(0, line.y - 2, 504, line.size + 4);
+    writing.lineWidth = line.weight;
+    writing.beginPath();
+    for (const pen of line.segments) {
+      if (length <= pen.start) break;
+      const remaining = clamp((length - pen.start) / pen.length);
+      writing.moveTo(pen.x0, pen.y0);
+      writing.lineTo(pen.x0 + (pen.x1 - pen.x0) * remaining,
+        pen.y0 + (pen.y1 - pen.y0) * remaining);
+    }
+    writing.stroke();
   }
   function paint(now) {
     pending = false;
@@ -1247,7 +1283,14 @@ async function start() {
     if (time !== previous) indicator.style.transform = 'scaleX(' + time / duration + ')';
 
     // Upload only the rows containing newly drawn ink to the visible canvas.
+    // Once the opaque style artwork is composited, the normal ink under it
+    // remains in the backing data but does not need repeated GPU uploads.
+    // Keep the entire feathered entry area, where the normal lines matter.
     if (mobileInk) {
+      if (lastShowcaseOpacity === 1 && styleLayers[0].ready) opaqueSince ??= now;
+      else opaqueSince = null;
+      const hiddenFrom = opaqueSince != null && now - opaqueSince > 300
+        ? Math.ceil((styleStart + styleFeather + 3) * height / pageHeight) : height;
       if (time > previous) {
         dirtyRows.fill(0);
         for (let step = previous + 1; step <= time; step++) {
@@ -1258,7 +1301,7 @@ async function start() {
             // distant decorative strokes on every frame.
             const first = Math.floor((batch[0] >>> 8) / width);
             const last = Math.floor((batch[batch.length - 1] >>> 8) / width);
-            dirtyRows.fill(1, first, last + 1);
+            if (first < hiddenFrom) dirtyRows.fill(1, first, Math.min(last + 1, hiddenFrom));
           }
           mobilePositions[step].length = 0;
         }
@@ -1291,7 +1334,7 @@ async function start() {
       }
     }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
-      if (frame === frames[4] || frame === frames[5] || frame === frames[6]) return;
+      if (frames.indexOf(frame) >= 4) return;
       const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 4;
       const windowStart = staticPainting ? frames[2].start + 102 : frame.start + 43 + index * 31;
       const lineDuration = staticPainting ? 1 : index ? 27 : 31;
@@ -1309,18 +1352,7 @@ async function start() {
         if (previous >= windowStart + lineDuration) return;
         fraction = clamp((time - windowStart) / lineDuration);
       }
-      const length = fraction * line.distance;
-      writing.clearRect(0, line.y - 2, 504, line.size + 4);
-      writing.lineWidth = line.weight;
-      writing.beginPath();
-      for (const pen of line.segments) {
-        if (length <= pen.start) break;
-        const remaining = clamp((length - pen.start) / pen.length);
-        writing.moveTo(pen.x0, pen.y0);
-        writing.lineTo(pen.x0 + (pen.x1 - pen.x0) * remaining,
-          pen.y0 + (pen.y1 - pen.y0) * remaining);
-      }
-      writing.stroke();
+      drawCaptionLine(line, fraction);
     }));
     previous = time;
   }
@@ -1347,9 +1379,6 @@ async function start() {
     if (isReload && !event.persisted) window.scrollTo(0, 0);
     measure();
   });
-  const onMotionChange = () => { syncMotionChoice(); schedulePaint(); };
-  if (reducedMotion.addEventListener) reducedMotion.addEventListener('change', onMotionChange);
-  else reducedMotion.addListener(onMotionChange);
   const introRows = Math.ceil(240 * height / pageHeight);
   if (mobileInk) {
     let handle;
