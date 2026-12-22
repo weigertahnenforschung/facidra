@@ -153,7 +153,7 @@
   .step-design-options{
     position:relative;z-index:3;display:flex;justify-content:safe center;align-items:center;gap:12px;
     max-width:76%;width:max-content;margin:auto;overflow:auto;scrollbar-width:thin;padding:8px;
-    background:rgba(247,238,218,.88);border-radius:1px;
+    background:transparent;border-radius:1px;
   }
   .step-design-option{
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
@@ -314,6 +314,9 @@
     .examples { scroll-margin-top: calc(var(--mobile-header-height) + 1rem); }
   }
   .error { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; font: 16px system-ui; }
+  .step-demo .step-design-options,.step-demo .frame-showcase,.step-demo .frame-strip-shell,.step-demo .frame-strip {background:transparent!important;box-shadow:none;mask-image:none;-webkit-mask-image:none;}
+  .step-demo .step-node {transform:scale(.94,.88);}
+  .step-demo .frame-stage-card {inset:6% 3%;}
 </style>
 </head>
 <body>
@@ -1656,6 +1659,6 @@ start().catch(error => {
 });
 </script>
 <script defer src="./homepage-steps.js?v=1"></script>
-<script defer src="./homepage-frames.js?v=6"></script>
+<script defer src="./homepage-frames.js?v=7"></script>
 </body>
 </html>
