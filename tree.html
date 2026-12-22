@@ -1592,9 +1592,8 @@ const Facidra = (() => {
                 renderTreeLibrary();
                 $('facidra-auth-gate').hidden = true;
                 // Migrate local-only trees to the account in the background, never blocking the editor.
-                Promise.allSettled(treeCatalog.filter(record=>record.pendingSync===true&&record.ownerId===supabaseUser.id).map(record => syncTreeRecordToCloud(record)))
-                    .then(results => results.filter(result => result.status === 'rejected')
-                        .forEach(result => console.warn('Background tree sync failed:', result.reason)));
+                cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(flushPendingTreeSaves);
+                cloudTreeSaveQueue.catch(()=>console.warn('Background tree sync still pending'));
                 if (isNewTree) {
                     const pendingTitle = String(sessionStorage.getItem('facidraPendingTreeTitle') || '').trim();
                     sessionStorage.removeItem('facidraPendingTreeTitle');
@@ -4420,29 +4419,34 @@ const Facidra = (() => {
         }
 
         let cloudTreeSaveQueue = Promise.resolve();
+        const treeCloudVersions=new Map();
+        let lastLocalSaveMs=0;
+        function nextTreeSaveTime(){lastLocalSaveMs=Math.max(Date.now(),lastLocalSaveMs+1);return new Date(lastLocalSaveMs).toISOString();}
         function showTreeSyncStatus(text){const el=$('facidra-sync-status');if(el)el.textContent=text;}
         function save() {
             try {
                 if (!activeTreeId) return Promise.resolve();
                 const snapshot = structuredClone(getTreeSnapshot());
                 const entry = treeCatalog.find(item => item.id === activeTreeId);
-                const updatedAt = new Date().toISOString();
+                const updatedAt = nextTreeSaveTime();
+                const cloudUpdatedAt=treeCloudVersions.has(activeTreeId)?treeCloudVersions.get(activeTreeId):(entry?.cloudUpdatedAt??null);
                 if (entry) {
                     entry.title = activeTreeTitle || entry.title;
                     entry.data = snapshot;
                     entry.peopleCount = Object.keys(snapshot.people || {}).length;
                     entry.updatedAt = updatedAt;
+                    entry.pendingSync=true;entry.cloudUpdatedAt=cloudUpdatedAt;
                 }
                 localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
                 localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({
                     id:item.id, title:item.title, peopleCount:item.peopleCount || 0, updatedAt:item.updatedAt
                 }))));
-                const record = { id:activeTreeId, ownerId:supabaseUser?.id, pendingSync:true, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot };
+                const record = { id:activeTreeId, ownerId:supabaseUser?.id, pendingSync:true, cloudUpdatedAt, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot };
                 showTreeSyncStatus('Saving…');
                 const localSave = putTreeRecord(record).catch(error => { showTreeSyncStatus('Save failed');console.error('Could not save family tree to IndexedDB:', error); throw error; });
                 if (supabaseUser && supabaseSession) {
                     cloudTreeSaveQueue = cloudTreeSaveQueue.catch(() => {}).then(()=>localSave).then(() => syncTreeRecordToCloud(record));
-                    cloudTreeSaveQueue.catch(error => {showTreeSyncStatus('Not synced');console.warn('Cloud tree sync failed');});
+                    cloudTreeSaveQueue.catch(error => {showTreeSyncStatus(/newer cloud version/.test(error.message)?'Sync conflict — local copy retained':'Not synced');console.warn('Cloud tree sync failed');});
                     // Local IndexedDB is awaited; cloud synchronisation continues in the background.
                 }
                 return localSave;
@@ -5489,8 +5493,9 @@ const Facidra = (() => {
                     const cached=localById.get(row.id);
                     // Never destroy unsent edits or resubmit a stale cached snapshot.
                     if(cached?.pendingSync&&cached.ownerId===supabaseUser.id)continue;
-                    const record = { id:row.id, ownerId:supabaseUser.id,pendingSync:false,title:row.title, peopleCount:row.people_count || 0, updatedAt:row.updated_at, data:row.data };
+                    const record = { id:row.id, ownerId:supabaseUser.id,pendingSync:false,cloudUpdatedAt:row.updated_at,title:row.title, peopleCount:row.people_count || 0, updatedAt:row.updated_at, data:row.data };
                     await putTreeRecord(record);
+                    treeCloudVersions.set(row.id,row.updated_at);
                 }
                 const local = await getAllTreeRecords();
                 treeCatalog = local.filter(r=>r.ownerId===supabaseUser.id||(!r.ownerId&&localStorage.getItem('facidraLocalTreeOwnerV1')===supabaseUser.id));
@@ -5503,17 +5508,21 @@ const Facidra = (() => {
         }
         async function syncTreeRecordToCloud(record) {
             if (!supabaseSession || !supabaseUser || record.ownerId!==supabaseUser.id) throw new Error('No matching signed-in account for this save.');
-            const response = await supabaseRest('rpc/save_facidra_tree', {
+            const expected=treeCloudVersions.has(record.id)?treeCloudVersions.get(record.id):record.cloudUpdatedAt??null;
+            const response = await supabaseRest('rpc/save_facidra_tree_v2', {
                 method:'POST',
-                body:JSON.stringify({p_id:record.id,p_title:record.title||'Untitled family tree',p_people_count:record.peopleCount||0,p_updated_at:record.updatedAt||new Date().toISOString(),p_data:record.data})
+                body:JSON.stringify({p_id:record.id,p_title:record.title||'Untitled family tree',p_people_count:record.peopleCount||0,p_updated_at:record.updatedAt||nextTreeSaveTime(),p_expected_updated_at:expected,p_data:record.data})
             });
             if (!response.ok) {
                 const detail = await response.text();
                 throw new Error('Cloud tree could not be saved: ' + detail);
             }
             if(await response.json()!==true){showTreeSyncStatus('Sync conflict');throw new Error('A newer cloud version exists. Your unsent edits remain on this device.');}
+            treeCloudVersions.set(record.id,record.updatedAt);
+            const entry=treeCatalog.find(e=>e.id===record.id);
+            if(entry){entry.cloudUpdatedAt=record.updatedAt;if(entry.updatedAt===record.updatedAt)entry.pendingSync=false;}
             const db = await openTreeDatabase();
-            await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');const store=tx.objectStore('trees');const req=store.get(record.id);req.onsuccess=()=>{const current=req.result;if(current && current.updatedAt===record.updatedAt)store.put({...current,pendingSync:false,ownerId:supabaseUser.id});};tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+            await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');const store=tx.objectStore('trees');const req=store.get(record.id);req.onsuccess=()=>{const current=req.result;if(current&&current.ownerId===record.ownerId&&(current.cloudUpdatedAt??null)===expected)store.put({...current,cloudUpdatedAt:record.updatedAt,pendingSync:current.updatedAt!==record.updatedAt,ownerId:record.ownerId});};tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
             if(activeTreeId===record.id)showTreeSyncStatus('Cloud saved');
         }
 
@@ -5613,6 +5622,7 @@ const Facidra = (() => {
             }
             if (!entry.data || !entry.data.people) return false;
             activeTreeId = id;
+            if(!treeCloudVersions.has(id))treeCloudVersions.set(id,entry.cloudUpdatedAt??null);
             activeTreeTitle = entry.title || entry.data.docTitle || 'Family tree';
             $('active-tree-title').textContent = activeTreeTitle;
             localStorage.setItem(ACTIVE_TREE_KEY, id);
@@ -5632,8 +5642,9 @@ const Facidra = (() => {
             activeTreeTitle = title || 'New family tree';
             $('active-tree-title').textContent = activeTreeTitle;
             activeTreeId = treeId();
+            treeCloudVersions.set(activeTreeId,null);
             const snapshot = getTreeSnapshot();
-            const record = { id:activeTreeId,ownerId:supabaseUser?.id,pendingSync:true, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people).length, data:structuredClone(snapshot), updatedAt:new Date().toISOString() };
+            const record = { id:activeTreeId,ownerId:supabaseUser?.id,pendingSync:true, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people).length, data:structuredClone(snapshot), updatedAt:nextTreeSaveTime() };
             treeCatalog.push(record);
             putTreeRecord(record).catch(error => console.error('Could not create family tree:', error));
             if (supabaseUser && supabaseSession){cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(()=>syncTreeRecordToCloud(record));cloudTreeSaveQueue.catch(error=>console.warn('New tree not yet synced'));}
@@ -5742,7 +5753,7 @@ const Facidra = (() => {
             const baseName = String(documentTitle || fileName || 'Imported family tree').replace(/\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
             snapshot.docTitle = baseName;
             activeTreeId = treeId();
-            const record = { id:activeTreeId, ownerId:supabaseUser?.id, pendingSync:true, title:baseName, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:new Date().toISOString() };
+            const record = { id:activeTreeId, ownerId:supabaseUser?.id, pendingSync:true, title:baseName, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:nextTreeSaveTime() };
             await putTreeRecord(record);
             treeCatalog.push(record);
             localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
