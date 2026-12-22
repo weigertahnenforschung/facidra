@@ -36,7 +36,7 @@
     padding: .6rem .9rem; border-radius: .2rem; text-decoration: none;
   }
   .gallery-trigger {
-    position: absolute; z-index: 1; left: 48.8%; top: 52%; transform: translate(-50%, -50%);
+    position: absolute; z-index: 1; left: 49.4%; top: 51.8%; transform: translate(-50%, -50%);
     padding: .4rem .8rem; border: 1px solid #76634a; border-radius: .18rem; background: #f5ebd7;
     white-space: nowrap; min-height: 36px;
   }
@@ -71,7 +71,7 @@
   }
   .scroll {
     --viewport-height: 100vh;
-    --paper-height: max(var(--viewport-height), calc(100vw * 2752 / 1458));
+    --paper-height: max(var(--viewport-height), calc(100vw * 1691 / 896));
     --drawing-distance: max(calc(var(--viewport-height) * 1.1), calc(var(--paper-height) - var(--viewport-height) * .52));
     min-height: calc(var(--viewport-height) + var(--drawing-distance));
   }
@@ -141,11 +141,11 @@
 </dialog>
 <script>
 const frames = [
-  { top: 115, bottom: 194, start: 108, lines: ['Welcome to Facidra', 'Scroll to discover more.'] },
-  { top: 275, bottom: 354, start: 266, lines: ['Have a family tree?', 'Give it a new look.'] },
-  { top: 435, bottom: 514, start: 424, lines: ['Find your style'] },
-  { top: 596, bottom: 675, start: 582, lines: ['Make it yours', 'Choose frames and colors.'] },
-  { top: 756, bottom: 835, start: 740, lines: ['Ready to print', 'Export in high resolution.'] }
+  { top: 110, bottom: 212, start: 108, lines: ['Welcome to Facidra', 'Scroll to discover more.'] },
+  { top: 268, bottom: 367, start: 266, lines: ['Have a family tree?', 'Give it a new look.'] },
+  { top: 425, bottom: 524, start: 424, lines: ['Find your style'] },
+  { top: 584, bottom: 683, start: 582, lines: ['Make it yours', 'Choose frames and colors.'] },
+  { top: 741, bottom: 840, start: 740, lines: ['Ready to print', 'Export in high resolution.'] }
 ];
 
 const lowerFrames = [...frames].reverse();
@@ -183,7 +183,7 @@ const alphabet = {
 };
 const clean = document.querySelector('#clean');
 const illustration = new Image();
-illustration.src = './image_assets/IMG_6310.jpeg';
+illustration.src = './image_assets/Gemini_Generated_Image_3b7a516b0a9df658.jpeg';
 const ink = document.querySelector('#ink');
 const text = document.querySelector('#text');
 const section = document.querySelector('.scroll');
@@ -235,9 +235,9 @@ const glyphs = new Map(Object.entries(alphabet).map(([letter, pen]) => [
 ]));
 
 function writeLine(label, y, size, weight) {
-  const scale = Math.min(size / 10, 198 / (label.length * 8 - 2));
+  const scale = Math.min(size / 10, 290 / (label.length * 8 - 2));
   const advance = scale * 8;
-  const left = 246 - (label.length * advance - scale * 2) / 2;
+  const left = 249 - (label.length * advance - scale * 2) / 2;
   const segments = [];
   let distance = 0;
   [...label.toUpperCase()].forEach((letter, index) => {
@@ -268,19 +268,19 @@ for (const frame of frames) {
   if (frame.lines[1]) name.append(document.createElement('br'), frame.lines[1]);
   document.querySelector('#labels').append(name);
   frame.caption = [
-    writeLine(frame.lines[0], frame.top + (frame.lines[1] ? 24 : 14), 15, 1.55)
+    writeLine(frame.lines[0], frame.top + (frame.lines[1] ? 26 : 20), 21, 1.85)
   ];
   if (frame.lines[1]) frame.caption.push(
-    writeLine(frame.lines[1], frame.top + 48, 9.5, 1.12)
+    writeLine(frame.lines[1], frame.top + 60, 13, 1.35)
   );
   else name.append(' View designs.');
 }
 
 
 function frameTime(x, y, frame) {
-  const left = 135;
-  const right = 358;
-  const center = 246;
+  const left = 88;
+  const right = 409;
+  const center = 249;
   const across = right - left;
   const down = frame.bottom - frame.top;
   const edges = [Math.abs(y - frame.top), Math.abs(x - right),
@@ -304,12 +304,12 @@ function frameTime(x, y, frame) {
 function inkTime(x, y, redAccent) {
   const jitter = Math.sin(y * .14 + x * .1) * 3 + Math.sin(x * .13 - y * .065) * 4;
   let time;
-  if (y < 93) {
+  if (y < 96) {
     time = 7 + Math.abs(x - 252) * 0.30 + Math.abs(y - 58) * .43 + jitter;
   } else if (y > 850) {
     time = 874 + Math.min(x - 18, 486 - x) * .29 + Math.abs(y - 883) * .47 + jitter;
-  } else if (x < 100 || x > 403) {
-    const stem = x < 100 ? 35 + 9 * Math.sin(y * .052) : 469 - 10 * Math.sin(y * .052);
+  } else if (x < 70 || x > 435) {
+    const stem = x < 70 ? 35 + 9 * Math.sin(y * .052) : 469 - 10 * Math.sin(y * .052);
     time = y * .94 + Math.abs(x - stem) * .53 + jitter;
   } else {
     const frame = frames.find(box => y >= box.top - 8 && y <= box.bottom + 5);
@@ -360,10 +360,10 @@ async function start() {
     if (strength < .04) continue;
     const x = (index % width) * 504 / width;
     const y = Math.floor(index / width) * 950 / height;
-    if (x < 12 || x > 493 || y < 26 || y > 925) continue;
-    if (x > 92 && x < 411 && y > 94 && y < 850) {
-      const inFrame = x > 126 && x < 367 && frames.some(box => y > box.top - 10 && y < box.bottom + 7);
-      const inVine = x > 209 && x < 278 && y > 186 && y < 768;
+    if (x < 10 || x > 494 || y < 30 || y > 930) continue;
+    if (x > 70 && x < 435 && y > 96 && y < 850) {
+      const inFrame = x > 80 && x < 417 && frames.some(box => y > box.top - 13 && y < box.bottom + 12);
+      const inVine = x > 207 && x < 288 && y > 200 && y < 750;
       if (!inFrame && !inVine) continue;
     }
     opacity[index] = Math.round(strength * 255);
@@ -457,7 +457,7 @@ async function start() {
   measure();
   if (matchMedia('(pointer: coarse)').matches && !reducedMotion.matches && window.scrollY === 0) {
     const firstBoxCenter = sectionTop + ink.clientHeight * (frames[0].top + frames[0].bottom) / 1900;
-    const revealOffset = clamp(firstBoxCenter - window.innerHeight * .24, 0, sectionTop);
+    const revealOffset = clamp(firstBoxCenter - window.innerHeight * .40, 0, sectionTop + scrollDistance);
     if (revealOffset > 4) window.scrollTo({ top: revealOffset, behavior: 'smooth' });
   }
 }
