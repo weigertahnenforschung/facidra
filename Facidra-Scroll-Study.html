@@ -168,7 +168,7 @@ const captions = [
   [''],
   ['Baroque Painting'],
   [''],
-  ['Copper engraving', '18th century'],
+  ['Medieval', ''],
   ['And so much more'],
   ['Make it yours', 'Choose frames and colors.'],
   ['Ready to print', 'Export in high resolution.']
@@ -395,7 +395,7 @@ async function start() {
   original.height = height;
   const source = original.getContext('2d');
   const styleFiles = ['homepage_normal.jpeg', 'homepage_art_nouveau.jpeg',
-    'homepage_baroque_painting.jpeg', 'homepage_copper_engraving.jpeg'];
+    'homepage_baroque_painting.jpeg', 'homepage_medieval.jpeg'];
   const stylesReady = Promise.all(styleFiles.map(async file => {
     const img = new Image();
     img.src = './image_assets/' + file;
