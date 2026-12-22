@@ -437,10 +437,10 @@ async function start() {
     for (let px = 0; px < width; px++) {
       const x = px * 504 / width;
       const t = waveTime(x, y);
-      const stage = boundaries.filter((b, i) => (i === 2 ? y : t) >= b).length;
+      const stage = boundaries.filter(b => y >= b).length;
       const data = samples[stage === 5 ? 0 : stage];
       const pixel = py * width + px;
-      if ((stage === 2 || stage === 3) && images[stage] !== illustration) {
+      if (stage >= 2 && images[stage] !== illustration) {
         fullColor[pixel] = 1;
         revealTimes[pixel] = t;
       }
@@ -456,31 +456,22 @@ async function start() {
       const from = sourceOffset(stage);
       const to = (py * width + px) * 4;
       rgba[to] = data[from]; rgba[to+1] = data[from+1]; rgba[to+2] = data[from+2]; rgba[to+3] = 255;
-      // Feather both incoming and outgoing Art Nouveau seams.
-      // Fade the actual Art Nouveau pixels into the existing parchment layer,
-      // rather than blending two different photographed paper backgrounds.
-      const entry = boundaries[1];
-      const fadeWidth = 22;
-      if (stage === 2 && images[2] !== illustration && t < entry + fadeWidth) {
-        const f = clamp((t - entry) / fadeWidth);
-        const a = f * f * (3 - 2 * f);
-        const normal = sourceOffset(1);
-        const nr = samples[1][normal], ng = samples[1][normal+1], nb = samples[1][normal+2];
-        const light = nr * .22 + ng * .69 + nb * .09;
-        const inkAlpha = clamp((185 - light) / 111);
-        const under = inkAlpha * (1 - a);
-        const combined = a + under;
-        if (combined > 0) {
-          for (let c = 0; c < 3; c++) rgba[to+c] = Math.round((rgba[to+c] * a + samples[1][normal+c] * under) / combined);
+      // Keep every style boundary straight and softly blended.
+      // The full artwork remains visible for Art Nouveau, Baroque, and Medieval.
+      const fadeWidth = 18;
+      for (let seamIndex = 1; seamIndex < boundaries.length; seamIndex++) {
+        const seam = boundaries[seamIndex];
+        if (Math.abs(y - seam) >= fadeWidth) continue;
+        const left = seamIndex;
+        const right = seamIndex + 1;
+        if (images[left] === illustration || images[right] === illustration) continue;
+        const mix = clamp((y - seam + fadeWidth) / (2 * fadeWidth));
+        const smooth = mix * mix * (3 - 2 * mix);
+        const leftOffset = sourceOffset(left);
+        const rightOffset = sourceOffset(right);
+        for (let c = 0; c < 3; c++) {
+          rgba[to+c] = Math.round(samples[left][leftOffset+c] * (1-smooth) + samples[right][rightOffset+c] * smooth);
         }
-        paperFade[pixel] = combined;
-      }
-      const feather = 5;
-      for (const [left, right, seam] of [[2, 3, boundaries[2]]]) {
-        if (Math.abs(y - seam) >= feather || images[left] === illustration || images[right] === illustration) continue;
-        const f = clamp((y - seam + feather) / (2 * feather));
-        const mix = f * f * (3 - 2 * f);
-        for (let c = 0; c < 3; c++) rgba[to+c] = Math.round(samples[left][sourceOffset(left)+c] * (1-mix) + samples[right][sourceOffset(right)+c] * mix);
         fullColor[pixel] = 1;
         revealTimes[pixel] = t;
       }
