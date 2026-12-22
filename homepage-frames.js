@@ -76,10 +76,10 @@
     preview.src = frame.url;
     preview.hidden = !hasSeenFrameStep;
     art.classList.add('has-frame');
-    if(confirmedId && confirmedId!==frame.id)confirmedId=null;
+    if(confirmedId && confirmedId!==frame.id){confirmedId=null;document.querySelectorAll('.step-applied-frame').forEach(img=>img.remove());}
     updateConfirmation();
     caption.textContent = frame.label;
-    if(hasSeenFrameStep)applyAll(frame);
+    if(hasSeenFrameStep && confirmedId)applyAll(frame);
     art.setAttribute('aria-label', 'Choose your frame: '+frame.label);
     tiles.forEach(t => {
       if (t.dataset.primary === 'true') t.setAttribute('aria-pressed', String(Number(t.dataset.index) === index));
@@ -334,7 +334,7 @@
     load();
     const visibilityObserver=new IntersectionObserver(entries=>{
       inView=entries[0].isIntersecting;
-      if (inView) {hasSeenFrameStep=true;if(active>=0){preview.hidden=false;applyAll(frames[active]);}wake();}
+      if (inView) {hasSeenFrameStep=true;if(active>=0){preview.hidden=false;if(confirmedId)applyAll(frames[active]);}wake();}
     },{threshold:0});
     visibilityObserver.observe(row||track);
   } else {inView=true;hasSeenFrameStep=true;load();}
