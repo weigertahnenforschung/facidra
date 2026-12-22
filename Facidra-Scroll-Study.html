@@ -400,9 +400,9 @@ async function start() {
   const revealTimes = new Uint16Array(width * height);
   // One continuous wave across the entire image, independent of frame edges.
   function waveTime(x, y) {
-    return Math.round(clamp(y + 17 * Math.sin(x * .025 + y * .012)
-      + 9 * Math.sin(x * .061 - y * .019)
-      + 4 * Math.sin(x * .137 + y * .043), 1, duration));
+    return Math.round(clamp(y + 7 * Math.sin(x * .025 + y * .012)
+      + 3.5 * Math.sin(x * .061 - y * .019)
+      + 1.5 * Math.sin(x * .137 + y * .043), 1, duration));
   }
   for (let py = 0; py < height; py++) {
     const y = py * pageHeight / height;
@@ -421,6 +421,16 @@ async function start() {
       const from = (row * width + px) * 4;
       const to = (py * width + px) * 4;
       rgba[to] = data[from]; rgba[to+1] = data[from+1]; rgba[to+2] = data[from+2]; rgba[to+3] = 255;
+      // Feather only the seam between the two full-color paintings.
+      const seam = boundaries[2];
+      const feather = 5;
+      if (Math.abs(t - seam) < feather && images[2] !== illustration && images[3] !== illustration) {
+        const f = clamp((t - seam + feather) / (2 * feather));
+        const mix = f * f * (3 - 2 * f);
+        for (let c = 0; c < 3; c++) rgba[to+c] = Math.round(samples[2][from+c] * (1-mix) + samples[3][from+c] * mix);
+        fullColor[pixel] = 1;
+        revealTimes[pixel] = t;
+      }
     }
   }
   const visible = context.createImageData(width, height);
