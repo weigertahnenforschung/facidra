@@ -5,6 +5,8 @@
   if(!demo)return;
   const options=document.getElementById('step-design-options');
   const status=document.getElementById('step-design-status');
+  const select=document.getElementById('step-design-select');
+  select.addEventListener('change',()=>{const button=[...options.querySelectorAll('button[data-design]')].find(b=>b.dataset.design===select.value);if(button)button.click();});
   const completionTitle=document.getElementById('step-completion-title');
   const completionDetail=document.getElementById('step-completion-detail');
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
@@ -52,7 +54,7 @@
       demo.style.setProperty('--step-art',background(url));
       sampleFills(image);
       options.querySelectorAll('button[data-design]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
-      painted=url;
+      painted=url;select.value=design.id;
       const paint=()=>{
         if(nonce!==selection)return;
         demo.classList.remove('is-switching');demo.classList.add('is-painted');
@@ -62,7 +64,7 @@
     };
     image.onerror=()=>{
       button.removeAttribute('aria-busy');
-      if(nonce===selection){button.setAttribute('aria-pressed','false');button.title='Could not load this design. Try again.';}
+      if(nonce===selection){button.setAttribute('aria-pressed','false');button.title='Could not load this design. Try again.';select.value='';}
     };
     image.src=url;
   }
@@ -78,6 +80,7 @@
     button.append(img,label);
     button.addEventListener('click',()=>selectDesign(button,design));
     options.append(button);
+    const option=document.createElement('option');option.value=design.id;option.textContent=design.name;select.append(option);select.disabled=false;
   }
   function activateCatalogue(catalogue){
     const items=Array.isArray(catalogue.designs)?catalogue.designs:[];status.hidden=true;
