@@ -495,9 +495,12 @@ async function start() {
     // Its fixed wavy seams remain part of the image, not the scroll reveal.
     const paintingEntry = boundaries[1];
     const paintingExit = boundaries[3];
-    const reveal = fullColor[index] && revealTimes[index] >= paintingEntry - 5 && revealTimes[index] <= paintingExit + 5
-      ? Math.round(paintingEntry + clamp((revealTimes[index] - paintingEntry) / (paintingExit - paintingEntry)) * 18)
-      : inkTime(x, y, accent);
+    const sweepStart = frames[2].start + 90;
+    const sweepEnd = sweepStart + 12;
+    const sweepFrom = frames[2].bottom;
+    const reveal = y >= sweepFrom && y <= paintingExit && (fullColor[index] || y < paintingEntry)
+      ? Math.round(sweepStart + clamp((y - sweepFrom) / (paintingExit - sweepFrom)) * (sweepEnd - sweepStart))
+      : fullColor[index] ? revealTimes[index] : inkTime(x, y, accent);
     positions[clamp(reveal, 1, duration)].push(index);
   }
 
@@ -550,7 +553,7 @@ async function start() {
     }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
       const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 7;
-      const windowStart = staticPainting ? boundaries[1] + 18 : frame.start + 43 + index * 31;
+      const windowStart = staticPainting ? frames[2].start + 102 : frame.start + 43 + index * 31;
       const lineDuration = staticPainting ? 1 : index ? 27 : 31;
       if (time <= windowStart || previous >= windowStart + lineDuration) return;
       const length = clamp((time - windowStart) / lineDuration) * line.distance;
