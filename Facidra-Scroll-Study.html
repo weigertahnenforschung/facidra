@@ -396,6 +396,7 @@ async function start() {
   const boundaries = [frames[2].start - 24, frames[3].start - 24,
     frames[4].start - 24, frames[5].start - 24, frames[6].start - 24];
   const rgba = new Uint8ClampedArray(width * height * 4);
+  const fullColor = new Uint8Array(width * height);
   for (let py = 0; py < height; py++) {
     const y = py * pageHeight / height;
     const sy = y < 425 ? y : y >= 425 + extraHeight ? y - extraHeight : 425 + (y - 425) % 158;
@@ -405,6 +406,7 @@ async function start() {
       const t = inkTime(x, y, false);
       const stage = boundaries.filter(b => t >= b).length;
       const data = samples[stage === 5 ? 0 : stage];
+      if (stage === 2 && images[2] !== illustration) fullColor[py * width + px] = 1;
       const from = (row * width + px) * 4;
       const to = (py * width + px) * 4;
       rgba[to] = data[from]; rgba[to+1] = data[from+1]; rgba[to+2] = data[from+2]; rgba[to+3] = 255;
@@ -422,12 +424,12 @@ async function start() {
     const blue = rgba[offset + 2];
     const light = red * .22 + green * .69 + blue * .09;
     const accent = red - green > 42 && red - blue > 45 && green < 158;
-    const strength = accent ? clamp((red - green - 30) / 48) : clamp((185 - light) / 111);
+    const strength = fullColor[index] ? 1 : accent ? clamp((red - green - 30) / 48) : clamp((185 - light) / 111);
     if (strength < .04) continue;
     const x = (index % width) * 504 / width;
     const y = Math.floor(index / width) * pageHeight / height;
-    if (x < 10 || x > 494 || y < 30 || y > 930 + extraHeight) continue;
-    if (x > 70 && x < 435 && y > 96 && y < 850 + extraHeight) {
+    if (!fullColor[index] && (x < 10 || x > 494 || y < 30 || y > 930 + extraHeight)) continue;
+    if (!fullColor[index] && x > 70 && x < 435 && y > 96 && y < 850 + extraHeight) {
       const inFrame = x > 80 && x < 417 && frames.some(box => y > box.top - 13 && y < box.bottom + 12);
       const inVine = x > 207 && x < 288 && y > 200 && y < 750 + extraHeight;
       if (!inFrame && !inVine) continue;
@@ -436,7 +438,7 @@ async function start() {
     visible.data[offset] = rgba[offset];
     visible.data[offset + 1] = rgba[offset + 1];
     visible.data[offset + 2] = rgba[offset + 2];
-    positions[inkTime(x, y, accent)].push(index);
+    positions[inkTime(x, y, fullColor[index] ? false : accent)].push(index);
   }
 
   const openingTime = introEnd;
