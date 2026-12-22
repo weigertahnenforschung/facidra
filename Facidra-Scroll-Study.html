@@ -479,7 +479,14 @@ async function start() {
     visible.data[offset] = rgba[offset];
     visible.data[offset + 1] = rgba[offset + 1];
     visible.data[offset + 2] = rgba[offset + 2];
-    positions[fullColor[index] ? revealTimes[index] : inkTime(x, y, accent)].push(index);
+    // The painting section is revealed as one continuous sweep at its entrance.
+    // Its fixed wavy seams remain part of the image, not the scroll reveal.
+    const paintingEntry = boundaries[1];
+    const paintingExit = boundaries[3];
+    const reveal = fullColor[index] && revealTimes[index] >= paintingEntry - 5 && revealTimes[index] <= paintingExit + 5
+      ? Math.round(paintingEntry + clamp((revealTimes[index] - paintingEntry) / (paintingExit - paintingEntry)) * 18)
+      : inkTime(x, y, accent);
+    positions[clamp(reveal, 1, duration)].push(index);
   }
 
   const openingTime = introEnd;
@@ -530,8 +537,9 @@ async function start() {
       context.putImageData(visible, 0, 0, 0, firstRow, width, lastRow - firstRow + 1);
     }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
-      const windowStart = frame.start + 43 + index * 31;
-      const lineDuration = index ? 27 : 31;
+      const staticPainting = frame === frames[3] || frame === frames[4] || frame === frames[5];
+      const windowStart = staticPainting ? boundaries[1] + 18 : frame.start + 43 + index * 31;
+      const lineDuration = staticPainting ? 1 : index ? 27 : 31;
       if (time <= windowStart || previous >= windowStart + lineDuration) return;
       const length = clamp((time - windowStart) / lineDuration) * line.distance;
       writing.clearRect(0, line.y - 2, 504, line.size + 4);
