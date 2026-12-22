@@ -520,9 +520,6 @@ async function start() {
       ? Math.round(sweepStart + clamp((y - sweepFrom) / (paintingExit - sweepFrom)) * (sweepEnd - sweepStart))
       : y > medievalEnd && y < frames[10].start ? Math.round(sweepEnd + clamp((y - medievalEnd) / (frames[10].start - medievalEnd)) * (sweepEnd + 8 - sweepEnd))
       : fullColor[index] ? revealTimes[index] : inkTime(x, y, accent);
-    /*priorReveal*/ false && (y >= sweepFrom && y <= paintingExit && (fullColor[index] || y < paintingEntry)
-      ? Math.round(sweepStart + clamp((y - sweepFrom) / (paintingExit - sweepFrom)) * (sweepEnd - sweepStart))
-      : fullColor[index] ? revealTimes[index] : inkTime(x, y, accent);
     const step = clamp(reveal, 1, duration);
     if (step <= previous) visible.data[offset + 3] = opacity[index];
     else positions[step].push(index);
