@@ -140,12 +140,12 @@ async function refreshTreeList(){
  const localById=new Map(localRows.map(row=>[row.id,row]));
  const remoteIds=new Set(remoteRows.map(row=>row.id));
  const pending=localRows.filter(row=>row.pendingSync && row.ownerId===session.user.id && row.data);
- const rows=remoteRows.map(row=>{const local=localById.get(row.id);return local?.pendingSync && local.ownerId===session.user.id?local:{...local,...row,ownerId:session.user.id,pendingSync:false};});
+ const rows=remoteRows.map(row=>{const local=localById.get(row.id);return local?.pendingSync && local.ownerId===session.user.id?local:{...row,data:local?.cloudUpdatedAt===row.updated_at?local.data:null,cloudUpdatedAt:row.updated_at,updatedAt:row.updated_at,ownerId:session.user.id,pendingSync:false};});
  for(const row of pending){
   if(!remoteIds.has(row.id))rows.push(row);
   try{
-   const saved=await fetch(config.supabase_url+'/rest/v1/rpc/save_facidra_tree',{method:'POST',headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({p_id:row.id,p_title:row.title,p_people_count:row.peopleCount||0,p_updated_at:row.updatedAt,p_data:row.data})});
-   if(saved.ok&&await saved.json()===true){const item=rows.find(item=>item.id===row.id);if(item)item.pendingSync=false;}
+   const saved=await fetch(config.supabase_url+'/rest/v1/rpc/save_facidra_tree_v2',{method:'POST',headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({p_id:row.id,p_title:row.title,p_people_count:row.peopleCount||0,p_updated_at:row.updatedAt,p_expected_updated_at:row.cloudUpdatedAt??null,p_data:row.data})});
+   if(saved.ok&&await saved.json()===true){const item=rows.find(item=>item.id===row.id);if(item){item.pendingSync=false;item.cloudUpdatedAt=row.updatedAt;item.updated_at=row.updatedAt;}}
    else console.warn('Unsynced tree retained; a more recent cloud version may exist.');
   }catch(error){console.warn('Pending tree retained locally',error);}
  }
@@ -217,6 +217,7 @@ function showFacidraDialog({ title, message = '', confirmText = 'OK', cancel = f
 }
 
 async function renameTree(row){
+ if(row.pendingSync){await showFacidraDialog({title:'Not synced',message:'Open this tree and resolve its unsent edits before renaming.'});return;}
  const next=await new Promise(resolve=>{
   const dialog=document.getElementById('rename-dialog'), input=document.getElementById('rename-input');
   input.value=row.title||'Untitled family tree';dialog.returnValue='';
@@ -226,13 +227,15 @@ async function renameTree(row){
  if(next===null)return;
  const title=next.trim();if(!title){await showFacidraDialog({ title:'Name required', message:'Please enter a name.' });return;}
  try{
-  const response=await fetch(config.supabase_url+'/rest/v1/family_trees?id=eq.'+encodeURIComponent(row.id),{method:'PATCH',headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify({title,updated_at:new Date().toISOString()})});
+  const updatedAt=new Date().toISOString();
+   const response=await fetch(config.supabase_url+'/rest/v1/family_trees?id=eq.'+encodeURIComponent(row.id)+'&updated_at=eq.'+encodeURIComponent(row.cloudUpdatedAt||row.updated_at),{method:'PATCH',headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({title,updated_at:updatedAt})});
   if(!response.ok)throw new Error('Could not rename tree ('+response.status+'): '+await response.text());
-  await updateLocalTree({...row,title,data:row.data?{...row.data,docTitle:title}:row.data,updatedAt:new Date().toISOString()});
-  row.title=title;renderTrees(window.currentTreeRows||[]);
+  if(!(await response.json()).length)throw new Error('This tree changed on another device. Refresh before renaming.');
+  await refreshTreeList();
  }catch(error){await showFacidraDialog({ title:'Rename failed', message:error.message||'Rename failed.' });}
 }
 async function deleteTree(row){
+ if(row.pendingSync){await showFacidraDialog({title:'Not synced',message:'Open this tree and resolve its unsent edits before deleting.'});return;}
  const confirmed=await new Promise(resolve=>{
   const dialog=document.getElementById('delete-dialog');
   document.getElementById('delete-message').textContent='Permanently delete "'+(row.title||'Untitled family tree')+'"? This cannot be undone.';
@@ -242,8 +245,9 @@ async function deleteTree(row){
  });
  if(!confirmed)return;
  try{
-  const response=await fetch(config.supabase_url+'/rest/v1/family_trees?id=eq.'+encodeURIComponent(row.id),{method:'DELETE',headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token,Prefer:'return=minimal'}});
+  const response=await fetch(config.supabase_url+'/rest/v1/family_trees?id=eq.'+encodeURIComponent(row.id)+'&updated_at=eq.'+encodeURIComponent(row.cloudUpdatedAt||row.updated_at),{method:'DELETE',headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token,Prefer:'return=representation'}});
   if(!response.ok)throw new Error('Could not delete tree ('+response.status+'): '+await response.text());
+  if(!(await response.json()).length)throw new Error('This tree changed on another device. Refresh before deleting.');
   await updateLocalTree(row,true);
   window.currentTreeRows=(window.currentTreeRows||[]).filter(item=>item.id!==row.id);renderTrees(window.currentTreeRows);
  }catch(error){await showFacidraDialog({ title:'Delete failed', message:error.message||'Delete failed.' });}
