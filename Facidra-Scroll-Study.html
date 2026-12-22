@@ -110,13 +110,16 @@
   .style-showcase {
     position: absolute; left: 0; right: 0; overflow: hidden;
     pointer-events: none; isolation: isolate;
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--style-feather), #000 calc(100% - var(--style-feather)), transparent);
-    mask-image: linear-gradient(to bottom, transparent, #000 var(--style-feather), #000 calc(100% - var(--style-feather)), transparent);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--style-feather), #000);
+    mask-image: linear-gradient(to bottom, transparent, #000 var(--style-feather), #000);
   }
-  .style-showcase > img {
+  .style-showcase > img, .medieval-style-layer > img {
     position: absolute; left: 0; width: 100%; display: block;
     object-fit: fill; opacity: 0;
   }
+  .medieval-style-layer { position: absolute; inset: 0; opacity: 0; overflow: hidden; }
+  .medieval-style-layer > img { opacity: 1; }
+  .medieval-ending-cover { position: absolute; left: 0; width: 100%; display: block; pointer-events: none; }
   .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .scroll-progress {
     position: fixed; inset: 0 0 auto; height: 3px; z-index: 21;
@@ -148,9 +151,10 @@
     }
     .paper { position: relative; top: 0; transform: translate3d(0, 0, 0); will-change: transform; }
     .style-showcase { will-change: opacity; }
-    .style-showcase > img { will-change: opacity; }
+    .style-showcase > img, .medieval-style-layer { will-change: opacity; }
     html:not([data-reduce-motion]) .style-showcase,
-    html:not([data-reduce-motion]) .style-showcase > img { transition: opacity .20s linear; }
+    html:not([data-reduce-motion]) .style-showcase > img,
+    html:not([data-reduce-motion]) .medieval-style-layer { transition: opacity .20s linear; }
     .scroll-progress { height: 2px; top: calc(var(--mobile-header-height) - 2px); }
     .examples { scroll-margin-top: calc(var(--mobile-header-height) + 1rem); }
   }
@@ -304,8 +308,10 @@ section.style.setProperty('--paper-units', pageHeight);
 const showcase = document.querySelector('#style-showcase');
 const frameCenter = index => (frames[index].top + frames[index].bottom) / 2;
 const styleStart = frameCenter(3);
+// Keep the original sweep/caption timing, but the complete style artwork
+// now extends all the way to its own lower edge, rather than fading back.
 const styleEnd = frameCenter(7);
-const styleSpan = styleEnd - styleStart;
+const styleSpan = pageHeight - styleStart;
 const styleFeather = 28;
 const styleSourceTop = styleStart - 3 * 158;
 showcase.style.top = (100 * styleStart / pageHeight) + '%';
@@ -702,10 +708,110 @@ async function start() {
   const writing = text.getContext('2d');
   // Style images are complete, aligned layers. Scroll changes their opacity,
   // never their crop, so there is no seam between Art Nouveau, Baroque and Medieval.
+  // This transparent parchment cover was prepared from the exact Medieval
+  // photograph's own surrounding paper, with the original checkerboard and
+  // inner boxes entirely excluded. The derivative is deliberately separate
+  // so iPhones need not reconstruct the paper or alter the original JPEG.
+  async function makeMedievalEnding(img, parent) {
+    const startY = frames[7].top, top = startY - 15;
+    const innerBottom = 865.3 + extraHeight;
+    const endY = pageHeight;
+    const maskImage = new Image();
+    maskImage.decoding = 'async';
+    maskImage.src = './image_assets/homepage_medieval_ending_cover.png';
+    await imageReady(maskImage);
+    const cover = document.createElement('canvas');
+    cover.className = 'medieval-ending-cover';
+    cover.width = width;
+    cover.height = Math.ceil((endY - top) * height / pageHeight);
+    cover.style.top = (100 * (top - styleStart) / styleSpan) + '%';
+    cover.style.height = (100 * (endY - top) / styleSpan) + '%';
+    const W = cover.width, H = cover.height;
+    const cx = W / 504, cy = H / (endY - top);
+    const ctx = cover.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('No ending canvas context');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(maskImage, 0, 0, W, H);
+    let pixels = ctx.getImageData(0, 0, W, H);
+    const stepCount = 240;
+    const buckets = Array.from({ length: stepCount + 1 }, () => []);
+    // Only the small, already-prepared alpha cover needs a drawing order.
+    // The full-resolution Medieval photograph is always present behind it.
+    for (let py = 0; py < H; py++) {
+      const y = top + (py + .5) / cy;
+      for (let px = 0; px < W; px++) {
+        const index = py * W + px;
+        if (!pixels.data[index * 4 + 3]) continue;
+        const x = (px + .5) / cx;
+        const jitter = 3 * Math.sin(y * .14 + x * .1)
+          + 4 * Math.sin(x * .13 - y * .065);
+        let at;
+        if (y < innerBottom) {
+          // Follow both winding Medieval vines downward, like the opening ink.
+          const stem = x < 252 ? 35 + 9 * Math.sin(y * .052) : 469 - 10 * Math.sin(y * .052);
+          const along = y - startY + (Math.abs(x - stem) - 13) * .29 + jitter;
+          at = .69 * clamp(along / (innerBottom - startY));
+        } else {
+          // Then join the horizontal garland from the two corners in the centre.
+          const across = clamp((Math.min(x, 504 - x) - 14) / 238);
+          at = .69 + .265 * across
+            + .024 * clamp(Math.abs(y - (innerBottom + 25)) / 35)
+            + jitter * .0025;
+        }
+        buckets[Math.round(clamp(at) * (stepCount - 1)) + 1].push(index);
+      }
+      if (py % 32 === 31) await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    parent.append(cover);
+    let completed = 0, target = 0;
+    return {
+      get progress() { return completed / stepCount; },
+      advance(focus) {
+        if (completed === stepCount) return;
+        const amount = focus < startY ? 0 : motionReduced() ? 1
+          : clamp((focus - startY) / (endY - 24 - startY));
+        target = Math.max(target, Math.floor(amount * stepCount));
+        if (target <= completed) return;
+        // A fast flick never dumps the entire lower ornament in one frame,
+        // but the canvas is free to move normally with the page.
+        const next = motionReduced() ? target
+          : Math.min(target, completed + Math.max(12, Math.ceil((target - completed) * .38)));
+        let first = W * H, last = -1;
+        for (let step = completed + 1; step <= next; step++) {
+          for (const index of buckets[step]) {
+            pixels.data[index * 4 + 3] = 0;
+            if (index < first) first = index;
+            if (index > last) last = index;
+          }
+          buckets[step].length = 0;
+        }
+        completed = next;
+        if (completed === stepCount) {
+          // All original image pixels are now visible at native quality.
+          cover.style.display = 'none';
+          cover.width = cover.height = 1;
+          pixels = null;
+          buckets.length = 0;
+        } else if (last >= 0) {
+          const firstRow = Math.floor(first / W), lastRow = Math.floor(last / W);
+          ctx.putImageData(pixels, 0, 0, 0, firstRow, W, lastRow - firstRow + 1);
+        }
+        if (completed < target) schedulePaint();
+      }
+    };
+  }
   const styleFiles = ['homepage_art_nouveau.jpeg', 'homepage_baroque_painting.jpeg', 'homepage_medieval.jpeg'];
   function loadLayer(layer) {
     layer.img.src = './image_assets/' + layer.file;
-    return imageReady(layer.img).then(() => {
+    return imageReady(layer.img).then(async () => {
+      if (layer.medieval) {
+        try {
+          layer.ending = await makeMedievalEnding(layer.img, layer.node);
+        } catch (error) {
+          // A restrictive browser can still show the complete original Medieval image.
+          console.warn('Medieval ornament mask unavailable:', error);
+        }
+      }
       layer.ready = true;
       schedulePaint();
     }).catch(() => { /* Leave the preceding available artwork visible. */ });
@@ -724,8 +830,15 @@ async function start() {
     if (mobileInk) img.fetchPriority = i === 0 ? 'high' : 'low';
     img.style.top = (-100 * styleSourceTop / styleSpan) + '%';
     img.style.height = (100 * 950 / styleSpan) + '%';
-    showcase.append(img);
-    const layer = { img, file, ready: false };
+    // Fade the Medieval image and its removable parchment cover as a unit.
+    // The full-resolution image itself is never clipped or regenerated.
+    const node = i === 2 ? document.createElement('div') : img;
+    if (i === 2) {
+      node.className = 'medieval-style-layer';
+      node.append(img);
+    }
+    showcase.append(node);
+    const layer = { img, node, file, ready: false, medieval: i === 2 };
     if (!mobileInk) loadLayer(layer);
     return layer;
   });
@@ -1024,16 +1137,16 @@ async function start() {
   function updateShowcase(time, localScroll, now) {
     // Use the physical midpoint of the visible paper, including on mobile.
     // The art changes in both directions while the ink remains drawn.
-    let focus;
+    let focus, centerFocus;
     if (mobile.matches) {
       // Use known sticky viewport geometry rather than forcing a synchronous
       // layout after every transform change on iOS Safari.
       const travel = clamp(localScroll - mobilePin, 0, mobileTravel);
       const release = Math.max(0, window.scrollY - sectionTop - scrollDistance);
-      focus = (mobileViewportHeight / 2 + travel + release) / Math.max(.001, mobileScale);
+      focus = centerFocus = (mobileViewportHeight / 2 + travel + release) / Math.max(.001, mobileScale);
     } else {
       const rect = paper.getBoundingClientRect();
-      const center = (window.innerHeight / 2 - rect.top) * pageHeight / Math.max(1, rect.height);
+      const center = centerFocus = (window.innerHeight / 2 - rect.top) * pageHeight / Math.max(1, rect.height);
       const tailStart = Math.max(0, rect.height - window.innerHeight);
       const tailProgress = clamp((localScroll - tailStart) / Math.max(1, scrollDistance - tailStart));
       focus = center + Math.max(0, pageHeight - center) * tailProgress;
@@ -1053,32 +1166,30 @@ async function start() {
     function setOpacity(layer, target) {
       if (layer.lastOpacity === target) return;
       layer.lastOpacity = target;
-      layer.img.style.opacity = String(target);
+      layer.node.style.opacity = String(target);
     }
     setOpacity(art, art.ready ? 1 : 0);
     setOpacity(baroque, baroque.ready ? transition(betweenBoxes(5)) : 0);
     setOpacity(medieval, medieval.ready ? transition(betweenBoxes(6)) : 0);
-    // The original lettering is inked by its own pen path just before each
-    // style arrives. A short time animation continues even if scrolling stops.
+    // Start the final flourish only as the viewport reaches the last box.
+    // It persists on scroll-up, just like the original beginning ink.
+    if (medieval.ready && medieval.ending) medieval.ending.advance(centerFocus);
+    // Each original handwritten label starts at the top edge of its own
+    // box, and stays written even when the visitor scrolls back up.
     for (const i of [4, 5, 6]) {
       const label = styleLabels[i];
       if (!label.ready) continue;
       const frame = frames[i], trace = labelPenPaths[i];
-      const threshold = betweenBoxes(i) - 52;
-      const eligible = focus >= threshold && (i !== 4 || entered > 0);
-      let progress = 0;
-      if (eligible) {
-        label.startedAt ??= now;
+      const threshold = frame.top;
+      if (centerFocus >= threshold && (i !== 4 || entered > 0)) label.startedAt ??= now;
+      let progress = label.lastProgress || 0;
+      if (label.startedAt != null) {
         const elapsed = clamp((now - label.startedAt) / trace.duration);
-        // Rapid swipes can advance the pen naturally instead of leaving an
-        // unfinished caption behind. Slow scrolling gives the full pen motion.
-        const scrollAdvance = clamp((focus - threshold) / 170);
-        // Keep quill motion visible even if touch scrolling skips events.
-        const mobileAdvance = focus > frame.bottom + 225 ? 1 : scrollAdvance * .22;
-        progress = motionReduced() ? 1 : Math.max(label.lastProgress || 0, elapsed, mobile.matches ? mobileAdvance : scrollAdvance);
+        // Once started, finish the pen strokes even if the visitor reverses
+        // direction. Only a genuinely skipped, offscreen box may finish instantly.
+        const skipped = centerFocus > frame.bottom + 225 ? 1 : 0;
+        progress = motionReduced() ? 1 : Math.max(progress, elapsed, skipped);
         if (progress < 1) schedulePaint();
-      } else {
-        label.startedAt = null;
       }
       if (label.lastProgress === progress) continue;
       label.lastProgress = progress;
@@ -1180,8 +1291,7 @@ async function start() {
       }
     }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
-      if ([4, 5, 6].some(i => frame === frames[i] && styleLabels[i].ready)) return;
-      if (frame === frames[5] || frame === frames[6]) return;
+      if (frame === frames[4] || frame === frames[5] || frame === frames[6]) return;
       const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 4;
       const windowStart = staticPainting ? frames[2].start + 102 : frame.start + 43 + index * 31;
       const lineDuration = staticPainting ? 1 : index ? 27 : 31;
