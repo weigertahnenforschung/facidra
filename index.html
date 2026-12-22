@@ -325,6 +325,12 @@
   .step-intro{text-align:center;padding:clamp(24px,4vw,56px) 20px 12px;color:#40362b;background:transparent;}
   .step-intro p{font:500 12px/1.4 system-ui,sans-serif;letter-spacing:.13em;text-transform:uppercase;margin:0 0 8px;}
   .step-intro h2{font:400 clamp(30px,4vw,48px)/1.15 Georgia,serif;margin:0;}
+ .product-demo{background:#faf9f5;color:#342e26;display:grid;grid-template-columns:minmax(0, .8fr) minmax(0,1.35fr);gap:clamp(24px,5vw,80px);padding:clamp(36px,6vw,90px) max(5vw,calc((100vw - 1440px)/2));align-items:center}
+.product-kicker{font:500 11px/1.4 system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#827365;margin:0 0 10px}
+.product-demo h2,.product-print h2{font:400 clamp(32px,4vw,56px)/1.1 Georgia,serif;margin:0 0 24px}
+.product-step{display:flex;gap:14px;padding:13px 0;border-top:1px solid #ded9ce}.product-step>span{font:12px system-ui;color:#99846e;padding-top:4px}.product-step>div{flex:1;min-width:0}.product-step h3{font:600 16px/1.3 system-ui;margin:0 0 6px}.product-step p{font:14px/1.5 system-ui;color:#71695f;margin:0}.product-step select{width:100%;max-width:250px;font:14px system-ui;color:#342e26;background:transparent;border:0;border-bottom:1px solid #a99a85;padding:7px 0}.product-cta{display:inline-block;margin-top:18px;color:#fff;background:#40372d;padding:13px 18px;text-decoration:none;font:500 14px system-ui}
+.product-preview{min-width:0}.product-preview figure{margin:0}.product-preview figure img{width:100%;height:auto;display:block;box-shadow:0 5px 20px #342e2618}.product-preview figcaption,.product-note{font:12px/1.5 system-ui;color:#756b5e;text-align:center;margin:10px 0 0}.product-live-tree{position:relative;aspect-ratio:2.1;background:#eee3c9;overflow:hidden}.product-live-tree.nouveau{background:#e8e7d4}.product-live-tree svg{position:absolute;inset:0;width:100%;height:100%}.product-live-tree .sample-person{position:absolute;display:grid;place-content:center;text-align:center;background:#f3e8ce;border:1px solid #725a3e;color:#382d20;font:clamp(6px,1vw,12px) Georgia;isolation:isolate}.product-live-tree.nouveau .sample-person{background:#f0edda;border-color:#63745b}.sample-person img{position:absolute;pointer-events:none;object-fit:fill;z-index:2;transform:translate(-50%,-50%)}.sample-person small{font-size:.8em}.product-print{text-align:center;background:#f1eee7;padding:clamp(36px,6vw,80px) 5vw;color:#342e26}.product-print>p:not(.product-kicker){font:14px system-ui}.product-wall{max-width:900px;margin:24px auto 0;background:linear-gradient(115deg,#e1ddd2,#f8f6f0 55%,#ddd8cc);padding:8% 12%;box-shadow:inset 0 -12px 30px #81735b12}.product-wall-print{border:clamp(5px,1vw,12px) solid #554638;background:#f9f6ec;padding:3%;box-shadow:8px 12px 22px #42372b40}.product-wall-print img{display:block;width:100%}
+@media(max-width:767px){.product-demo{grid-template-columns:1fr;padding:32px 5vw;gap:24px}.product-step{padding:10px 0}.product-live-tree .sample-person{font-size:clamp(6px,2vw,10px)}}
 </style>
 </head>
 <body>
@@ -349,79 +355,16 @@
   <noscript><p class="error">Enable JavaScript to see the scroll animation.</p></noscript>
   <div id="error" class="error" role="status"></div>
 </main>
-<div class="step-intro"><p>Step by step</p><h2>How it works</h2></div>
-<section class="step-demo" id="step-by-step" aria-label="Try designing a family tree" data-template="./image_assets/step_by_step.png">
-  <div class="step-slice step-first" style="--slice-height:354;--art-scale:472.598870%;--art-position:0.000000%">
-    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
-    <span class="step-plain-link vertical" aria-hidden="true"></span>
-    <span class="step-plain-link horizontal" aria-hidden="true"></span>
-    <button class="step-node step-left" type="button" data-step-origin="build" data-fill="build" aria-pressed="false">Build your<br>tree</button>
-    <button class="step-node step-right" type="button" data-step-origin="import" data-fill="import" aria-pressed="false">Import your<br>tree</button>
-  </div>
-  <div class="step-slice step-gap" style="--slice-height:112;--art-scale:1493.750000%;--art-position:22.677771%">
-    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
-    <span class="step-plain-link vertical" aria-hidden="true"></span>
-  </div>
-  <div class="step-slice step-row" style="--slice-height:170;--art-scale:984.117647%;--art-position:31.004657%">
-    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
-    <span class="step-plain-link vertical" aria-hidden="true"></span>
-    <div class="step-node" id="step-design-title" data-fill="design"><h2>Choose your design</h2><select id="step-design-select" aria-label="Choose your design" disabled><option value="" selected disabled>Select a style</option></select></div>
-  </div>
-  <div class="step-slice step-design-gap" style="--slice-height:113;--art-scale:1480.530973%;--art-position:40.769231%">
-    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
-    <span class="step-plain-link vertical" aria-hidden="true"></span>
-    <div class="step-design-options" id="step-design-options" role="group" aria-labelledby="step-design-title"><p class="step-design-status" id="step-design-status" role="status">Loading designs…</p></div>
-  </div>
-  <div class="step-slice step-row step-frame-row" style="--slice-height:170;--art-scale:984.117647%;--art-position:49.833666%">
-    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
-    <span class="step-plain-link vertical" aria-hidden="true"></span>
-    <div class="step-node step-frame-mask" data-fill="frame" aria-hidden="true"></div>
-    <div class="frame-stage-art" id="frame-stage-art" role="img" aria-label="Choose your frame" data-fill="frame">
-      <div class="frame-stage-card"></div>
-      <div class="frame-stage-name" aria-hidden="true">Choose your<br>frame</div>
-      <img class="frame-stage-image" id="frame-stage-image" hidden alt="">
-    </div>
-  </div>
-  <div class="step-slice step-frame-gap" style="--slice-height:113;--art-scale:1480.530973%;--art-position:58.910256%">
-    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
-    <span class="step-plain-link vertical" aria-hidden="true"></span>
-    <section class="frame-showcase" id="frame-showcase" aria-label="Choose a decorative frame">
-      <p class="frame-current" id="frame-current" aria-hidden="true"></p>
-      <div class="frame-strip-shell" id="frame-strip-shell" hidden>
-        <div class="frame-strip" id="frame-strip" tabindex="0" role="group" aria-label="Swipe, drag or use arrow keys to browse frames"></div>
-      </div>
-      <div class="frame-showcase-controls" id="frame-showcase-controls" hidden>
-        <button id="frame-prev" type="button" aria-label="Previous frame">←</button>
-        <button id="frame-play" type="button" aria-label="Pause automatic frame scrolling">Pause</button>
-        <button id="frame-next" type="button" aria-label="Next frame">→</button>
-        <button id="frame-confirm" type="button" disabled>OK</button>
-      </div>
-      <p class="frame-status" id="frame-status" role="status">Loading frames…</p>
-    </section>
-  </div>
-  <div class="step-slice step-row" style="--slice-height:170;--art-scale:984.117647%;--art-position:68.662675%">
-    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
-    <span class="step-plain-link vertical" aria-hidden="true"></span>
-    <h2 class="step-node" data-fill="export">Export</h2>
-  </div>
-  <div class="step-slice step-gap step-export-gap" style="--slice-height:112;--art-scale:1493.750000%;--art-position:77.001922%">
-    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
-    <span class="step-plain-link vertical" aria-hidden="true"></span>
-    <span class="step-plain-link horizontal" aria-hidden="true"></span>
-    <span class="step-plain-link branch left" aria-hidden="true"></span><span class="step-plain-link branch right" aria-hidden="true"></span>
-  </div>
-  <div class="step-slice step-last" style="--slice-height:359;--art-scale:466.016713%;--art-position:100.000000%">
-    <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
-    <span class="step-plain-link branch left" aria-hidden="true"></span><span class="step-plain-link branch right" aria-hidden="true"></span>
-    <button class="step-node step-left" type="button" data-step-export="digital" data-fill="digital" aria-pressed="false">Digital</button>
-    <button class="step-node step-right" type="button" data-step-export="physical" data-fill="physical" aria-pressed="false">Physical</button>
-  </div>
+<section class="product-demo" id="step-by-step" aria-labelledby="product-demo-title">
+<div class="product-copy"><p class="product-kicker">Step by step</p><h2 id="product-demo-title">How it works</h2>
+<div class="product-step"><span>01</span><div><h3>Build or import your tree</h3><p>Start from scratch or import a GEDCOM file.</p></div></div>
+<div class="product-step"><span>02</span><div><h3>Choose your design</h3><label class="sr" for="product-style">Design</label><select id="product-style"><option value="early">Early print</option><option value="nouveau">Art Nouveau</option></select></div></div>
+<div class="product-step"><span>03</span><div><h3>Personalize your frames</h3><label class="sr" for="product-frame">Frame</label><select id="product-frame"><option value="">Original frames</option></select><p id="product-frame-status" role="status"></p></div></div>
+<div class="product-step"><span>04</span><div><h3>Export or order a print</h3><p>Download your design or have it printed.</p></div></div>
+<a class="product-cta" data-start href="login.html">Design your family tree →</a></div>
+<div class="product-preview"><figure><img id="product-art" src="./image_assets/IMG_6308.jpeg" alt="Complete family tree in Early Print style"><figcaption id="product-art-caption">Early print · finished example</figcaption></figure><div id="product-live" hidden><div class="product-live-tree" id="product-live-tree" aria-label="Interactive example family tree"></div><p class="product-note">Interactive sample · illustrative names</p></div></div>
 </section>
-<section class="step-completion" aria-labelledby="step-completion-title">
-  <h2 id="step-completion-title">Ready to make your own family tree?</h2>
-  <p id="step-completion-detail" hidden></p>
-  <a data-start href="login.html">Start your own family tree →</a>
-</section>
+<section class="product-print"><p class="product-kicker">From screen to paper</p><h2>Made to be printed.</h2><p>Discover the detail in a finished family tree.</p><div class="product-wall"><div class="product-wall-print"><img src="./image_assets/IMG_6308.jpeg" alt="Early print family tree displayed in a frame"></div></div><p class="product-note">Illustrative wall preview</p></section>
 <section class="closing-section" aria-label="Print quality and family tree examples">
   <figure class="print-showcase" id="print-showcase" tabindex="0" aria-label="Move the magnifying glass to explore fine printed details. Use arrow keys, mouse or touch.">
     <img id="print-artwork" src="./image_assets/IMG_6308.jpeg" width="2736" height="1284" loading="lazy" decoding="async" alt="Early-print woodcut family tree in high resolution">
@@ -1667,7 +1610,8 @@ start().catch(error => {
   console.error(error);
 });
 </script>
-<script defer src="./homepage-steps.js?v=2"></script>
+
 <script defer src="./homepage-frames.js?v=8"></script>
+<script defer src="./homepage-product.js?v=1"></script>
 </body>
 </html>
