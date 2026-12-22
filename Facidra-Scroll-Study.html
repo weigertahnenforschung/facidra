@@ -399,6 +399,8 @@ async function start() {
   const rgba = new Uint8ClampedArray(width * height * 4);
   const fullColor = new Uint8Array(width * height);
   const revealTimes = new Uint16Array(width * height);
+  const paperFade = new Float32Array(width * height);
+  paperFade.fill(1);
   // One continuous wave across the entire image, independent of frame edges.
   function waveTime(x, y) {
     return Math.round(clamp(y + 7 * Math.sin(x * .025 + y * .012)
@@ -423,7 +425,7 @@ async function start() {
       // Never restart the source image at the top edge of a frame.
       function sourceOffset(style) {
         const sourceY = style >= 1 && style <= 4
-          ? y - (style - 1 + (style >= 3 ? 1 : 0) - (style === 3 ? 1 : 0)) * 158
+          ? y - (style - 1 + (style >= 3 ? 1 : 0) - (style === 3 ? 2 : 0)) * 158
           : sy;
         const sourceRow = Math.max(0, Math.min(sampleHeight - 1, Math.floor(sourceY * sampleHeight / 950)));
         return (sourceRow * width + px) * 4;
@@ -432,8 +434,16 @@ async function start() {
       const to = (py * width + px) * 4;
       rgba[to] = data[from]; rgba[to+1] = data[from+1]; rgba[to+2] = data[from+2]; rgba[to+3] = 255;
       // Feather both incoming and outgoing Art Nouveau seams.
+      // Fade the actual Art Nouveau pixels into the existing parchment layer,
+      // rather than blending two different photographed paper backgrounds.
+      const entry = boundaries[1];
+      const fadeWidth = 12;
+      if (stage === 2 && images[2] !== illustration && t < entry + fadeWidth) {
+        const f = clamp((t - entry) / fadeWidth);
+        paperFade[pixel] = f * f * (3 - 2 * f);
+      }
       const feather = 5;
-      for (const [left, right, seam] of [[1, 2, boundaries[1]], [2, 3, boundaries[2]]]) {
+      for (const [left, right, seam] of [[2, 3, boundaries[2]]]) {
         if (Math.abs(t - seam) >= feather || images[left] === illustration || images[right] === illustration) continue;
         const f = clamp((t - seam + feather) / (2 * feather));
         const mix = f * f * (3 - 2 * f);
@@ -455,7 +465,7 @@ async function start() {
     const blue = rgba[offset + 2];
     const light = red * .22 + green * .69 + blue * .09;
     const accent = red - green > 42 && red - blue > 45 && green < 158;
-    const strength = fullColor[index] ? 1 : accent ? clamp((red - green - 30) / 48) : clamp((185 - light) / 111);
+    const strength = fullColor[index] ? paperFade[index] : accent ? clamp((red - green - 30) / 48) : clamp((185 - light) / 111);
     if (strength < .04) continue;
     const x = (index % width) * 504 / width;
     const y = Math.floor(index / width) * pageHeight / height;
