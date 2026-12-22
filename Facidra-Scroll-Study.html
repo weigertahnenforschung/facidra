@@ -33,6 +33,7 @@
   }
   .site-header nav { min-height: 4.25rem; }
   .brand { color: inherit; font: 700 1.65rem/1 Georgia, serif; text-decoration: none; }
+  .brand img { display: block; width: auto; height: 38px; max-width: 150px; object-fit: contain; }
   .navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem 1.1rem; }
   button, .action {
     color: inherit; font: 600 .91rem/1.25 system-ui, sans-serif;
@@ -90,7 +91,7 @@
     --viewport-height: 100vh;
     --paper-height: max(var(--viewport-height), calc(100vw * var(--paper-units, 1424) / 504));
     --drawing-distance: max(calc(var(--viewport-height) * 1.1), calc(var(--paper-height) - var(--viewport-height) * .52));
-    min-height: calc(var(--viewport-height) + var(--drawing-distance));
+    min-height: var(--paper-height);
   }
   @supports (height: 100svh) {
     .scroll { --viewport-height: 100svh; }
@@ -129,6 +130,7 @@
     }
     .site-header nav { height: 3.5rem; min-height: 0; width: calc(100% - 1.25rem); gap: .4rem; }
     .brand { font-size: 1.4rem; flex-shrink: 0; }
+    .brand img { height: 34px; }
     .navigation { flex-wrap: nowrap; gap: .25rem; }
     .navigation .action, .navigation .link-button { font-size: .79rem; white-space: nowrap; padding-inline: .44rem; }
     .navigation .action { min-height: 38px; }
@@ -152,7 +154,7 @@
 <body>
 <header class="site-header">
   <nav aria-label="Main navigation">
-    <a class="brand" href="index.html">Facidra</a>
+    <a class="brand" href="index.html" aria-label="Facidra"><img src="./facidra-icon.png" alt="Facidra"></a>
     <div class="navigation">
       <a class="link-button" href="#examples">Designs</a>
       <a class="action" href="main.html">Design your tree</a>
@@ -560,7 +562,7 @@ async function start() {
     const sweepFrom = frames[2].bottom;
     const reveal = y >= sweepFrom && y <= styleEnd
       ? Math.round(sweepStart + clamp((y - sweepFrom) / (styleEnd - sweepFrom)) * (sweepEnd - sweepStart))
-      : Math.max(y > styleEnd ? styleEnd : 1, inkTime(x, y, accent));
+      : Math.max(1, inkTime(x, y, accent) - (y > styleEnd ? 65 : 0));
     const step = clamp(reveal, 1, duration);
     if (step <= previous) visible.data[offset + 3] = opacity[index];
     else positions[step].push(index);
@@ -595,7 +597,7 @@ async function start() {
       mobilePin = Math.max(24, (mobileMidTime - openingTime) * mobileScale);
       mobileTravel = Math.max(0, paper.clientHeight - viewportHeight);
       mobileTravelEnd = clamp(mobileMidTime + mobileTravel / mobileScale, mobileMidTime, duration);
-      mobileTail = Math.max(48, (duration - mobileTravelEnd) * mobileScale);
+      mobileTail = 0;
       scrollDistance = mobilePin + mobileTravel + mobileTail;
       section.style.setProperty('--mobile-distance', scrollDistance + 'px');
       sectionTop -= header.offsetHeight;
@@ -630,6 +632,24 @@ async function start() {
     art.img.style.opacity = art.ready ? '1' : '0';
     baroque.img.style.opacity = baroque.ready ? String(transition(betweenBoxes(5))) : '0';
     medieval.img.style.opacity = medieval.ready ? String(transition(betweenBoxes(6))) : '0';
+    // Draw style labels only as their own transition approaches.
+    for (const i of [5, 6]) {
+      const alpha = smooth((focus - betweenBoxes(i) + 52) / 30);
+      for (const line of frames[i].caption) {
+        writing.clearRect(0, line.y - 2, 504, line.size + 4);
+        writing.save();
+        writing.globalAlpha = alpha;
+        writing.lineWidth = line.weight;
+        writing.beginPath();
+        for (const pen of line.segments) {
+          writing.moveTo(pen.x0, pen.y0);
+          writing.lineTo(pen.x1, pen.y1);
+        }
+        writing.stroke();
+        writing.restore();
+      }
+    }
+    return focus;
   }
   function paint(now) {
     pending = false;
@@ -644,16 +664,22 @@ async function start() {
       paper.style.setProperty('--paper-shift', -travel + 'px');
       let target;
       if (localScroll <= mobilePin) target = openingTime + (mobileMidTime - openingTime) * (localScroll / mobilePin);
-      else if (localScroll <= mobilePin + mobileTravel) target = mobileMidTime + travel / mobileScale;
-      else target = mobileTravelEnd + (duration - mobileTravelEnd) * clamp((localScroll - mobilePin - mobileTravel) / mobileTail);
+      else if (localScroll <= mobilePin + mobileTravel) {
+        const natural = mobileMidTime + travel / mobileScale;
+        const finish = clamp((travel - mobileTravel * .75) / Math.max(1, mobileTravel * .25));
+        target = natural + (duration - mobileTravelEnd) * finish;
+      }
+      else target = duration;
       rawTime = opening + (target - openingTime);
     }
     // Keep the first box complete in reduced-motion mode while scroll advances in small steps.
     const scrollTime = progress === 1 ? duration : reducedMotion.matches
       ? Math.round(opening + Math.floor((rawTime - opening) / 12) * 12) : Math.round(rawTime);
-    const time = Math.max(previous, scrollTime);
+    const focus = updateShowcase(Math.max(previous, scrollTime), localScroll);
+    const resume = clamp((focus - (frameCenter(6) + 35)) / Math.max(1, styleEnd - frameCenter(6) - 35));
+    const resumeTime = resume > 0 ? Math.round(frames[7].start - 65 + resume * 105) : 0;
+    const time = Math.max(previous, scrollTime, resumeTime);
     if (openingTime && openingProgress < 1 && time < duration) schedulePaint();
-    updateShowcase(time, localScroll);
     if (time === previous) return;
     indicator.style.transform = 'scaleX(' + time / duration + ')';
 
@@ -673,7 +699,8 @@ async function start() {
       context.putImageData(visible, 0, 0, 0, firstRow, width, lastRow - firstRow + 1);
     }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
-      const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 6;
+      if (frame === frames[5] || frame === frames[6]) return;
+      const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 4;
       const windowStart = staticPainting ? frames[2].start + 102 : frame.start + 43 + index * 31;
       const lineDuration = staticPainting ? 1 : index ? 27 : 31;
       if (time <= windowStart || previous >= windowStart + lineDuration) return;
