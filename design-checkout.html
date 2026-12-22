@@ -99,6 +99,20 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 .design-gallery-card .hydra-preview img{width:76px;height:76px;object-fit:contain;background:transparent;opacity:0;animation:hydra-reveal .01s linear .35s forwards}
 .hydra-page{position:fixed;inset:0;z-index:99999;background:rgba(255,255,255,.82);display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none}
 .hydra-page.visible{opacity:1;pointer-events:auto}.hydra-page img{width:110px;height:110px;object-fit:contain}
+</style><style>
+.print-measure{position:relative;width:min(100%,520px);padding:24px 28px 20px 10px;margin:auto}
+.print-measure .preview-stage{margin:auto;box-shadow:0 2px 6px #0002}
+.print-measure.framed .preview-stage{background:#fff;outline:6px solid var(--frame-color,#252525)}
+.print-measure.framed .preview-base{object-fit:contain}
+.measure-width{position:absolute;left:10px;right:28px;top:3px;text-align:center;border-bottom:1px solid #9fa9b5;height:17px;font-size:12px}
+.measure-height{position:absolute;right:3px;top:24px;bottom:20px;display:grid;place-items:center;writing-mode:vertical-rl;border-left:1px solid #9fa9b5;font-size:12px}
+.print-size-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.print-size-fields input{width:100%;margin-top:5px;border:1px solid var(--line);padding:9px;font:inherit}
+#physical-config input[type=range]{width:100%;accent-color:var(--accent);margin:8px 0}
+#physical-config h3{margin:14px 0 16px;font-size:16px}
+.print-summary{border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;padding-top:12px;font-size:14px;gap:8px}
+.print-summary output{font-weight:700;font-size:20px;white-space:nowrap}
+.print-note{font-size:12px;color:var(--muted);line-height:1.5;margin:6px 0}
 </style></head>
 <body><script>
 (function(){
@@ -130,7 +144,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
 <div id="format-section"><p class="section-label">Choose your format</p>
 <div class="options">
 <button class="option" type="button" data-kind="print" aria-pressed="false">
-<span><strong>Physical print</strong><small>Physical print · Diginate integration pending</small></span>
+<span><strong>Physical print</strong><small>Poster or framed print · choose your size and paper</small></span>
 </button>
 <button class="option" type="button" data-kind="digital" aria-pressed="false">
 <span><strong>Buy digital print</strong><small>High-resolution PNG · €7.00 (test)</small></span>
@@ -138,7 +152,19 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
 </div>
 <div class="field" style="margin-top:14px"><label for="checkout-email">Email</label><input id="checkout-email" type="email" required autocomplete="email" style="padding:10px;border:1px solid var(--line);width:100%;font:inherit"></div>
 <button class="buy-button" id="buy-button" type="button" disabled>Buy</button></div>
-<div id="diginate-placeholder" hidden><button type="button" class="option" id="physical-back">‹ Change format</button><h3>Physical print</h3><p>Diginate pricing, sizes and paper selection will appear here. For now, this is a €25.00 sandbox payment placeholder; no print will be produced.</p><button class="buy-button" id="continue-physical" type="button">Continue to test payment</button></div>
+<div id="physical-config" hidden>
+<button type="button" class="option" id="physical-back">‹ Change format</button><h3>Physical print</h3>
+<div class="field"><label for="print-type">Product</label><div class="select-wrap"><select id="print-type"><option value="poster">Poster / art print</option><option value="framed">Framed print</option></select></div></div>
+<div class="field"><label for="print-paper">Paper</label><div class="select-wrap"><select id="print-paper"></select></div></div>
+<div id="poster-size" class="field"><label for="print-range">Print size</label><div class="print-size-fields">
+<label>Width (cm)<input type="number" id="print-width" min="0.1" max="150" step="0.1"></label>
+<label>Height (cm)<input type="number" id="print-height" min="0.1" max="150" step="0.1"></label></div>
+<input id="print-range" type="range" min="100" max="1500" step="1" aria-label="Print length"><p class="print-note">Original proportions are preserved.</p></div>
+<div id="frame-config" hidden><div class="field"><label for="print-frame-size">Frame size</label><div class="select-wrap"><select id="print-frame-size"><option value="a4">A4 · 21 × 29.7 cm</option><option value="a3">A3 · 29.7 × 42 cm</option><option value="a2" selected>A2 · 42 × 59.4 cm</option></select></div></div>
+<div class="field"><label for="print-frame-color">Frame colour</label><div class="select-wrap"><select id="print-frame-color"><option value="black">Matt black aluminium</option><option value="white">Gloss white aluminium</option></select></div><p class="print-note">The whole design fits inside the frame without cropping. White margins may appear.</p></div></div>
+<div class="print-summary"><span>Print price</span><output id="print-price" aria-live="polite">—</output></div>
+<p class="print-note">Diginate sandbox · no markup. Shipping and tax not included.</p>
+<button type="button" id="retry-print-quote" class="option" hidden>Retry price</button><button class="buy-button" id="continue-physical" type="button" disabled>Continue to test payment</button></div>
 <div id="payment-section" hidden><button type="button" class="option" id="payment-back">‹ Change format</button><p class="section-label">Stripe Sandbox · no real charge</p><div id="stripe-checkout"></div></div>
 <div id="test-card" style="margin:12px 0;padding:10px;border:1px solid var(--line);font-size:.8rem;line-height:1.6"><strong>Sandbox test data</strong><div style="display:grid;gap:6px;margin-top:8px"><label>Email<input readonly value="weigert.ahnenforschung@gmail.com" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><label>Card number<input readonly value="4242 4242 4242 4242" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><label>Expiration<input readonly value="12/34" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><label>CVC<input readonly value="123" onclick="this.select()" style="display:block;width:100%;padding:8px;border:1px solid var(--line);font:inherit;text-transform:none;letter-spacing:normal"></label><button type="button" id="copy-test-card" class="option">Copy card number</button></div></div>
 <div class="status" id="status" role="status">Select a format to continue.</div>
@@ -169,7 +195,8 @@ function setFormat(kind){
   button.setAttribute('aria-pressed',String(active));
  });
  statusEl.classList.remove('error');
- statusEl.textContent=kind==='print'?'Physical print selected · sandbox placeholder.':'Digital print selected · €7.00 test payment.';
+ statusEl.textContent=kind==='print'?'Choose your print options next.':'Digital print selected · €7.00 test payment.';
+ buyButton.textContent=kind==='print'?'Continue':'Buy';
  buyButton.disabled=!design;
 }
 document.querySelectorAll('[data-kind]').forEach(button=>button.addEventListener('click',()=>setFormat(button.dataset.kind)));
@@ -231,20 +258,82 @@ async function init(){
 
 const formatSection=document.getElementById('format-section');
 const paymentSection=document.getElementById('payment-section');
-const physicalSection=document.getElementById('diginate-placeholder');
+const physicalSection=document.getElementById('physical-config');
 const emailInput=document.getElementById('checkout-email');
 let embeddedCheckout=null, checkoutRun=0, purchaseRun=0;
+const el=id=>document.getElementById(id);
+const paperOptions=[['matt','Matt poster · 230 gsm'],['satin','Satin poster · 260 gsm'],['gloss','Gloss poster · 260 gsm'],['smooth','Smooth art paper · 300 gsm'],['textured','Textured art paper · 310 gsm']];
+const frameSizes={a4:[297,210],a3:[420,297],a2:[594,420]};
+let printLong=600,quoteRun=0,quoteTimer=null,printQuote=null;
+function artworkRatio(){return Number(design.image_width)/Number(design.image_height)}
+function isFramed(){return el('print-type').value==='framed'}
+function printInput(){return {type:el('print-type').value,paper:el('print-paper').value,longMm:printLong,frame:el('print-frame-color').value,size:el('print-frame-size').value}}
+function updatePaperChoices(){
+ const selected=el('print-paper').value,choices=paperOptions.filter(([key])=>!isFramed()||['satin','smooth'].includes(key));
+ el('print-paper').replaceChildren(...choices.map(([key,label])=>new Option(label,key)));
+ el('print-paper').value=choices.some(([key])=>key===selected)?selected:'smooth';
+}
+function getPrintDimensions(){
+ const ratio=artworkRatio();
+ if(isFramed()){let [w,h]=frameSizes[el('print-frame-size').value];return ratio>=1?[w,h]:[h,w]}
+ const short=['smooth','textured'].includes(el('print-paper').value)?850:1000;
+ const max=Math.min(1500,Math.floor(short*Math.max(ratio,1/ratio)));
+ el('print-range').max=String(max);printLong=Math.max(100,Math.min(max,Math.round(printLong)));el('print-range').value=String(printLong);
+ return ratio>=1?[printLong,Math.round(printLong/ratio)]:[Math.round(printLong*ratio),printLong];
+}
+function resetPrintPreview(){
+ const measure=previewEl.querySelector('.print-measure'),stage=previewEl.querySelector('.preview-stage');
+ if(!measure||!stage)return;
+ stage.style.setProperty('--preview-ratio',String(artworkRatio()));stage.style.removeProperty('width');previewEl.append(stage);measure.remove();
+}
+function updatePrintPreview(w,h){
+ const stage=previewEl.querySelector('.preview-stage');if(!stage)return;
+ let measure=previewEl.querySelector('.print-measure');
+ if(!measure){measure=document.createElement('div');measure.className='print-measure';measure.innerHTML='<span class="measure-width"></span><span class="measure-height"></span>';previewEl.append(measure);measure.prepend(stage)}
+ measure.classList.toggle('framed',isFramed());measure.style.setProperty('--frame-color',el('print-frame-color').value==='white'?'#fdfdfd':'#292929');
+ stage.style.setProperty('--preview-ratio',String(w/h));
+ stage.style.width='min(100%, '+Math.round(Math.max(w,h)/1500*460+100)+'px, calc(520px * var(--preview-ratio)))';
+ measure.querySelector('.measure-width').textContent=(w/10).toFixed(1)+' cm';
+ measure.querySelector('.measure-height').textContent=(h/10).toFixed(1)+' cm';
+}
+function invalidatePrintQuote(){
+ clearTimeout(quoteTimer);++quoteRun;printQuote=null;el('continue-physical').disabled=true;el('retry-print-quote').hidden=true;el('print-price').textContent='—';
+}
+function updatePrintOptions(){
+ invalidatePrintQuote();const framed=isFramed();el('poster-size').hidden=framed;el('frame-config').hidden=!framed;
+ const [w,h]=getPrintDimensions();el('print-width').value=(w/10).toFixed(1);el('print-height').value=(h/10).toFixed(1);
+ updatePrintPreview(w,h);el('print-price').textContent='…';statusEl.classList.remove('error');statusEl.textContent='Getting Diginate sandbox price…';
+ const run=quoteRun;
+ quoteTimer=setTimeout(async()=>{
+  try{
+   const response=await fetch(HERITAGEPRINT_API+'/api/facidra-print-quote',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,print:printInput()})});
+   const data=await response.json();if(run!==quoteRun||physicalSection.hidden)return;
+   if(!response.ok||data.sandbox!==true||!Number.isInteger(data.amount))throw new Error(data.error||'No price available.');
+   printQuote=data;el('print-price').textContent=new Intl.NumberFormat('en',{style:'currency',currency:data.currency.toUpperCase()}).format(data.amount/100);
+   el('continue-physical').disabled=false;statusEl.textContent='Sandbox price received. No real charge or print order.';
+  }catch(error){if(run===quoteRun&&!physicalSection.hidden){el('print-price').textContent='—';el('retry-print-quote').hidden=false;setError(error.message||'Could not get print price.');}}
+ },350);
+}
+el('print-type').onchange=()=>{updatePaperChoices();updatePrintOptions()};
+['print-paper','print-frame-size','print-frame-color'].forEach(id=>el(id).onchange=updatePrintOptions);
+el('print-range').oninput=()=>{printLong=Number(el('print-range').value);updatePrintOptions()};
+['print-width','print-height'].forEach(id=>{el(id).oninput=invalidatePrintQuote;el(id).onchange=()=>{
+ const value=Number(el(id).value)*10,ratio=artworkRatio();
+ if(Number.isFinite(value)&&value>0)printLong=id==='print-width'?(ratio>=1?value:value/ratio):(ratio>=1?value*ratio:value);
+ updatePrintOptions();
+}});
+el('retry-print-quote').onclick=updatePrintOptions;
 
 document.getElementById('copy-test-card').onclick=async()=>{
  try{await navigator.clipboard.writeText('4242424242424242');document.getElementById('copy-test-card').textContent='Copied';}catch{statusEl.textContent='Test card: 4242 4242 4242 4242';}
 };
 function returnToFormats(){
- ++checkoutRun;++purchaseRun;
+ ++checkoutRun;++purchaseRun;invalidatePrintQuote();resetPrintPreview();
  if(embeddedCheckout){embeddedCheckout.destroy();embeddedCheckout=null;}
  paymentSection.hidden=true;physicalSection.hidden=true;formatSection.hidden=false;
  buyButton.disabled=!design||!selectedFormat;statusEl.textContent='Choose your format and press Buy.';
 }
-document.getElementById('payment-back').onclick=returnToFormats;
+document.getElementById('payment-back').onclick=()=>{returnToFormats();if(selectedFormat==='print'){formatSection.hidden=true;physicalSection.hidden=false;updatePrintOptions();}};
 document.getElementById('physical-back').onclick=returnToFormats;
 async function getDeliveryBoxes(){
  const boxes=Array.isArray(design?.boxes)?design.boxes:[];
@@ -300,6 +389,9 @@ async function createDeliveryTextOverlay(boxes) {
 
 async function openPayment(){
  const run=++checkoutRun;
+ const physical=selectedFormat==='print';
+ if(physical&&!printQuote)return;
+ const physicalPayload=physical?{print:printInput(),expectedAmount:printQuote.amount,expectedCurrency:printQuote.currency}:{};
  formatSection.hidden=true;physicalSection.hidden=true;paymentSection.hidden=false;
  statusEl.classList.remove('error');statusEl.textContent='Loading Stripe checkout…';
  try{
@@ -307,7 +399,7 @@ async function openPayment(){
   // The backend stores it with the order and applies it in the background after payment.
   const textOverlay=selectedFormat==='digital'?await createDeliveryTextOverlay(await getDeliveryBoxes()):null;
   if(run!==checkoutRun)return;
-  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-checkout',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,kind:selectedFormat,email:emailInput.value,textOverlay})});
+  const response=await fetch(HERITAGEPRINT_API+'/api/facidra-checkout',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+currentAccessToken},body:JSON.stringify({designId:design.id,kind:selectedFormat,email:emailInput.value,textOverlay,...physicalPayload})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||'Checkout unavailable.');
   if(run!==checkoutRun)return;
@@ -351,7 +443,7 @@ async function observePurchase(jobId){
 buyButton.onclick=()=>{
  if(!design||!selectedFormat)return;
  if(!emailInput.reportValidity()||!emailInput.value){setError('Enter your email address.');return;}
- if(selectedFormat==='print'){formatSection.hidden=true;physicalSection.hidden=false;statusEl.textContent='Physical print placeholder';}
+ if(selectedFormat==='print'){formatSection.hidden=true;physicalSection.hidden=false;updatePaperChoices();updatePrintOptions();}
  else openPayment();
 };
 document.getElementById('continue-physical').onclick=openPayment;
