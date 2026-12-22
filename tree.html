@@ -657,8 +657,27 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .relation-panel summary{cursor:pointer;color:#486780;font:600 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .relation-panel details ol{margin-top:8px}
 </style>
-</head>
-<body>
+<style>
+.hydra-wait{display:flex;align-items:center;justify-content:center;min-height:110px;color:#626b77;font-size:13px}
+.hydra-wait img{width:76px;height:76px;object-fit:contain;opacity:0;animation:hydra-reveal .01s linear .35s forwards}
+@keyframes hydra-reveal{to{opacity:1}}
+.hydra-preview{width:min(100%,520px);height:160px;margin:auto;display:flex;align-items:center;justify-content:center;background:#f4f5f6}
+.design-gallery-card .hydra-preview img{width:76px;height:76px;object-fit:contain;background:transparent;opacity:0;animation:hydra-reveal .01s linear .35s forwards}
+.hydra-page{position:fixed;inset:0;z-index:99999;background:rgba(255,255,255,.82);display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none}
+.hydra-page.visible{opacity:1;pointer-events:auto}.hydra-page img{width:110px;height:110px;object-fit:contain}
+</style></head>
+<body><script>
+(function(){
+const src='image_assets/loading.gif';
+function loader(label){const w=document.createElement('div');w.className='hydra-wait';w.setAttribute('role','status');w.setAttribute('aria-label',label||'Loading');const img=document.createElement('img');img.src=src;img.alt='';w.append(img);return w}
+window.facidraLoading=loader;
+window.facidraPreview=function(img){const w=document.createElement('div');w.className='hydra-preview';w.setAttribute('role','status');w.setAttribute('aria-label','Loading preview');const a=document.createElement('img');a.src=src;a.alt='';w.append(a);img.insertAdjacentElement('beforebegin',w);img.hidden=true;let done=false;function finish(){if(done)return;done=true;w.remove();img.hidden=false}img.addEventListener('load',finish,{once:true});img.addEventListener('error',finish,{once:true});return finish};
+const overlay=document.createElement('div');overlay.className='hydra-page';overlay.setAttribute('role','status');overlay.setAttribute('aria-label','Loading');const image=document.createElement('img');image.src=src;image.alt='';overlay.append(image);
+let timer=setTimeout(()=>{if(document.readyState!=='complete'){document.body.append(overlay);overlay.classList.add('visible')}},400);
+window.addEventListener('load',()=>{clearTimeout(timer);overlay.remove()},{once:true});
+window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
+})();
+</script>
     <div id="home-screen" class="home-screen">
         <div class="home-shell">
             <header class="home-header">
@@ -3216,11 +3235,11 @@ const Facidra = (() => {
                 const card = document.createElement('button'); card.type = 'button'; card.className = 'design-gallery-card';
                 const img = document.createElement('img'); img.alt = item.title || 'Saved family tree design'; img.loading = 'lazy';
                 const caption = document.createElement('span'); caption.textContent = (item.title || 'Family tree design')+' · '+new Date(item.created_at).toLocaleDateString();
-                card.append(img,caption); designGallery.append(card);
+                card.append(img,caption); designGallery.append(card); const finishPreview = facidraPreview(img);
                 storage.createSignedUrl(item.preview_path || item.image_path,3600).then(({data,error})=>{
                     if (request !== galleryRequest) return;
-                    if (!error && data) img.src = data.signedUrl; else img.alt = 'Preview unavailable';
-                }).catch(()=>{img.alt='Preview unavailable';});
+                    if (!error && data) img.src = data.signedUrl; else { img.alt = 'Preview unavailable'; finishPreview(); }
+                }).catch(()=>{img.alt='Preview unavailable'; finishPreview();});
                 card.onclick = async () => {
                     card.disabled = true;
                     try {
@@ -3267,8 +3286,10 @@ const Facidra = (() => {
 
         const designWorkspace = $('design-workspace');
         designViewButton.addEventListener('click', async () => {
+            const wait = facidraLoading('Loading designs'); designStatus.replaceChildren(wait); designViewButton.disabled = true;
             try { await loadSavedDesigns(); }
             catch (error) { designStatus.textContent = error.message || 'Could not load saved designs.'; }
+            finally { wait.remove(); designViewButton.disabled = false; }
         });
         let boughtRequest = 0;
         let boughtEntries = [], boughtDesigns = new Map();
@@ -3297,7 +3318,7 @@ const Facidra = (() => {
                 const caption = document.createElement('span');
                 const date = entry.created_at ? new Date(entry.created_at).toLocaleDateString() : '';
                 caption.textContent = (entry.title || design?.title || 'Family tree design') + (date ? ' · ' + date : '');
-                card.append(img, caption); list.append(card);
+                card.append(img, caption); list.append(card); const finishPreview = facidraPreview(img);
                 const [full, preview] = await Promise.all([
                     storage.createSignedUrl(entry.path, 3600),
                     storage.createSignedUrl(design?.preview_path || entry.path, 3600)
@@ -3305,7 +3326,7 @@ const Facidra = (() => {
                 if (request !== boughtRequest) return;
                 if (full.error || !full.data?.signedUrl) { caption.textContent += ' · Image unavailable'; }
                 else card.href = full.data.signedUrl;
-                if (!preview.error && preview.data?.signedUrl) img.src = preview.data.signedUrl;
+                if (!preview.error && preview.data?.signedUrl) img.src = preview.data.signedUrl; else finishPreview();
             }
             if (request === boughtRequest) list.append(nav);
         }
@@ -3314,7 +3335,7 @@ const Facidra = (() => {
             const request = ++boughtRequest;
             const list = $('design-bought-list');
             designWorkspace.hidden = true; designCustomizePage.hidden = true; designGalleryPage.hidden = true;
-            $('design-bought-page').hidden = false; list.textContent = 'Loading bought designs…';
+            $('design-bought-page').hidden = false; list.replaceChildren(facidraLoading('Loading bought designs'));
             try {
                 const storage = supabaseClient.storage.from('family-tree-designs');
                 const prefix = supabaseUser.id + '/purchased-designs';

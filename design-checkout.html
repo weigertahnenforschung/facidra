@@ -91,8 +91,27 @@ h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:400}
 <style id="facidra-studio">
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.title,.panel h1{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-weight:650;letter-spacing:-.8px}button,input,select,.actions a,.tree-card,.panel,.option{border-radius:7px}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #293e5b;outline-offset:2px}.tree-card:hover{transform:none}.kicker,.eyebrow{letter-spacing:.04em}.intro:empty{display:none}
 </style>
-<style id="compact-header">.facidra-topbar{position:fixed;top:0;left:0;right:0;z-index:1000;height:56px;box-sizing:border-box;padding:8px 14px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;background:#fff;border-bottom:1px solid #dce1e7}.facidra-topbar .topbar-title{display:flex;align-items:center;gap:9px;color:#20252d;text-decoration:none;font-size:14px;font-weight:600;min-width:0}.facidra-topbar .topbar-title span{font-size:26px;line-height:1;color:#293e5b}.facidra-topbar .topbar-title img{height:30px;width:auto;display:block}.facidra-topbar .account{display:flex;flex-direction:row;align-items:center;justify-content:flex-end;width:auto;min-width:0;gap:8px}.facidra-topbar .account span{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.facidra-topbar button,.facidra-topbar .topbar-action{padding:7px 10px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;font-size:12px;text-decoration:none;white-space:nowrap}.facidra-topbar .topbar-action:hover{background:#edf3fb}@media(max-width:420px){.facidra-topbar .account span{display:none}}body{padding:72px 16px 16px}h1{font-size:25px;margin:0 0 14px}.layout{gap:12px}.panel{padding:14px}.field{margin-bottom:14px}.options{gap:6px;margin-top:8px}.option{padding:10px 12px}.buy-button{margin-top:12px}.preview{padding:8px;min-height:180px}@media(max-width:600px){body{padding:68px 12px 12px}.panel{padding:10px}.preview{min-height:140px}}</style><style>#back-link>span{display:inline-flex;align-items:center;justify-content:center;transform:translateY(-2px)}</style><style>@media(min-width:769px){html{font-size:15px}}</style></head>
-<body>
+<style id="compact-header">.facidra-topbar{position:fixed;top:0;left:0;right:0;z-index:1000;height:56px;box-sizing:border-box;padding:8px 14px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;background:#fff;border-bottom:1px solid #dce1e7}.facidra-topbar .topbar-title{display:flex;align-items:center;gap:9px;color:#20252d;text-decoration:none;font-size:14px;font-weight:600;min-width:0}.facidra-topbar .topbar-title span{font-size:26px;line-height:1;color:#293e5b}.facidra-topbar .topbar-title img{height:30px;width:auto;display:block}.facidra-topbar .account{display:flex;flex-direction:row;align-items:center;justify-content:flex-end;width:auto;min-width:0;gap:8px}.facidra-topbar .account span{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.facidra-topbar button,.facidra-topbar .topbar-action{padding:7px 10px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;font-size:12px;text-decoration:none;white-space:nowrap}.facidra-topbar .topbar-action:hover{background:#edf3fb}@media(max-width:420px){.facidra-topbar .account span{display:none}}body{padding:72px 16px 16px}h1{font-size:25px;margin:0 0 14px}.layout{gap:12px}.panel{padding:14px}.field{margin-bottom:14px}.options{gap:6px;margin-top:8px}.option{padding:10px 12px}.buy-button{margin-top:12px}.preview{padding:8px;min-height:180px}@media(max-width:600px){body{padding:68px 12px 12px}.panel{padding:10px}.preview{min-height:140px}}</style><style>#back-link>span{display:inline-flex;align-items:center;justify-content:center;transform:translateY(-2px)}</style><style>@media(min-width:769px){html{font-size:15px}}</style><style>
+.hydra-wait{display:flex;align-items:center;justify-content:center;min-height:110px;color:#626b77;font-size:13px}
+.hydra-wait img{width:76px;height:76px;object-fit:contain;opacity:0;animation:hydra-reveal .01s linear .35s forwards}
+@keyframes hydra-reveal{to{opacity:1}}
+.hydra-preview{width:min(100%,520px);height:160px;margin:auto;display:flex;align-items:center;justify-content:center;background:#f4f5f6}
+.design-gallery-card .hydra-preview img{width:76px;height:76px;object-fit:contain;background:transparent;opacity:0;animation:hydra-reveal .01s linear .35s forwards}
+.hydra-page{position:fixed;inset:0;z-index:99999;background:rgba(255,255,255,.82);display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none}
+.hydra-page.visible{opacity:1;pointer-events:auto}.hydra-page img{width:110px;height:110px;object-fit:contain}
+</style></head>
+<body><script>
+(function(){
+const src='image_assets/loading.gif';
+function loader(label){const w=document.createElement('div');w.className='hydra-wait';w.setAttribute('role','status');w.setAttribute('aria-label',label||'Loading');const img=document.createElement('img');img.src=src;img.alt='';w.append(img);return w}
+window.facidraLoading=loader;
+window.facidraPreview=function(img){const w=document.createElement('div');w.className='hydra-preview';w.setAttribute('role','status');w.setAttribute('aria-label','Loading preview');const a=document.createElement('img');a.src=src;a.alt='';w.append(a);img.insertAdjacentElement('beforebegin',w);img.hidden=true;let done=false;function finish(){if(done)return;done=true;w.remove();img.hidden=false}img.addEventListener('load',finish,{once:true});img.addEventListener('error',finish,{once:true});return finish};
+const overlay=document.createElement('div');overlay.className='hydra-page';overlay.setAttribute('role','status');overlay.setAttribute('aria-label','Loading');const image=document.createElement('img');image.src=src;image.alt='';overlay.append(image);
+let timer=setTimeout(()=>{if(document.readyState!=='complete'){document.body.append(overlay);overlay.classList.add('visible')}},400);
+window.addEventListener('load',()=>{clearTimeout(timer);overlay.remove()},{once:true});
+window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
+})();
+</script>
 <main class="shell">
 <header class="facidra-topbar"><a class="topbar-title" id="back-link" href="main.html"><span aria-hidden="true">‹</span>Family tree</a><a class="topbar-title" href="main.html"><img src="facidra-icon.png" alt="Facidra"></a><div class="account"><span id="account-email"></span><button type="button" id="sign-out">Sign out</button></div></header>
 
@@ -100,7 +119,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 
 <div class="layout">
 <section class="panel">
-<div class="preview" id="preview"><p class="preview-note">Loading saved design…</p></div>
+<div class="preview" id="preview"><div class="hydra-wait" role="status" aria-label="Loading saved design"><img src="image_assets/loading.gif" alt=""></div></div>
 <details class="export-debug" id="export-debug" hidden>
  <summary><strong>Export timing</strong><span class="export-debug-meta" id="export-debug-meta">Waiting for export</span></summary>
  <div class="export-debug-stages" id="export-debug-stages"></div>

@@ -45,8 +45,27 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 .gedcom-import-actions button{min-height:40px;padding:9px 16px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;font:600 12px inherit;cursor:pointer}
 .gedcom-import-actions .primary{background:#293e5b;color:#fff;border-color:#293e5b}
 .gedcom-import-actions .primary:disabled{opacity:.45;cursor:not-allowed}
-</style><style>@media(min-width:769px){html{font-size:15px}}</style></head>
-<body><main class="shell">
+</style><style>@media(min-width:769px){html{font-size:15px}}</style><style>
+.hydra-wait{display:flex;align-items:center;justify-content:center;min-height:110px;color:#626b77;font-size:13px}
+.hydra-wait img{width:76px;height:76px;object-fit:contain;opacity:0;animation:hydra-reveal .01s linear .35s forwards}
+@keyframes hydra-reveal{to{opacity:1}}
+.hydra-preview{width:min(100%,520px);height:160px;margin:auto;display:flex;align-items:center;justify-content:center;background:#f4f5f6}
+.design-gallery-card .hydra-preview img{width:76px;height:76px;object-fit:contain;background:transparent;opacity:0;animation:hydra-reveal .01s linear .35s forwards}
+.hydra-page{position:fixed;inset:0;z-index:99999;background:rgba(255,255,255,.82);display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none}
+.hydra-page.visible{opacity:1;pointer-events:auto}.hydra-page img{width:110px;height:110px;object-fit:contain}
+</style></head>
+<body><script>
+(function(){
+const src='image_assets/loading.gif';
+function loader(label){const w=document.createElement('div');w.className='hydra-wait';w.setAttribute('role','status');w.setAttribute('aria-label',label||'Loading');const img=document.createElement('img');img.src=src;img.alt='';w.append(img);return w}
+window.facidraLoading=loader;
+window.facidraPreview=function(img){const w=document.createElement('div');w.className='hydra-preview';w.setAttribute('role','status');w.setAttribute('aria-label','Loading preview');const a=document.createElement('img');a.src=src;a.alt='';w.append(a);img.insertAdjacentElement('beforebegin',w);img.hidden=true;let done=false;function finish(){if(done)return;done=true;w.remove();img.hidden=false}img.addEventListener('load',finish,{once:true});img.addEventListener('error',finish,{once:true});return finish};
+const overlay=document.createElement('div');overlay.className='hydra-page';overlay.setAttribute('role','status');overlay.setAttribute('aria-label','Loading');const image=document.createElement('img');image.src=src;image.alt='';overlay.append(image);
+let timer=setTimeout(()=>{if(document.readyState!=='complete'){document.body.append(overlay);overlay.classList.add('visible')}},400);
+window.addEventListener('load',()=>{clearTimeout(timer);overlay.remove()},{once:true});
+window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
+})();
+</script><main class="shell">
 <header class="facidra-topbar"><div class="topbar-title"><img src="facidra-icon.png" alt="Facidra"></div><div class="account"><span id="email"></span><button id="signout" type="button">Sign out</button></div></header>
 <h1 class="title">Your family trees</h1>
 
@@ -55,7 +74,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
  <button class="secondary" id="import-gedcom-trigger" type="button">Import GEDCOM</button>
 </div>
 <div class="list-heading"><span>YOUR COLLECTION</span><span id="count">—</span></div>
-<div id="list" class="tree-list"><div class="status">Loading your family trees…</div></div>
+<div id="list" class="tree-list"><div class="status hydra-wait" role="status" aria-label="Loading family trees"><img src="image_assets/loading.gif" alt=""></div></div>
 
 </main><dialog id="rename-dialog" aria-labelledby="rename-title"><form method="dialog" id="rename-form"><h2 id="rename-title">Rename family tree</h2><label for="rename-input">Tree name</label><input id="rename-input" required autocomplete="off"><div class="rename-actions"><button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="save" class="primary">Save</button></div></form></dialog><dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-message"><form method="dialog" id="delete-form"><h2 id="delete-title">Delete family tree</h2><p id="delete-message"></p><div class="rename-actions"><button type="submit" value="cancel" autofocus>Cancel</button><button type="submit" value="delete" class="delete-confirm">Delete</button></div></form></dialog>
 <dialog id="gedcom-import-dialog" aria-labelledby="gedcom-import-title">
