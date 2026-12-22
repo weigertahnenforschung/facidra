@@ -153,10 +153,16 @@
   </div>
 </dialog>
 <script>
+const firstNames = ['Elisabeth','Anna','Maria','Catherine','Margaret','Sarah','Johann','Thomas','Alexander','William','Henry','Joseph','Michael','George','Clara','Louise'];
+const lastNames = ['Miller','Smith','Brown','Taylor','Martin','Weber','Fischer','Wagner','Bauer','Schmidt','Wilson','Clark','Anderson','Meyer'];
+const pick = list => list[Math.floor(Math.random() * list.length)];
+const age = 35 + Math.floor(Math.random() * 36);
+const birth = 1500 + Math.floor(Math.random() * (1960 - age - 1500 + 1));
+const exampleAncestor = [pick(firstNames) + ' ' + pick(lastNames), birth + '-' + (birth + age)];
 const captions = [
   ['Welcome to Facidra', 'Scroll to discover more.'],
   ['Have a family tree?', 'And it looks like this:'],
-  ['Alexander Miller', '1852–1924'],
+  exampleAncestor,
   ['Well...', 'It could look like this:'],
   ['Art Nouveau'],
   [''],
@@ -291,7 +297,7 @@ function writeLine(label, y, size, weight) {
       distance += 3;
       return;
     }
-    const strokes = glyphs.get(letter) || glyphs.get('?');
+    const strokes = glyphs.get(letter) || glyphs.get(letter.normalize('NFKC')) || glyphs.get('?');
     for (const stroke of strokes) {
       const points = stroke.map(([x, dy]) => [left + index * advance + x * scale, y + dy * scale]);
       for (let point = 1; point < points.length; point++) {
