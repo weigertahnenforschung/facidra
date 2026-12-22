@@ -110,15 +110,15 @@
   .style-showcase {
     position: absolute; left: 0; right: 0; overflow: hidden;
     pointer-events: none; isolation: isolate;
+    opacity: 0; transition: opacity .32s ease-in-out;
     -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--style-feather), #000);
     mask-image: linear-gradient(to bottom, transparent, #000 var(--style-feather), #000);
   }
-  .style-showcase > img, .medieval-style-layer > img {
+  .style-layer { position: absolute; inset: 0; opacity: 0; overflow: hidden; }
+  .style-layer > img {
     position: absolute; left: 0; width: 100%; display: block;
-    object-fit: fill; opacity: 0;
+    object-fit: fill;
   }
-  .medieval-style-layer { position: absolute; inset: 0; opacity: 0; overflow: hidden; }
-  .medieval-style-layer > img { opacity: 1; }
   .medieval-ending-cover { position: absolute; left: 0; width: 100%; display: block; pointer-events: none; }
   .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .scroll-progress {
@@ -151,10 +151,7 @@
     }
     .paper { position: relative; top: 0; transform: translate3d(0, 0, 0); will-change: transform; }
     .style-showcase { will-change: opacity; }
-    .style-showcase > img, .medieval-style-layer { will-change: opacity; }
-    .style-showcase, .style-showcase > img, .medieval-style-layer {
-      transition: opacity .24s ease-in-out;
-    }
+    .style-layer { will-change: opacity; transition: opacity .24s ease-in-out; }
     .scroll-progress { height: 2px; top: calc(var(--mobile-header-height) - 2px); }
     .examples { scroll-margin-top: calc(var(--mobile-header-height) + 1rem); }
   }
@@ -300,12 +297,13 @@ const section = document.querySelector('.scroll');
 section.style.setProperty('--paper-units', pageHeight);
 const showcase = document.querySelector('#style-showcase');
 const frameCenter = index => (frames[index].top + frames[index].bottom) / 2;
-const styleStart = frameCenter(3);
-// Keep the original sweep/caption timing, but the complete style artwork
-// now extends all the way to its own lower edge, rather than fading back.
+// The fade is triggered halfway through box 4, but reaches back to box 3.
+const styleTrigger = frameCenter(3);
+const styleStart = frames[2].top;
 const styleEnd = frameCenter(7);
 const styleSpan = pageHeight - styleStart;
 const styleFeather = 28;
+// Keep all the existing style boxes aligned with their captions.
 const styleSourceTop = styleStart - 3 * 158;
 showcase.style.top = (100 * styleStart / pageHeight) + '%';
 showcase.style.height = (100 * styleSpan / pageHeight) + '%';
@@ -810,6 +808,18 @@ async function start() {
   }
   function loadLayer(layer) {
     return loadArtwork(layer.img, layer.file, layer.mobileFile).then(async () => {
+      // Repeat the first decorated box one frame above the original image.
+      // Blend its connector into the unchanged artwork before box 4.
+      const extension = layer.img.cloneNode();
+      extension.style.top = (-100 * frames[0].top / styleSpan) + '%';
+      const blendEnd = frames[1].top;
+      const blend = 'linear-gradient(to bottom, #000 ' +
+        ((blendEnd - 28) / 950 * 100) + '%, transparent ' +
+        (blendEnd / 950 * 100) + '%)';
+      extension.style.maskImage = blend;
+      extension.style.webkitMaskImage = blend;
+      layer.node.append(extension);
+      await imageReady(extension);
       if (layer.medieval) {
         try {
           layer.ending = await makeMedievalEnding(layer.img, layer.node);
@@ -837,11 +847,9 @@ async function start() {
     img.style.height = (100 * 950 / styleSpan) + '%';
     // Fade the Medieval image and its removable parchment cover as a unit.
     // The full-resolution image itself is never clipped or regenerated.
-    const node = i === 2 ? document.createElement('div') : img;
-    if (i === 2) {
-      node.className = 'medieval-style-layer';
-      node.append(img);
-    }
+    const node = document.createElement('div');
+    node.className = 'style-layer';
+    node.append(img);
     showcase.append(node);
     const layer = { img, node, file, mobileFile: file.replace(/\.jpeg$/, '_mobile.webp'), ready: false, medieval: i === 2 };
     if (!mobileInk) loadLayer(layer);
@@ -892,10 +900,10 @@ async function start() {
       const sy = y < 425 ? y : y >= 425 + extraHeight ? y - extraHeight : 425 + (y - 425) % 158;
       const sourceRow = units => Math.max(0, Math.min(sampleHeight - 1, Math.floor(units * sampleHeight / 950)));
       const originalRow = sourceRow(sy) * width * 4;
-      const normalRow = sourceRow(y) * width * 4;
+      const normalRow = sourceRow(sy) * width * 4;
       for (let px = 0; px < width; px++) {
         const x = px * 504 / width;
-        const useNormal = y < styleStart + styleFeather && waveTime(x, y) >= normalEntry;
+        const useNormal = y <= styleEnd && waveTime(x, y) >= normalEntry;
         const data = useNormal ? normalSample : originalSample;
         const from = (useNormal ? normalRow : originalRow) + px * 4;
         const to = (py * width + px) * 4;
@@ -932,14 +940,9 @@ async function start() {
     visible.data[offset] = rgba[offset];
     visible.data[offset + 1] = rgba[offset + 1];
     visible.data[offset + 2] = rgba[offset + 2];
-    // Prepare the entire showcase at its entrance. Below it normal ink
-    // resumes its existing scroll-driven drawing schedule.
-    const sweepStart = frames[2].start + 90;
-    const sweepEnd = sweepStart + 12;
-    const sweepFrom = frames[2].bottom;
-    const reveal = y >= sweepFrom && y <= styleEnd
-      ? Math.round(sweepStart + clamp((y - sweepFrom) / (styleEnd - sweepFrom)) * (sweepEnd - sweepStart))
-      : Math.max(1, inkTime(x, y, accent) - (y > styleEnd ? 65 : 0));
+    // Keep drawing the plain boxes at the normal pen speed beneath the
+    // independent style overlay, including before its scroll trigger.
+    const reveal = Math.max(1, inkTime(x, y, accent) - (y > styleEnd ? 65 : 0));
     const step = clamp(reveal, 1, duration);
     if (step <= previous) visible.data[offset + 3] = opacity[index];
     else positions[step].push(index);
@@ -956,16 +959,13 @@ async function start() {
     const packed = new Uint32Array(count);
     const steps = new Uint16Array(count);
     const starts = new Uint32Array(duration + 2);
-    const sweepStart = frames[2].start + 90;
-    const sweepEnd = sweepStart + 12;
-    const sweepFrom = frames[2].bottom;
     const sourceRow = units => Math.max(0, Math.min(sampleHeight - 1, Math.floor(units * sampleHeight / 950)));
     for (let py = startRow; py < endRow; py++) {
       const y = py * pageHeight / height;
       if (y < 30 || y > 930 + extraHeight) continue;
       const sy = y < 425 ? y : y >= 425 + extraHeight ? y - extraHeight : 425 + (y - 425) % 158;
       const originalRow = sourceRow(sy) * width * 4;
-      const normalRow = sourceRow(y) * width * 4;
+      const normalRow = sourceRow(sy) * width * 4;
       const useFrameRow = frames.some(box => y > box.top - 13 && y < box.bottom + 12);
       const useVineRow = y > 200 && y < 750 + extraHeight;
       const inBody = y > 96 && y < 850 + extraHeight;
@@ -977,7 +977,7 @@ async function start() {
         }
         // waveTime varies by at most 12 units; outside that thin strip the
         // source choice is already known, avoiding millions of trig calls.
-        const useNormal = y < styleStart + styleFeather &&
+        const useNormal = y <= styleEnd &&
           (y >= normalEntry + 13 || (y >= normalEntry - 13 && waveTime(x, y) >= normalEntry));
         const source = useNormal ? normalSample : originalSample;
         const from = (useNormal ? normalRow : originalRow) + px * 4;
@@ -988,9 +988,7 @@ async function start() {
         if (strength < .04) continue;
         const local = (py - startRow) * width + px, offset = local * 4;
         colors[offset] = red; colors[offset + 1] = green; colors[offset + 2] = blue;
-        const reveal = y >= sweepFrom && y <= styleEnd
-          ? Math.round(sweepStart + clamp((y - sweepFrom) / (styleEnd - sweepFrom)) * (sweepEnd - sweepStart))
-          : Math.max(1, inkTime(x, y, accent) - (y > styleEnd ? 65 : 0));
+        const reveal = Math.max(1, inkTime(x, y, accent) - (y > styleEnd ? 65 : 0));
         const step = clamp(reveal, 1, duration);
         steps[local] = step;
         packed[local] = (((py * width + px) << 8) | Math.round(strength * 255)) >>> 0;
@@ -1167,12 +1165,14 @@ async function start() {
     // restart a CSS transition. Desktop keeps the existing scrubbed fade.
     const transition = at => mobile.matches ? Number(focus >= at) : smooth((focus - at + 32) / 64);
     const betweenBoxes = index => (frames[index - 1].bottom + frames[index].top) / 2;
-    const entered = smooth((time - (frames[2].start + 90)) / 12);
+    const [art, baroque, medieval] = styleLayers;
+    // Use the physical viewport centre on both desktop and mobile. Nothing
+    // from the style layer is visible before the midpoint of the fourth box.
+    const entered = Number(centerFocus >= styleTrigger && art.ready);
     if (lastShowcaseOpacity !== entered) {
       showcase.style.opacity = String(entered);
       lastShowcaseOpacity = entered;
     }
-    const [art, baroque, medieval] = styleLayers;
     function setOpacity(layer, target) {
       if (layer.lastOpacity === target) return;
       layer.lastOpacity = target;
@@ -1288,8 +1288,16 @@ async function start() {
     // Keep the entire feathered entry area, where the normal lines matter.
     if (mobileInk) {
       if (lastShowcaseOpacity === 1 && styleLayers[0].ready) opaqueSince ??= now;
-      else opaqueSince = null;
-      const hiddenFrom = opaqueSince != null && now - opaqueSince > 300
+      else {
+        // Scrolling back above the trigger fades out the style again. Restore
+        // any ink rows whose upload was skipped while it was opaque.
+        if (opaqueSince != null && now - opaqueSince > 340) {
+          const first = Math.ceil((styleStart + styleFeather + 3) * height / pageHeight);
+          context.putImageData(visible, 0, 0, 0, first, width, height - first);
+        }
+        opaqueSince = null;
+      }
+      const hiddenFrom = opaqueSince != null && now - opaqueSince > 340
         ? Math.ceil((styleStart + styleFeather + 3) * height / pageHeight) : height;
       if (time > previous) {
         dirtyRows.fill(0);
@@ -1335,9 +1343,8 @@ async function start() {
     }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
       if (frames.indexOf(frame) >= 4) return;
-      const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 4;
-      const windowStart = staticPainting ? frames[2].start + 102 : frame.start + 43 + index * 31;
-      const lineDuration = staticPainting ? 1 : index ? 27 : 31;
+      const windowStart = frame.start + 43 + index * 31;
+      const lineDuration = index ? 27 : 31;
       if (time <= windowStart) return;
       let fraction;
       if (mobile.matches) {
