@@ -317,6 +317,11 @@
   .step-demo .step-design-options,.step-demo .frame-showcase,.step-demo .frame-strip-shell,.step-demo .frame-strip {background:transparent!important;box-shadow:none;mask-image:none;-webkit-mask-image:none;}
   .step-demo .step-node {transform:scale(.94,.88);}
   .step-demo .frame-stage-card {inset:6% 3%;}
+  .step-demo #step-design-title{display:flex;flex-direction:column;justify-content:flex-start;align-items:center;gap:8%;padding:5% 2% 2%;box-sizing:border-box;}
+  #step-design-title h2{font:inherit;font-size:clamp(10px,2.1vw,25px);white-space:nowrap;margin:0;}
+  #step-design-select{font:inherit;font-size:clamp(10px,1.7vw,19px);color:inherit;background:transparent;border:0;border-bottom:1px solid currentColor;border-radius:0;max-width:90%;width:80%;padding:2px 4px;cursor:pointer;}
+  .step-demo .step-design-options{display:none!important;}
+  .step-demo .step-design-gap{min-height:0;}
 </style>
 </head>
 <body>
@@ -356,7 +361,7 @@
   <div class="step-slice step-row" style="--slice-height:170;--art-scale:984.117647%;--art-position:31.004657%">
     <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
     <span class="step-plain-link vertical" aria-hidden="true"></span>
-    <h2 class="step-node" id="step-design-title" data-fill="design">Choose your<br>design</h2>
+    <div class="step-node" id="step-design-title" data-fill="design"><h2>Choose your design</h2><select id="step-design-select" aria-label="Choose your design" disabled><option value="" selected disabled>Select a style</option></select></div>
   </div>
   <div class="step-slice step-design-gap" style="--slice-height:113;--art-scale:1480.530973%;--art-position:40.769231%">
     <div class="step-art step-art-back" hidden aria-hidden="true"></div><div class="step-art" aria-hidden="true"></div>
@@ -1658,7 +1663,7 @@ start().catch(error => {
   console.error(error);
 });
 </script>
-<script defer src="./homepage-steps.js?v=1"></script>
-<script defer src="./homepage-frames.js?v=7"></script>
+<script defer src="./homepage-steps.js?v=2"></script>
+<script defer src="./homepage-frames.js?v=8"></script>
 </body>
 </html>
