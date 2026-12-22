@@ -487,6 +487,13 @@ async function start() {
     }).catch(() => { /* Keep the previous available image or drawn parchment. */ });
     return layer;
   });
+  const styleLabels = {};
+  for (const [i, file] of [[4, 'art_nouveau_text.png'], [5, 'baroque_painting_text.png'], [6, 'medieval_text.png']]) {
+    const image = new Image();
+    const label = styleLabels[i] = { image, ready: false };
+    image.src = './image_assets/' + file;
+    image.decode().then(() => { label.ready = true; schedulePaint(); }).catch(() => {});
+  }
   const normal = new Image();
   normal.decoding = 'async';
   normal.src = './image_assets/homepage_normal.jpeg';
@@ -632,22 +639,20 @@ async function start() {
     art.img.style.opacity = art.ready ? '1' : '0';
     baroque.img.style.opacity = baroque.ready ? String(transition(betweenBoxes(5))) : '0';
     medieval.img.style.opacity = medieval.ready ? String(transition(betweenBoxes(6))) : '0';
-    // Draw style labels only as their own transition approaches.
-    for (const i of [5, 6]) {
-      const alpha = smooth((focus - betweenBoxes(i) + 52) / 30);
-      for (const line of frames[i].caption) {
-        writing.clearRect(0, line.y - 2, 504, line.size + 4);
-        writing.save();
-        writing.globalAlpha = alpha;
-        writing.lineWidth = line.weight;
-        writing.beginPath();
-        for (const pen of line.segments) {
-          writing.moveTo(pen.x0, pen.y0);
-          writing.lineTo(pen.x1, pen.y1);
-        }
-        writing.stroke();
-        writing.restore();
-      }
+    // The supplied lettering replaces the generic pen glyphs.
+    for (const i of [4, 5, 6]) {
+      const alpha = i === 4 ? entered : smooth((focus - betweenBoxes(i) + 52) / 30);
+      const label = styleLabels[i];
+      if (!label.ready) continue;
+      const frame = frames[i];
+      writing.clearRect(80, frame.top + 5, 338, 90);
+      writing.save();
+      writing.globalAlpha = alpha;
+      const scale = Math.min(280 / label.image.naturalWidth, 76 / label.image.naturalHeight);
+      const w = label.image.naturalWidth * scale;
+      const h = label.image.naturalHeight * scale;
+      writing.drawImage(label.image, 249 - w / 2, (frame.top + frame.bottom - h) / 2, w, h);
+      writing.restore();
     }
     return focus;
   }
@@ -699,6 +704,7 @@ async function start() {
       context.putImageData(visible, 0, 0, 0, firstRow, width, lastRow - firstRow + 1);
     }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
+      if ([4, 5, 6].some(i => frame === frames[i] && styleLabels[i].ready)) return;
       if (frame === frames[5] || frame === frames[6]) return;
       const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 4;
       const windowStart = staticPainting ? frames[2].start + 102 : frame.start + 43 + index * 31;
