@@ -270,7 +270,7 @@ addEventListener('scroll', updateHeader, { passive: true });
 addEventListener('pageshow', updateHeader);
 updateHeader();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const width = 756;
+const width = 1008;
 const height = Math.round(width * pageHeight / 504);
 const duration = 973 + extraHeight;
 const introEnd = frames[0].start + 101;
@@ -402,6 +402,8 @@ async function start() {
   const sampler = sample.getContext('2d', {willReadFrequently:true});
   const samples = images.map(img => {
     sampler.clearRect(0, 0, width, sampleHeight);
+    sampler.imageSmoothingEnabled = true;
+    sampler.imageSmoothingQuality = 'high';
     sampler.drawImage(img, 0, 0, width, sampleHeight);
     return sampler.getImageData(0, 0, width, sampleHeight).data;
   });
@@ -438,7 +440,7 @@ async function start() {
       // Never restart the source image at the top edge of a frame.
       function sourceOffset(style) {
         const sourceY = style >= 1 && style <= 4
-          ? y - ([0, 0, 2, 3, 6][style]) * 158
+          ? y - ([0, 0, 3, 3, 6][style]) * 158
           : sy;
         const sourceRow = Math.max(0, Math.min(sampleHeight - 1, Math.floor(sourceY * sampleHeight / 950)));
         return (sourceRow * width + px) * 4;
