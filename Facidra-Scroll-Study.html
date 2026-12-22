@@ -15,7 +15,18 @@
   * { box-sizing: border-box; }
   html { overscroll-behavior: none; }
   body { margin: 0; color: #362820; font: 1rem/1.5 system-ui, sans-serif; }
-  .site-header { background: #fcf8ef; border-bottom: 1px solid #d6c6ab; }
+  .site-header {
+    position: fixed; inset: 0 0 auto; z-index: 20;
+    background: transparent; border-bottom: 1px solid transparent;
+    transition: background-color .22s ease, border-color .22s ease, backdrop-filter .22s ease;
+  }
+  .site-header.is-scrolled {
+    background: rgba(252, 248, 239, .72);
+    border-bottom-color: rgba(160, 137, 103, .25);
+    -webkit-backdrop-filter: blur(7px);
+    backdrop-filter: blur(7px);
+  }
+  @media (prefers-reduced-motion: reduce) { .site-header { transition: none; } }
   .site-header nav, .site-footer .footer-inner {
     display: flex; align-items: center; justify-content: space-between;
     gap: 1rem; width: min(100% - 2rem, 72rem); margin-inline: auto;
@@ -87,7 +98,7 @@
   .paper > img { object-fit: fill; }
   .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .scroll-progress {
-    position: fixed; inset: 0 0 auto; height: 3px;
+    position: fixed; inset: 0 0 auto; height: 3px; z-index: 21;
     background: #8e3f26; transform-origin: left center; transform: scaleX(0);
   }
   .error { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; font: 16px system-ui; }
@@ -223,6 +234,13 @@ gallery.addEventListener('click', event => {
       event.clientY < bounds.top || event.clientY > bounds.bottom) gallery.close();
 });
 const indicator = document.querySelector('.scroll-progress');
+const header = document.querySelector('.site-header');
+function updateHeader() {
+  header.classList.toggle('is-scrolled', window.scrollY > 8);
+}
+addEventListener('scroll', updateHeader, { passive: true });
+addEventListener('pageshow', updateHeader);
+updateHeader();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const width = 756;
 const height = 1427;
@@ -457,7 +475,7 @@ async function start() {
   measure();
   if (matchMedia('(pointer: coarse)').matches && !reducedMotion.matches && window.scrollY === 0) {
     const firstBoxCenter = sectionTop + ink.clientHeight * (frames[0].top + frames[0].bottom) / 1900;
-    const revealOffset = clamp(firstBoxCenter - window.innerHeight * .40, 0, sectionTop + scrollDistance);
+    const revealOffset = clamp(firstBoxCenter - Math.max(header.offsetHeight + 20, window.innerHeight * .40), 0, sectionTop + scrollDistance);
     if (revealOffset > 4) window.scrollTo({ top: revealOffset, behavior: 'smooth' });
   }
 }
