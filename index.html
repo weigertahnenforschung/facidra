@@ -303,6 +303,12 @@ const styleStart = frames[2].top;
 const styleEnd = frameCenter(7);
 const styleSpan = pageHeight - styleStart;
 const styleFeather = 28;
+// Let the original side vines run underneath the entire feathered transition.
+const ornamentEnd = styleStart + styleFeather + 8;
+const simpleSweepFrom = frames[2].bottom;
+const simpleSweepStart = frames[2].start + 90;
+const simpleSweepEnd = styleTrigger - 44;
+const simpleSweepDuration = 380;
 // Keep all the existing style boxes aligned with their captions.
 const styleSourceTop = styleStart - 3 * 158;
 showcase.style.top = (100 * styleStart / pageHeight) + '%';
@@ -894,6 +900,17 @@ async function start() {
       + 3.5 * Math.sin(x * .061 - y * .019)
       + 1.5 * Math.sin(x * .137 + y * .043), 1, duration));
   }
+  function keepSideOrnament(x, y) {
+    return (x < 70 || x > 435) && y <= ornamentEnd;
+  }
+  function revealInkTime(x, y, accent) {
+    // The simple boxes race down the page independently of the side vines.
+    if (x >= 70 && x <= 435 && y >= simpleSweepFrom && y <= styleEnd) {
+      const flow = clamp((y - simpleSweepFrom) / (styleEnd - simpleSweepFrom));
+      return Math.round(simpleSweepStart + flow * (simpleSweepEnd - simpleSweepStart));
+    }
+    return Math.max(1, inkTime(x, y, accent) - (y > styleEnd ? 65 : 0));
+  }
   function prepareColors(startRow, endRow) {
     for (let py = startRow; py < endRow; py++) {
       const y = py * pageHeight / height;
@@ -903,7 +920,7 @@ async function start() {
       const normalRow = sourceRow(sy) * width * 4;
       for (let px = 0; px < width; px++) {
         const x = px * 504 / width;
-        const useNormal = y <= styleEnd && waveTime(x, y) >= normalEntry;
+        const useNormal = !keepSideOrnament(x, y) && y <= styleEnd && waveTime(x, y) >= normalEntry;
         const data = useNormal ? normalSample : originalSample;
         const from = (useNormal ? normalRow : originalRow) + px * 4;
         const to = (py * width + px) * 4;
@@ -940,9 +957,7 @@ async function start() {
     visible.data[offset] = rgba[offset];
     visible.data[offset + 1] = rgba[offset + 1];
     visible.data[offset + 2] = rgba[offset + 2];
-    // Keep drawing the plain boxes at the normal pen speed beneath the
-    // independent style overlay, including before its scroll trigger.
-    const reveal = Math.max(1, inkTime(x, y, accent) - (y > styleEnd ? 65 : 0));
+    const reveal = revealInkTime(x, y, accent);
     const step = clamp(reveal, 1, duration);
     if (step <= previous) visible.data[offset + 3] = opacity[index];
     else positions[step].push(index);
@@ -977,7 +992,7 @@ async function start() {
         }
         // waveTime varies by at most 12 units; outside that thin strip the
         // source choice is already known, avoiding millions of trig calls.
-        const useNormal = y <= styleEnd &&
+        const useNormal = !keepSideOrnament(x, y) && y <= styleEnd &&
           (y >= normalEntry + 13 || (y >= normalEntry - 13 && waveTime(x, y) >= normalEntry));
         const source = useNormal ? normalSample : originalSample;
         const from = (useNormal ? normalRow : originalRow) + px * 4;
@@ -988,7 +1003,7 @@ async function start() {
         if (strength < .04) continue;
         const local = (py - startRow) * width + px, offset = local * 4;
         colors[offset] = red; colors[offset + 1] = green; colors[offset + 2] = blue;
-        const reveal = Math.max(1, inkTime(x, y, accent) - (y > styleEnd ? 65 : 0));
+        const reveal = revealInkTime(x, y, accent);
         const step = clamp(reveal, 1, duration);
         steps[local] = step;
         packed[local] = (((py * width + px) << 8) | Math.round(strength * 255)) >>> 0;
@@ -1026,13 +1041,13 @@ async function start() {
     // A blob worker keeps this study self-contained; older or restrictive
     // browsers fall back to the same tile algorithm in short yielding tasks.
     const options = { width, height, pageHeight, duration, extraHeight, styleStart, styleEnd,
-      styleFeather, normalEntry, sampleHeight,
+      styleFeather, normalEntry, sampleHeight, ornamentEnd, simpleSweepFrom, simpleSweepStart, simpleSweepEnd,
       frames: frames.map(({ top, bottom, start }) => ({ top, bottom, start })) };
     const source = [
       'const clamp = ' + clamp.toString() + ';',
-      frameTime.toString(), inkTime.toString(), waveTime.toString(), buildMobileTile.toString(), buildLabelTimes.toString(),
+      frameTime.toString(), inkTime.toString(), waveTime.toString(), keepSideOrnament.toString(), revealInkTime.toString(), buildMobileTile.toString(), buildLabelTimes.toString(),
       'const options = ' + JSON.stringify(options) + ';',
-      'const { width, height, pageHeight, duration, extraHeight, styleStart, styleEnd, styleFeather, normalEntry, sampleHeight, frames } = options;',
+      'const { width, height, pageHeight, duration, extraHeight, styleStart, styleEnd, styleFeather, normalEntry, sampleHeight, ornamentEnd, simpleSweepFrom, simpleSweepStart, simpleSweepEnd, frames } = options;',
       'const lowerFrames = [...frames].reverse();',
       'const labelPenPaths = ' + JSON.stringify(labelPenPaths) + ';',
       `let originalSample;
@@ -1097,7 +1112,7 @@ async function start() {
   }
 
   const openingTime = introEnd;
-  let openingStart;
+  let openingStart, simpleSweepStartedAt;
   let previous = 0;
   let scrollDistance = 1;
   let sectionTop = 0;
@@ -1272,7 +1287,15 @@ async function start() {
     const focus = updateShowcase(Math.max(previous, scrollTime), localScroll, now);
     const resume = clamp((focus - (frameCenter(6) + 35)) / Math.max(1, styleEnd - frameCenter(6) - 35));
     const resumeTime = resume > 0 ? Math.round(frames[7].start - 65 + resume * 105) : 0;
-    const desiredTime = Math.max(previous, scrollTime, resumeTime);
+    // Launch a brief automatic sweep when box 3 is reached, even if the
+    // visitor pauses their scroll. The Art Nouveau trigger stays unchanged.
+    if (focus >= frameCenter(2)) simpleSweepStartedAt ??= now;
+    const sweepProgress = simpleSweepStartedAt == null ? 0
+      : clamp((now - simpleSweepStartedAt) / simpleSweepDuration);
+    const sweepTime = simpleSweepStartedAt == null ? 0
+      : Math.round(simpleSweepStart + sweepProgress * (simpleSweepEnd - simpleSweepStart));
+    if (simpleSweepStartedAt != null && sweepProgress < 1 && previous < simpleSweepEnd) schedulePaint();
+    const desiredTime = Math.max(previous, scrollTime, resumeTime, sweepTime);
     const gap = desiredTime - previous;
     const time = mobile.matches && !motionReduced()
       ? Math.min(desiredTime, previous + Math.max(1, Math.ceil(delta * Math.max(.65, gap / 135))))
