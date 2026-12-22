@@ -6,6 +6,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Facidra scroll study</title>
+<link rel="preload" as="image" href="./image_assets/Gemini_Generated_Image_3b7a516b0a9df658.jpeg" fetchpriority="high">
 <script>
   history.scrollRestoration = 'manual';
   const isReload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
@@ -125,7 +126,8 @@
     :root { --mobile-header-height: calc(3.5rem + env(safe-area-inset-top, 0px)); }
     .site-header, .site-header.is-scrolled {
       background: rgba(252,248,239,.76); border-bottom-color: rgba(160,137,103,.25);
-      -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+      /* Live backdrop blur forces iOS to repaint the moving artwork. Keep the translucent header without that costly filter. */
+      -webkit-backdrop-filter: none; backdrop-filter: none;
       padding-top: env(safe-area-inset-top, 0px);
     }
     .site-header nav { height: 3.5rem; min-height: 0; width: calc(100% - 1.25rem); gap: .4rem; }
@@ -144,10 +146,20 @@
       display: block; position: sticky; top: var(--mobile-header-height);
       height: var(--visible-height); overflow: hidden;
     }
-    .paper { position: relative; top: 0; transform: translateY(var(--paper-shift, 0px)); }
+    .paper { position: relative; top: 0; transform: translate3d(0, 0, 0); will-change: transform; }
+    .style-showcase { will-change: opacity; }
+    .style-showcase > img { will-change: opacity; }
+    html:not([data-reduce-motion]) .style-showcase,
+    html:not([data-reduce-motion]) .style-showcase > img { transition: opacity .20s linear; }
     .scroll-progress { height: 2px; top: calc(var(--mobile-header-height) - 2px); }
     .examples { scroll-margin-top: calc(var(--mobile-header-height) + 1rem); }
   }
+  .motion-choice {
+    position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    z-index: 22; padding: .5rem .85rem; background: #f5ebd7; color: #362820;
+    border: 1px solid #a68d6e; border-radius: .25rem; box-shadow: 0 2px 6px #36282022;
+  }
+  .motion-choice[hidden] { display: none; }
   .error { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; font: 16px system-ui; }
 </style>
 </head>
@@ -161,6 +173,7 @@
     </div>
   </nav>
 </header>
+<button class="motion-choice" id="motion-choice" type="button" hidden>Enable &amp; replay animations</button>
 <main class="scroll">
   <div class="paper-viewport"><div class="paper">
     <img id="clean" alt="" src="./image_assets/03D40CC7-05A5-48CF-B21E-370BB5FF5C63.jpeg" fetchpriority="high">
@@ -281,6 +294,8 @@ const alphabet = {
 };
 const clean = document.querySelector('#clean');
 const illustration = new Image();
+illustration.fetchPriority = 'high';
+illustration.decoding = 'async';
 illustration.src = './image_assets/Gemini_Generated_Image_3b7a516b0a9df658.jpeg';
 const ink = document.querySelector('#ink');
 const text = document.querySelector('#text');
@@ -334,6 +349,30 @@ addEventListener('scroll', updateHeader, { passive: true });
 addEventListener('pageshow', updateHeader);
 updateHeader();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const motionChoice = document.querySelector('#motion-choice');
+let enableMotion = false;
+try { enableMotion = localStorage.getItem('facidra-animate') === 'yes'; } catch (_) {}
+const motionReduced = () => reducedMotion.matches && !enableMotion;
+function syncMotionChoice() {
+  document.documentElement.toggleAttribute('data-reduce-motion', motionReduced());
+  motionChoice.hidden = !reducedMotion.matches;
+  motionChoice.textContent = enableMotion ? 'Reduce animations' : 'Enable & replay animations';
+}
+syncMotionChoice();
+motionChoice.addEventListener('click', () => {
+  enableMotion = !enableMotion;
+  try { localStorage.setItem('facidra-animate', enableMotion ? 'yes' : 'no'); } catch (_) {
+    syncMotionChoice();
+    dispatchEvent(new Event('resize'));
+    return;
+  }
+  // The drawing is deliberately persistent on scroll-up; replay from the beginning.
+  if (enableMotion) location.reload();
+  else {
+    syncMotionChoice();
+    dispatchEvent(new Event('resize'));
+  }
+});
 const mobile = matchMedia('(max-width: 767px)');
 const width = mobile.matches ? 756 : 1008;
 const height = Math.round(width * pageHeight / 504);
@@ -424,12 +463,8 @@ const labelPenPaths = {
 // the nearest pen sample across its surroundings reveals the entire original
 // ink silhouette (including thick nib strokes and textured edges). No full
 // page pixel processing, image downloads, or new font are required.
-function makeLabelMask(strokes, outputWidth, outputHeight) {
-  const mask = document.createElement('canvas');
-  mask.width = 288;
-  mask.height = 96;
-  const maskContext = mask.getContext('2d');
-  const W = mask.width, H = mask.height, count = W * H;
+function buildLabelTimes(strokes, W = 288, H = 96) {
+  const count = W * H;
   const seedTime = new Float32Array(count);
   const nearest = new Int32Array(count);
   nearest.fill(-1);
@@ -490,6 +525,15 @@ function makeLabelMask(strokes, outputWidth, outputHeight) {
   }
   const times = new Float32Array(count);
   for (let i = 0; i < count; i++) times[i] = nearest[i] < 0 ? .988 : .012 + .976 * seedTime[nearest[i]] / length;
+  return times;
+}
+function makeLabelMask(strokes, outputWidth, outputHeight, preparedTimes) {
+  const mask = document.createElement('canvas');
+  mask.width = 288;
+  mask.height = 96;
+  const maskContext = mask.getContext('2d');
+  const W = mask.width, H = mask.height, count = W * H;
+  const times = preparedTimes || buildLabelTimes(strokes, W, H);
   const pixels = maskContext.createImageData(W, H);
   const painted = document.createElement('canvas');
   painted.width = Math.max(1, Math.ceil(outputWidth));
@@ -633,8 +677,23 @@ function inkTime(x, y, redAccent) {
   return Math.round(clamp(time + (redAccent ? 8 : 0), 1, duration));
 }
 
+// Safari may reject decode() even when the image itself loaded successfully.
+async function imageReady(img) {
+  if (!img.complete) {
+    await new Promise((resolve, reject) => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', reject, { once: true });
+    });
+  }
+  if (!img.naturalWidth) throw new Error('Image did not load');
+  if (img.decode) {
+    try { await img.decode(); } catch (_) { /* A loaded image remains usable. */ }
+  }
+  return img;
+}
 async function start() {
-  await illustration.decode();
+  await imageReady(illustration);
+  const mobileInk = mobile.matches;
   for (const layer of [ink, text]) {
     layer.width = width;
     layer.height = height;
@@ -644,32 +703,49 @@ async function start() {
   // Style images are complete, aligned layers. Scroll changes their opacity,
   // never their crop, so there is no seam between Art Nouveau, Baroque and Medieval.
   const styleFiles = ['homepage_art_nouveau.jpeg', 'homepage_baroque_painting.jpeg', 'homepage_medieval.jpeg'];
-  const styleLayers = styleFiles.map(file => {
+  function loadLayer(layer) {
+    layer.img.src = './image_assets/' + layer.file;
+    return imageReady(layer.img).then(() => {
+      layer.ready = true;
+      schedulePaint();
+    }).catch(() => { /* Leave the preceding available artwork visible. */ });
+  }
+  function loadLabel(label) {
+    label.image.src = './image_assets/' + label.file;
+    return imageReady(label.image).then(() => {
+      label.ready = true;
+      schedulePaint();
+    }).catch(() => {});
+  }
+  const styleLayers = styleFiles.map((file, i) => {
     const img = new Image();
     img.alt = '';
     img.decoding = 'async';
+    if (mobileInk) img.fetchPriority = i === 0 ? 'high' : 'low';
     img.style.top = (-100 * styleSourceTop / styleSpan) + '%';
     img.style.height = (100 * 950 / styleSpan) + '%';
     showcase.append(img);
-    img.src = './image_assets/' + file;
-    const layer = { img, ready: false };
-    img.decode().then(() => {
-      layer.ready = true;
-      schedulePaint();
-    }).catch(() => { /* Keep the previous available image or drawn parchment. */ });
+    const layer = { img, file, ready: false };
+    if (!mobileInk) loadLayer(layer);
     return layer;
   });
   const styleLabels = {};
   for (const [i, file] of [[4, 'art_nouveau_text.png'], [5, 'baroque_painting_text.png'], [6, 'medieval_text.png']]) {
     const image = new Image();
-    const label = styleLabels[i] = { image, ready: false };
-    image.src = './image_assets/' + file;
-    image.decode().then(() => { label.ready = true; schedulePaint(); }).catch(() => {});
+    image.decoding = 'async';
+    const label = styleLabels[i] = { image, file, ready: false };
+    if (!mobileInk) loadLabel(label);
+  }
+  async function loadMobileShowcase() {
+    // Start only once the opening ink is already painting; load in viewing order.
+    for (let i = 0; i < styleLayers.length; i++) {
+      await Promise.all([loadLayer(styleLayers[i]), loadLabel(styleLabels[i + 4])]);
+    }
   }
   const normal = new Image();
   normal.decoding = 'async';
   normal.src = './image_assets/homepage_normal.jpeg';
-  const normalReady = normal.decode().then(() => normal).catch(() => illustration);
+  const normalReady = imageReady(normal).catch(() => illustration);
   const sampleHeight = Math.round(width * 950 / 504);
   const sample = document.createElement('canvas');
   sample.width = width; sample.height = sampleHeight;
@@ -681,10 +757,10 @@ async function start() {
     sampler.drawImage(img, 0, 0, width, sampleHeight);
     return sampler.getImageData(0, 0, width, sampleHeight).data;
   }
-  const originalSample = sampleImage(illustration);
+  let originalSample = sampleImage(illustration);
   let normalSample = originalSample;
   const normalEntry = frames[2].start - 24;
-  const rgba = new Uint8ClampedArray(width * height * 4);
+  const rgba = mobileInk ? null : new Uint8ClampedArray(width * height * 4);
   function waveTime(x, y) {
     return Math.round(clamp(y + 7 * Math.sin(x * .025 + y * .012)
       + 3.5 * Math.sin(x * .061 - y * .019)
@@ -709,7 +785,9 @@ async function start() {
   }
   const visible = context.createImageData(width, height);
   const positions = Array.from({ length: duration + 1 }, () => []);
-  const opacity = new Uint8ClampedArray(width * height);
+  const opacity = mobileInk ? null : new Uint8ClampedArray(width * height);
+  const mobilePositions = mobileInk ? Array.from({ length: duration + 1 }, () => []) : null;
+  const dirtyRows = mobileInk ? new Uint8Array(height) : null;
 
   // Keep the original dark and red ink. The blank photograph supplies the paper.
   function prepareInk(startRow, endRow) {
@@ -749,6 +827,157 @@ async function start() {
 
   context.putImageData(visible, 0, 0, 0, startRow, width, endRow - startRow);
   }
+
+  // Mobile uses precisely the same artwork sampling, opacity and pen timing
+  // as desktop, but computes them off the main thread in small row tiles.
+  function buildMobileTile(startRow, endRow, originalSample, normalSample) {
+    const count = (endRow - startRow) * width;
+    const colors = new Uint8ClampedArray(count * 4);
+    const packed = new Uint32Array(count);
+    const steps = new Uint16Array(count);
+    const starts = new Uint32Array(duration + 2);
+    const sweepStart = frames[2].start + 90;
+    const sweepEnd = sweepStart + 12;
+    const sweepFrom = frames[2].bottom;
+    const sourceRow = units => Math.max(0, Math.min(sampleHeight - 1, Math.floor(units * sampleHeight / 950)));
+    for (let py = startRow; py < endRow; py++) {
+      const y = py * pageHeight / height;
+      if (y < 30 || y > 930 + extraHeight) continue;
+      const sy = y < 425 ? y : y >= 425 + extraHeight ? y - extraHeight : 425 + (y - 425) % 158;
+      const originalRow = sourceRow(sy) * width * 4;
+      const normalRow = sourceRow(y) * width * 4;
+      const useFrameRow = frames.some(box => y > box.top - 13 && y < box.bottom + 12);
+      const useVineRow = y > 200 && y < 750 + extraHeight;
+      const inBody = y > 96 && y < 850 + extraHeight;
+      for (let px = 0; px < width; px++) {
+        const x = px * 504 / width;
+        if (x < 10 || x > 494) continue;
+        if (inBody && x > 70 && x < 435) {
+          if (!(useFrameRow && x > 80 && x < 417) && !(useVineRow && x > 207 && x < 288)) continue;
+        }
+        // waveTime varies by at most 12 units; outside that thin strip the
+        // source choice is already known, avoiding millions of trig calls.
+        const useNormal = y < styleStart + styleFeather &&
+          (y >= normalEntry + 13 || (y >= normalEntry - 13 && waveTime(x, y) >= normalEntry));
+        const source = useNormal ? normalSample : originalSample;
+        const from = (useNormal ? normalRow : originalRow) + px * 4;
+        const red = source[from], green = source[from + 1], blue = source[from + 2];
+        const light = red * .22 + green * .69 + blue * .09;
+        const accent = red - green > 42 && red - blue > 45 && green < 158;
+        const strength = accent ? clamp((red - green - 30) / 48) : clamp((185 - light) / 111);
+        if (strength < .04) continue;
+        const local = (py - startRow) * width + px, offset = local * 4;
+        colors[offset] = red; colors[offset + 1] = green; colors[offset + 2] = blue;
+        const reveal = y >= sweepFrom && y <= styleEnd
+          ? Math.round(sweepStart + clamp((y - sweepFrom) / (styleEnd - sweepFrom)) * (sweepEnd - sweepStart))
+          : Math.max(1, inkTime(x, y, accent) - (y > styleEnd ? 65 : 0));
+        const step = clamp(reveal, 1, duration);
+        steps[local] = step;
+        packed[local] = (((py * width + px) << 8) | Math.round(strength * 255)) >>> 0;
+        starts[step + 1]++;
+      }
+    }
+    for (let i = 1; i < starts.length; i++) starts[i] += starts[i - 1];
+    const ordered = new Uint32Array(starts[duration + 1]);
+    const cursor = starts.slice();
+    for (let i = 0; i < count; i++) if (steps[i]) ordered[cursor[steps[i]]++] = packed[i];
+    return { type: 'tile', startRow, endRow, colors, ordered, starts };
+  }
+  let mobilePreparedRow = 0;
+  function applyMobileTile(tile) {
+    // All tiles are sent in row order. This also makes the fallback safe
+    // if a worker fails after having already sent some successfully.
+    if (tile.startRow !== mobilePreparedRow) return;
+    visible.data.set(tile.colors, tile.startRow * width * 4);
+    let dirty = false;
+    for (let step = 1; step <= duration; step++) {
+      const from = tile.starts[step], to = tile.starts[step + 1];
+      if (from === to) continue;
+      const batch = tile.ordered.subarray(from, to);
+      if (step <= previous) {
+        for (const packed of batch) visible.data[(packed >>> 8) * 4 + 3] = packed & 255;
+        dirty = true;
+      } else {
+        mobilePositions[step].push(batch);
+      }
+    }
+    mobilePreparedRow = tile.endRow;
+    if (dirty) context.putImageData(visible, 0, 0, 0, tile.startRow, width, tile.endRow - tile.startRow);
+  }
+  function createInkWorker() {
+    // A blob worker keeps this study self-contained; older or restrictive
+    // browsers fall back to the same tile algorithm in short yielding tasks.
+    const options = { width, height, pageHeight, duration, extraHeight, styleStart, styleEnd,
+      styleFeather, normalEntry, sampleHeight,
+      frames: frames.map(({ top, bottom, start }) => ({ top, bottom, start })) };
+    const source = [
+      'const clamp = ' + clamp.toString() + ';',
+      frameTime.toString(), inkTime.toString(), waveTime.toString(), buildMobileTile.toString(), buildLabelTimes.toString(),
+      'const options = ' + JSON.stringify(options) + ';',
+      'const { width, height, pageHeight, duration, extraHeight, styleStart, styleEnd, styleFeather, normalEntry, sampleHeight, frames } = options;',
+      'const lowerFrames = [...frames].reverse();',
+      'const labelPenPaths = ' + JSON.stringify(labelPenPaths) + ';',
+      `let originalSample;
+      function sendTile(from, to, normalSample) {
+        const tile = buildMobileTile(from, to, originalSample, normalSample);
+        self.postMessage(tile, [tile.colors.buffer, tile.ordered.buffer, tile.starts.buffer]);
+      }
+      self.onmessage = ({ data: message }) => {
+        try {
+          if (message.type === 'intro') {
+            originalSample = message.originalSample;
+            sendTile(0, message.endRow, originalSample);
+            self.postMessage({ type: 'introDone' });
+          } else if (message.type === 'rest') {
+            for (let row = message.startRow; row < height; row += 48)
+              sendTile(row, Math.min(height, row + 48), message.normalSample);
+            for (const i of [4, 5, 6]) {
+              const times = buildLabelTimes(labelPenPaths[i].strokes);
+              self.postMessage({ type: 'labelMask', i, times }, [times.buffer]);
+            }
+            self.postMessage({ type: 'done' });
+          }
+        } catch (error) {
+          self.postMessage({ type: 'error', message: String(error) });
+        }
+      };`
+    ].join('\n');
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    try {
+      const worker = new Worker(url);
+      return { worker, close() { worker.terminate(); URL.revokeObjectURL(url); } };
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
+  }
+  function workerPhase(handle, message, doneType) {
+    return new Promise((resolve, reject) => {
+      const { worker } = handle;
+      const cleanup = () => { clearTimeout(timer); worker.onmessage = null; worker.onerror = null; worker.onmessageerror = null; };
+      const fail = error => { cleanup(); reject(error); };
+      const timer = setTimeout(() => fail(new Error('Ink worker timed out')), doneType === 'introDone' ? 5000 : 30000);
+      worker.onerror = event => { event.preventDefault(); fail(new Error(event.message || 'Ink worker failed')); };
+      worker.onmessageerror = () => fail(new Error('Ink worker message error'));
+      worker.onmessage = ({ data }) => {
+        try {
+          if (data.type === 'tile') applyMobileTile(data);
+          else if (data.type === 'labelMask') styleLabels[data.i].penTimes = data.times;
+          else if (data.type === doneType) { cleanup(); resolve(); }
+          else if (data.type === 'error') fail(new Error(data.message));
+        } catch (error) { fail(error); }
+      };
+      try { worker.postMessage(message); } catch (error) { fail(error); }
+    });
+  }
+  async function prepareMobileFallback(endRow) {
+    while (mobilePreparedRow < endRow) {
+      const next = Math.min(endRow, mobilePreparedRow + 12);
+      applyMobileTile(buildMobileTile(mobilePreparedRow, next, originalSample, normalSample));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  }
+
   const openingTime = introEnd;
   let openingStart;
   let previous = 0;
@@ -759,6 +988,9 @@ async function start() {
   const paper = document.querySelector('.paper');
   const paperViewport = document.querySelector('.paper-viewport');
   let pending = false;
+  let animationReady = !mobileInk;
+  let lastPaintNow = 0, lastPaperShift = NaN, mobileViewportHeight = 1, mobileViewportWidth = 0;
+  let lastShowcaseOpacity = -1, resizePending = false;
   writing.setTransform(width / 504, 0, 0, height / pageHeight, 0, 0);
   writing.strokeStyle = '#362820';
   writing.lineCap = 'round';
@@ -770,7 +1002,8 @@ async function start() {
       // A pinned viewport consumes the first scroll gestures without moving
       // the artwork. Once the pen reaches its middle, the paper travels at
       // the same speed as the scroll, then finishes on its bottom ornament.
-      const viewportHeight = paperViewport.clientHeight;
+      const viewportHeight = mobileViewportHeight = paperViewport.clientHeight;
+      mobileViewportWidth = paper.clientWidth;
       mobileScale = paper.clientHeight / pageHeight;
       mobileMidTime = clamp(viewportHeight / 2 / mobileScale, openingTime, duration);
       mobilePin = Math.max(24, (mobileMidTime - openingTime) * mobileScale);
@@ -782,7 +1015,8 @@ async function start() {
       sectionTop -= header.offsetHeight;
     } else {
       section.style.removeProperty('--mobile-distance');
-      paper.style.removeProperty('--paper-shift');
+      paper.style.removeProperty('transform');
+      lastPaperShift = NaN;
       scrollDistance = Math.max(1, section.offsetHeight - document.documentElement.clientHeight);
     }
     schedulePaint();
@@ -790,27 +1024,40 @@ async function start() {
   function updateShowcase(time, localScroll, now) {
     // Use the physical midpoint of the visible paper, including on mobile.
     // The art changes in both directions while the ink remains drawn.
-    const rect = paper.getBoundingClientRect();
-    const viewportTop = mobile.matches ? header.offsetHeight : 0;
-    const center = (viewportTop + (window.innerHeight - viewportTop) / 2 - rect.top) * pageHeight / Math.max(1, rect.height);
-    // Tall phone screens reach the bottom of the paper before every box can
-    // reach the viewport midpoint. Continue the virtual focus during the
-    // existing final pinned scroll distance so neither style is skipped.
-    const tailStart = mobile.matches ? mobilePin + mobileTravel : Math.max(0, rect.height - window.innerHeight);
-    const tailProgress = clamp((localScroll - tailStart) / Math.max(1, scrollDistance - tailStart));
-    const focus = center + Math.max(0, pageHeight - center) * tailProgress;
+    let focus;
+    if (mobile.matches) {
+      // Use known sticky viewport geometry rather than forcing a synchronous
+      // layout after every transform change on iOS Safari.
+      const travel = clamp(localScroll - mobilePin, 0, mobileTravel);
+      const release = Math.max(0, window.scrollY - sectionTop - scrollDistance);
+      focus = (mobileViewportHeight / 2 + travel + release) / Math.max(.001, mobileScale);
+    } else {
+      const rect = paper.getBoundingClientRect();
+      const center = (window.innerHeight / 2 - rect.top) * pageHeight / Math.max(1, rect.height);
+      const tailStart = Math.max(0, rect.height - window.innerHeight);
+      const tailProgress = clamp((localScroll - tailStart) / Math.max(1, scrollDistance - tailStart));
+      focus = center + Math.max(0, pageHeight - center) * tailProgress;
+    }
     const smooth = value => {
       const f = clamp(value);
       return f * f * (3 - 2 * f);
     };
-    const transition = at => reducedMotion.matches ? Number(focus >= at) : smooth((focus - at + 32) / 64);
+    const transition = at => motionReduced() ? Number(focus >= at) : smooth((focus - at + 32) / 64);
     const betweenBoxes = index => (frames[index - 1].bottom + frames[index].top) / 2;
     const entered = smooth((time - (frames[2].start + 90)) / 12);
-    showcase.style.opacity = String(entered);
+    if (lastShowcaseOpacity !== entered) {
+      showcase.style.opacity = String(entered);
+      lastShowcaseOpacity = entered;
+    }
     const [art, baroque, medieval] = styleLayers;
-    art.img.style.opacity = art.ready ? '1' : '0';
-    baroque.img.style.opacity = baroque.ready ? String(transition(betweenBoxes(5))) : '0';
-    medieval.img.style.opacity = medieval.ready ? String(transition(betweenBoxes(6))) : '0';
+    function setOpacity(layer, target) {
+      if (layer.lastOpacity === target) return;
+      layer.lastOpacity = target;
+      layer.img.style.opacity = String(target);
+    }
+    setOpacity(art, art.ready ? 1 : 0);
+    setOpacity(baroque, baroque.ready ? transition(betweenBoxes(5)) : 0);
+    setOpacity(medieval, medieval.ready ? transition(betweenBoxes(6)) : 0);
     // The original lettering is inked by its own pen path just before each
     // style arrives. A short time animation continues even if scrolling stops.
     for (const i of [4, 5, 6]) {
@@ -826,7 +1073,9 @@ async function start() {
         // Rapid swipes can advance the pen naturally instead of leaving an
         // unfinished caption behind. Slow scrolling gives the full pen motion.
         const scrollAdvance = clamp((focus - threshold) / 170);
-        progress = reducedMotion.matches ? 1 : Math.max(label.lastProgress || 0, elapsed, scrollAdvance);
+        // Keep quill motion visible even if touch scrolling skips events.
+        const mobileAdvance = focus > frame.bottom + 225 ? 1 : scrollAdvance * .22;
+        progress = motionReduced() ? 1 : Math.max(label.lastProgress || 0, elapsed, mobile.matches ? mobileAdvance : scrollAdvance);
         if (progress < 1) schedulePaint();
       } else {
         label.startedAt = null;
@@ -840,7 +1089,7 @@ async function start() {
       const h = label.image.naturalHeight * scale;
       // Use the unmodified high-quality PNG once the last stroke is finished.
       const source = progress >= 1 ? label.image : (
-        label.penMask ??= makeLabelMask(trace.strokes, w * width / 504, h * height / pageHeight)
+        label.penMask ??= makeLabelMask(trace.strokes, w * width / 504, h * height / pageHeight, label.penTimes)
       ).render(label.image, progress);
       writing.drawImage(source, 249 - w / 2, (frame.top + frame.bottom - h) / 2, w, h);
     }
@@ -848,50 +1097,87 @@ async function start() {
   }
   function paint(now) {
     pending = false;
+    const delta = lastPaintNow ? clamp(now - lastPaintNow, 8, 40) : 16;
+    lastPaintNow = now;
     openingStart ??= now;
     const localScroll = clamp(window.scrollY - sectionTop, 0, scrollDistance);
     const progress = localScroll / scrollDistance;
-    const openingProgress = reducedMotion.matches ? 1 : clamp((now - openingStart) / introDuration);
+    const openingProgress = motionReduced() ? 1 : clamp((now - openingStart) / introDuration);
     const opening = openingTime * openingProgress;
     let rawTime = opening + progress * (duration - opening);
     if (mobile.matches) {
       const travel = clamp(localScroll - mobilePin, 0, mobileTravel);
-      paper.style.setProperty('--paper-shift', -travel + 'px');
+      if (travel !== lastPaperShift) {
+        paper.style.transform = 'translate3d(0,' + -travel + 'px,0)';
+        lastPaperShift = travel;
+      }
+      const release = Math.max(0, window.scrollY - sectionTop - scrollDistance);
       let target;
       if (localScroll <= mobilePin) target = openingTime + (mobileMidTime - openingTime) * (localScroll / mobilePin);
-      else if (localScroll <= mobilePin + mobileTravel) {
-        const natural = mobileMidTime + travel / mobileScale;
-        const finish = clamp((travel - mobileTravel * .75) / Math.max(1, mobileTravel * .25));
-        target = natural + (duration - mobileTravelEnd) * finish;
-      }
-      else target = duration;
-      rawTime = opening + (target - openingTime);
+      else target = mobileMidTime + (travel + release) / Math.max(.001, mobileScale);
+      // The final drawing advances as the artwork naturally leaves the
+      // viewport; do not jump to the end of the sticky area.
+      rawTime = clamp(opening + target - openingTime, 0, duration);
     }
     // Keep the first box complete in reduced-motion mode while scroll advances in small steps.
-    const scrollTime = progress === 1 ? duration : reducedMotion.matches
-      ? Math.round(opening + Math.floor((rawTime - opening) / 12) * 12) : Math.round(rawTime);
+    const scrollTime = !mobile.matches && progress === 1 ? duration : motionReduced()
+      ? Math.round(clamp(opening + Math.floor((rawTime - opening) / 12) * 12, 0, duration)) : Math.round(rawTime);
     const focus = updateShowcase(Math.max(previous, scrollTime), localScroll, now);
     const resume = clamp((focus - (frameCenter(6) + 35)) / Math.max(1, styleEnd - frameCenter(6) - 35));
     const resumeTime = resume > 0 ? Math.round(frames[7].start - 65 + resume * 105) : 0;
-    const time = Math.max(previous, scrollTime, resumeTime);
-    if (openingTime && openingProgress < 1 && time < duration) schedulePaint();
-    if (time === previous) return;
-    indicator.style.transform = 'scaleX(' + time / duration + ')';
+    const desiredTime = Math.max(previous, scrollTime, resumeTime);
+    const gap = desiredTime - previous;
+    const time = mobile.matches && !motionReduced()
+      ? Math.min(desiredTime, previous + Math.max(1, Math.ceil(delta * Math.max(.65, gap / 135))))
+      : desiredTime;
+    if ((openingTime && openingProgress < 1 && time < duration) || time < desiredTime) schedulePaint();
+    // Mobile captions can still be writing after the paper has stopped.
+    if (time === previous && !mobile.matches) return;
+    if (time !== previous) indicator.style.transform = 'scaleX(' + time / duration + ')';
 
     // Upload only the rows containing newly drawn ink to the visible canvas.
-    let firstPixel = width * height;
-    let lastPixel = -1;
-    for (let step = previous + 1; step <= time; step++) {
-      for (const index of positions[step]) {
-        visible.data[index * 4 + 3] = opacity[index];
-        firstPixel = Math.min(firstPixel, index);
-        lastPixel = Math.max(lastPixel, index);
+    if (mobileInk) {
+      if (time > previous) {
+        dirtyRows.fill(0);
+        for (let step = previous + 1; step <= time; step++) {
+          for (const batch of mobilePositions[step]) {
+            for (const packed of batch) visible.data[(packed >>> 8) * 4 + 3] = packed & 255;
+            // Each worker bucket is already in row order. Mark just its
+            // affected strip instead of uploading unrelated rows between
+            // distant decorative strokes on every frame.
+            const first = Math.floor((batch[0] >>> 8) / width);
+            const last = Math.floor((batch[batch.length - 1] >>> 8) / width);
+            dirtyRows.fill(1, first, last + 1);
+          }
+          mobilePositions[step].length = 0;
+        }
+        let start = -1, end = -1;
+        for (let row = 0; row < height; row++) {
+          if (!dirtyRows[row]) continue;
+          if (start >= 0 && row - end > 24) {
+            context.putImageData(visible, 0, 0, 0, start, width, end - start + 1);
+            start = -1;
+          }
+          if (start < 0) start = row;
+          end = row;
+        }
+        if (start >= 0) context.putImageData(visible, 0, 0, 0, start, width, end - start + 1);
       }
-    }
-    if (lastPixel >= 0) {
-      const firstRow = Math.floor(firstPixel / width);
-      const lastRow = Math.floor(lastPixel / width);
-      context.putImageData(visible, 0, 0, 0, firstRow, width, lastRow - firstRow + 1);
+    } else {
+      let firstPixel = width * height;
+      let lastPixel = -1;
+      for (let step = previous + 1; step <= time; step++) {
+        for (const index of positions[step]) {
+          visible.data[index * 4 + 3] = opacity[index];
+          firstPixel = Math.min(firstPixel, index);
+          lastPixel = Math.max(lastPixel, index);
+        }
+      }
+      if (lastPixel >= 0) {
+        const firstRow = Math.floor(firstPixel / width);
+        const lastRow = Math.floor(lastPixel / width);
+        context.putImageData(visible, 0, 0, 0, firstRow, width, lastRow - firstRow + 1);
+      }
     }
     frames.forEach(frame => frame.caption.forEach((line, index) => {
       if ([4, 5, 6].some(i => frame === frames[i] && styleLabels[i].ready)) return;
@@ -899,8 +1185,21 @@ async function start() {
       const staticPainting = frames.indexOf(frame) >= 3 && frames.indexOf(frame) <= 4;
       const windowStart = staticPainting ? frames[2].start + 102 : frame.start + 43 + index * 31;
       const lineDuration = staticPainting ? 1 : index ? 27 : 31;
-      if (time <= windowStart || previous >= windowStart + lineDuration) return;
-      const length = clamp((time - windowStart) / lineDuration) * line.distance;
+      if (time <= windowStart) return;
+      let fraction;
+      if (mobile.matches) {
+        if (line.mobileFraction === 1) return;
+        line.mobileStart ??= now;
+        const drawDuration = index ? 260 : 340;
+        fraction = motionReduced() ? 1 : clamp((now - line.mobileStart) / drawDuration);
+        if (fraction < 1) schedulePaint();
+        if (fraction === line.mobileFraction) return;
+        line.mobileFraction = fraction;
+      } else {
+        if (previous >= windowStart + lineDuration) return;
+        fraction = clamp((time - windowStart) / lineDuration);
+      }
+      const length = fraction * line.distance;
       writing.clearRect(0, line.y - 2, 504, line.size + 4);
       writing.lineWidth = line.weight;
       writing.beginPath();
@@ -916,33 +1215,73 @@ async function start() {
     previous = time;
   }
   function schedulePaint() {
-    if (pending) return;
+    if (!animationReady || pending) return;
     pending = true;
     requestAnimationFrame(paint);
   }
   addEventListener('scroll', schedulePaint, { passive: true });
-  addEventListener('resize', measure, { passive: true });
+  addEventListener('resize', () => {
+    if (resizePending) return;
+    resizePending = true;
+    requestAnimationFrame(() => {
+      resizePending = false;
+      // Safari's address bar can emit resize during momentum scrolling,
+      // but our stable viewport dimensions usually have not changed.
+      if (mobile.matches && mobileViewportWidth === paper.clientWidth &&
+          mobileViewportHeight === paperViewport.clientHeight) schedulePaint();
+      else measure();
+    });
+  }, { passive: true });
   mobile.addEventListener('change', measure);
   addEventListener('pageshow', event => {
     if (isReload && !event.persisted) window.scrollTo(0, 0);
     measure();
   });
-  const onMotionChange = () => schedulePaint();
+  const onMotionChange = () => { syncMotionChoice(); schedulePaint(); };
   if (reducedMotion.addEventListener) reducedMotion.addEventListener('change', onMotionChange);
   else reducedMotion.addListener(onMotionChange);
   const introRows = Math.ceil(240 * height / pageHeight);
-  prepareColors(0, introRows);
-  prepareInk(0, introRows);
-  if (isReload) window.scrollTo(0, 0);
-  measure();
-  // Let the first animation frame paint before preparing the remaining artwork.
-  await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-  normalSample = sampleImage(await normalReady);
-  for (let row = introRows; row < height; row += 24) {
-    const end = Math.min(height, row + 24);
-    prepareColors(row, end);
-    prepareInk(row, end);
-    await new Promise(resolve => setTimeout(resolve, 0));
+  if (mobileInk) {
+    let handle;
+    try {
+      handle = createInkWorker();
+      await workerPhase(handle, { type: 'intro', originalSample, endRow: introRows }, 'introDone');
+      if (mobilePreparedRow !== introRows) throw new Error('Incomplete introduction');
+    } catch (_) {
+      if (handle) handle.close();
+      handle = null;
+      await prepareMobileFallback(introRows);
+    }
+    if (isReload) window.scrollTo(0, 0);
+    animationReady = true;
+    measure(); // The intro clock starts on the first frame with available ink.
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    loadMobileShowcase();
+    normalSample = sampleImage(await normalReady);
+    // Release the sampling surface; original/normal samples no longer need its canvas.
+    sample.width = sample.height = 1;
+    if (handle) {
+      try {
+        await workerPhase(handle, { type: 'rest', startRow: introRows, normalSample }, 'done');
+      } catch (_) { /* Continue from the last successfully transferred tile. */ }
+      finally { handle.close(); }
+    }
+    await prepareMobileFallback(height);
+    originalSample = normalSample = null;
+  } else {
+    prepareColors(0, introRows);
+    prepareInk(0, introRows);
+    if (isReload) window.scrollTo(0, 0);
+    measure();
+    // Desktop retains its current drawing pipeline and image quality.
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    normalSample = sampleImage(await normalReady);
+    for (let row = introRows; row < height; row += 24) {
+      const end = Math.min(height, row + 24);
+      prepareColors(row, end);
+      prepareInk(row, end);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
   }
 }
 
