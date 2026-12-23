@@ -1645,7 +1645,7 @@ const Facidra = (() => {
                         return;
                     }
                     sessionStorage.removeItem('facidraPendingGedcom');
-                    await importGedcomContents(pendingImport.contents, pendingImport.name, pendingImport.title || '');
+                    await importGedcomContents(pendingImport.contents, pendingImport.name, pendingImport.title || '', pendingImport.startPersonId);
                 }
                 // Photo archive data is fetched on demand when the Photos tab or face picker is opened.
             })();
@@ -5861,8 +5861,9 @@ const Facidra = (() => {
             return { uid:nextId, people:imported, rootId:root.id, focusId:root.id, viewOpts, docTitle:'Imported family tree' };
         }
 
-        async function importGedcomContents(contents, fileName, documentTitle = '') {
+        async function importGedcomContents(contents, fileName, documentTitle = '', startPersonId = null) {
             const snapshot = parseGedcom(contents);
+            if (startPersonId != null && snapshot.people[startPersonId]) { snapshot.rootId = Number(startPersonId); snapshot.focusId = Number(startPersonId); }
             const baseName = String(documentTitle || fileName || 'Imported family tree').replace(/\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
             snapshot.docTitle = baseName;
             activeTreeId = treeId();
