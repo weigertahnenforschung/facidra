@@ -1106,6 +1106,7 @@ const Facidra = (() => {
     function updateT() {
         cv.style.transform = `translate(${v.pX}px, ${v.pY}px) scale(${v.scale})`;
         rulers();
+        window.dispatchEvent(new Event('facidra-canvas-transform'));
     }
 
     function fitArtwork() {
@@ -2822,7 +2823,7 @@ const Facidra = (() => {
             const c=designCrest,g=designOverlaySvg.querySelector('#design-crest-art'),controls=designOverlaySvg.querySelector('#design-crest-controls');
             const transform='translate('+c.x+' '+c.y+') rotate('+c.rotation+')';
             if(g){g.setAttribute('transform',transform);const img=g.querySelector('image');
-                if(!crestValidationFrame)crestValidationFrame=requestAnimationFrame(()=>{crestValidationFrame=0;if(designCrest&&designOverlaySvg){const art=designOverlaySvg.querySelector('#design-crest-art image');if(art)art.style.filter=crestFits(designCrest)?'':'brightness(0) saturate(100%) invert(20%) sepia(95%) saturate(3500%) hue-rotate(350deg)';}});
+                if(!crestValidationFrame)crestValidationFrame=requestAnimationFrame(()=>{crestValidationFrame=0;if(designCrest&&designOverlaySvg){const art=designOverlaySvg.querySelector('#design-crest-art image');if(art){const c=designCrest,a=c.rotation*Math.PI/180,hw=(Math.abs(Math.cos(a))*c.w+Math.abs(Math.sin(a))*c.h)/2,hh=(Math.abs(Math.sin(a))*c.w+Math.abs(Math.cos(a))*c.h)/2;const overlap=(designOverlayBoxes||[]).some(b=>c.x+hw>=b.x&&c.x-hw<=b.x+b.w&&c.y+hh>=b.y&&c.y-hh<=b.y+b.h);art.style.filter=(!overlap&&crestFits(c))?'none':'brightness(0) saturate(100%) invert(18%) sepia(98%) saturate(7000%) hue-rotate(355deg)';}}});
                 for(const [k,v] of Object.entries({x:-c.w/2,y:-c.h/2,width:c.w,height:c.h}))img.setAttribute(k,v);}
             if(!controls)return;
             controls.setAttribute('transform',transform);
@@ -2830,7 +2831,7 @@ const Facidra = (() => {
             controls.replaceChildren();
             if(!crestSelected||designCustomizePage.hidden)return;
             const m=designOverlaySvg.getScreenCTM(), scale=Math.max(.02,Math.hypot(m.a,m.b));
-            const r=15/scale, offset=22/scale;
+            const r=20/scale, offset=29/scale;
             controls.append(crestEl('rect',{x:-c.w/2,y:-c.h/2,width:c.w,height:c.h,fill:'none',stroke:'#5079a0','stroke-dasharray':'5 3','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
             const handle=(x,y,label,mode,title)=>{
                 const h=crestEl('g',{transform:'translate('+x+' '+y+')',role:'button','aria-label':title,tabindex:0});
@@ -2845,6 +2846,7 @@ const Facidra = (() => {
             controls.append(crestEl('line',{x1:0,y1:-c.h/2,x2:0,y2:-c.h/2-offset,stroke:'#5079a0','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
             controls.append(handle(-c.w/2,-c.h/2,'×','remove','Remove coat of arms'),handle(0,-c.h/2-offset,'↻','rotate','Rotate coat of arms'),handle(c.w/2,c.h/2,'↘','scale','Resize coat of arms'));
         }
+        window.addEventListener('facidra-canvas-transform',()=>{if(designCrest&&crestSelected&&!crestDrag)updateCrestLayer();});
         function renderCrestLayer(){
             if(!designCrest)return;
             const g=crestEl('g',{id:'design-crest-art'}),img=crestEl('image',{href:designCrest.data,preserveAspectRatio:'none'});
