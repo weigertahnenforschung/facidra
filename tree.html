@@ -676,7 +676,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .home-header button:hover,.home-header .topbar-action:hover{background:rgba(0,0,0,.08)!important}
 </style>
 <script src="/facidra-account-menu.js"></script>
-</head>
+<style id="gallery-sticky-mask">#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{position:sticky;top:0;z-index:5;background:#fff;isolation:isolate;box-shadow:0 -16px 0 0 #fff} @media(max-width:768px){#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{top:115px;z-index:30;box-shadow:0 -24px 0 0 #fff}} #design-gallery>.hydra-wait{min-height:140px}</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
@@ -3354,6 +3354,7 @@ const Facidra = (() => {
                 for(const item of data || []) { const style=String(item.style_name || 'Other').trim() || 'Other'; if(!groups.has(style)) groups.set(style,[]); groups.get(style).push(item); }
                 if(!data || data.length<500) break;
             }
+            if(request!==galleryRequest || treeId!==activeTreeId || designGalleryPage.hidden) return;
             galleryGroups=groups;
             designWorkspace.hidden=true; designCustomizePage.hidden=true; designGalleryPage.hidden=false;
             renderGalleryGroups();
@@ -3361,9 +3362,13 @@ const Facidra = (() => {
 
         const designWorkspace = $('design-workspace');
         designViewButton.addEventListener('click', async () => {
-            const wait = facidraLoading('Loading designs'); designStatus.replaceChildren(wait); designViewButton.disabled = true;
+            designStatus.textContent = '';
+            designWorkspace.hidden = true; designCustomizePage.hidden = true; designGalleryPage.hidden = false;
+            const gallery = $('design-gallery');
+            const wait = facidraLoading('Loading designs'); gallery.replaceChildren(wait); designViewButton.disabled = true;
+            const request = galleryRequest + 1;
             try { await loadSavedDesigns(); }
-            catch (error) { designStatus.textContent = error.message || 'Could not load saved designs.'; }
+            catch (error) { if(galleryRequest === request && !designGalleryPage.hidden) gallery.textContent = error.message || 'Could not load saved designs.'; }
             finally { wait.remove(); designViewButton.disabled = false; }
         });
         let boughtRequest = 0;
