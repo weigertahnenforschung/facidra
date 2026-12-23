@@ -331,6 +331,11 @@
 .product-step{display:flex;gap:14px;padding:13px 0;border-top:1px solid #ded9ce}.product-step>span{font:12px system-ui;color:#99846e;padding-top:4px}.product-step>div{flex:1;min-width:0}.product-step h3{font:600 16px/1.3 system-ui;margin:0 0 6px}.product-step p{font:14px/1.5 system-ui;color:#71695f;margin:0}.product-step select{width:100%;max-width:250px;font:14px system-ui;color:#342e26;background:transparent;border:0;border-bottom:1px solid #a99a85;padding:7px 0}.product-cta{display:inline-block;margin-top:18px;color:#fff;background:#40372d;padding:13px 18px;text-decoration:none;font:500 14px system-ui}
 .product-preview{min-width:0}.product-preview figure{margin:0}.product-preview figure img{width:100%;height:auto;display:block;box-shadow:0 5px 20px #342e2618}.product-preview figcaption,.product-note{font:12px/1.5 system-ui;color:#756b5e;text-align:center;margin:10px 0 0}.product-live-tree{position:relative;aspect-ratio:2.1;background:#eee3c9;overflow:hidden}.product-live-tree.nouveau{background:#e8e7d4}.product-live-tree svg{position:absolute;inset:0;width:100%;height:100%}.product-live-tree .sample-person{position:absolute;display:grid;place-content:center;text-align:center;background:#f3e8ce;border:1px solid #725a3e;color:#382d20;font:clamp(6px,1vw,12px) Georgia;isolation:isolate}.product-live-tree.nouveau .sample-person{background:#f0edda;border-color:#63745b}.sample-person img{position:absolute;pointer-events:none;object-fit:fill;z-index:2;transform:translate(-50%,-50%)}.sample-person small{font-size:.8em}.product-print{text-align:center;background:#f1eee7;padding:clamp(36px,6vw,80px) 5vw;color:#342e26}.product-print>p:not(.product-kicker){font:14px system-ui}.product-wall{max-width:900px;margin:24px auto 0;background:linear-gradient(115deg,#e1ddd2,#f8f6f0 55%,#ddd8cc);padding:8% 12%;box-shadow:inset 0 -12px 30px #81735b12}.product-wall-print{border:clamp(5px,1vw,12px) solid #554638;background:#f9f6ec;padding:3%;box-shadow:8px 12px 22px #42372b40}.product-wall-print img{display:block;width:100%}
 @media(max-width:767px){.product-demo{grid-template-columns:1fr;padding:32px 5vw;gap:24px}.product-step{padding:10px 0}.product-live-tree .sample-person{font-size:clamp(6px,2vw,10px)}}
+ .site-header .navigation .start-link{position:relative;min-width:112px;min-height:44px;justify-content:center;isolation:isolate}
+.site-header .start-link .start-art{display:block;width:clamp(112px,13vw,180px);height:44px;object-fit:contain;pointer-events:none;transition:filter .15s ease}
+.site-header .start-link .start-art[hidden]{display:none}
+.site-header .start-link.has-start-art span{display:none}
+.site-header .start-link:hover .start-art,.site-header .start-link:active .start-art,.site-header .start-link:focus-visible .start-art{filter:brightness(.78)}
 </style>
 </head>
 <body>
@@ -339,7 +344,7 @@
     <a class="brand" href="index.html" aria-label="Facidra"><img src="./facidra-icon.png" alt="Facidra"></a>
     <div class="navigation">
       <a class="link-button" href="#step-by-step">Designs</a>
-      <a class="start-link" data-start href="login.html"><span>Get started</span><span aria-hidden="true">→</span></a>
+      <a class="start-link" data-start href="login.html" aria-label="Get started"><span>Get started</span><span aria-hidden="true">→</span><img class="start-art" alt="" hidden></a>
     </div>
   </nav>
 </header>
@@ -1326,6 +1331,7 @@ async function start() {
       lastShowcaseOpacity = entered;
     }
     const [art, baroque, medieval] = styleLayers;
+    window.facidraHeaderStyle?.(focus >= betweenBoxes(6) ? 'medieval' : focus >= betweenBoxes(5) ? 'painting' : entered >= .5 ? 'nouveau' : 'copperplate');
     function setOpacity(layer, target) {
       if (layer.lastOpacity === target) return;
       layer.lastOpacity = target;
@@ -1585,5 +1591,17 @@ start().catch(error => {
 
 <script defer src="./homepage-frames.js?v=8"></script>
 <script defer src="./homepage-product.js?v=1"></script>
+<script>
+(()=>{const link=document.querySelector('.site-header .start-link'),img=link?.querySelector('.start-art'),section=document.querySelector('main.scroll');if(!link||!img||!section)return;
+const folders={copperplate:['copperplate','Copper Engraving'],nouveau:['nouveau','Art Nouveau'],painting:['painting','baroque','Baroque Painting'],medieval:['medieval','Medieval']};
+const names=['get_started.png','get-started.png','Get Started.png','Get started.png','Get_Started.png','GetStarted.png','getstarted.png','Get Started.PNG','get_started.PNG'];
+const assets={},pending={};let current='copperplate';
+function visible(){return section.getBoundingClientRect().bottom>document.querySelector('.site-header').getBoundingClientRect().bottom;}
+function paint(){const src=visible()?assets[current]:null;if(src){if(img.getAttribute('src')!==src)img.src=src;img.hidden=false;link.classList.add('has-start-art');}else{img.hidden=true;link.classList.remove('has-start-art');}}
+async function find(key){if(pending[key])return;pending[key]=true;for(const folder of folders[key]){const results=await Promise.all(names.map(name=>new Promise(resolve=>{const test=new Image();const src='./image_assets/designs/'+encodeURIComponent(folder)+'/'+encodeURIComponent(name);test.onload=()=>resolve(src);test.onerror=()=>resolve(null);test.src=src;})));const found=results.find(Boolean);if(found){assets[key]=found;paint();return;}}}
+window.facidraHeaderStyle=key=>{if(!folders[key])return;current=key;find(key);paint();};
+window.addEventListener('scroll',paint,{passive:true});window.addEventListener('resize',paint,{passive:true});window.facidraHeaderStyle('copperplate');
+})();
+</script>
 </body>
 </html>
