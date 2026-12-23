@@ -336,8 +336,8 @@
 .site-header .start-link .start-art[hidden]{display:none}
 .site-header .start-link.has-start-art span{display:none}
 .site-header .start-link:hover .start-art,.site-header .start-link:active .start-art,.site-header .start-link:focus-visible .start-art{filter:brightness(.78)}
-  .site-header .start-link.copperplate-start .start-art{position:absolute;width:145%;height:145%;max-width:none;max-height:none;left:50%;top:50%;transform:translate(-50%,-50%);object-fit:contain;}
-  .site-header .navigation .start-link.copperplate-start{width:clamp(112px,13vw,180px);height:44px;min-height:44px;padding:0;overflow:visible;}
+  .site-header .start-link.has-start-art .start-art{position:absolute;width:145%;height:145%;max-width:none;max-height:none;left:50%;top:50%;transform:translate(-50%,-50%);object-fit:contain;}
+  .site-header .navigation .start-link.has-start-art{width:clamp(112px,13vw,180px);height:44px;min-height:44px;padding:0;overflow:visible;}
 </style>
 </head>
 <body>
@@ -1281,7 +1281,7 @@ async function start() {
       lastShowcaseOpacity = entered;
     }
     const [art, baroque, medieval] = styleLayers;
-    window.facidraHeaderStyle?.(focus >= betweenBoxes(6) ? 'medieval' : focus >= betweenBoxes(5) ? 'painting' : entered >= .5 ? 'nouveau' : 'copperplate');
+    window.facidraHeaderStyle?.(focus >= betweenBoxes(6) ? 'medieval' : focus >= betweenBoxes(5) ? 'painting' : focus >= frameCenter(4) ? 'nouveau' : 'copperplate');
     function setOpacity(layer, target) {
       if (layer.lastOpacity === target) return;
       layer.lastOpacity = target;
@@ -1545,8 +1545,8 @@ start().catch(error => {
 (()=>{const link=document.querySelector('.site-header .start-link'),img=link?.querySelector('.start-art'),section=document.querySelector('main.scroll');if(!link||!img||!section)return;
 const assets={"painting":"./image_assets/designs/baroque/get_started.png","copperplate":"./image_assets/designs/copperplate/get_started.png"};let current='copperplate';
 function visible(){return section.getBoundingClientRect().bottom>document.querySelector('.site-header').getBoundingClientRect().bottom;}
-function paint(){link.classList.toggle('copperplate-start',visible()&&current==='copperplate'&&!!assets[current]);const src=visible()?assets[current]:null;if(src){if(img.getAttribute('src')!==src)img.src=src;img.hidden=false;link.classList.add('has-start-art');}else{img.hidden=true;link.classList.remove('has-start-art');}}
-window.facidraHeaderStyle=function(key){current=key;paint();};
+function paint(){const src=visible()?assets[window.scrollY<=8?'copperplate':current]:null;if(src){if(img.getAttribute('src')!==src)img.src=src;img.hidden=false;link.classList.add('has-start-art');}else{img.hidden=true;link.classList.remove('has-start-art');}}
+window.facidraHeaderStyle=function(key){current=window.scrollY<=8?'copperplate':key;paint();};
 img.addEventListener('error',function(){delete assets[current];paint();});
 
 window.addEventListener('scroll',paint,{passive:true});window.addEventListener('resize',paint,{passive:true});window.facidraHeaderStyle('copperplate');
