@@ -896,6 +896,13 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                             <header class="design-gallery-header"><button type="button" class="design-gallery-back" id="design-customize-back">← Back</button><h3>Customise design</h3></header>
                             <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box"><div class="design-box-style-heading"><strong>Box outlines</strong><span>Optional · slide to browse</span></div><div class="design-box-style-options" id="design-box-style-options"></div><button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected outline</button></section>
                             <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected outline"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all outlines</strong><span>Applies to every person</span></div><div class="design-frame-stepper"><label>Width</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="width" data-direction="-1" aria-label="Decrease Width">−</button><output id="design-frame-width-value">100%</output><button type="button" class="design-stepper-button" data-frame-step="width" data-direction="1" aria-label="Increase Width">+</button></div></div><div class="design-frame-stepper"><label>Height</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="height" data-direction="-1" aria-label="Decrease Height">−</button><output id="design-frame-height-value">100%</output><button type="button" class="design-stepper-button" data-frame-step="height" data-direction="1" aria-label="Increase Height">+</button></div></div><div class="design-frame-stepper"><label>Horizontal position</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="x" data-direction="-1" aria-label="Decrease Horizontal position">−</button><output id="design-frame-x-value">0%</output><button type="button" class="design-stepper-button" data-frame-step="x" data-direction="1" aria-label="Increase Horizontal position">+</button></div></div><div class="design-frame-stepper"><label>Vertical position</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="y" data-direction="-1" aria-label="Decrease Vertical position">−</button><output id="design-frame-y-value">0%</output><button type="button" class="design-stepper-button" data-frame-step="y" data-direction="1" aria-label="Increase Vertical position">+</button></div></div><button type="button" class="secondary" id="design-frame-reset">Reset this outline</button></section>
+                            <section class="design-personalization" aria-label="Family coat of arms">
+                                <strong>Family coat of arms</strong>
+                                <input id="design-crest-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                                <button type="button" class="secondary" id="design-crest-add">Add coat of arms</button>
+                                <button type="button" class="secondary" id="design-crest-edit" hidden>Edit position</button>
+                                <p id="design-crest-status" role="status" aria-live="polite"></p>
+                            </section>
                             <div class="design-color-section"><div class="design-canvas-color-controls" id="design-background-color-controls"><div class="design-color-palette" id="design-color-palette"></div></div></div>
                             <div class="design-actions" id="design-customize-actions"><button type="button" class="design-save-button" id="design-save-button" hidden>Save design</button><button type="button" class="design-save-button" id="design-save-as-new-button" hidden>Save as new one</button><button type="button" class="design-print-button" id="design-print-button" hidden>Buy print</button></div>
                         </section>
@@ -1872,6 +1879,7 @@ const Facidra = (() => {
         $('a4-canvas').appendChild(designWave);
 
         function clearDesignResult() {
+            clearCrestLayer();
             generatedDesignUrl = null;
             designDetailVisibility = null;
             const returnCustomizeButton = $('design-return-customize-button');
@@ -1978,7 +1986,7 @@ const Facidra = (() => {
         // Optional pre-generation personalization. These elements live in the
         // SVG itself, so the exact same placement is included in the Gemini input.
         const designPersonalization = {
-            crestData: null, crestName: '', crestX: 0, crestY: 0, crestW: 150, crestH: 150, crestRotation: 0,
+            density: '', palette: ['', '', ''],
             city: '', cityX: 0, cityY: 0, cityW: 520, cityH: 150, cityRotation: 0, enabled: false
         };
         let personalizationEditor = null;
@@ -1989,12 +1997,10 @@ const Facidra = (() => {
         function syncPersonalizationTree() {
             if (personalizationTreeId === activeTreeId) return;
             Object.assign(designPersonalization, {
-                crestData:null, crestName:'', crestX:0, crestY:0, crestW:150, crestH:150, crestRotation:0,
+                density:'', palette:['','',''],
                 city:'', cityX:0, cityY:0, cityW:520, cityH:150, cityRotation:0, enabled:false
             });
             personalizationTreeId = activeTreeId;
-            const file = personalizationEditor?.querySelector('#facidra-crest-file');
-            if (file) file.value = '';
             const city = personalizationEditor?.querySelector('#facidra-city-select');
             if (city) { city.value = ''; refreshFacidraViewSelect(city); }
             syncPersonalizationControls();
@@ -2008,59 +2014,6 @@ const Facidra = (() => {
                 width: Number(svg.getAttribute('width')) || (vb && vb.width) || Facidra.view.sW,
                 height: Number(svg.getAttribute('height')) || (vb && vb.height) || Facidra.view.sH
             };
-        }
-
-        function getPersonalizationNodeBoxes() {
-            const svg = $('tree-svg');
-            return Array.from(svg.querySelectorAll('.node-box')).map(el => {
-                const b = el.getBBox(), m = el.getCTM();
-                if (!m) return null;
-                const p1 = svg.createSVGPoint(); p1.x = b.x; p1.y = b.y;
-                const p2 = svg.createSVGPoint(); p2.x = b.x + b.width; p2.y = b.y + b.height;
-                const a = p1.matrixTransform(m), z = p2.matrixTransform(m);
-                return { x: Math.min(a.x,z.x), y: Math.min(a.y,z.y), w: Math.abs(z.x-a.x), h: Math.abs(z.y-a.y) };
-            }).filter(Boolean);
-        }
-
-        function crestOverlapsTree(x, y, w, h) {
-            const pad = Math.max(28, Math.min(w, h) * 0.3);
-            return getPersonalizationNodeBoxes().some(b =>
-                x - pad < b.x + b.w && x + w + pad > b.x &&
-                y - pad < b.y + b.h && y + h + pad > b.y
-            );
-        }
-
-        function findFreeCrestPosition(w, h) {
-            const z = personalizationSvgSize(), boxes = getPersonalizationNodeBoxes();
-            let best = null, bestClearance = -Infinity;
-            const margin = Math.max(30, Math.min(w,h)*.35);
-            for (let yi=0; yi<=12; yi++) for (let xi=0; xi<=12; xi++) {
-                const x = Math.max(0, Math.min(z.width-w, xi*(z.width-w)/12));
-                const y = Math.max(0, Math.min(z.height-h, yi*(z.height-h)/12));
-                let clearance = Infinity, overlaps = false;
-                for (const b of boxes) {
-                    const dx = Math.max(b.x-(x+w), x-(b.x+b.w), 0);
-                    const dy = Math.max(b.y-(y+h), y-(b.y+b.h), 0);
-                    const distance = Math.hypot(dx,dy);
-                    clearance = Math.min(clearance,distance);
-                    if (x-margin < b.x+b.w && x+w+margin > b.x && y-margin < b.y+b.h && y+h+margin > b.y) overlaps=true;
-                }
-                if (!overlaps && clearance > bestClearance) { best={x,y}; bestClearance=clearance; }
-            }
-            return best;
-        }
-
-        function ensurePersonalizationOverlay() {
-            const svg = $('tree-svg');
-            if (personalizationOverlay && personalizationOverlay.ownerSVGElement === svg) return personalizationOverlay;
-            personalizationOverlay = svg.querySelector('#facidra-personalization-overlay');
-            if (!personalizationOverlay) {
-                personalizationOverlay = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-                personalizationOverlay.setAttribute('id', 'facidra-personalization-overlay');
-                personalizationOverlay.setAttribute('pointer-events', 'all');
-                svg.appendChild(personalizationOverlay);
-            }
-            return personalizationOverlay;
         }
 
         function updatePersonalizationPreview() {
@@ -2093,31 +2046,6 @@ const Facidra = (() => {
                 if (mainGroup && mainGroup.parentNode === svg) svg.insertBefore(ellipse, mainGroup);
                 else svg.appendChild(ellipse);
             }
-            if (designPersonalization.crestData) {
-                const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-                group.setAttribute('id', 'facidra-crest-guide');
-                group.setAttribute('transform', 'rotate(' + designPersonalization.crestRotation + ' ' + (designPersonalization.crestX + designPersonalization.crestW/2) + ' ' + (designPersonalization.crestY + designPersonalization.crestH/2) + ')');
-                group.style.cursor = 'move';
-                // Invisible enlarged hit area; never draw a frame around the crest.
-                const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-                hit.setAttribute('x', designPersonalization.crestX - designPersonalization.crestW*.35);
-                hit.setAttribute('y', designPersonalization.crestY - designPersonalization.crestH*.35);
-                hit.setAttribute('width', designPersonalization.crestW*1.7);
-                hit.setAttribute('height', designPersonalization.crestH*1.7);
-                hit.setAttribute('fill', 'transparent');
-                hit.setAttribute('stroke', 'none');
-                hit.setAttribute('pointer-events', 'all');
-                const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
-                image.setAttribute('href', designPersonalization.crestData);
-                image.setAttribute('x', designPersonalization.crestX);
-                image.setAttribute('y', designPersonalization.crestY);
-                image.setAttribute('width', designPersonalization.crestW);
-                image.setAttribute('height', designPersonalization.crestH);
-                image.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-                group.append(hit, image);
-                group.addEventListener('pointerdown', event => beginPersonalizationDrag(event, 'crest'));
-                svg.appendChild(group);
-            }
         }
 
         function svgPointerPosition(event) {
@@ -2132,8 +2060,8 @@ const Facidra = (() => {
             const p = svgPointerPosition(event);
             personalizationDrag = {
                 kind, startX: p.x, startY: p.y,
-                x: kind === 'crest' ? designPersonalization.crestX : designPersonalization.cityX,
-                y: kind === 'crest' ? designPersonalization.crestY : designPersonalization.cityY
+                x: designPersonalization.cityX,
+                y: designPersonalization.cityY
             };
             $('tree-svg').setPointerCapture?.(event.pointerId);
         }
@@ -2142,16 +2070,9 @@ const Facidra = (() => {
             if (!personalizationDrag) return;
             const p = svgPointerPosition(event), d = personalizationDrag;
             // Amplify pointer movement slightly for more responsive positioning.
-            const dragSpeed = d.kind === 'crest' ? 1.9 : 1.65;
+            const dragSpeed = 1.65;
             const x = d.x + (p.x - d.startX) * dragSpeed, y = d.y + (p.y - d.startY) * dragSpeed;
-            if (d.kind === 'crest') {
-                const w = designPersonalization.crestW, h = designPersonalization.crestH;
-                const boundedX = Math.max(0, Math.min(personalizationSvgSize().width-w, x));
-                const boundedY = Math.max(0, Math.min(personalizationSvgSize().height-h, y));
-                if (!crestOverlapsTree(boundedX, boundedY, w, h)) {
-                    designPersonalization.crestX = boundedX; designPersonalization.crestY = boundedY;
-                }
-            } else {
+            {
                 const z = personalizationSvgSize();
                 designPersonalization.cityX = Math.max(designPersonalization.cityW/2, Math.min(z.width-designPersonalization.cityW/2, x));
                 designPersonalization.cityY = Math.max(designPersonalization.cityH/2, Math.min(z.height-designPersonalization.cityH/2, y));
@@ -2164,16 +2085,21 @@ const Facidra = (() => {
         function syncPersonalizationControls() {
             if (!personalizationEditor) return;
             const set = (id, value) => { const el = personalizationEditor.querySelector('#' + id); if (el) el.value = String(value); };
-            set('facidra-crest-rotation', designPersonalization.crestRotation);
-            set('facidra-crest-scale', Math.round(designPersonalization.crestW));
+            set('facidra-density', designPersonalization.density);
+            const density = personalizationEditor.querySelector('#facidra-density');
+            if (density) refreshFacidraViewSelect(density);
+            designPersonalization.palette.forEach((value,i)=>{
+                const enabled=personalizationEditor.querySelector('#facidra-palette-enable-'+i);
+                const picker=personalizationEditor.querySelector('#facidra-palette-'+i);
+                if(enabled) enabled.checked=!!value;
+                if(picker){picker.value=value||['#b49462','#546b7b','#8b463d'][i];picker.disabled=!value;}
+            });
             set('facidra-city-width', Math.round(designPersonalization.cityW));
             set('facidra-city-height', Math.round(designPersonalization.cityH));
             set('facidra-city-rotation', designPersonalization.cityRotation);
             set('facidra-city-select', designPersonalization.city);
             const citySelect = personalizationEditor.querySelector('#facidra-city-select');
             if (citySelect) refreshFacidraViewSelect(citySelect);
-            const remove = personalizationEditor.querySelector('#facidra-remove-crest');
-            if (remove) remove.hidden = !designPersonalization.crestData;
         }
 
         async function prepareTransparentCrest(file) {
@@ -2187,6 +2113,9 @@ const Facidra = (() => {
             bitmap.close?.();
             const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
             const pixels=image.data, w=canvas.width, h=canvas.height, count=w*h;
+            // Preserve a PNG that already has meaningful transparent edges.
+            const alreadyTransparent=[0,w-1,(h-1)*w,w*h-1].some(i=>pixels[i*4+3]<16);
+            if(!alreadyTransparent){
             // Estimate paper colour from the four corners, then remove only
             // connected background pixels so pale heraldic details are retained.
             const bg=[0,0,0], corners=[[0,0],[w-1,0],[0,h-1],[w-1,h-1]];
@@ -2203,8 +2132,14 @@ const Facidra = (() => {
                 const x=i%w,y=(i/w)|0;
                 if(x)seed(i-1);if(x<w-1)seed(i+1);if(y)seed(i-w);if(y<h-1)seed(i+w);
             }
+            }
             ctx.putImageData(image,0,0);
-            return canvas.toDataURL('image/png');
+            let minX=w,minY=h,maxX=-1,maxY=-1;
+            for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(pixels[(y*w+x)*4+3]){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
+            if(maxX<0)throw new Error('No visible coat of arms remained after background removal.');
+            const trimmed=document.createElement('canvas');trimmed.width=maxX-minX+1;trimmed.height=maxY-minY+1;
+            trimmed.getContext('2d').drawImage(canvas,minX,minY,trimmed.width,trimmed.height,0,0,trimmed.width,trimmed.height);
+            return trimmed.toDataURL('image/png');
         }
 
         function createPersonalizationEditor() {
@@ -2213,14 +2148,12 @@ const Facidra = (() => {
             personalizationEditor.className = 'design-personalization';
             personalizationEditor.innerHTML = `
                 <div class="design-personalization-heading"><strong>Personalize your design</strong><span>Optional</span></div>
-                <p>Upload a family coat of arms and/or add a historical city view. Drag either element directly on the family-tree preview. The coat of arms is kept clear of the family boxes.</p>
-                <label class="design-personalization-label" for="facidra-crest-file">Family coat of arms</label>
-                <input id="facidra-crest-file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml">
-                <button type="button" class="design-personalization-remove" id="facidra-remove-crest" hidden>Remove coat of arms</button>
-                <label class="design-personalization-label" for="facidra-crest-scale">Coat of arms size</label>
-                <input id="facidra-crest-scale" type="range" min="60" max="720" step="5" value="150">
-                <label class="design-personalization-label" for="facidra-crest-rotation">Coat of arms rotation</label>
-                <input id="facidra-crest-rotation" type="range" min="-30" max="30" step="1" value="0">
+                <label class="design-personalization-label" for="facidra-density">Decorative density</label>
+                <select id="facidra-density"><option value="">Style default</option><option value="minimal">Minimal</option><option value="balanced">Balanced</option><option value="elaborate">Elaborate</option></select>
+                <span class="design-personalization-label">Color palette</span>
+                <div style="display:flex;gap:12px;flex-wrap:wrap" aria-label="Optional preferred colors">
+                    ${[0,1,2].map(i=>'<label style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="facidra-palette-enable-'+i+'" aria-label="Use color '+(i+1)+'"><input type="color" id="facidra-palette-'+i+'" aria-label="Preferred color '+(i+1)+'" disabled></label>').join('')}
+                </div>
                 <label class="design-personalization-label" for="facidra-city-select">Historical city view</label>
                 <select id="facidra-city-select">
                     <option value="">No city view</option>
@@ -2239,36 +2172,12 @@ const Facidra = (() => {
             designStylePage.insertBefore(personalizationEditor, designStyleList);
             installFacidraViewSelects(personalizationEditor);
             const byId = id => personalizationEditor.querySelector('#' + id);
-            byId('facidra-crest-file').addEventListener('change', async event => {
-                const file = event.target.files && event.target.files[0]; if (!file) return;
-                if (file.size > 8 * 1024 * 1024) { designStatus.textContent = 'Please choose a coat-of-arms image smaller than 8 MB.'; event.target.value=''; return; }
-                if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { designStatus.textContent = 'Please choose a PNG, JPG or WebP image.'; return; }
-                const data = await prepareTransparentCrest(file);
-                const z = personalizationSvgSize();
-                designPersonalization.crestW = Math.min(150,z.width*.16); designPersonalization.crestH = designPersonalization.crestW;
-                const free = findFreeCrestPosition(designPersonalization.crestW,designPersonalization.crestH);
-                if (!free) { designStatus.textContent = 'There is not enough clear space around the family tree for a coat of arms. Zoom out or simplify the layout first.'; event.target.value=''; return; }
-                designPersonalization.crestData = data; designPersonalization.crestName = file.name;
-                designPersonalization.crestX = free.x; designPersonalization.crestY = free.y;
-                updatePersonalizationPreview(); syncPersonalizationControls();
+            byId('facidra-density').addEventListener('change', event => { designPersonalization.density=event.target.value; });
+            [0,1,2].forEach(i=>{
+                const enabled=byId('facidra-palette-enable-'+i), picker=byId('facidra-palette-'+i);
+                enabled.addEventListener('change',()=>{picker.disabled=!enabled.checked;designPersonalization.palette[i]=enabled.checked?picker.value:'';});
+                picker.addEventListener('input',()=>{if(enabled.checked)designPersonalization.palette[i]=picker.value;});
             });
-            byId('facidra-remove-crest').addEventListener('click', () => {
-                designPersonalization.crestData = null; designPersonalization.crestName = '';
-                updatePersonalizationPreview(); syncPersonalizationControls();
-                byId('facidra-crest-file').value = '';
-            });
-            byId('facidra-crest-scale').addEventListener('input', event => {
-                const old = designPersonalization.crestW, next = Number(event.target.value);
-                if (designPersonalization.crestData) {
-                    const ratio = designPersonalization.crestH / old;
-                    designPersonalization.crestW = next; designPersonalization.crestH = next*ratio;
-                    if (crestOverlapsTree(designPersonalization.crestX,designPersonalization.crestY,next,designPersonalization.crestH)) {
-                        designPersonalization.crestW = old; designPersonalization.crestH = old*ratio; event.target.value=String(old);
-                    }
-                    updatePersonalizationPreview();
-                }
-            });
-            byId('facidra-crest-rotation').addEventListener('input', event => { designPersonalization.crestRotation=Number(event.target.value); updatePersonalizationPreview(); });
             byId('facidra-city-select').addEventListener('change', event => {
                 designPersonalization.city=event.target.value;
                 const z=personalizationSvgSize();
@@ -2288,7 +2197,10 @@ const Facidra = (() => {
 
         function personalizationPrompt() {
             const parts=[];
-            if (designPersonalization.crestData) parts.push('The uploaded coat of arms is a fixed, user-supplied asset. Preserve its exact heraldic design, shield shape, tinctures, charges, proportions and orientation; do not redraw, reinterpret, embellish, simplify, replace or duplicate it. Keep its exact position and scale. The final artwork will composite the original transparent crest image over the generated background, so leave the crest region visually clean and do not create a second crest or a rectangular image/paper panel behind it. The source image background has been removed; blend only its transparent edges naturally into the page.');
+            const densities={minimal:'Use sparse, restrained decoration and ample negative space.',balanced:'Use a balanced amount of decoration with clear visual hierarchy.',elaborate:'Use rich, elaborate historical ornamentation while keeping every person marker clear and unchanged.'};
+            if(densities[designPersonalization.density]) parts.push(densities[designPersonalization.density]);
+            const palette=designPersonalization.palette.filter(c=>/^#[0-9a-f]{6}$/i.test(c));
+            if(palette.length) parts.push('Use these preferred accent colors throughout the artwork: '+palette.join(', ')+'. Preserve the selected historical medium, legibility, and original marker colors exactly.');
             if (designPersonalization.city) parts.push('Inside the long grey oval guide in the lower part of the composition, create a historically accurate panoramic cityscape of ' + designPersonalization.city + ' as it would have appeared in the late 18th to early 19th century. The oval is a placement mask, not a grey object: replace its grey fill with the city panorama, clipped to the oval silhouette. Keep this cityscape behind every family-tree box and connector. Render the city in the same medium, palette, linework and print or painting technique as the selected style. Do not put city buildings over names or dates.');
             return parts.join(' ');
         }
@@ -2309,7 +2221,6 @@ const Facidra = (() => {
             createPersonalizationEditor();
             const z=personalizationSvgSize();
             if (!designPersonalization.cityX) { designPersonalization.cityX=z.width/2; designPersonalization.cityY=z.height*.84; }
-            if (!designPersonalization.crestX) { designPersonalization.crestX=z.width*.78; designPersonalization.crestY=z.height*.78; }
             personalizationEditor.hidden=false;
             personalizeButton.setAttribute('aria-expanded', 'true');
             $('design-style-status').textContent = '';
@@ -2797,6 +2708,155 @@ const Facidra = (() => {
             };
         }
 
+        // Crest coordinates are in original artwork pixels while editing, and
+        // normalized against the original image when saved. Never AI-render it.
+        let designCrest = null, crestSelected = false, crestDirty = false, crestDrag = null, crestRevision = 0;
+        const crestFileInput = $('design-crest-file');
+        const crestStatus = $('design-crest-status');
+        const crestNs = 'http://www.w3.org/2000/svg';
+        const crestEl = (tag, attrs={}) => {
+            const el=document.createElementNS(crestNs,tag);
+            Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,String(v)));
+            return el;
+        };
+        function syncCrestUI(){
+            $('design-crest-add').textContent=designCrest?'Replace coat of arms':'Add coat of arms';
+            $('design-crest-edit').hidden=!designCrest;
+            $('design-crest-edit').textContent=crestSelected?'Done':'Edit position';
+        }
+        function clearCrestLayer(){
+            crestRevision++; designCrest=null; crestDrag=null; crestSelected=false; crestDirty=false;
+            crestFileInput.value='';crestStatus.textContent='';syncCrestUI();
+        }
+        function crestGeometry(c){
+            const r=c.rotation*Math.PI/180, cos=Math.abs(Math.cos(r)),sin=Math.abs(Math.sin(r));
+            return {left:c.x-(c.w*cos+c.h*sin)/2,right:c.x+(c.w*cos+c.h*sin)/2,
+                top:c.y-(c.w*sin+c.h*cos)/2,bottom:c.y+(c.w*sin+c.h*cos)/2};
+        }
+        // Rasterize the transformed alpha only where a detected person box
+        // could touch it, at the same 2x resolution as the print export.
+        const crestCollisionCanvas=document.createElement('canvas');
+        const crestCollisionContext=crestCollisionCanvas.getContext('2d',{willReadFrequently:true});
+        function crestFits(c){
+            const bounds=crestGeometry(c);
+            if(bounds.left<0||bounds.top<0||bounds.right>designImageWidth||bounds.bottom>designImageHeight)return false;
+            for(const b of designOverlayBoxes){
+                const x=Math.floor(b.x*2)-1,y=Math.floor(b.y*2)-1;
+                const right=Math.ceil((b.x+b.w)*2)+1,bottom=Math.ceil((b.y+b.h)*2)+1;
+                const l=Math.max(x,Math.floor(bounds.left*2)),t=Math.max(y,Math.floor(bounds.top*2));
+                const w=Math.min(right,Math.ceil(bounds.right*2))-l,h=Math.min(bottom,Math.ceil(bounds.bottom*2))-t;
+                if(w<=0||h<=0)continue;
+                crestCollisionCanvas.width=w;crestCollisionCanvas.height=h;
+                const ctx=crestCollisionContext;
+                ctx.setTransform(2,0,0,2,-l,-t);
+                ctx.translate(c.x,c.y);ctx.rotate(c.rotation*Math.PI/180);
+                ctx.drawImage(c.bitmap,-c.w/2,-c.h/2,c.w,c.h);
+                const alpha=ctx.getImageData(0,0,w,h).data;
+                for(let i=3;i<alpha.length;i+=4)if(alpha[i])return false;
+            }
+            return true;
+        }
+        function findCrestStart(c){
+            const W=designImageWidth,H=designImageHeight;
+            for(let attempt=0;attempt<7;attempt++){
+                const candidates=[];
+                for(let yi=0;yi<=12;yi++)for(let xi=0;xi<=12;xi++){
+                    const x=c.w/2+xi*(W-c.w)/12,y=c.h/2+yi*(H-c.h)/12;
+                    candidates.push({...c,x,y});
+                }
+                candidates.sort((a,b)=>Math.hypot(a.x-W*.8,a.y-H*.8)-Math.hypot(b.x-W*.8,b.y-H*.8));
+                for(const candidate of candidates)if(crestFits(candidate))return candidate;
+                c={...c,w:c.w*.72,h:c.h*.72};
+            }
+            return null;
+        }
+        function crestPoint(event){
+            const p=designOverlaySvg.createSVGPoint();p.x=event.clientX;p.y=event.clientY;
+            return p.matrixTransform(designOverlaySvg.getScreenCTM().inverse());
+        }
+        function beginCrestDrag(event,mode){
+            if(!designCrest||designCustomizePage.hidden||event.button!==0||designSaveButton.disabled)return;
+            event.preventDefault();event.stopPropagation();
+            const p=crestPoint(event);
+            crestSelected=true;syncCrestUI();
+            crestDrag={mode,id:event.pointerId,start:p,initial:{...designCrest}};
+            designOverlaySvg.setPointerCapture(event.pointerId);
+            updateCrestLayer();
+        }
+        function updateCrestLayer(){
+            if(!designOverlaySvg||!designCrest)return;
+            const c=designCrest,g=designOverlaySvg.querySelector('#design-crest-art'),controls=designOverlaySvg.querySelector('#design-crest-controls');
+            const transform='translate('+c.x+' '+c.y+') rotate('+c.rotation+')';
+            if(g){g.setAttribute('transform',transform);const img=g.querySelector('image');
+                for(const [k,v] of Object.entries({x:-c.w/2,y:-c.h/2,width:c.w,height:c.h}))img.setAttribute(k,v);}
+            if(!controls)return;
+            controls.replaceChildren();controls.setAttribute('transform',transform);
+            if(!crestSelected||designCustomizePage.hidden)return;
+            const m=designOverlaySvg.getScreenCTM(), scale=Math.max(.02,Math.hypot(m.a,m.b));
+            const r=15/scale, offset=22/scale;
+            controls.append(crestEl('rect',{x:-c.w/2,y:-c.h/2,width:c.w,height:c.h,fill:'none',stroke:'#5079a0','stroke-dasharray':'5 3','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+            const handle=(x,y,label,mode,title)=>{
+                const h=crestEl('g',{transform:'translate('+x+' '+y+')',role:'button','aria-label':title,tabindex:0});
+                h.style.pointerEvents='all';h.style.touchAction='none';h.style.cursor=mode==='scale'?'nwse-resize':mode==='rotate'?'grab':'pointer';
+                h.append(crestEl('circle',{r,fill:'#fff',stroke:'#5079a0','vector-effect':'non-scaling-stroke'}));
+                const text=crestEl('text',{x:0,y:r*.35,'text-anchor':'middle','font-size':r*1.35,fill:'#293e5b','pointer-events':'none'});text.textContent=label;h.append(text);
+                h.addEventListener('pointerdown',e=>{if(mode==='remove'){e.preventDefault();e.stopPropagation();if(designSaveButton.disabled)return;designCrest=null;crestDirty=true;crestSelected=false;syncCrestUI();renderInteractiveDesignOverlay(designImageWidth,designImageHeight);}else beginCrestDrag(e,mode);});
+                ['mousedown','touchstart','click'].forEach(type=>h.addEventListener(type,e=>e.stopPropagation()));
+                if(mode==='remove')h.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(designSaveButton.disabled)return;designCrest=null;crestDirty=true;crestSelected=false;syncCrestUI();renderInteractiveDesignOverlay(designImageWidth,designImageHeight);}});
+                return h;
+            };
+            controls.append(crestEl('line',{x1:0,y1:-c.h/2,x2:0,y2:-c.h/2-offset,stroke:'#5079a0','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+            controls.append(handle(-c.w/2,-c.h/2,'×','remove','Remove coat of arms'),handle(0,-c.h/2-offset,'↻','rotate','Rotate coat of arms'),handle(c.w/2,c.h/2,'↘','scale','Resize coat of arms'));
+        }
+        function renderCrestLayer(){
+            if(!designCrest)return;
+            const g=crestEl('g',{id:'design-crest-art'}),img=crestEl('image',{href:designCrest.data,preserveAspectRatio:'none'});
+            img.style.pointerEvents='all'; img.style.touchAction='none'; img.style.cursor='move';
+            img.addEventListener('pointerdown',e=>beginCrestDrag(e,'move'));
+            ['mousedown','touchstart','click'].forEach(type=>img.addEventListener(type,e=>{if(!designCustomizePage.hidden)e.stopPropagation();}));
+            g.append(img);designOverlaySvg.append(g);
+        }
+        function finishCrestLayer(){
+            if(!designCrest)return;
+            designOverlaySvg.append(crestEl('g',{id:'design-crest-controls','pointer-events':'none'}));
+            updateCrestLayer();
+        }
+        function installCrestDragging(svg){
+            svg.addEventListener('pointermove',event=>{
+                if(!crestDrag||crestDrag.id!==event.pointerId||!designCrest)return;
+                event.preventDefault();event.stopPropagation();
+                const d=crestDrag,p=crestPoint(event),initial=d.initial,c={...initial};
+                if(d.mode==='move'){c.x+=p.x-d.start.x;c.y+=p.y-d.start.y;}
+                else if(d.mode==='rotate')c.rotation=(initial.rotation+(Math.atan2(p.y-c.y,p.x-c.x)-Math.atan2(d.start.y-c.y,d.start.x-c.x))*180/Math.PI)%360;
+                else {const factor=Math.max(.05,Math.hypot(p.x-c.x,p.y-c.y)/Math.max(1,Math.hypot(d.start.x-c.x,d.start.y-c.y)));c.w*=factor;c.h*=factor;}
+                if(crestFits(c)){designCrest=c;crestDirty=true;crestStatus.textContent='';updateCrestLayer();}
+                else crestStatus.textContent='Keep the coat of arms clear of the person boxes and artwork edges.';
+            });
+            const end=e=>{if(crestDrag?.id===e.pointerId)crestDrag=null;};
+            svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);svg.addEventListener('lostpointercapture',end);
+            ['touchmove','mousemove'].forEach(type=>svg.addEventListener(type,e=>{if(crestDrag)e.stopPropagation();}));
+        }
+        $('design-crest-add').addEventListener('click',()=>crestFileInput.click());
+        $('design-crest-edit').addEventListener('click',()=>{crestSelected=!crestSelected;syncCrestUI();updateCrestLayer();});
+        crestFileInput.addEventListener('change',async()=>{
+            const file=crestFileInput.files?.[0];crestFileInput.value='';
+            if(!file||!designOverlayActive||designSaveButton.disabled)return;
+            if(file.size>8*1024*1024||!/^image\/(png|jpeg|webp)$/.test(file.type)){crestStatus.textContent='Choose a PNG, JPG or WebP under 8 MB.';return;}
+            const revision=++crestRevision;crestStatus.textContent='Removing background…';$('design-crest-add').disabled=true;
+            try{
+                const data=await prepareTransparentCrest(file);
+                const bitmap=await createImageBitmap(await(await fetch(data)).blob());
+                if(revision!==crestRevision)return;
+                const aspect=bitmap.width/bitmap.height;
+                const w=Math.min(designImageWidth*.18,designImageHeight*.22*aspect);
+                const candidate=findCrestStart({data,bitmap,w,h:w/aspect,rotation:0});
+                if(!candidate)throw new Error('No clear space found for this coat of arms.');
+                designCrest=candidate;crestDirty=true;crestSelected=true;crestStatus.textContent='';syncCrestUI();
+                renderInteractiveDesignOverlay(designImageWidth,designImageHeight);
+            }catch(error){if(revision===crestRevision)crestStatus.textContent=error.message||'Could not prepare image.';}
+            finally{$('design-crest-add').disabled=false;}
+        });
+
         function renderInteractiveDesignOverlay(aiW, aiH) {
             if (!designOverlayActive || !designOverlayBoxes.length) return;
             if (!designOverlaySvg) {
@@ -2804,9 +2864,11 @@ const Facidra = (() => {
                 designOverlaySvg.setAttribute('class', 'design-interactive-overlay');
                 designOverlaySvg.setAttribute('preserveAspectRatio', 'none');
                 $('a4-canvas').appendChild(designOverlaySvg);
+                installCrestDragging(designOverlaySvg);
             }
             designOverlaySvg.setAttribute('viewBox', '0 0 ' + aiW + ' ' + aiH);
             designOverlaySvg.innerHTML = '';
+            renderCrestLayer();
             const ns = 'http://www.w3.org/2000/svg';
             designOverlayBoxes.forEach((box, index) => {
                 const personId = designOverlayPersonIds[index] || box.personId;
@@ -2876,24 +2938,8 @@ const Facidra = (() => {
                 title.textContent = getDisplayName(person) + ' · double-click to edit'; group.appendChild(title);
                 designOverlaySvg.appendChild(group);
             });
+            finishCrestLayer();
             renderDesignFrameEditor();
-            // Keep the uploaded coat of arms as an exact, editable SVG image
-            // above the generated artwork instead of relying on Gemini to redraw it.
-            if (designPersonalization.crestData) {
-                const sourceSize = personalizationSvgSize();
-                const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
-                const sx = aiW / sourceSize.width, sy = aiH / sourceSize.height;
-                image.setAttribute('href', designPersonalization.crestData);
-                image.setAttribute('x', designPersonalization.crestX * sx);
-                image.setAttribute('y', designPersonalization.crestY * sy);
-                image.setAttribute('width', designPersonalization.crestW * sx);
-                image.setAttribute('height', designPersonalization.crestH * sy);
-                image.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-                image.setAttribute('transform', 'rotate(' + designPersonalization.crestRotation + ' ' +
-                    ((designPersonalization.crestX + designPersonalization.crestW/2) * sx) + ' ' +
-                    ((designPersonalization.crestY + designPersonalization.crestH/2) * sy) + ')');
-                designOverlaySvg.appendChild(image);
-            }
         }
 
         function makeDetectionDebugImage(imageUrl, boxes, width, height) {
@@ -2982,7 +3028,7 @@ const Facidra = (() => {
         async function generateHeritageDesign(style) {
             if (designIsGenerating) return;
             syncPersonalizationTree();
-            if (designPersonalization.crestData || designPersonalization.city) updatePersonalizationPreview();
+            if (designPersonalization.city) updatePersonalizationPreview();
             if (!designNodes.length) {
                 designStatus.textContent = 'Add at least one person to the family tree first.';
                 return;
@@ -3075,7 +3121,10 @@ const Facidra = (() => {
             if (!baseResponse.ok) throw new Error('Could not prepare the editable base image.');
             const baseBlob = await baseResponse.blob();
             renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
-            const previewBlob = await createDesignPreviewBlob(baseBlob);
+            const crestSnapshot=designCrest?{...designCrest}:null;
+            if(crestSnapshot&&!crestFits(crestSnapshot))throw new Error('Move the coat of arms away from the person boxes before saving.');
+            const previewBlob = await createDesignPreviewBlob(baseBlob,crestSnapshot);
+            const crestPath=crestSnapshot?(supabaseUser.id+'/'+activeTreeId+'/'+designId+'-crest-'+saveVersion+'.png'):null;
 
             // Store the generated background once. Frames remain shared-library
             // references (frameId + style context) in the JSON record, not copied images.
@@ -3091,6 +3140,11 @@ const Facidra = (() => {
                 throw previewUpload.error;
             }
 
+            if(crestSnapshot){
+                const crestBlob=await(await fetch(crestSnapshot.data)).blob();
+                const uploaded=await supabaseClient.storage.from('family-tree-designs').upload(crestPath,crestBlob,{contentType:'image/png',upsert:false});
+                if(uploaded.error){await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath,previewPath]);throw uploaded.error;}
+            }
             const boxes = designOverlayBoxes.map((box, index) => {
                 const personId = designOverlayPersonIds[index] || box.personId || null;
                 const node = designNodes.find(item => String(item.personId) === String(personId));
@@ -3110,7 +3164,8 @@ const Facidra = (() => {
                     frameStylePrompt: designFrameLibraryContext?.stylePrompt || null,
                     frameAspectRatio: designFrameLibraryContext?.boxAspectRatio || null,
                     frameAdjustment: selectedDesignBoxVariantId ? { ...selectedFrameAdjustment() } : null,
-                    baseImagePath
+                    baseImagePath,
+                    ...(index===0&&crestSnapshot?{crest:{path:crestPath,x:crestSnapshot.x/designImageWidth,y:crestSnapshot.y/designImageHeight,w:crestSnapshot.w/designImageWidth,h:crestSnapshot.h/designImageHeight,rotation:crestSnapshot.rotation}}:{})
                 };
             });
             const savedRecord = {
@@ -3126,17 +3181,18 @@ const Facidra = (() => {
                 : supabaseClient.from('family_tree_designs').insert(savedRecord);
             const { data: savedRow, error } = await saveQuery.select('id').maybeSingle();
             if (error || !savedRow) {
-                await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath, previewPath]);
+                await supabaseClient.storage.from('family-tree-designs').remove([baseImagePath, previewPath, ...(crestPath?[crestPath]:[])]);
                 throw error || new Error('The saved design could not be updated. Check that you can edit this design.');
             }
             currentSavedDesignId = designId;
             designBaseImagePath = baseImagePath;
+            crestDirty=false;
             syncDesignSaveActions();
             designStatus.textContent = updateExisting ? 'Design updated.' : 'Design saved.';
             return designId;
         }
 
-        async function createDesignPreviewBlob(originalBlob) {
+        async function createDesignPreviewBlob(originalBlob,crestSnapshot) {
             const image = new Image();
             const objectUrl = URL.createObjectURL(originalBlob);
             try {
@@ -3154,12 +3210,18 @@ const Facidra = (() => {
                 const ctx = canvas.getContext('2d');
                 if (!ctx) throw new Error('Could not create the design preview canvas.');
                 ctx.drawImage(image, 0, 0, width, height);
+                if(crestSnapshot){
+                    const c=crestSnapshot;ctx.save();ctx.scale(width/designImageWidth,height/designImageHeight);
+                    ctx.translate(c.x,c.y);ctx.rotate(c.rotation*Math.PI/180);ctx.drawImage(c.bitmap,-c.w/2,-c.h/2,c.w,c.h);ctx.restore();
+                }
 
                 if (designOverlaySvg) {
                     // Rasterise the same complete editable overlay that is visible
                     // in the editor. This includes each selected decorative frame,
                     // the filled box, restored text and any personalised SVG images.
                     const overlay = designOverlaySvg.cloneNode(true);
+                    overlay.querySelector('#design-crest-art')?.remove();
+                    overlay.querySelector('#design-crest-controls')?.remove();
                     overlay.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
                     overlay.setAttribute('width', String(width));
                     overlay.setAttribute('height', String(height));
@@ -3403,6 +3465,7 @@ const Facidra = (() => {
         }
         designCustomizeBack.addEventListener('click', () => {
             designCustomizePage.hidden = true;
+            crestSelected=false;syncCrestUI();updateCrestLayer();
             designWorkspace.hidden = false;
             $('design-return-customize-button').hidden = !hasDesignOnCanvas();
         });
@@ -3432,6 +3495,17 @@ const Facidra = (() => {
                 fillRatio:Number(box.fillRatio || 0.9)
             }));
             designOverlayPersonIds = (item.boxes || []).map(box => box.personId || null);
+            const savedCrest=(item.boxes||[]).find(box=>box.crest)?.crest;
+            if(savedCrest){
+                const signed=await supabaseClient.storage.from('family-tree-designs').createSignedUrl(savedCrest.path,3600);
+                if(signed.error)throw signed.error;
+                const response=await fetch(signed.data.signedUrl);
+                if(!response.ok)throw new Error('Could not load saved coat of arms.');
+                const blob=await response.blob(),bitmap=await createImageBitmap(blob);
+                const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
+                designCrest={data,bitmap,x:Number(savedCrest.x)*designImageWidth,y:Number(savedCrest.y)*designImageHeight,w:Number(savedCrest.w)*designImageWidth,h:Number(savedCrest.h)*designImageHeight,rotation:Number(savedCrest.rotation)};
+                syncCrestUI();
+            }
             const savedFrameBox = (item.boxes || []).find(box => box.frameStyleName && box.frameStylePrompt && box.frameAspectRatio);
             selectedDesignBoxVariantId = savedFrameBox?.frameId || null;
             designFrameLibraryContext = savedFrameBox?.frameStyleName && savedFrameBox?.frameStylePrompt && savedFrameBox?.frameAspectRatio
@@ -3482,7 +3556,7 @@ const Facidra = (() => {
         }
 
         async function saveDesignFromEditor(saveAsNew) {
-            if (designSaveButton.disabled || designSaveAsNewButton.disabled) return;
+            if (designSaveButton.disabled || designSaveAsNewButton.disabled || $('design-crest-add').disabled) return;
             designSaveButton.disabled = true;
             designSaveAsNewButton.disabled = true;
             const activeButton = saveAsNew ? designSaveAsNewButton : designSaveButton;
@@ -3498,9 +3572,15 @@ const Facidra = (() => {
         }
         designSaveButton.addEventListener('click', () => saveDesignFromEditor(false));
         designSaveAsNewButton.addEventListener('click', () => saveDesignFromEditor(true));
-        designPrintButton.addEventListener('click', () => {
-            if (!generatedDesignUrl) return;
+        designPrintButton.addEventListener('click', async () => {
+            if (!generatedDesignUrl || $('design-crest-add').disabled || designSaveButton.disabled) return;
             if (!currentSavedDesignId) { designStatus.textContent = 'Save this design before continuing.'; return; }
+            if(crestDirty){
+                designPrintButton.disabled=true;designSaveButton.disabled=true;designSaveAsNewButton.disabled=true;
+                try{await saveGeneratedDesign();}
+                catch(error){designStatus.textContent=error.message||'Could not save coat of arms.';return;}
+                finally{designPrintButton.disabled=false;designSaveButton.disabled=false;designSaveAsNewButton.disabled=false;}
+            }
             window.location.href = 'design-checkout.html?designId=' + encodeURIComponent(currentSavedDesignId) + '&treeId=' + encodeURIComponent(activeTreeId);
         });
 
