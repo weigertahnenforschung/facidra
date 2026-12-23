@@ -407,6 +407,20 @@
 .site-header .navigation .login-link::before{left:calc(6% - 5px);right:calc(6% - 5px)}
 .personalize-placeholder img{width:100%;height:100%;min-height:0;object-fit:contain;display:block;grid-area:1/1}.personalize-placeholder img[hidden]{display:none}
 </style>
+<style>
+.personalize-tour{margin:0;min-width:0;width:100%}
+.personalize-tour-viewport{overflow:hidden;position:relative;width:100%;background:#eee9dd}
+.personalize-tour-viewport img{display:block;width:100%;height:auto;transform-origin:0 0;transform:scale(1);will-change:transform}
+.personalize-tour-caption{position:relative;height:2em;margin-top:12px;text-align:center;font:14px Georgia,serif}
+.personalize-tour-caption span{position:absolute;inset:0;opacity:0}
+.personalize-tour.is-playing img{animation:personalize-tour-zoom 12s cubic-bezier(.45,0,.25,1) both}
+.personalize-tour.is-playing .tour-town{animation:personalize-town-label 12s ease both}
+.personalize-tour.is-playing .tour-crest{animation:personalize-crest-label 12s ease both}
+@keyframes personalize-tour-zoom{0%,8%,47%,55%,100%{transform:translate(0,0) scale(1)} 22%,36%{transform:translate(-12%,-90%) scale(2.15)} 70%,86%{transform:translate(-205%,-28%) scale(3.5)}}
+@keyframes personalize-town-label{0%,12%,43%,100%{opacity:0}22%,36%{opacity:1}}
+@keyframes personalize-crest-label{0%,60%,94%,100%{opacity:0}70%,86%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.personalize-tour.is-playing img,.personalize-tour.is-playing .personalize-tour-caption span{animation:none}.personalize-tour-caption{height:auto;display:flex;justify-content:center;gap:16px;flex-wrap:wrap}.personalize-tour-caption span{position:static;opacity:1}}
+</style>
 </head>
 <body>
 <header class="site-header">
@@ -440,7 +454,7 @@
 <a class="product-cta product-cta-desktop" data-start href="login.html">Design your family tree →</a></div>
 <div class="product-preview"><figure class="step-preview"><img class="is-current" src="./image_assets/step_by_step/step1.jpeg" alt="Initial family tree"><img src="./image_assets/step_by_step/step2.jpeg" alt="Family tree with selected design"><img src="./image_assets/step_by_step/step3.jpeg" alt="Family tree with personalized frames"><img class="step-detail" src="./image_assets/step_by_step/step4.png" alt="High-resolution detail of the lower-right corner"></figure><p class="product-note">Illustrative example</p><a class="product-cta product-cta-mobile" data-start href="login.html">Design your family tree →</a></div>
 </section>
-<section class="personalize-section" id="personalization" aria-labelledby="personalize-title"><div class="personalize-copy"><p class="product-kicker">Make it yours</p><h2 id="personalize-title">Personalize your family tree.</h2><p>Add a family coat of arms or a view of your ancestral town.</p></div><div class="personalize-examples"><figure><div class="personalize-placeholder"><img src="./image_assets/wappen.jpg" alt="Family coat of arms"></div><figcaption>Family coat of arms</figcaption></figure><figure><div class="personalize-placeholder"><img src="./image_assets/start.png" alt="Ancestral town" onerror="this.hidden=true;this.nextElementSibling.style.display='block'"><svg style="display:none" viewBox="0 0 160 110" aria-hidden="true"><path d="M15 87H145 M25 87V55L43 39L61 55V87 M61 87V65L80 49L99 65V87 M99 87V40H108V25L118 10L128 25V40H136V87 M38 87V68H48V87 M113 50H122V62H113Z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div><figcaption>Ancestral town</figcaption></figure></div></section>
+<section class="personalize-section" id="personalization" aria-labelledby="personalize-title"><div class="personalize-copy"><p class="product-kicker">Make it yours</p><h2 id="personalize-title">Personalize your family tree.</h2><p>Add a family coat of arms or a view of your ancestral town.</p></div><figure class="personalize-tour" aria-label="Family tree with ancestral town and family coat of arms"><div class="personalize-tour-viewport"><img src="./image_assets/wappen-und-stadt.jpg" alt="Family tree featuring an ancestral town on the left and a family coat of arms above on the right"></div><figcaption class="personalize-tour-caption" aria-hidden="true"><span class="tour-town">Your ancestral town</span><span class="tour-crest">Your family coat of arms</span></figcaption></figure></section>
 <section class="product-print" id="print-gallery"><p class="product-kicker">From screen to paper</p><h2>Made to be printed.</h2><div class="prop-carousel" aria-label="Printed family tree examples"><div class="prop-track" tabindex="0"><figure><img src="./image_assets/image_prop/image_prop1.jpeg" alt="Printed family tree example 1" loading="lazy"></figure><figure><img src="./image_assets/image_prop/image_prop2.jpeg" alt="Printed family tree example 2" loading="lazy"></figure></div><div class="prop-controls"><button type="button" class="prop-prev" aria-label="Previous image">←</button><button type="button" class="prop-dot is-current" aria-label="Image 1" aria-current="true"></button><button type="button" class="prop-dot" aria-label="Image 2"></button><button type="button" class="prop-next" aria-label="Next image">→</button></div></div></section>
 <footer class="site-footer">
   <div class="footer-inner">
@@ -1723,5 +1737,8 @@ function end(){if(drag){drag=null;track.style.scrollSnapType='';track.style.curs
 track.addEventListener('pointerup',end);track.addEventListener('pointercancel',end);track.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(1-index)}});
 new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;schedule()},{threshold:.2}).observe(root);document.addEventListener('visibilitychange',schedule);new ResizeObserver(()=>{track.scrollLeft=index*track.clientWidth}).observe(track);
 })();
-</script></body>
+</script><script>
+(()=>{const tour=document.querySelector('.personalize-tour');if(!tour)return;const play=()=>tour.classList.add('is-playing');if(!('IntersectionObserver' in window)){play();return}const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){play();observer.disconnect()}},{threshold:.45});observer.observe(tour)})();
+</script>
+</body>
 </html>
