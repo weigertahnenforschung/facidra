@@ -336,8 +336,8 @@
 .site-header .start-link .start-art[hidden]{display:none}
 .site-header .start-link.has-start-art span{display:none}
 .site-header .start-link:hover .start-art,.site-header .start-link:active .start-art,.site-header .start-link:focus-visible .start-art{filter:brightness(.78)}
-  .site-header .start-link.copperplate-start .start-art{transform:scale(1.25);transform-origin:center;}
-  .site-header .start-link.copperplate-start{min-height:55px;}
+  .site-header .start-link.copperplate-start .start-art{position:absolute;width:145%;height:145%;max-width:none;max-height:none;left:50%;top:50%;transform:translate(-50%,-50%);object-fit:contain;}
+  .site-header .navigation .start-link.copperplate-start{width:clamp(112px,13vw,180px);height:44px;min-height:44px;padding:0;overflow:visible;}
 </style>
 </head>
 <body>
