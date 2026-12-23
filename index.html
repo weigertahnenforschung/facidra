@@ -1015,7 +1015,7 @@ async function start() {
       const normalRow = sourceRow(y) * width * 4;
       for (let px = 0; px < width; px++) {
         const x = px * 504 / width;
-        const useNormal = y < styleStart + styleFeather && waveTime(x, y) >= normalEntry;
+        const useNormal = y <= frames[3].bottom + 12 && waveTime(x, y) >= normalEntry;
         const data = useNormal ? normalSample : originalSample;
         const from = (useNormal ? normalRow : originalRow) + px * 4;
         const to = (py * width + px) * 4;
@@ -1042,7 +1042,7 @@ async function start() {
     if (strength < .04) continue;
     const x = (index % width) * 504 / width;
     const y = Math.floor(index / width) * pageHeight / height;
-    if (x < 10 || x > 494 || y < 30 || y > 930 + extraHeight) continue;
+    if (x < 10 || x > 494 || y < 30 || y > frames[3].bottom + 12) continue;
     if (x > 70 && x < 435 && y > 96 && y < 850 + extraHeight) {
       const inFrame = x > 80 && x < 417 && frames.some(box => y > box.top - 13 && y < box.bottom + 12);
       const inVine = x > 207 && x < 288 && y > 200 && y < 750 + extraHeight;
@@ -1082,7 +1082,7 @@ async function start() {
     const sourceRow = units => Math.max(0, Math.min(sampleHeight - 1, Math.floor(units * sampleHeight / 950)));
     for (let py = startRow; py < endRow; py++) {
       const y = py * pageHeight / height;
-      if (y < 30 || y > 930 + extraHeight) continue;
+      if (y < 30 || y > frames[3].bottom + 12) continue;
       const sy = y < 425 ? y : y >= 425 + extraHeight ? y - extraHeight : 425 + (y - 425) % 158;
       const originalRow = sourceRow(sy) * width * 4;
       const normalRow = sourceRow(y) * width * 4;
@@ -1097,7 +1097,7 @@ async function start() {
         }
         // waveTime varies by at most 12 units; outside that thin strip the
         // source choice is already known, avoiding millions of trig calls.
-        const useNormal = y < styleStart + styleFeather &&
+        const useNormal = y <= frames[3].bottom + 12 &&
           (y >= normalEntry + 13 || (y >= normalEntry - 13 && waveTime(x, y) >= normalEntry));
         const source = useNormal ? normalSample : originalSample;
         const from = (useNormal ? normalRow : originalRow) + px * 4;
@@ -1299,7 +1299,7 @@ async function start() {
       layer.lastOpacity = target;
       layer.node.style.opacity = String(target);
     }
-    const artActive = focus >= frameCenter(3);
+    const artActive = focus >= frameCenter(3) && previous >= frames[3].start + 110;
     if (artActive !== art.wasActive) {
       art.wasActive = artActive;
       art.fadeFrom = art.fadeValue || 0;
@@ -1308,7 +1308,11 @@ async function start() {
     const artProgress = clamp((now - (art.fadeStarted ?? now)) / 650);
     art.fadeValue = (art.fadeFrom || 0) + ((artActive ? 1 : 0) - (art.fadeFrom || 0)) * smooth(artProgress);
     if (artProgress < 1 && art.fadeValue !== (artActive ? 1 : 0)) schedulePaint();
-    setOpacity(art, art.ready ? art.fadeValue : 0);
+    setOpacity(art, art.ready ? 1 : 0);
+    const edge = art.fadeValue * 110;
+    const mask = 'linear-gradient(to bottom, #000 '+Math.max(0,edge-10)+'%, transparent '+edge+'%)';
+    art.node.style.maskImage = art.fadeValue >= 1 ? 'none' : art.fadeValue <= 0 ? 'linear-gradient(transparent,transparent)' : mask;
+    art.node.style.webkitMaskImage = art.node.style.maskImage;
     setOpacity(baroque, baroque.ready ? transition(betweenBoxes(5)) : 0);
     setOpacity(medieval, medieval.ready ? transition(betweenBoxes(6)) : 0);
     // Start the final flourish only as the viewport reaches the last box.
@@ -1402,7 +1406,7 @@ async function start() {
     const focus = updateShowcase(Math.max(previous, scrollTime), localScroll, now);
     const resume = clamp((focus - (frameCenter(6) + 35)) / Math.max(1, styleEnd - frameCenter(6) - 35));
     const resumeTime = resume > 0 ? Math.round(frames[7].start - 65 + resume * 105) : 0;
-    const desiredTime = Math.max(previous, scrollTime, resumeTime);
+    const desiredTime = Math.max(previous, scrollTime, resumeTime, focus >= frameCenter(3) ? frames[3].start + 110 : 0);
     const gap = desiredTime - previous;
     const time = mobile.matches && !motionReduced()
       ? Math.min(desiredTime, previous + Math.max(1, Math.ceil(delta * Math.max(.65, gap / 135))))
@@ -1417,7 +1421,7 @@ async function start() {
     // remains in the backing data but does not need repeated GPU uploads.
     // Keep the entire feathered entry area, where the normal lines matter.
     if (mobileInk) {
-      if (lastShowcaseOpacity === 1 && styleLayers[0].ready) opaqueSince ??= now;
+      if (styleLayers[0].fadeValue === 1 && styleLayers[0].ready) opaqueSince ??= now;
       else opaqueSince = null;
       const hiddenFrom = opaqueSince != null && now - opaqueSince > 300
         ? Math.ceil((styleStart + styleFeather + 3) * height / pageHeight) : height;
