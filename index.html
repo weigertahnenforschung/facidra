@@ -388,6 +388,8 @@
 .site-header .navigation .login-link{width:clamp(46px,9.5vw,76px);flex:0 0 clamp(46px,9.5vw,76px)}
 .site-header .brand img{height:34px;max-width:clamp(70px,23vw,150px)}
 @media(max-width:767px){:root{--mobile-header-height:var(--header-height)}}
+
+.product-demo .product-step h3{font-weight:400;transition:color .4s,font-weight .4s}.product-demo .product-step.is-current h3{font-weight:700;color:#342e26}.product-demo .product-step.is-current>span{color:#342e26;font-weight:700}.product-demo .product-step.is-complete>span{color:#756b5e}.step-preview{display:grid;align-items:center;isolation:isolate}.product-preview .step-preview img{grid-area:1/1;opacity:0;transition:opacity .85s ease;object-fit:contain;box-shadow:none}.product-preview .step-preview img.is-current{opacity:1}.demo-export{opacity:0;transition:opacity .5s;min-height:1.5em}.product-step.is-current .demo-export{opacity:1;color:#52634b;font-weight:600}@media(prefers-reduced-motion:reduce){.product-preview .step-preview img,.demo-export{transition:none}}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,600&display=swap">
 </head>
@@ -416,12 +418,12 @@
 </main>
 <section class="product-demo" id="step-by-step" aria-labelledby="product-demo-title">
 <div class="product-copy"><p class="product-kicker">Step by step</p><h2 id="product-demo-title">How it works</h2>
-<div class="product-step"><span>01</span><div><h3>Build or import your tree</h3><p>Start from scratch or import a GEDCOM file.</p></div></div>
-<div class="product-step"><span>02</span><div><h3>Choose your design</h3><label class="sr" for="product-style">Design</label><select id="product-style"><option value="early">Early print</option><option value="nouveau">Art Nouveau</option></select></div></div>
-<div class="product-step"><span>03</span><div><h3>Personalize your frames</h3><label class="sr" for="product-frame">Frame</label><select id="product-frame"><option value="">Original frames</option></select><p id="product-frame-status" role="status"></p></div></div>
-<div class="product-step"><span>04</span><div><h3>Export or order a print</h3><p>Download your design or have it printed.</p></div></div>
+<div class="product-step is-current"><span>01</span><div><h3>Build or import your tree</h3><p>Start from scratch or import a GEDCOM file.</p></div></div>
+<div class="product-step"><span>02</span><div><h3>Choose your design</h3><p>Give your family tree a distinctive style.</p></div></div>
+<div class="product-step"><span>03</span><div><h3>Personalize your frames</h3><p>Choose the finishing details.</p></div></div>
+<div class="product-step"><span>04</span><div><h3>Export or order a print</h3><p>Download your design or have it printed.</p><p class="demo-export" aria-hidden="true">✓ Upscaled and exported successfully.</p></div></div>
 <a class="product-cta" data-start href="login.html">Design your family tree →</a></div>
-<div class="product-preview"><figure><img id="product-art" src="./image_assets/IMG_6308.jpeg" alt="Complete family tree in Early Print style"><figcaption id="product-art-caption">Early print · finished example</figcaption></figure><div id="product-live" hidden><div class="product-live-tree" id="product-live-tree" aria-label="Interactive example family tree"></div><p class="product-note">Interactive sample · illustrative names</p></div></div>
+<div class="product-preview"><figure class="step-preview"><img class="is-current" src="./image_assets/step_by_step/step1.jpeg" alt="Initial family tree"><img src="./image_assets/step_by_step/step2.jpeg" alt="Family tree with selected design"><img src="./image_assets/step_by_step/step3.jpeg" alt="Family tree with personalized frames"></figure><p class="product-note">Illustrative example</p></div>
 </section>
 <section class="product-print"><p class="product-kicker">From screen to paper</p><h2>Made to be printed.</h2><p>Discover the detail in a finished family tree.</p><div class="product-wall"><div class="product-wall-print"><img src="./image_assets/IMG_6308.jpeg" alt="Early print family tree displayed in a frame"></div></div><p class="product-note">Illustrative wall preview</p></section>
 <footer class="site-footer">
@@ -1654,7 +1656,7 @@ start().catch(error => {
 </script>
 
 
-<script defer src="./homepage-product.js?v=1"></script>
+
 <script>
 (()=>{const link=document.querySelector('.site-header .start-link'),section=document.querySelector('main.scroll');if(!link||!section)return;
 const colors={copperplate:'#000000',nouveau:'rgb(218,185,120)',painting:'#92702d',medieval:'rgb(134,156,182)'};let current='copperplate';
@@ -1682,6 +1684,15 @@ ctx.globalCompositeOperation='source-in';ctx.fillStyle=getComputedStyle(header).
 function schedule(){if(!pending){pending=true;requestAnimationFrame(draw);}}
 image.onload=schedule;image.src='./image_assets/header.png';
 new ResizeObserver(schedule).observe(header);new MutationObserver(schedule).observe(header,{attributes:true,attributeFilter:['style','class']});window.addEventListener('resize',schedule,{passive:true});
+})();
+</script>
+<script>
+(()=>{const section=document.querySelector('#step-by-step');if(!section)return;const steps=[...section.querySelectorAll('.product-step')],images=[...section.querySelectorAll('.step-preview img')];let index=0,timer=null,visible=false,ready=false;const delays=[3000,3000,3000,4500];
+function paint(){steps.forEach((step,i)=>{step.classList.toggle('is-current',i===index);step.classList.toggle('is-complete',i<index)});images.forEach((img,i)=>img.classList.toggle('is-current',i===Math.min(index,2)));}
+function schedule(){clearTimeout(timer);if(!visible||!ready||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;timer=setTimeout(()=>{index=(index+1)%4;paint();schedule()},delays[index]);}
+Promise.all(images.map(img=>img.decode().catch(()=>{}))).then(()=>{ready=true;schedule()});
+new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;schedule()},{threshold:.2}).observe(section);
+document.addEventListener('visibilitychange',schedule);paint();
 })();
 </script>
 </body>
