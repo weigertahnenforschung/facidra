@@ -2041,12 +2041,12 @@ const Facidra = (() => {
             if (oldCity) oldCity.remove();
             if (oldCrest) oldCrest.remove();
             if (designPersonalization.city) {
-                const ellipse = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+                const ellipse = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
                 ellipse.setAttribute('id', 'facidra-city-guide');
-                ellipse.setAttribute('cx', designPersonalization.cityX);
-                ellipse.setAttribute('cy', designPersonalization.cityY);
-                ellipse.setAttribute('rx', designPersonalization.cityW / 2);
-                ellipse.setAttribute('ry', designPersonalization.cityH / 2);
+                ellipse.setAttribute('x', designPersonalization.cityX-designPersonalization.cityW/2);
+                ellipse.setAttribute('y', designPersonalization.cityY-designPersonalization.cityH/2);
+                ellipse.setAttribute('width', designPersonalization.cityW);
+                ellipse.setAttribute('height', designPersonalization.cityH);
                 ellipse.setAttribute('fill', '#929292');
                 ellipse.setAttribute('fill-opacity', '.24');
                 ellipse.setAttribute('stroke', '#777');
@@ -2066,16 +2066,17 @@ const Facidra = (() => {
                     const c=designPersonalization, g=document.createElementNS(svg.namespaceURI,'g');
                     g.id='facidra-city-handles';g.setAttribute('transform','translate('+c.cityX+' '+c.cityY+') rotate('+c.cityRotation+')');
                     const scale=Math.max(.02,Math.hypot(svg.getScreenCTM().a,svg.getScreenCTM().b));
-                    for(const [x,y,mode,label] of [[c.cityW/2,c.cityH/2,'scale','↘'],[0,-c.cityH/2-22/scale,'rotate','↻']]){
+                    for(const [x,y,mode,label] of [[c.cityW/2,c.cityH/2,'scale','↘'],[0,-c.cityH/2-29/scale,'rotate','↻'],[-c.cityW/2,-c.cityH/2,'remove','×'],[c.cityW/2,0,'width','↔'],[-c.cityW/2,0,'widthLeft','↔'],[0,c.cityH/2,'height','↕']]){
                         const h=document.createElementNS(svg.namespaceURI,'g');h.setAttribute('transform','translate('+x+' '+y+')');h.style.pointerEvents='all';h.style.touchAction='none';h.style.cursor=mode==='scale'?'nwse-resize':'grab';
-                        const circle=document.createElementNS(svg.namespaceURI,'circle');circle.setAttribute('r',15/scale);circle.setAttribute('fill','#fff');circle.setAttribute('stroke','#5079a0');circle.setAttribute('vector-effect','non-scaling-stroke');
-                        const t=document.createElementNS(svg.namespaceURI,'text');t.setAttribute('text-anchor','middle');t.setAttribute('y',5/scale);t.setAttribute('font-size',19/scale);t.setAttribute('pointer-events','none');t.textContent=label;h.append(circle,t);
-                        h.addEventListener('pointerdown',e=>beginPersonalizationDrag(e,mode));['mousedown','touchstart'].forEach(t=>h.addEventListener(t,e=>e.stopPropagation()));g.append(h);
+                        const circle=document.createElementNS(svg.namespaceURI,'circle');circle.setAttribute('r',20/scale);circle.setAttribute('fill','#fff');circle.setAttribute('stroke','#5079a0');circle.setAttribute('vector-effect','non-scaling-stroke');
+                        const t=document.createElementNS(svg.namespaceURI,'text');t.setAttribute('text-anchor','middle');t.setAttribute('y',5/scale);t.setAttribute('font-size',25/scale);t.setAttribute('pointer-events','none');t.textContent=label;h.append(circle,t);
+                        h.addEventListener('pointerdown',e=>{if(mode==='remove'){e.preventDefault();e.stopPropagation();designPersonalization.city='';syncPersonalizationControls();updatePersonalizationPreview();}else beginPersonalizationDrag(e,mode);});['mousedown','touchstart'].forEach(t=>h.addEventListener(t,e=>e.stopPropagation()));g.append(h);
                     }svg.append(g);
                 }
             }
         }
 
+        window.addEventListener('facidra-canvas-transform',()=>{if(designPersonalization.city&&!designStylePage.hidden&&!personalizationDrag)updatePersonalizationPreview();});
         function svgPointerPosition(event) {
             const svg = $('tree-svg'), point = svg.createSVGPoint();
             point.x = event.clientX; point.y = event.clientY;
@@ -2101,7 +2102,7 @@ const Facidra = (() => {
             const p = svgPointerPosition(event), d = personalizationDrag;
             // Amplify pointer movement slightly for more responsive positioning.
             if(d.kind==='rotate'){designPersonalization.cityRotation=d.rotation+(Math.atan2(p.y-d.y,p.x-d.x)-Math.atan2(d.startY-d.y,d.startX-d.x))*180/Math.PI;updatePersonalizationPreview();return;}
-            if(d.kind==='scale'){const factor=Math.max(.05,Math.hypot(p.x-d.x,p.y-d.y)/Math.max(1,Math.hypot(d.startX-d.x,d.startY-d.y)));designPersonalization.cityW=d.w*factor;designPersonalization.cityH=d.h*factor;updatePersonalizationPreview();return;}
+            const a=d.rotation*Math.PI/180,dx=p.x-d.startX,dy=p.y-d.startY,lx=dx*Math.cos(a)+dy*Math.sin(a),ly=-dx*Math.sin(a)+dy*Math.cos(a);if(d.kind==='scale'){const vx=d.w/2,vy=d.h/2,factor=Math.max(.05,1+(lx*vx+ly*vy)/Math.max(1,vx*vx+vy*vy));designPersonalization.cityW=d.w*factor;designPersonalization.cityH=d.h*factor;updatePersonalizationPreview();return;}if(['width','widthLeft','height'].includes(d.kind)){if(d.kind==='height')designPersonalization.cityH=Math.max(20,d.h+2*ly);else designPersonalization.cityW=Math.max(20,d.w+(d.kind==='widthLeft'?-2:2)*lx);updatePersonalizationPreview();return;}
             const dragSpeed = 1;
             const x = d.x + (p.x - d.startX) * dragSpeed, y = d.y + (p.y - d.startY) * dragSpeed;
             {
@@ -2194,12 +2195,6 @@ const Facidra = (() => {
                     <option>Passau</option><option>Trier</option><option>Rothenburg ob der Tauber</option><option>Lübeck</option>
                     <option>Hamburg</option><option>Köln</option><option>Dresden</option><option>Frankfurt am Main</option>
                 </select>
-                <label class="design-personalization-label" for="facidra-city-width">City-view width</label>
-                <input id="facidra-city-width" type="range" min="180" max="1200" step="10" value="520">
-                <label class="design-personalization-label" for="facidra-city-height">City-view height</label>
-                <input id="facidra-city-height" type="range" min="50" max="420" step="5" value="150">
-                <label class="design-personalization-label" for="facidra-city-rotation">City-view rotation</label>
-                <input id="facidra-city-rotation" type="range" min="-20" max="20" step="1" value="0">
                 <button type="button" class="design-personalization-done" id="facidra-personalization-done">Done</button>`;
             designStylePage.insertBefore(personalizationEditor, designStyleList);
             installFacidraViewSelects(personalizationEditor);
@@ -2220,9 +2215,6 @@ const Facidra = (() => {
                 }
                 updatePersonalizationPreview();
             });
-            byId('facidra-city-width').addEventListener('input', event => { designPersonalization.cityW=Number(event.target.value); updatePersonalizationPreview(); });
-            byId('facidra-city-height').addEventListener('input', event => { designPersonalization.cityH=Number(event.target.value); updatePersonalizationPreview(); });
-            byId('facidra-city-rotation').addEventListener('input', event => { designPersonalization.cityRotation=Number(event.target.value); updatePersonalizationPreview(); });
             byId('facidra-personalization-done').addEventListener('click', closePersonalizationEditor);
             syncPersonalizationControls();
         }
