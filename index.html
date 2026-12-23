@@ -1541,7 +1541,7 @@ start().catch(error => {
 <script defer src="./homepage-product.js?v=1"></script>
 <script>
 (()=>{const link=document.querySelector('.site-header .start-link'),img=link?.querySelector('.start-art'),section=document.querySelector('main.scroll');if(!link||!img||!section)return;
-const assets={painting:'./image_assets/designs/baroque/get_started.png'};let current='copperplate';
+const assets={"painting":"./image_assets/designs/baroque/get_started.png","copperplate":"./image_assets/designs/copperplate/get_started.png"};let current='copperplate';
 function visible(){return section.getBoundingClientRect().bottom>document.querySelector('.site-header').getBoundingClientRect().bottom;}
 function paint(){const src=visible()?assets[current]:null;if(src){if(img.getAttribute('src')!==src)img.src=src;img.hidden=false;link.classList.add('has-start-art');}else{img.hidden=true;link.classList.remove('has-start-art');}}
 window.facidraHeaderStyle=function(key){current=key;paint();};
