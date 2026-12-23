@@ -276,10 +276,6 @@
   .medieval-style-layer > img { opacity: 1; }
   .medieval-ending-cover { position: absolute; left: 0; width: 100%; display: block; pointer-events: none; }
   .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .scroll-progress {
-    position: fixed; inset: 0 0 auto; height: 3px; z-index: 21;
-    background: #8e3f26; transform-origin: left center; transform: scaleX(0);
-  }
   @media (max-width: 767px) {
     :root { --mobile-header-height: calc(3.5rem + env(safe-area-inset-top, 0px)); }
     .site-header, .site-header.is-scrolled {
@@ -310,7 +306,6 @@
     .style-showcase, .style-showcase > img, .medieval-style-layer {
       transition: opacity .24s ease-in-out;
     }
-    .scroll-progress { height: 2px; top: calc(var(--mobile-header-height) - 2px); }
     .examples { scroll-margin-top: calc(var(--mobile-header-height) + 1rem); }
   }
   .error { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center; font: 16px system-ui; }
@@ -341,8 +336,8 @@
  .site-header .brand{position:relative;display:inline-flex;isolation:isolate}
 .site-header .brand img{opacity:0}
 .site-header .brand::after{content:"";position:absolute;inset:0;background-color:var(--logo-color,#000);mask:url('./facidra-icon.png') center / contain no-repeat;-webkit-mask:url('./facidra-icon.png') center / contain no-repeat;pointer-events:none;transition:background-color .2s}
- .site-header.historical-dark,.site-header.historical-dark.is-scrolled{background:var(--header-color);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(255,255,255,.12)}
-.site-header.historical-dark .navigation a:not(.start-link){color:#fff}
+ .site-header.historical-dark,.site-header.historical-dark.is-scrolled{background:rgba(15,13,12,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(255,255,255,.12)}
+.site-header.historical-dark .navigation a:not(.start-link){color:#eee7dc}
 .site-header.historical-dark .navigation a:not(.start-link):hover{color:#fff}
  .site-header:not(.historical-dark),.site-header.is-scrolled:not(.historical-dark){background:rgba(255,255,255,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(0,0,0,.1)}
 .site-header:not(.historical-dark) .navigation a:not(.start-link){color:#222}
@@ -370,7 +365,6 @@
     <canvas id="text" aria-hidden="true"></canvas>
     <ol class="sr" id="labels"></ol>
   </div></div>
-  <div class="scroll-progress" aria-hidden="true"></div>
   <noscript><p class="error">Enable JavaScript to see the scroll animation.</p></noscript>
   <div id="error" class="error" role="status"></div>
 </main>
@@ -502,7 +496,7 @@ const styleSourceTop = styleStart - 3 * 158;
 showcase.style.top = (100 * styleStart / pageHeight) + '%';
 showcase.style.height = (100 * styleSpan / pageHeight) + '%';
 showcase.style.setProperty('--style-feather', (100 * styleFeather / styleSpan) + '%');
-const indicator = document.querySelector('.scroll-progress');
+
 const header = document.querySelector('.site-header');
 function updateHeader() {
   header.classList.toggle('is-scrolled', window.scrollY > 8);
@@ -1465,7 +1459,7 @@ async function start() {
         (art.requested && previous < artEntryTime && time >= artEntryTime)) schedulePaint();
     // Mobile captions can still be writing after the paper has stopped.
     if (time === previous && !mobile.matches) return;
-    if (time !== previous) indicator.style.transform = 'scaleX(' + time / duration + ')';
+    
 
     // Upload only the rows containing newly drawn ink to the visible canvas.
     // Once the opaque style artwork is composited, the normal ink under it
@@ -1618,7 +1612,7 @@ start().catch(error => {
 (()=>{const link=document.querySelector('.site-header .start-link'),section=document.querySelector('main.scroll');if(!link||!section)return;
 const colors={copperplate:'#000000',nouveau:'rgb(165,140,152)',painting:'#92702d',medieval:'rgb(134,156,182)'};let current='copperplate';
 function visible(){return section.getBoundingClientRect().bottom>document.querySelector('.site-header').getBoundingClientRect().bottom;}
-function paint(){const key=!visible()||window.scrollY<=8?'copperplate':current;const header=link.closest('.site-header'), colored=key!=='copperplate';link.style.setProperty('--start-color',colored?'#fff':'#000');header.style.setProperty('--logo-color',colored?'#fff':'#000');header.style.setProperty('--header-color',colors[key]||colors.copperplate);header.classList.toggle('historical-dark',colored);}
+function paint(){const key=!visible()||window.scrollY<=8?'copperplate':current;link.style.setProperty('--start-color',colors[key]||colors.copperplate);link.closest('.site-header').style.setProperty('--logo-color',colors[key]||colors.copperplate);link.closest('.site-header').classList.toggle('historical-dark',key!=='copperplate');}
 window.facidraHeaderStyle=function(key){current=key;paint();};
 window.addEventListener('scroll',paint,{passive:true});window.addEventListener('resize',paint,{passive:true});paint();
 })();
