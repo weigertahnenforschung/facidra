@@ -38,6 +38,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 .facidra-dialog::backdrop{background:#20252d66}.facidra-dialog form{display:flex;flex-direction:column;gap:12px}.facidra-dialog h2{font-size:20px;margin:0 0 4px}.facidra-dialog p{margin:0;font-size:14px;line-height:1.5;color:#626b77;white-space:pre-wrap;overflow-wrap:anywhere}
 .facidra-dialog input{height:42px;border:1px solid #dce1e7;padding:0 10px;font:inherit;width:100%;box-sizing:border-box}.facidra-dialog-actions{display:flex;justify-content:flex-end;gap:8px}.facidra-dialog-actions button{min-height:40px;padding:9px 16px;border:1px solid #dce1e7;border-radius:6px;background:#fff;color:#293e5b;cursor:pointer}.facidra-dialog-actions .facidra-primary{background:#293e5b;border-color:#293e5b;color:white}.facidra-dialog-actions .facidra-danger{background:#a33b35;border-color:#a33b35;color:white}
 #gedcom-import-dialog{width:min(520px,calc(100% - 32px));box-sizing:border-box;border:1px solid #dce1e7;border-radius:7px;padding:22px;color:#20252d;background:#fff;box-shadow:0 12px 50px #20252d30;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#gedcom-import-dialog{max-height:calc(100dvh - 32px);overflow:auto}#gedcom-person-search{height:42px;border:1px solid #dce3e9;border-radius:7px;padding:0 11px;font:inherit;width:100%}#gedcom-person-results{max-height:180px;overflow:auto;border:1px solid #dce3e9;border-radius:7px}#gedcom-person-results button{display:block;width:100%;text-align:left;background:#fff;color:#243143;border:0;border-bottom:1px solid #edf0f4;padding:10px;font:inherit}#gedcom-person-results button:hover{background:#f4f6f8}#gedcom-remove{align-self:flex-end;background:transparent;color:#626b77;border:0;padding:4px;font-size:12px}#gedcom-import-dialog [hidden]{display:none!important}
 #gedcom-import-dialog::backdrop{background:#20252d66}
 #gedcom-import-form{display:flex;flex-direction:column;gap:16px}
 #gedcom-import-form h2{font-size:20px;margin:0}
@@ -90,8 +91,7 @@ window.facidraPreview=function(img){const w=document.createElement('div');w.clas
 <h1 class="title">Your family trees</h1>
 
 <div class="actions">
- <button class="primary" id="new-tree-trigger" type="button" disabled>＋ New family tree</button>
- <button class="secondary" id="import-gedcom-trigger" type="button" disabled>Import GEDCOM</button>
+ <button class="primary" id="new-tree-trigger" type="button" disabled>＋ Add New Tree</button>
 </div>
 <div class="list-heading"><span>YOUR COLLECTION</span><span id="count">—</span></div>
 <div id="list" class="tree-list"><div class="status hydra-wait" role="status" aria-label="Loading family trees"><img src="image_assets/loading.gif" alt=""></div></div>
@@ -107,20 +107,22 @@ window.facidraPreview=function(img){const w=document.createElement('div');w.clas
 </main><dialog id="rename-dialog" aria-labelledby="rename-title"><form method="dialog" id="rename-form"><h2 id="rename-title">Rename family tree</h2><label for="rename-input">Tree name</label><input id="rename-input" required autocomplete="off"><div class="rename-actions"><button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="save" class="primary">Save</button></div></form></dialog><dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-message"><form method="dialog" id="delete-form"><h2 id="delete-title">Delete family tree</h2><p id="delete-message"></p><div class="rename-actions"><button type="submit" value="cancel" autofocus>Cancel</button><button type="submit" value="delete" class="delete-confirm">Delete</button></div></form></dialog>
 <dialog id="gedcom-import-dialog" aria-labelledby="gedcom-import-title">
  <form id="gedcom-import-form">
-  <h2 id="gedcom-import-title">Import GEDCOM</h2>
+  <h2 id="gedcom-import-title">Add New Tree</h2>
   <div class="gedcom-title-field">
    <label for="gedcom-document-title">Document title</label>
    <input id="gedcom-document-title" type="text" placeholder="Enter a title for this family tree" required autocomplete="off">
   </div>
   <div class="gedcom-dropzone" id="gedcom-dropzone">
-   <strong>Drop your GEDCOM file here</strong>
+   <strong>GEDCOM file (optional)</strong><span>Drop your file here</span>
    <span id="gedcom-file-status">or choose a file from your device</span>
    <button id="gedcom-choose-file" type="button">Choose GEDCOM file</button>
    <input id="gedcom-file-input" type="file" hidden>
   </div>
+  <button type="button" id="gedcom-remove" hidden>Remove file</button>
+  <div id="gedcom-person-section" hidden><div class="gedcom-title-field"><label for="gedcom-person-search">Starting person</label><input id="gedcom-person-search" type="text" autocomplete="off" placeholder="Search by name"><div id="gedcom-person-results" hidden></div></div></div>
   <div class="gedcom-import-actions">
    <button id="gedcom-import-cancel" type="button">Cancel</button>
-   <button id="gedcom-import-submit" class="primary" type="submit" disabled>Import</button>
+   <button id="gedcom-import-submit" class="primary" type="submit">Create</button>
   </div>
  </form>
 </dialog>
@@ -327,7 +329,7 @@ async function init(){
   }catch(error){await showFacidraDialog({title:'Sign out unavailable',message:error.message});}
  });
  const ownerKey='facidraLocalTreeOwnerV1';const owner=localStorage.getItem(ownerKey);if(owner!==session.user.id){await window.facidraPurgeTreeCache();}localStorage.setItem(ownerKey,session.user.id);
- for(const id of ['new-tree-trigger','import-gedcom-trigger','signout'])document.getElementById(id).disabled=false;
+ for(const id of ['new-tree-trigger','signout'])document.getElementById(id).disabled=false;
  const localRows=await getLocalTrees();
  if(localRows.length)renderTrees(localRows);
  try{await refreshTreeList();}
@@ -338,37 +340,28 @@ async function init(){
  window.addEventListener('online',()=>refreshTreeList().catch(()=>{}));
  document.addEventListener('visibilitychange',refreshIfNeeded);
 }
-document.getElementById('new-tree-trigger').addEventListener('click',async()=>{
- const title=await showFacidraDialog({title:'New family tree',message:'Choose a title for this family tree.',inputValue:'',confirmText:'Create',cancel:true});
- if(title===null)return;
- const trimmed=title.trim();
- if(!trimmed){await showFacidraDialog({title:'Title required',message:'Please enter a name for the family tree.'});return;}
- sessionStorage.setItem('facidraPendingTreeTitle',trimmed);
- location.href='tree.html?new=1';
-});
-
 const gedcomDialog=document.getElementById('gedcom-import-dialog');
 const gedcomTitle=document.getElementById('gedcom-document-title');
 const gedcomDropzone=document.getElementById('gedcom-dropzone');
 const gedcomFileInput=document.getElementById('gedcom-file-input');
 const gedcomFileStatus=document.getElementById('gedcom-file-status');
 const gedcomSubmit=document.getElementById('gedcom-import-submit');
-let selectedGedcomFile=null;
-function setSelectedGedcomFile(file){
- if(!file)return;
- selectedGedcomFile=file;
- gedcomFileStatus.textContent='Selected: '+(file.name||'GEDCOM file');
- gedcomSubmit.disabled=false;
+const personSection=document.getElementById('gedcom-person-section'), personSearch=document.getElementById('gedcom-person-search'), personResults=document.getElementById('gedcom-person-results'), removeFile=document.getElementById('gedcom-remove');
+let selectedGedcomFile=null, contents='', persons=[], startPersonId=null, fileVersion=0;
+function resetFile(){++fileVersion;selectedGedcomFile=null;contents='';persons=[];startPersonId=null;gedcomFileInput.value='';gedcomFileStatus.textContent='or choose a file from your device';personSection.hidden=true;personResults.hidden=true;removeFile.hidden=true;gedcomSubmit.disabled=false;}
+function selectPerson(p){startPersonId=p.id;personSearch.value=p.name;personResults.hidden=true;gedcomSubmit.disabled=false;}
+function renderPeople(){const q=personSearch.value.toLowerCase().trim();personResults.replaceChildren();const matches=persons.filter(p=>p.name.toLowerCase().includes(q)).slice(0,30);for(const p of matches){const button=document.createElement('button');button.type='button';button.textContent=p.name+(p.birth?' · '+p.birth:'')+' ('+p.ref+')';button.onclick=()=>selectPerson(p);personResults.append(button);}if(!matches.length)personResults.textContent='No matching people';personResults.hidden=false;}
+personSearch.addEventListener('input',()=>{startPersonId=null;gedcomSubmit.disabled=true;renderPeople();});
+personSearch.addEventListener('focus',renderPeople);
+removeFile.onclick=resetFile;
+async function setSelectedGedcomFile(file){
+ if(!file)return;resetFile();const version=fileVersion;selectedGedcomFile=file;removeFile.hidden=false;gedcomSubmit.disabled=true;gedcomFileStatus.textContent='Reading GEDCOM…';
+ try{const raw=await readGedcomFile(file);if(version!==fileVersion)return;const map=new Map(), families=[];let p=null,fam=null,event='',nameSeen=false;
+ for(const line of raw.replace(/^\uFEFF/,'').split(/\r?\n/)){const m=line.match(/^(\d+)\s+(?:(@[^@]+@)\s+)?([A-Z0-9_]+)(?:\s+(.*))?$/i);if(!m)continue;const level=+m[1],tag=m[3].toUpperCase(),v=(m[4]||'').trim();if(level===0){p=null;fam=null;event='';nameSeen=false;if(tag==='INDI'&&m[2]){p={ref:m[2],name:'',birth:''};map.set(m[2],p);}else if(tag==='FAM'){fam={parents:[],children:[]};families.push(fam);}continue;}if(level===1){event=tag;if(p&&tag==='NAME'&&!nameSeen){p.name=v.replace(/\//g,' ').replace(/\s+/g,' ').trim();nameSeen=true;}if(fam&&['HUSB','WIFE'].includes(tag))fam.parents.push(v);if(fam&&tag==='CHIL')fam.children.push(v);}else if(level===2&&p&&event==='BIRT'&&tag==='DATE')p.birth=v;}
+ persons=Array.from(map.values()).map((p,i)=>({...p,id:i+1,name:p.name||'Unnamed person'}));if(!persons.length)throw Error('No individual records found.');const children=new Set(families.filter(f=>f.parents.some(ref=>map.has(ref))).flatMap(f=>f.children));contents=raw;gedcomFileStatus.textContent='Family tree detected · '+persons.length.toLocaleString('en-US')+' people';personSection.hidden=false;selectPerson(persons.find(p=>!children.has(p.ref))||persons[0]);
+ }catch(error){if(version===fileVersion){gedcomFileStatus.textContent=error.message;gedcomSubmit.disabled=true;}}
 }
-document.getElementById('import-gedcom-trigger').addEventListener('click',()=>{
- selectedGedcomFile=null;
- gedcomTitle.value='';
- gedcomFileInput.value='';
- gedcomFileStatus.textContent='or choose a file from your device';
- gedcomSubmit.disabled=true;
- gedcomDialog.showModal();
- gedcomTitle.focus();
-});
+document.getElementById('new-tree-trigger').addEventListener('click',()=>{resetFile();gedcomTitle.value='';gedcomDialog.showModal();gedcomTitle.focus();});
 document.getElementById('gedcom-import-cancel').addEventListener('click',()=>gedcomDialog.close());
 document.getElementById('gedcom-choose-file').addEventListener('click',event=>{event.stopPropagation();gedcomFileInput.click();});
 gedcomDropzone.addEventListener('click',event=>{if(event.target===gedcomDropzone||event.target===gedcomFileStatus)gedcomFileInput.click();});
@@ -387,10 +380,10 @@ document.getElementById('gedcom-import-form').addEventListener('submit',async ev
  event.preventDefault();
  const title=gedcomTitle.value.trim();
  if(!title){gedcomTitle.focus();return;}
- if(!selectedGedcomFile){gedcomFileStatus.textContent='Please choose or drop a GEDCOM file first.';return;}
+ if(!selectedGedcomFile){sessionStorage.setItem('facidraPendingTreeTitle',title);location.href='tree.html?new=1';return;}
+ if(!contents||!startPersonId)return;
  try{
-  const contents=await readGedcomFile(selectedGedcomFile);
-  sessionStorage.setItem('facidraPendingGedcom',JSON.stringify({name:selectedGedcomFile.name||'Imported family tree.ged',title,contents}));
+  sessionStorage.setItem('facidraPendingGedcom',JSON.stringify({name:selectedGedcomFile.name||'Imported family tree.ged',title,contents,startPersonId}));
   location.href='tree.html?import=1';
  }catch(error){gedcomFileStatus.textContent='Could not read GEDCOM file: '+(error.message||error);}
 });
