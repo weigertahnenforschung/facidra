@@ -492,7 +492,7 @@ const section = document.querySelector('.scroll');
 section.style.setProperty('--paper-units', pageHeight);
 const showcase = document.querySelector('#style-showcase');
 const frameCenter = index => (frames[index].top + frames[index].bottom) / 2;
-const styleStart = frameCenter(3);
+const styleStart = frames[3].top - 18;
 // Keep the original sweep/caption timing, but the complete style artwork
 // now extends all the way to its own lower edge, rather than fading back.
 const styleEnd = frameCenter(7);
@@ -1305,29 +1305,33 @@ async function start() {
       art.fadeFrom = art.fadeValue || 0;
       art.fadeStarted = now;
     }
-    const artProgress = clamp((now - (art.fadeStarted ?? now)) / (artActive ? 850 : 400));
+    const artProgress = clamp((now - (art.fadeStarted ?? now)) / (artActive ? 600 : 400));
     const fastBuild = 1 - Math.pow(1 - artProgress, 2.4);
     art.fadeValue = (art.fadeFrom || 0) + ((artActive ? 1 : 0) - (art.fadeFrom || 0)) * fastBuild;
     if (artProgress < 1 && art.fadeValue !== (artActive ? 1 : 0)) schedulePaint();
     setOpacity(art, art.ready ? 1 : 0);
-    // A soft, slightly uneven advancing ink front, in image coordinates.
-    const edge = 50 * styleSourceTop / 950 + art.fadeValue * (100 - 50 * styleSourceTop / 950 + 26);
-    const stops = [0,1,2,3,4].map(i => {
-      const offset = [0,2,-1.5,1,-2][i];
-      const e = edge + offset;
-      return 'linear-gradient(to bottom, #000 '+(e-24)+'%, rgba(0,0,0,.8) '+(e-16)+'%, rgba(0,0,0,.32) '+(e-7)+'%, transparent '+e+'%)';
-    });
-    const mask = art.fadeValue >= 1 ? 'none' : art.fadeValue <= 0 ? 'linear-gradient(transparent,transparent)' : stops.join(',');
-    if (art.lastMask !== mask) {
-      art.lastMask = mask;
+    // One continuous organic wave across the entire artwork, with a soft ink edge.
+    if (art.lastMaskProgress !== art.fadeValue) {
+      art.lastMaskProgress = art.fadeValue;
+      let mask;
+      if (art.fadeValue >= 1) mask = 'none';
+      else if (art.fadeValue <= 0) mask = 'linear-gradient(transparent,transparent)';
+      else {
+        const start = styleSourceTop / 950 * 100;
+        const edge = start - 8 + art.fadeValue * (116 - start + 8);
+        const points = Array.from({length:65},(_,i)=>{
+          const x=i*100/64;
+          const y=edge+1.6*Math.sin(x*.12)+.8*Math.sin(x*.29+1.2)+.4*Math.sin(x*.53);
+          return x.toFixed(2)+','+y.toFixed(2);
+        }).join(' L');
+        const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><filter id="soft" x="-20%" y="-30%" width="140%" height="160%"><feGaussianBlur stdDeviation="0.35 2.4"/></filter></defs><path fill="white" filter="url(#soft)" d="M-20,-30 H120 V'+edge+' L'+points.split(' L').reverse().join(' L')+' L-20,'+edge+' Z"/></svg>';
+        mask='url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
+      }
       art.node.style.maskImage = mask;
       art.node.style.webkitMaskImage = mask;
-      art.node.style.maskSize = art.fadeValue > 0 && art.fadeValue < 1 ? '20.2% 100%' : '100% 100%';
-      art.node.style.webkitMaskSize = art.node.style.maskSize;
-      art.node.style.maskPosition = '0% 0%,25% 0%,50% 0%,75% 0%,100% 0%';
-      art.node.style.webkitMaskPosition = art.node.style.maskPosition;
-      art.node.style.maskRepeat = 'no-repeat';
-      art.node.style.webkitMaskRepeat = 'no-repeat';
+      art.node.style.maskSize = art.node.style.webkitMaskSize = '100% 100%';
+      art.node.style.maskPosition = art.node.style.webkitMaskPosition = 'center';
+      art.node.style.maskRepeat = art.node.style.webkitMaskRepeat = 'no-repeat';
     }
     setOpacity(baroque, baroque.ready ? transition(betweenBoxes(5)) : 0);
     setOpacity(medieval, medieval.ready ? transition(betweenBoxes(6)) : 0);
