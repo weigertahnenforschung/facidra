@@ -1012,10 +1012,10 @@ async function start() {
       const sy = y < 425 ? y : y >= 425 + extraHeight ? y - extraHeight : 425 + (y - 425) % 158;
       const sourceRow = units => Math.max(0, Math.min(sampleHeight - 1, Math.floor(units * sampleHeight / 950)));
       const originalRow = sourceRow(sy) * width * 4;
-      const normalRow = sourceRow(y) * width * 4;
+      const normalRow = sourceRow(y <= frames[3].bottom + 12 ? y : frames[3].top + ((y - frames[3].top) % 158)) * width * 4;
       for (let px = 0; px < width; px++) {
         const x = px * 504 / width;
-        const useNormal = y <= frames[3].bottom + 12 && waveTime(x, y) >= normalEntry;
+        const useNormal = waveTime(x, y) >= normalEntry;
         const data = useNormal ? normalSample : originalSample;
         const from = (useNormal ? normalRow : originalRow) + px * 4;
         const to = (py * width + px) * 4;
@@ -1042,7 +1042,7 @@ async function start() {
     if (strength < .04) continue;
     const x = (index % width) * 504 / width;
     const y = Math.floor(index / width) * pageHeight / height;
-    if (x < 10 || x > 494 || y < 30 || y > frames[3].bottom + 12) continue;
+    if (x < 10 || x > 494 || y < 30 || y > 930 + extraHeight) continue;
     if (x > 70 && x < 435 && y > 96 && y < 850 + extraHeight) {
       const inFrame = x > 80 && x < 417 && frames.some(box => y > box.top - 13 && y < box.bottom + 12);
       const inVine = x > 207 && x < 288 && y > 200 && y < 750 + extraHeight;
@@ -1082,10 +1082,10 @@ async function start() {
     const sourceRow = units => Math.max(0, Math.min(sampleHeight - 1, Math.floor(units * sampleHeight / 950)));
     for (let py = startRow; py < endRow; py++) {
       const y = py * pageHeight / height;
-      if (y < 30 || y > frames[3].bottom + 12) continue;
+      if (y < 30 || y > 930 + extraHeight) continue;
       const sy = y < 425 ? y : y >= 425 + extraHeight ? y - extraHeight : 425 + (y - 425) % 158;
       const originalRow = sourceRow(sy) * width * 4;
-      const normalRow = sourceRow(y) * width * 4;
+      const normalRow = sourceRow(y <= frames[3].bottom + 12 ? y : frames[3].top + ((y - frames[3].top) % 158)) * width * 4;
       const useFrameRow = frames.some(box => y > box.top - 13 && y < box.bottom + 12);
       const useVineRow = y > 200 && y < 750 + extraHeight;
       const inBody = y > 96 && y < 850 + extraHeight;
@@ -1097,7 +1097,7 @@ async function start() {
         }
         // waveTime varies by at most 12 units; outside that thin strip the
         // source choice is already known, avoiding millions of trig calls.
-        const useNormal = y <= frames[3].bottom + 12 &&
+        const useNormal =
           (y >= normalEntry + 13 || (y >= normalEntry - 13 && waveTime(x, y) >= normalEntry));
         const source = useNormal ? normalSample : originalSample;
         const from = (useNormal ? normalRow : originalRow) + px * 4;
@@ -1299,20 +1299,36 @@ async function start() {
       layer.lastOpacity = target;
       layer.node.style.opacity = String(target);
     }
-    const artActive = focus >= frameCenter(3) && previous >= frames[3].start + 110;
+    const artActive = focus >= frameCenter(3) && previous >= frames[3].start + 110 && art.ready;
     if (artActive !== art.wasActive) {
       art.wasActive = artActive;
       art.fadeFrom = art.fadeValue || 0;
       art.fadeStarted = now;
     }
-    const artProgress = clamp((now - (art.fadeStarted ?? now)) / 650);
-    art.fadeValue = (art.fadeFrom || 0) + ((artActive ? 1 : 0) - (art.fadeFrom || 0)) * smooth(artProgress);
+    const artProgress = clamp((now - (art.fadeStarted ?? now)) / (artActive ? 850 : 400));
+    const fastBuild = 1 - Math.pow(1 - artProgress, 2.4);
+    art.fadeValue = (art.fadeFrom || 0) + ((artActive ? 1 : 0) - (art.fadeFrom || 0)) * fastBuild;
     if (artProgress < 1 && art.fadeValue !== (artActive ? 1 : 0)) schedulePaint();
     setOpacity(art, art.ready ? 1 : 0);
-    const edge = art.fadeValue * 110;
-    const mask = 'linear-gradient(to bottom, #000 '+Math.max(0,edge-10)+'%, transparent '+edge+'%)';
-    art.node.style.maskImage = art.fadeValue >= 1 ? 'none' : art.fadeValue <= 0 ? 'linear-gradient(transparent,transparent)' : mask;
-    art.node.style.webkitMaskImage = art.node.style.maskImage;
+    // A soft, slightly uneven advancing ink front, in image coordinates.
+    const edge = 50 * styleSourceTop / 950 + art.fadeValue * (100 - 50 * styleSourceTop / 950 + 26);
+    const stops = [0,1,2,3,4].map(i => {
+      const offset = [0,2,-1.5,1,-2][i];
+      const e = edge + offset;
+      return 'linear-gradient(to bottom, #000 '+(e-24)+'%, rgba(0,0,0,.8) '+(e-16)+'%, rgba(0,0,0,.32) '+(e-7)+'%, transparent '+e+'%)';
+    });
+    const mask = art.fadeValue >= 1 ? 'none' : art.fadeValue <= 0 ? 'linear-gradient(transparent,transparent)' : stops.join(',');
+    if (art.lastMask !== mask) {
+      art.lastMask = mask;
+      art.node.style.maskImage = mask;
+      art.node.style.webkitMaskImage = mask;
+      art.node.style.maskSize = art.fadeValue > 0 && art.fadeValue < 1 ? '20.2% 100%' : '100% 100%';
+      art.node.style.webkitMaskSize = art.node.style.maskSize;
+      art.node.style.maskPosition = '0% 0%,25% 0%,50% 0%,75% 0%,100% 0%';
+      art.node.style.webkitMaskPosition = art.node.style.maskPosition;
+      art.node.style.maskRepeat = 'no-repeat';
+      art.node.style.webkitMaskRepeat = 'no-repeat';
+    }
     setOpacity(baroque, baroque.ready ? transition(betweenBoxes(5)) : 0);
     setOpacity(medieval, medieval.ready ? transition(betweenBoxes(6)) : 0);
     // Start the final flourish only as the viewport reaches the last box.
@@ -1423,8 +1439,7 @@ async function start() {
     if (mobileInk) {
       if (styleLayers[0].fadeValue === 1 && styleLayers[0].ready) opaqueSince ??= now;
       else opaqueSince = null;
-      const hiddenFrom = opaqueSince != null && now - opaqueSince > 300
-        ? Math.ceil((styleStart + styleFeather + 3) * height / pageHeight) : height;
+      const hiddenFrom = height;
       if (time > previous) {
         dirtyRows.fill(0);
         for (let step = previous + 1; step <= time; step++) {
