@@ -341,6 +341,9 @@
  .site-header .brand{position:relative;display:inline-flex;isolation:isolate}
 .site-header .brand img{opacity:0}
 .site-header .brand::after{content:"";position:absolute;inset:0;background-color:var(--logo-color,#000);mask:url('./facidra-icon.png') center / contain no-repeat;-webkit-mask:url('./facidra-icon.png') center / contain no-repeat;pointer-events:none;transition:background-color .2s}
+ .site-header.historical-dark,.site-header.historical-dark.is-scrolled{background:rgba(15,13,12,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(255,255,255,.12)}
+.site-header.historical-dark .navigation a:not(.start-link){color:#eee7dc}
+.site-header.historical-dark .navigation a:not(.start-link):hover{color:#fff}
 </style>
 </head>
 <body>
@@ -1548,7 +1551,7 @@ start().catch(error => {
 (()=>{const link=document.querySelector('.site-header .start-link'),section=document.querySelector('main.scroll');if(!link||!section)return;
 const colors={copperplate:'#000000',nouveau:'rgb(165,140,152)',painting:'#92702d',medieval:'rgb(134,156,182)'};let current='copperplate';
 function visible(){return section.getBoundingClientRect().bottom>document.querySelector('.site-header').getBoundingClientRect().bottom;}
-function paint(){const key=!visible()||window.scrollY<=8?'copperplate':current;link.style.setProperty('--start-color',colors[key]||colors.copperplate);link.closest('.site-header').style.setProperty('--logo-color',colors[key]||colors.copperplate);}
+function paint(){const key=!visible()||window.scrollY<=8?'copperplate':current;link.style.setProperty('--start-color',colors[key]||colors.copperplate);link.closest('.site-header').style.setProperty('--logo-color',colors[key]||colors.copperplate);link.closest('.site-header').classList.toggle('historical-dark',key!=='copperplate');}
 window.facidraHeaderStyle=function(key){current=key;paint();};
 window.addEventListener('scroll',paint,{passive:true});window.addEventListener('resize',paint,{passive:true});paint();
 })();
