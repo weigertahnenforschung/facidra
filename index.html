@@ -326,7 +326,7 @@
 .product-step{display:flex;gap:14px;padding:13px 0;border-top:1px solid #ded9ce}.product-step>span{font:12px system-ui;color:#99846e;padding-top:4px}.product-step>div{flex:1;min-width:0}.product-step h3{font:600 16px/1.3 system-ui;margin:0 0 6px}.product-step p{font:14px/1.5 system-ui;color:#71695f;margin:0}.product-step select{width:100%;max-width:250px;font:14px system-ui;color:#342e26;background:transparent;border:0;border-bottom:1px solid #a99a85;padding:7px 0}.product-cta{display:inline-block;margin-top:18px;color:#fff;background:#40372d;padding:13px 18px;text-decoration:none;font:500 14px system-ui}
 .product-preview{min-width:0}.product-preview figure{margin:0}.product-preview figure img{width:100%;height:auto;display:block;box-shadow:0 5px 20px #342e2618}.product-preview figcaption,.product-note{font:12px/1.5 system-ui;color:#756b5e;text-align:center;margin:10px 0 0}.product-live-tree{position:relative;aspect-ratio:2.1;background:#eee3c9;overflow:hidden}.product-live-tree.nouveau{background:#e8e7d4}.product-live-tree svg{position:absolute;inset:0;width:100%;height:100%}.product-live-tree .sample-person{position:absolute;display:grid;place-content:center;text-align:center;background:#f3e8ce;border:1px solid #725a3e;color:#382d20;font:clamp(6px,1vw,12px) Georgia;isolation:isolate}.product-live-tree.nouveau .sample-person{background:#f0edda;border-color:#63745b}.sample-person img{position:absolute;pointer-events:none;object-fit:fill;z-index:2;transform:translate(-50%,-50%)}.sample-person small{font-size:.8em}.product-print{text-align:center;background:#f1eee7;padding:clamp(36px,6vw,80px) 5vw;color:#342e26}.product-print>p:not(.product-kicker){font:14px system-ui}.product-wall{max-width:900px;margin:24px auto 0;background:linear-gradient(115deg,#e1ddd2,#f8f6f0 55%,#ddd8cc);padding:8% 12%;box-shadow:inset 0 -12px 30px #81735b12}.product-wall-print{border:clamp(5px,1vw,12px) solid #554638;background:#f9f6ec;padding:3%;box-shadow:8px 12px 22px #42372b40}.product-wall-print img{display:block;width:100%}
 @media(max-width:767px){.product-demo{grid-template-columns:1fr;padding:32px 5vw;gap:24px}.product-step{padding:10px 0}.product-live-tree .sample-person{font-size:clamp(6px,2vw,10px)}}
- .site-header .navigation .start-link{position:relative;width:clamp(112px,13vw,180px);height:44px;min-height:44px;padding:0;justify-content:center;isolation:isolate;overflow:visible;--start-color:#000;color:var(--start-color)}
+ .site-header .navigation .start-link{position:relative;width:clamp(112px,13vw,180px);height:44px;min-height:44px;padding:0;justify-content:center;isolation:isolate;overflow:visible;--start-color:var(--logo-color,#000);color:var(--start-color)}
 .site-header .start-link .start-art{position:absolute;width:145%;height:145%;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;background-color:var(--start-color);mask:url('./image_assets/get_started.png') center / contain no-repeat;-webkit-mask:url('./image_assets/get_started.png') center / contain no-repeat;transition:background-color .2s,filter .15s;z-index:-1}
 .site-header .navigation .start-link .start-text{border:0;padding:0;font:600 1.08rem/1.2 Georgia,"Times New Roman",serif;color:var(--start-color);transition:color .2s}
 .site-header .start-link:hover .start-art,.site-header .start-link:active .start-art,.site-header .start-link:focus-visible .start-art,.site-header .start-link:hover .start-text,.site-header .start-link:active .start-text{filter:brightness(.78)}
@@ -337,13 +337,18 @@
 .site-header .brand img{opacity:0}
 .site-header .brand::after{content:"";position:absolute;inset:0;background-color:var(--logo-color,#000);mask:url('./facidra-icon.png') center / contain no-repeat;-webkit-mask:url('./facidra-icon.png') center / contain no-repeat;pointer-events:none;transition:background-color .2s}
  .site-header.historical-dark,.site-header.historical-dark.is-scrolled{background:rgba(15,13,12,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(255,255,255,.12)}
-.site-header.historical-dark .navigation a:not(.start-link){color:#eee7dc}
-.site-header.historical-dark .navigation a:not(.start-link):hover{color:#fff}
+.site-header.historical-dark .navigation a:not(.start-link){color:var(--logo-color);transition:color .2s}
+.site-header.historical-dark .navigation a:not(.start-link):hover{color:var(--logo-color);filter:brightness(.85)}
  .site-header:not(.historical-dark),.site-header.is-scrolled:not(.historical-dark){background:rgba(255,255,255,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(0,0,0,.1)}
 .site-header:not(.historical-dark) .navigation a:not(.start-link){color:#222}
 .site-header:not(.historical-dark) .brand img{opacity:1}
 .site-header:not(.historical-dark) .brand::after{opacity:0}
 .site-header .navigation .start-link .start-text{font:600 clamp(13px,1.25vw,17px)/1.1 "Bodoni Moda",Didot,"Bodoni 72",Georgia,serif;width:90%;font-optical-sizing:auto}
+
+.site-header .navigation .login-link{width:clamp(82px,10vw,138px)}
+.site-header .navigation .login-link .start-art{mask-size:100% 100%;-webkit-mask-size:100% 100%;width:115%;height:145%}
+.site-header .navigation{flex-wrap:nowrap;gap:clamp(12px,2.4vw,32px)}
+@media(max-width:767px){.site-header nav{width:calc(100% - 16px);gap:8px}.site-header .brand img{max-width:clamp(65px,24vw,110px);height:auto;max-height:34px}.site-header .navigation{gap:clamp(5px,1.5vw,12px)}.site-header .navigation .start-link{width:clamp(80px,25vw,120px)}.site-header .navigation .login-link{width:clamp(58px,19vw,90px)}.site-header .navigation .start-link .start-art{width:115%;height:130%}.site-header .navigation .start-link .start-text{font-size:clamp(11px,3.3vw,15px)}.site-header .navigation .link-button{font-size:clamp(11px,3.3vw,15px)}}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,600&display=swap">
 </head>
@@ -354,6 +359,7 @@
     <div class="navigation">
       <a class="link-button" href="#step-by-step">Designs</a>
       <a class="start-link" data-start href="login.html" aria-label="Get started"><span class="start-text">Get Started</span><span class="start-art" aria-hidden="true"></span></a>
+      <a class="start-link login-link" href="login.html" aria-label="Log in"><span class="start-text">Log In</span><span class="start-art" aria-hidden="true"></span></a>
     </div>
   </nav>
 </header>
