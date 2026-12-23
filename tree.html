@@ -676,7 +676,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .home-header button:hover,.home-header .topbar-action:hover{background:rgba(0,0,0,.08)!important}
 </style>
 <script src="/facidra-account-menu.js"></script>
-<style id="gallery-sticky-mask">#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{position:sticky;top:0;z-index:5;background:#fff;isolation:isolate;box-shadow:0 -16px 0 0 #fff} @media(max-width:768px){#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{top:115px;z-index:30;box-shadow:0 -24px 0 0 #fff}} #design-gallery>.hydra-wait{min-height:140px}</style></head>
+<style id="gallery-sticky-mask">#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{position:sticky;top:0;z-index:5;background:#fff;isolation:isolate;box-shadow:0 -16px 0 0 #fff} @media(max-width:768px){#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{top:115px;z-index:30;box-shadow:0 -24px 0 0 #fff}} #design-gallery>.hydra-wait{min-height:140px}</style><style>#design-gallery .design-gallery-caption{display:flex;justify-content:space-between;align-items:baseline;gap:8px;width:100%;text-align:left}#design-gallery .design-gallery-caption time{margin-left:auto;white-space:nowrap;color:var(--text-muted);font-size:.72rem}#design-gallery .design-gallery-caption>span{min-width:0;overflow-wrap:anywhere}</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
@@ -1778,6 +1778,7 @@ const Facidra = (() => {
         let designImageWidth = 0;
         let designImageHeight = 0;
         let currentSavedDesignId = null;
+        let designStartingPersonName = '';
         let savedDesignSignature = null;
         function designSignature(){return JSON.stringify([selectedDesignFillColor,selectedDesignBoxVariantId,selectedDesignBoxVariantId?selectedFrameAdjustment():null,designOverlayShowBirth,designOverlayShowDeath,designDetailVisibility]);}
         let designBaseImagePath = null;
@@ -1891,6 +1892,7 @@ const Facidra = (() => {
             const returnCustomizeButton = $('design-return-customize-button');
             if (returnCustomizeButton) returnCustomizeButton.hidden = true;
             currentSavedDesignId = null;
+            designStartingPersonName = '';
             savedDesignSignature = null;
             designBaseImagePath = null;
             if (designActions) designActions.hidden = false;
@@ -3082,7 +3084,7 @@ const Facidra = (() => {
                     const data=sortedNodes[index]?.data||{};
                     const details=person?designVisiblePersonDetails(person):data;
                     return {personId,x:b.x/image.sourceWidth,y:b.y/image.sourceHeight,w:b.w/image.sourceWidth,h:b.h/image.sourceHeight,
-                        name:person?(getDisplayName(person)||'Unknown'):(data.name||'Unknown'),birth:details.birth||'',death:details.death||'',detailVisibility};
+                        name:person?(getDisplayName(person)||'Unknown'):(data.name||'Unknown'),birth:details.birth||'',death:details.death||'',detailVisibility,startingPersonName:getDisplayName(people[focusId]||people[rootId])||'',startingPersonId:focusId};
                 });
                 const payload={jobId,treeId:sourceTreeId,svgMarkup:image.svgMarkup,renderWidth:image.sourceWidth,renderHeight:image.sourceHeight,
                     styleName:style.name,stylePrompt:[style.prompt,personalizationPrompt()].filter(Boolean).join('\n\n'),
@@ -3174,12 +3176,13 @@ const Facidra = (() => {
                     frameAspectRatio: designFrameLibraryContext?.boxAspectRatio || null,
                     frameAdjustment: selectedDesignBoxVariantId ? { ...selectedFrameAdjustment() } : null,
                     baseImagePath,
+                    startingPersonName:designStartingPersonName,
                     ...(index===0&&crestSnapshot?{crest:{path:crestPath,x:crestSnapshot.x/designImageWidth,y:crestSnapshot.y/designImageHeight,w:crestSnapshot.w/designImageWidth,h:crestSnapshot.h/designImageHeight,rotation:crestSnapshot.rotation}}:{})
                 };
             });
             const savedRecord = {
                 id:designId, user_id:supabaseUser.id, tree_id:activeTreeId,
-                title:(activeTreeTitle || 'Family tree') + ' · ' + (selectedDesignStyle || 'Design'),
+                title:designStartingPersonName || 'Family tree design',
                 style_name:selectedDesignStyle || 'Design', image_path:baseImagePath, preview_path:previewPath,
                 image_url:null, image_width:designImageWidth, image_height:designImageHeight,
                 boxes, show_birth:designOverlayShowBirth, show_death:designOverlayShowDeath,
@@ -3316,7 +3319,10 @@ const Facidra = (() => {
             for (const item of items.slice((page-1)*5,page*5)) {
                 const card = document.createElement('button'); card.type = 'button'; card.className = 'design-gallery-card';
                 const img = document.createElement('img'); img.alt = item.title || 'Saved family tree design'; img.loading = 'lazy';
-                const caption = document.createElement('span'); caption.textContent = (item.title || 'Family tree design')+' · '+new Date(item.created_at).toLocaleDateString();
+                const caption = document.createElement('span'); caption.className='design-gallery-caption';
+                const personLabel=document.createElement('span'); personLabel.textContent=(item.boxes||[]).find(b=>b.startingPersonName)?.startingPersonName||'';
+                const dateLabel=document.createElement('time'); dateLabel.textContent=item.created_at?new Date(item.created_at).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'';
+                caption.append(personLabel,dateLabel);
                 card.append(img,caption); designGallery.append(card); const finishPreview = facidraPreview(img);
                 storage.createSignedUrl(item.preview_path || item.image_path,3600).then(({data,error})=>{
                     if (request !== galleryRequest) return;
@@ -3507,6 +3513,7 @@ const Facidra = (() => {
         async function restoreSavedDesign(item) {
             clearDesignResult();
             generatedDesignUrl = item.baseSignedUrl || item.signedUrl; currentSavedDesignId = item.id;
+            designStartingPersonName=(item.boxes||[]).find(b=>b.startingPersonName)?.startingPersonName||'';
             designBaseImagePath = (item.boxes || []).find(box => box.baseImagePath)?.baseImagePath || null;
             designImageWidth = Number(item.image_width); designImageHeight = Number(item.image_height);
             designOverlayBoxes = (item.boxes || []).map(box => ({
