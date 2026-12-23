@@ -6500,8 +6500,7 @@ const Facidra = (() => {
                     const image = document.createElement('img'); image.alt = ''; image.loading = 'lazy';
                     const source = getPersonPhotoUrl({ photoFaceId:face.face_id, photoUser:viewer, photoApiBase:person.photoApiBase || PHOTO_API_DEFAULT });
                     if (source) loadProtectedImage(image, source);
-                    const label = document.createElement('span'); label.textContent = face.filename || ('Portrait ' + (index + 1));
-                    choice.append(image, label);
+                    choice.append(image);
                     choice.addEventListener('click', () => {
                         editPortraitDraft = { photoFaceId:face.face_id, photoUser:viewer, photoApiBase:person.photoApiBase || PHOTO_API_DEFAULT };
                         showEditPortrait();
