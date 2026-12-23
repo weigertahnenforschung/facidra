@@ -4461,7 +4461,7 @@ const Facidra = (() => {
                 await supabaseClient.auth.signOut();
             }catch(error){await showFacidraDialog({title:'Unsaved changes',message:'Your tree still has unsynced changes. Reconnect and resolve them before signing out.'});}
         });
-        initializeSupabaseAuth().then(()=>{if(new URLSearchParams(location.search).get('account')==='purchases'){document.getElementById('design-bought-button').click();}}).catch(error => {
+        initializeSupabaseAuth().then(()=>{requestAnimationFrame(()=>requestAnimationFrame(()=>Facidra.fitArtwork()));if(new URLSearchParams(location.search).get('account')==='purchases'){document.getElementById('design-bought-button').click();}}).catch(error => {
             console.error('Facidra editor initialization failed:', error);
             window.location.replace('login.html?error=' + encodeURIComponent(error.message || 'Could not initialize your account.'));
         });
@@ -4579,7 +4579,7 @@ const Facidra = (() => {
 
         function getTreeSnapshot() {
             return {
-                uid, people, rootId, focusId,
+                uid, people, rootId, focusId, selectedId,
                 viewOpts,
                 docTitle: activeTreeTitle || 'Untitled family tree'
             };
@@ -4655,7 +4655,7 @@ const Facidra = (() => {
                     });
                     rootId = raw.rootId;
                     focusId = people[raw.focusId] ? raw.focusId : rootId;
-                    selectedId = focusId;
+                    selectedId = people[raw.selectedId] ? raw.selectedId : focusId;
                     viewOpts = { ...viewOpts, ...(raw.viewOpts || {}), showSiblings: raw.viewOpts?.showSiblings !== false, showTitle: raw.viewOpts?.showTitle !== false };
                     if (typeof raw.docTitle === 'string' && !activeTreeTitle) activeTreeTitle = raw.docTitle;
                     return;
