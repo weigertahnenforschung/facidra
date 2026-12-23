@@ -344,8 +344,10 @@
  .site-header.historical-dark,.site-header.historical-dark.is-scrolled{background:rgba(15,13,12,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(255,255,255,.12)}
 .site-header.historical-dark .navigation a:not(.start-link){color:#eee7dc}
 .site-header.historical-dark .navigation a:not(.start-link):hover{color:#fff}
- .site-header,.site-header.is-scrolled{background:rgba(15,13,12,.82)!important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(255,255,255,.12)}
-.site-header .navigation a:not(.start-link){color:#eee7dc}
+ .site-header:not(.historical-dark),.site-header.is-scrolled:not(.historical-dark){background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom-color:rgba(0,0,0,.1)}
+.site-header:not(.historical-dark) .navigation a:not(.start-link){color:#222}
+.site-header:not(.historical-dark) .brand img{opacity:1}
+.site-header:not(.historical-dark) .brand::after{opacity:0}
 .site-header .navigation .start-link .start-text{font:600 clamp(13px,1.25vw,17px)/1.1 "Bodoni Moda",Didot,"Bodoni 72",Georgia,serif;width:90%;font-optical-sizing:auto}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,600&display=swap">
@@ -1297,7 +1299,16 @@ async function start() {
       layer.lastOpacity = target;
       layer.node.style.opacity = String(target);
     }
-    setOpacity(art, art.ready ? 1 : 0);
+    const artActive = focus >= frameCenter(4);
+    if (artActive !== art.wasActive) {
+      art.wasActive = artActive;
+      art.fadeFrom = art.fadeValue || 0;
+      art.fadeStarted = now;
+    }
+    const artProgress = clamp((now - (art.fadeStarted ?? now)) / 650);
+    art.fadeValue = (art.fadeFrom || 0) + ((artActive ? 1 : 0) - (art.fadeFrom || 0)) * smooth(artProgress);
+    if (artProgress < 1 && art.fadeValue !== (artActive ? 1 : 0)) schedulePaint();
+    setOpacity(art, art.ready ? art.fadeValue : 0);
     setOpacity(baroque, baroque.ready ? transition(betweenBoxes(5)) : 0);
     setOpacity(medieval, medieval.ready ? transition(betweenBoxes(6)) : 0);
     // Start the final flourish only as the viewport reaches the last box.
@@ -1553,7 +1564,7 @@ start().catch(error => {
 <script defer src="./homepage-product.js?v=1"></script>
 <script>
 (()=>{const link=document.querySelector('.site-header .start-link'),section=document.querySelector('main.scroll');if(!link||!section)return;
-const colors={copperplate:'#eee7dc',nouveau:'rgb(165,140,152)',painting:'#92702d',medieval:'rgb(134,156,182)'};let current='copperplate';
+const colors={copperplate:'#000000',nouveau:'rgb(165,140,152)',painting:'#92702d',medieval:'rgb(134,156,182)'};let current='copperplate';
 function visible(){return section.getBoundingClientRect().bottom>document.querySelector('.site-header').getBoundingClientRect().bottom;}
 function paint(){const key=!visible()||window.scrollY<=8?'copperplate':current;link.style.setProperty('--start-color',colors[key]||colors.copperplate);link.closest('.site-header').style.setProperty('--logo-color',colors[key]||colors.copperplate);link.closest('.site-header').classList.toggle('historical-dark',key!=='copperplate');}
 window.facidraHeaderStyle=function(key){current=key;paint();};
