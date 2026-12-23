@@ -1828,13 +1828,26 @@ const Facidra = (() => {
         $('reset-view-btn').addEventListener('click', () => { Facidra.resetView(); if(designOverlayActive){Facidra.centerOn(designImageWidth/2,designImageHeight/2);}else{draw(true);} });
 
         // Tabs
+        const builderTabScroll = Object.create(null);
+        let activeBuilderTab = 'tree';
+        let builderTabAnimation = null;
         function activateBuilderTab(name) {
-            ['tree', 'view', 'photos', 'design'].forEach(tab => {
+            const tabs=['tree','view','photos','design'], previous=activeBuilderTab, changed=previous!==name;
+            const mobile=matchMedia('(max-width:768px)').matches, scroller=$('sidebar-content');
+            if(changed)builderTabScroll[previous]=mobile?window.scrollY:scroller.scrollTop;
+            activeBuilderTab=name;
+            tabs.forEach(tab => {
                 const active = tab === name;
                 $('tab-' + tab).classList.toggle('active', active);
                 $('tab-' + tab).setAttribute('aria-selected', String(active));
                 $('panel-' + tab).hidden = !active;
             });
+            if(changed){
+                const target=builderTabScroll[name]||0;
+                if(mobile)window.scrollTo({top:target,behavior:'instant'});else scroller.scrollTop=target;
+                builderTabAnimation?.cancel();
+                if(!matchMedia('(prefers-reduced-motion: reduce)').matches){const direction=tabs.indexOf(name)>tabs.indexOf(previous)?1:-1;builderTabAnimation=$('panel-'+name).animate([{transform:'translateX('+(direction*18)+'px)',opacity:.55},{transform:'translateX(0)',opacity:1}],{duration:150,easing:'ease-out'});}
+            }
             if (name === 'photos') {
                 if (photoArchive.connected) loadArchivePersons();
                 else connectPhotoArchive();
