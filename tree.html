@@ -1953,7 +1953,7 @@ const Facidra = (() => {
 
         async function loadDesignStyles() {
             if (designStylesLoaded) return;
-            designStyleList.innerHTML = '<p class="photo-empty">Loading styles…</p>';
+            designStyleList.replaceChildren(facidraLoading('Loading styles'));
             try {
                 const response = await fetch('design-styles.json');
                 if (!response.ok) throw new Error('Could not load design styles.');
@@ -6341,7 +6341,7 @@ const Facidra = (() => {
                 status.textContent = 'No detected person is linked yet. Link one to choose a portrait.';
                 return;
             }
-            status.textContent = 'Loading detected portraits…';
+            status.replaceChildren(facidraLoading('Loading detected portraits'));
             try {
                 let archivePerson = photoArchive.persons.find(item => item.person_id === person.archivePersonId);
                 const viewer = person.photoUser || photoArchive.user || supabaseUser?.id;
