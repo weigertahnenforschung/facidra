@@ -416,12 +416,14 @@
 .personalize-tour.is-playing img{animation:personalize-tour-zoom 12s cubic-bezier(.45,0,.25,1) both}
 .personalize-tour.is-playing .tour-town{animation:personalize-town-label 12s ease both}
 .personalize-tour.is-playing .tour-crest{animation:personalize-crest-label 12s ease both}
-@keyframes personalize-tour-zoom{0%,8%,47%,55%,100%{transform:translate(0,0) scale(1)} 22%,36%{transform:translate(-12%,-90%) scale(2.15)} 70%,86%{transform:translate(-205%,-28%) scale(3.5)}}
+@keyframes personalize-tour-zoom{0%,8%,47%,55%,100%{transform:translate3d(0,0,0) scale(1)}22%,36%{transform:translate3d(-8%,-110%,0) scale(2.2)}70%,86%{transform:translate3d(-190%,-40%,0) scale(3.5)}}
 @keyframes personalize-town-label{0%,12%,43%,100%{opacity:0}22%,36%{opacity:1}}
 @keyframes personalize-crest-label{0%,60%,94%,100%{opacity:0}70%,86%{opacity:1}}
-@media(prefers-reduced-motion:reduce){.personalize-tour.is-playing img,.personalize-tour.is-playing .personalize-tour-caption span{animation:none}.personalize-tour-caption{height:auto;display:flex;justify-content:center;gap:16px;flex-wrap:wrap}.personalize-tour-caption span{position:static;opacity:1}}
+
 </style>
-</head>
+<style>
+.personalize-tour.is-playing .personalize-tour-viewport img{-webkit-animation:personalize-tour-zoom 12s cubic-bezier(.45,0,.25,1) both;animation:personalize-tour-zoom 12s cubic-bezier(.45,0,.25,1) both;transform-origin:0 0}
+</style></head>
 <body>
 <header class="site-header">
   <span class="header-ornament" aria-hidden="true"></span>
@@ -1738,7 +1740,30 @@ track.addEventListener('pointerup',end);track.addEventListener('pointercancel',e
 new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;schedule()},{threshold:.2}).observe(root);document.addEventListener('visibilitychange',schedule);new ResizeObserver(()=>{track.scrollLeft=index*track.clientWidth}).observe(track);
 })();
 </script><script>
-(()=>{const tour=document.querySelector('.personalize-tour');if(!tour)return;const play=()=>tour.classList.add('is-playing');if(!('IntersectionObserver' in window)){play();return}const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){play();observer.disconnect()}},{threshold:.45});observer.observe(tour)})();
+(function(){
+ const tour=document.querySelector('.personalize-tour');
+ if(!tour)return;
+ const img=tour.querySelector('img');
+ let started=false;
+ function check(){
+  if(started||!img.complete||!img.naturalWidth)return;
+  const r=tour.getBoundingClientRect(), h=window.innerHeight;
+  if(r.top<h*.85 && r.bottom>h*.15){
+   started=true;
+   tour.classList.add('is-playing');
+   window.removeEventListener('scroll',check,true);
+   window.removeEventListener('resize',check);
+   document.removeEventListener('scroll',check,true);
+   clearInterval(poll);
+  }
+ }
+ window.addEventListener('scroll',check,{capture:true,passive:true});
+ document.addEventListener('scroll',check,{capture:true,passive:true});
+ window.addEventListener('resize',check);
+ img.addEventListener('load',check);
+ const poll=setInterval(check,150);
+ check();
+})();
 </script>
 </body>
 </html>
