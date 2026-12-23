@@ -929,7 +929,8 @@ async function start() {
     }
   }
   function loadLayer(layer) {
-    return loadArtwork(layer.img, layer.file, layer.mobileFile).then(async () => {
+    if (layer.loading) return layer.loading;
+    return layer.loading = loadArtwork(layer.img, layer.file, layer.mobileFile).then(async () => {
       if (layer.medieval) {
         try {
           layer.ending = await makeMedievalEnding(layer.img, layer.node);
@@ -952,7 +953,7 @@ async function start() {
     const img = new Image();
     img.alt = '';
     img.decoding = 'async';
-    if (mobileInk) img.fetchPriority = i === 0 ? 'high' : 'low';
+    img.fetchPriority = i < 2 ? 'high' : 'low';
     img.style.top = (-100 * styleSourceTop / styleSpan) + '%';
     img.style.height = (100 * 950 / styleSpan) + '%';
     // Never let the mobile opacity transition fade in the completed drawing.
@@ -971,7 +972,8 @@ async function start() {
     }
     showcase.append(node);
     const layer = { img, node, file, mobileFile: file.replace(/\.jpeg$/, '_mobile.webp'), ready: false, medieval: i === 2 };
-    if (!mobileInk) loadLayer(layer);
+    if (i === 1) node.style.setProperty('transition', 'none', 'important');
+    if (!mobileInk || i === 1) loadLayer(layer);
     return layer;
   });
   const styleLabels = {};
@@ -1278,7 +1280,13 @@ async function start() {
     let elapsed = 0, last = null;
     const start = -30, end = styleSpan + 30;
     function draw(front) {
-      const points = ['0% 0%', '100% 0%'];
+      const points = [];
+      // Keep a permanent, irregular painted edge at the top of the artwork.
+      for (let i = 0; i <= 96; i++) {
+        const x = i * 504 / 96;
+        const edge = 9 + 4 * Math.sin(x * .045) + 2.5 * Math.sin(x * .123 + 1) + 1.8 * Math.sin(x * .39);
+        points.push((i * 100 / 96) + '% ' + (100 * clamp(edge / styleSpan)) + '%');
+      }
       for (let i = 64; i >= 0; i--) {
         const x = i * 504 / 64;
         const y = front - 12 * Math.sin(x * .025 + (front + styleStart) * .012)
@@ -1345,7 +1353,15 @@ async function start() {
     // immediately swipes back. The normal ink gets to finish its first sweep.
     if (focus >= frameCenter(3)) art.requested = true;
     if (art.requested && art.ready && !art.reveal) art.reveal = createArtReveal(art);
-    setOpacity(baroque, baroque.ready && art.revealComplete ? transition(betweenBoxes(5)) : 0);
+    // Even a fast swipe or late decode must traverse a real transition.
+    const baroqueTarget = baroque.ready && art.revealComplete ? smooth((focus - betweenBoxes(5) + 32) / 64) : 0;
+    const baroqueDelta = Math.min(34, Math.max(0, now - (baroque.lastTick ?? now)));
+    baroque.lastTick = now;
+    const oldBaroque = baroque.fade || 0;
+    const distance = baroqueTarget - oldBaroque;
+    baroque.fade = oldBaroque + Math.sign(distance) * Math.min(Math.abs(distance), baroqueDelta / 650);
+    setOpacity(baroque, baroque.fade);
+    if (Math.abs(baroqueTarget - baroque.fade) > .00001) schedulePaint();
     setOpacity(medieval, medieval.ready && art.revealComplete ? transition(betweenBoxes(6)) : 0);
     // Start the final flourish only as the viewport reaches the last box.
     // It persists on scroll-up, just like the original beginning ink.
