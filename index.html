@@ -488,58 +488,6 @@ const styleSourceTop = styleStart - 3 * 158;
 showcase.style.top = (100 * styleStart / pageHeight) + '%';
 showcase.style.height = (100 * styleSpan / pageHeight) + '%';
 showcase.style.setProperty('--style-feather', (100 * styleFeather / styleSpan) + '%');
-const track = document.querySelector('#example-track');
-const slides = [...track.querySelectorAll('.example-slide')];
-const prevButton = document.querySelector('#example-prev');
-const nextButton = document.querySelector('#example-next');
-const counter = document.querySelector('#example-count');
-// On mobile, even native lazy-loading can decode a huge gallery image while
-// the earlier style showcase is scrolling. Request a slide only when it
-// actually enters the horizontal gallery's visible viewport.
-function loadMobileExample(slide) {
-  const source = slide.querySelector('source[data-mobile-example]');
-  if (!source || source.dataset.loaded) return;
-  source.dataset.loaded = 'yes';
-  const image = slide.querySelector('img');
-  image.addEventListener('error', () => { source.srcset = image.getAttribute('src'); }, { once: true });
-  source.srcset = source.dataset.mobileExample;
-}
-if ('IntersectionObserver' in window) {
-  const galleryObserver = new IntersectionObserver(entries => {
-    for (const entry of entries) if (entry.isIntersecting) {
-      loadMobileExample(entry.target);
-      galleryObserver.unobserve(entry.target);
-    }
-  }, { threshold: .01 });
-  slides.forEach(slide => galleryObserver.observe(slide));
-} else {
-  slides.forEach(loadMobileExample);
-}
-let activeExample = 0;
-let intendedExample = 0;
-let galleryTimer;
-function updateExample() {
-  activeExample = Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / (track.clientWidth || 1))));
-  counter.value = (activeExample + 1) + ' / ' + slides.length;
-  prevButton.disabled = activeExample === 0;
-  nextButton.disabled = activeExample === slides.length - 1;
-  clearTimeout(galleryTimer);
-  galleryTimer = setTimeout(() => { intendedExample = activeExample; }, 130);
-}
-function moveExample(step) {
-  intendedExample = Math.max(0, Math.min(slides.length - 1, intendedExample + step));
-  if (matchMedia('(max-width: 767px)').matches) loadMobileExample(slides[intendedExample]);
-  track.scrollTo({ left: intendedExample * track.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-}
-track.addEventListener('scroll', updateExample, { passive: true });
-track.addEventListener('pointerdown', () => { intendedExample = activeExample; });
-track.addEventListener('keydown', event => {
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-  event.preventDefault();
-  moveExample(event.key === 'ArrowLeft' ? -1 : 1);
-});
-prevButton.addEventListener('click', () => moveExample(-1));
-nextButton.addEventListener('click', () => moveExample(1));
 const indicator = document.querySelector('.scroll-progress');
 const header = document.querySelector('.site-header');
 function updateHeader() {
@@ -1589,17 +1537,16 @@ start().catch(error => {
 });
 </script>
 
-<script defer src="./homepage-frames.js?v=8"></script>
+
 <script defer src="./homepage-product.js?v=1"></script>
 <script>
 (()=>{const link=document.querySelector('.site-header .start-link'),img=link?.querySelector('.start-art'),section=document.querySelector('main.scroll');if(!link||!img||!section)return;
-const folders={copperplate:['copperplate','Copper Engraving'],nouveau:['nouveau','Art Nouveau'],painting:['painting','baroque','Baroque Painting'],medieval:['medieval','Medieval']};
-const names=['get_started.png','get-started.png','Get Started.png','Get started.png','Get_Started.png','GetStarted.png','getstarted.png','Get Started.PNG','get_started.PNG'];
-const assets={},pending={};let current='copperplate';
+const assets={painting:'./image_assets/designs/baroque/get_started.png'};let current='copperplate';
 function visible(){return section.getBoundingClientRect().bottom>document.querySelector('.site-header').getBoundingClientRect().bottom;}
 function paint(){const src=visible()?assets[current]:null;if(src){if(img.getAttribute('src')!==src)img.src=src;img.hidden=false;link.classList.add('has-start-art');}else{img.hidden=true;link.classList.remove('has-start-art');}}
-async function find(key){if(pending[key])return;pending[key]=true;for(const folder of folders[key]){const results=await Promise.all(names.map(name=>new Promise(resolve=>{const test=new Image();const src='./image_assets/designs/'+encodeURIComponent(folder)+'/'+encodeURIComponent(name);test.onload=()=>resolve(src);test.onerror=()=>resolve(null);test.src=src;})));const found=results.find(Boolean);if(found){assets[key]=found;paint();return;}}}
-window.facidraHeaderStyle=key=>{if(!folders[key])return;current=key;find(key);paint();};
+window.facidraHeaderStyle=function(key){current=key;paint();};
+img.addEventListener('error',function(){delete assets[current];paint();});
+
 window.addEventListener('scroll',paint,{passive:true});window.addEventListener('resize',paint,{passive:true});window.facidraHeaderStyle('copperplate');
 })();
 </script>
