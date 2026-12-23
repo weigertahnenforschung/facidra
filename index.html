@@ -336,6 +336,8 @@
 .site-header .start-link .start-art[hidden]{display:none}
 .site-header .start-link.has-start-art span{display:none}
 .site-header .start-link:hover .start-art,.site-header .start-link:active .start-art,.site-header .start-link:focus-visible .start-art{filter:brightness(.78)}
+  .site-header .start-link.copperplate-start .start-art{transform:scale(1.25);transform-origin:center;}
+  .site-header .start-link.copperplate-start{min-height:55px;}
 </style>
 </head>
 <body>
@@ -1543,7 +1545,7 @@ start().catch(error => {
 (()=>{const link=document.querySelector('.site-header .start-link'),img=link?.querySelector('.start-art'),section=document.querySelector('main.scroll');if(!link||!img||!section)return;
 const assets={"painting":"./image_assets/designs/baroque/get_started.png","copperplate":"./image_assets/designs/copperplate/get_started.png"};let current='copperplate';
 function visible(){return section.getBoundingClientRect().bottom>document.querySelector('.site-header').getBoundingClientRect().bottom;}
-function paint(){const src=visible()?assets[current]:null;if(src){if(img.getAttribute('src')!==src)img.src=src;img.hidden=false;link.classList.add('has-start-art');}else{img.hidden=true;link.classList.remove('has-start-art');}}
+function paint(){link.classList.toggle('copperplate-start',visible()&&current==='copperplate'&&!!assets[current]);const src=visible()?assets[current]:null;if(src){if(img.getAttribute('src')!==src)img.src=src;img.hidden=false;link.classList.add('has-start-art');}else{img.hidden=true;link.classList.remove('has-start-art');}}
 window.facidraHeaderStyle=function(key){current=key;paint();};
 img.addEventListener('error',function(){delete assets[current];paint();});
 
