@@ -345,16 +345,20 @@
 .site-header:not(.historical-dark) .brand::after{opacity:0}
 .site-header .navigation .start-link .start-text{font:600 clamp(13px,1.25vw,17px)/1.1 "Bodoni Moda",Didot,"Bodoni 72",Georgia,serif;width:90%;font-optical-sizing:auto}
 
+.site-header nav{box-sizing:border-box;width:min(calc(100% - 3rem),72rem);height:4.25rem;min-height:4.25rem;max-height:4.25rem;gap:12px}
+.site-header .brand{flex:0 0 auto}
+.site-header .navigation{flex:0 1 auto;min-width:0;flex-wrap:nowrap;gap:12px}
+.site-header .navigation .start-link{width:clamp(112px,13vw,180px);flex-shrink:1;min-width:0}
 .site-header .navigation .login-link{width:clamp(62px,7vw,100px)}
-.site-header .navigation .login-link .start-art{mask-size:100% 100%;-webkit-mask-size:100% 100%;width:115%;height:145%}
-.site-header .navigation{flex-wrap:nowrap;gap:clamp(9px,1.15vw,16px)}
+.site-header .navigation .login-link .start-art{mask-size:100% 100%;-webkit-mask-size:100% 100%;width:100%;height:145%}
 @media(max-width:767px){
- .site-header .navigation{gap:clamp(4px,1.3vw,10px);min-width:0}
- .site-header .navigation .start-link{width:clamp(76px,23vw,112px);flex-shrink:1}
- .site-header .navigation .login-link{width:clamp(48px,14vw,68px)}
- .site-header .navigation .start-link .start-art{width:115%}
- .site-header .navigation .start-link .start-text{font-size:clamp(11px,3.2vw,15px)}
- .site-header .navigation .link-button{font-size:clamp(11px,3.2vw,15px)}
+ .site-header nav{width:calc(100% - 2rem);height:3.5rem;min-height:3.5rem;max-height:3.5rem;gap:6px}
+ .site-header .navigation{gap:6px}
+ .site-header .navigation .start-link{width:clamp(65px,22vw,112px)}
+ .site-header .navigation .login-link{width:clamp(42px,13vw,68px)}
+ .site-header .navigation .start-link .start-art{width:108%}
+ .site-header .navigation .login-link .start-art{width:100%}
+ .site-header .navigation .start-link .start-text,.site-header .navigation .link-button{font-size:clamp(10px,3vw,14px)}
 }
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,600&display=swap">
