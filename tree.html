@@ -1778,6 +1778,8 @@ const Facidra = (() => {
         let designImageWidth = 0;
         let designImageHeight = 0;
         let currentSavedDesignId = null;
+        let savedDesignSignature = null;
+        function designSignature(){return JSON.stringify([selectedDesignFillColor,selectedDesignBoxVariantId,selectedDesignBoxVariantId?selectedFrameAdjustment():null,designOverlayShowBirth,designOverlayShowDeath,designDetailVisibility]);}
         let designBaseImagePath = null;
         let designIsGenerating = false;
         let selectedDesignStyle = null;
@@ -1871,7 +1873,9 @@ const Facidra = (() => {
         const designSaveAsNewButton = $('design-save-as-new-button');
         function syncDesignSaveActions() {
             designSaveButton.textContent = currentSavedDesignId ? 'Change design' : 'Save design';
-            designSaveAsNewButton.hidden = !currentSavedDesignId || !designOverlayActive;
+            const dirty = !currentSavedDesignId || (savedDesignSignature !== null && savedDesignSignature !== designSignature()) || crestDirty;
+            designSaveButton.hidden = !designOverlayActive || !dirty;
+            designSaveAsNewButton.hidden = !currentSavedDesignId || !designOverlayActive || !dirty;
         }
         const designViewButton = $('design-view-button');
         const designRemoveButton = $('design-remove-button');
@@ -1887,6 +1891,7 @@ const Facidra = (() => {
             const returnCustomizeButton = $('design-return-customize-button');
             if (returnCustomizeButton) returnCustomizeButton.hidden = true;
             currentSavedDesignId = null;
+            savedDesignSignature = null;
             designBaseImagePath = null;
             if (designActions) designActions.hidden = false;
             if (designSaveButton) designSaveButton.hidden = true;
@@ -2786,6 +2791,7 @@ const Facidra = (() => {
             updateCrestLayer();
         }
         function updateCrestLayer(){
+            syncDesignSaveActions();
             if(!designOverlaySvg||!designCrest)return;
             const c=designCrest,g=designOverlaySvg.querySelector('#design-crest-art'),controls=designOverlaySvg.querySelector('#design-crest-controls');
             const transform='translate('+c.x+' '+c.y+') rotate('+c.rotation+')';
@@ -2861,6 +2867,7 @@ const Facidra = (() => {
 
         function renderInteractiveDesignOverlay(aiW, aiH) {
             if (!designOverlayActive || !designOverlayBoxes.length) return;
+            syncDesignSaveActions();
             if (!designOverlaySvg) {
                 designOverlaySvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
                 designOverlaySvg.setAttribute('class', 'design-interactive-overlay');
@@ -3189,6 +3196,7 @@ const Facidra = (() => {
             currentSavedDesignId = designId;
             designBaseImagePath = baseImagePath;
             crestDirty=false;
+            savedDesignSignature=designSignature();
             syncDesignSaveActions();
             designStatus.textContent = updateExisting ? 'Design updated.' : 'Design saved.';
             return designId;
@@ -3465,7 +3473,9 @@ const Facidra = (() => {
             clearDesignResult();
             designWorkspace.hidden = false;
             designCustomizePage.hidden = true;
-            designStatus.textContent = 'Generated design removed. Original family tree restored.';
+            designStatus.textContent = '';
+            Facidra.resetView();
+            draw(true);
         };
         $('design-canvas-remove-btn').addEventListener('click', removeCurrentDesign);
         if (designRemoveButton) designRemoveButton.addEventListener('click', removeCurrentDesign);
@@ -3553,7 +3563,8 @@ const Facidra = (() => {
             canvas.appendChild(img);
             $('tree-svg').style.display = 'none';
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
-            designActions.hidden = true; designSaveButton.hidden = false; designPrintButton.hidden = false; syncDesignSaveActions();
+            savedDesignSignature=designSignature(); crestDirty=false;
+            designActions.hidden = true; designPrintButton.hidden = false; syncDesignSaveActions();
             designStatus.textContent = '';
             designCanvasColorControls.hidden = !designPaletteColors.length;
             designGalleryPage.hidden = true;
