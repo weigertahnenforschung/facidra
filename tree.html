@@ -1830,12 +1830,16 @@ const Facidra = (() => {
         // Tabs
         const builderTabScroll = Object.create(null);
         let activeBuilderTab = 'tree';
+        let restoreBuilderTab='tree';
+        try{restoreBuilderTab=sessionStorage.getItem('facidraActiveBuilderTab')||'tree';}catch{}
+        let builderTabReady=false;
         let builderTabAnimation = null;
         function activateBuilderTab(name) {
             const tabs=['tree','view','photos','design'], previous=activeBuilderTab, changed=previous!==name;
             const mobile=matchMedia('(max-width:768px)').matches, scroller=$('sidebar-content');
             if(changed)builderTabScroll[previous]=mobile?window.scrollY:scroller.scrollTop;
             activeBuilderTab=name;
+            if(builderTabReady){try{sessionStorage.setItem('facidraActiveBuilderTab',name);}catch{}}
             tabs.forEach(tab => {
                 const active = tab === name;
                 $('tab-' + tab).classList.toggle('active', active);
@@ -4519,7 +4523,7 @@ const Facidra = (() => {
                 await supabaseClient.auth.signOut();
             }catch(error){await showFacidraDialog({title:'Unsaved changes',message:'Your tree still has unsynced changes. Reconnect and resolve them before signing out.'});}
         });
-        initializeSupabaseAuth().then(()=>{requestAnimationFrame(()=>requestAnimationFrame(()=>{Facidra.fitArtwork();document.getElementById('a4-canvas').removeAttribute('data-initializing');}));if(new URLSearchParams(location.search).get('account')==='purchases'){document.getElementById('design-bought-button').click();}}).catch(error => {
+        initializeSupabaseAuth().then(()=>{builderTabReady=true;const params=new URLSearchParams(location.search);if(!params.has('new')&&!params.has('import')&&['tree','view','photos','design'].includes(restoreBuilderTab)){activateBuilderTab(restoreBuilderTab);}else{try{sessionStorage.setItem('facidraActiveBuilderTab',activeBuilderTab);}catch{}}requestAnimationFrame(()=>requestAnimationFrame(()=>{Facidra.fitArtwork();document.getElementById('a4-canvas').removeAttribute('data-initializing');}));if(new URLSearchParams(location.search).get('account')==='purchases'){document.getElementById('design-bought-button').click();}}).catch(error => {
             console.error('Facidra editor initialization failed:', error);
             window.location.replace('login.html?error=' + encodeURIComponent(error.message || 'Could not initialize your account.'));
         });
