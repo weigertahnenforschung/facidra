@@ -344,7 +344,11 @@
  .site-header.historical-dark,.site-header.historical-dark.is-scrolled{background:rgba(15,13,12,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(255,255,255,.12)}
 .site-header.historical-dark .navigation a:not(.start-link){color:#eee7dc}
 .site-header.historical-dark .navigation a:not(.start-link):hover{color:#fff}
+ .site-header,.site-header.is-scrolled{background:rgba(15,13,12,.82)!important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(255,255,255,.12)}
+.site-header .navigation a:not(.start-link){color:#eee7dc}
+.site-header .navigation .start-link .start-text{font:600 clamp(13px,1.25vw,17px)/1.1 "Bodoni Moda",Didot,"Bodoni 72",Georgia,serif;width:90%;font-optical-sizing:auto}
 </style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,600&display=swap">
 </head>
 <body>
 <header class="site-header">
@@ -352,7 +356,7 @@
     <a class="brand" href="index.html" aria-label="Facidra"><img src="./facidra-icon.png" alt="Facidra"></a>
     <div class="navigation">
       <a class="link-button" href="#step-by-step">Designs</a>
-      <a class="start-link" data-start href="login.html" aria-label="Get started"><span class="start-text"><svg viewBox="0 0 88 12" aria-hidden="true"><path d="M7,2.3 L5.8,1.2 L3.7,1 L2,2.3 L1,4.8 L1,7.8 L2.2,10.1 L4.2,11 L6.1,10.5 L7,9.6 L7,6.7 L4.7,6.7 M15,1 L9,1 L9,11 L15,11 M9,5.8 L13.7,5.8 M17,1 L23,1 M20,1 L20,11 M39,2.3 L37.9,1.3 L35.9,1 L34.2,1.7 L33.2,3.2 L33.6,4.7 L35,5.5 L37.4,6.2 L38.7,7.3 L39,8.7 L38.1,10.2 L36.2,11 L34.2,10.7 L33,9.6 M41,1 L47,1 M44,1 L44,11 M49,11 L52,1 L55,11 M50.2,7 L53.8,7 M57,11 L57,1 L60.9,1 L62.4,1.9 L63,3.4 L62.5,5 L61.1,5.9 L57,5.9 M60.2,5.9 L63.1,11 M65,1 L71,1 M68,1 L68,11 M79,1 L73,1 L73,11 L79,11 M73,5.8 L77.7,5.8 M81,11 L81,1 L83.7,1 L85.8,2 L87,4.3 L87,7.6 L86,9.8 L83.8,11 L81,11" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="start-art" aria-hidden="true"></span></a>
+      <a class="start-link" data-start href="login.html" aria-label="Get started"><span class="start-text">Get Started</span><span class="start-art" aria-hidden="true"></span></a>
     </div>
   </nav>
 </header>
@@ -1549,7 +1553,7 @@ start().catch(error => {
 <script defer src="./homepage-product.js?v=1"></script>
 <script>
 (()=>{const link=document.querySelector('.site-header .start-link'),section=document.querySelector('main.scroll');if(!link||!section)return;
-const colors={copperplate:'#000000',nouveau:'rgb(165,140,152)',painting:'#92702d',medieval:'rgb(134,156,182)'};let current='copperplate';
+const colors={copperplate:'#eee7dc',nouveau:'rgb(165,140,152)',painting:'#92702d',medieval:'rgb(134,156,182)'};let current='copperplate';
 function visible(){return section.getBoundingClientRect().bottom>document.querySelector('.site-header').getBoundingClientRect().bottom;}
 function paint(){const key=!visible()||window.scrollY<=8?'copperplate':current;link.style.setProperty('--start-color',colors[key]||colors.copperplate);link.closest('.site-header').style.setProperty('--logo-color',colors[key]||colors.copperplate);link.closest('.site-header').classList.toggle('historical-dark',key!=='copperplate');}
 window.facidraHeaderStyle=function(key){current=key;paint();};
