@@ -265,8 +265,8 @@
   .style-showcase {
     position: absolute; left: 0; right: 0; overflow: hidden;
     pointer-events: none; isolation: isolate;
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--style-feather), #000);
-    mask-image: linear-gradient(to bottom, transparent, #000 var(--style-feather), #000);
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   .style-showcase > img, .medieval-style-layer > img {
     position: absolute; left: 0; width: 100%; display: block;
@@ -1276,14 +1276,14 @@ async function start() {
   function createArtReveal(art) {
     const node = art.node;
     let elapsed = 0, last = null;
-    const start = -18, end = styleSpan + 18;
+    const start = -30, end = styleSpan + 30;
     function draw(front) {
       const points = ['0% 0%', '100% 0%'];
       for (let i = 64; i >= 0; i--) {
         const x = i * 504 / 64;
-        const y = front - 7 * Math.sin(x * .025 + (front + styleStart) * .012)
-          - 3.5 * Math.sin(x * .061 - (front + styleStart) * .019)
-          - 1.5 * Math.sin(x * .137 + (front + styleStart) * .043);
+        const y = front - 12 * Math.sin(x * .025 + (front + styleStart) * .012)
+          - 6 * Math.sin(x * .061 - (front + styleStart) * .019)
+          - 3 * Math.sin(x * .137 + (front + styleStart) * .043);
         points.push((i * 100 / 64) + '% ' + (100 * clamp(y / styleSpan)) + '%');
       }
       const clip = 'polygon(' + points.join(',') + ')';
