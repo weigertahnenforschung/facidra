@@ -1287,19 +1287,19 @@ async function start() {
     // restart a CSS transition. Desktop keeps the existing scrubbed fade.
     const transition = at => mobile.matches ? Number(focus >= at) : smooth((focus - at + 32) / 64);
     const betweenBoxes = index => (frames[index - 1].bottom + frames[index].top) / 2;
-    const entered = smooth((time - (frames[2].start + 90)) / 12);
+    const entered = 1;
     if (lastShowcaseOpacity !== entered) {
       showcase.style.opacity = String(entered);
       lastShowcaseOpacity = entered;
     }
     const [art, baroque, medieval] = styleLayers;
-    window.facidraHeaderStyle?.(focus >= betweenBoxes(6) ? 'medieval' : focus >= betweenBoxes(5) ? 'painting' : focus >= frameCenter(4) ? 'nouveau' : 'copperplate');
+    window.facidraHeaderStyle?.(focus >= betweenBoxes(6) ? 'medieval' : focus >= betweenBoxes(5) ? 'painting' : focus >= frameCenter(3) ? 'nouveau' : 'copperplate');
     function setOpacity(layer, target) {
       if (layer.lastOpacity === target) return;
       layer.lastOpacity = target;
       layer.node.style.opacity = String(target);
     }
-    const artActive = focus >= frameCenter(4);
+    const artActive = focus >= frameCenter(3);
     if (artActive !== art.wasActive) {
       art.wasActive = artActive;
       art.fadeFrom = art.fadeValue || 0;
