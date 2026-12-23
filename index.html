@@ -347,8 +347,15 @@
 
 .site-header .navigation .login-link{width:clamp(82px,10vw,138px)}
 .site-header .navigation .login-link .start-art{mask-size:100% 100%;-webkit-mask-size:100% 100%;width:115%;height:145%}
-.site-header .navigation{flex-wrap:nowrap;gap:clamp(12px,2.4vw,32px)}
-@media(max-width:767px){.site-header nav{width:calc(100% - 16px);gap:8px}.site-header .brand img{max-width:clamp(65px,24vw,110px);height:auto;max-height:34px}.site-header .navigation{gap:clamp(5px,1.5vw,12px)}.site-header .navigation .start-link{width:clamp(80px,25vw,120px)}.site-header .navigation .login-link{width:clamp(58px,19vw,90px)}.site-header .navigation .start-link .start-art{width:115%;height:130%}.site-header .navigation .start-link .start-text{font-size:clamp(11px,3.3vw,15px)}.site-header .navigation .link-button{font-size:clamp(11px,3.3vw,15px)}}
+.site-header .navigation{flex-wrap:nowrap}
+@media(max-width:767px){
+ .site-header .navigation{gap:clamp(4px,1.3vw,10px);min-width:0}
+ .site-header .navigation .start-link{width:clamp(76px,23vw,112px);flex-shrink:1}
+ .site-header .navigation .login-link{width:clamp(54px,16vw,82px)}
+ .site-header .navigation .start-link .start-art{width:115%}
+ .site-header .navigation .start-link .start-text{font-size:clamp(11px,3.2vw,15px)}
+ .site-header .navigation .link-button{font-size:clamp(11px,3.2vw,15px)}
+}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,600&display=swap">
 </head>
