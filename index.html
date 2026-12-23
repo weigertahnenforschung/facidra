@@ -363,7 +363,7 @@
  .site-header .navigation .start-link .start-text,.site-header .navigation .link-button{font-size:clamp(10px,3vw,14px)}
 }
 
-.site-header .header-ornament{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.site-header .header-ornament{position:absolute;inset:3px 0;width:100%;height:auto;box-sizing:border-box;border-top:1px solid var(--logo-color,#000);border-bottom:1px solid var(--logo-color,#000);pointer-events:none;z-index:0;transition:border-color .2s}
 .site-header nav{position:relative;z-index:1}
 
 .site-header .navigation .start-link::before{content:"";position:absolute;inset:10% 10%;background:rgba(128,128,128,.19);border-radius:2px;opacity:0;pointer-events:none;z-index:-2;transition:opacity .15s ease}
@@ -401,7 +401,7 @@
 </head>
 <body>
 <header class="site-header">
-  <canvas class="header-ornament" aria-hidden="true"></canvas>
+  <span class="header-ornament" aria-hidden="true"></span>
   <nav aria-label="Main navigation">
     <a class="brand" href="index.html" aria-label="Facidra"><img src="./facidra-icon.png" alt="Facidra"></a>
     <div class="navigation">
@@ -1673,26 +1673,7 @@ window.facidraHeaderStyle=function(key){current=key;paint();};
 window.addEventListener('scroll',paint,{passive:true});window.addEventListener('resize',paint,{passive:true});paint();
 })();
 </script>
-<script>
-(()=>{const header=document.querySelector('.site-header'),canvas=header?.querySelector('.header-ornament');if(!canvas)return;
-const ctx=canvas.getContext('2d'),image=new Image();let pending=false;
-function draw(){pending=false;if(!image.naturalWidth)return;const w=header.clientWidth,h=header.clientHeight;if(!w||!h)return;const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
-// Expand the artwork around its center without changing the header layout.
-ctx.translate(w/2,h/2);ctx.scale(1.02,1.29);ctx.translate(-w/2,-h/2);
-const sw=image.naturalWidth,sh=image.naturalHeight,scale=h/sh;
-// Preserve both end ornaments at their natural aspect ratio; stretch only the central strip.
-const cut=Math.min(Math.floor(sw*.32),Math.floor(sh*3),Math.floor(w*.46/scale)),edge=cut*scale;
-if(cut<1)return;
-ctx.drawImage(image,0,0,cut,sh,0,0,edge,h);
-ctx.drawImage(image,cut,0,sw-2*cut,sh,edge,0,w-2*edge,h);
-ctx.drawImage(image,sw-cut,0,cut,sh,w-edge,0,edge,h);
-ctx.globalCompositeOperation='source-in';ctx.fillStyle=getComputedStyle(header).getPropertyValue('--logo-color').trim()||'#000';ctx.fillRect(0,0,w,h);ctx.globalCompositeOperation='source-over';
-}
-function schedule(){if(!pending){pending=true;requestAnimationFrame(draw);}}
-image.onload=schedule;image.src='./image_assets/header.png';
-new ResizeObserver(schedule).observe(header);new MutationObserver(schedule).observe(header,{attributes:true,attributeFilter:['style','class']});window.addEventListener('resize',schedule,{passive:true});
-})();
-</script>
+
 <script>
 (()=>{const section=document.querySelector('#step-by-step');if(!section)return;const steps=[...section.querySelectorAll('.product-step')],images=[...section.querySelectorAll('.step-preview img')];let index=0,timer=null,visible=false,ready=false;const delays=[3000,3000,3000,4500];
 function paint(){steps.forEach((step,i)=>{step.classList.toggle('is-current',i===index);step.classList.toggle('is-complete',i<index)});images.forEach((img,i)=>img.classList.toggle('is-current',i===Math.min(index,2)||(i===3&&index===3)));}
