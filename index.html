@@ -1343,7 +1343,7 @@ async function start() {
       lastShowcaseOpacity = entered;
     }
     const [art, baroque, medieval] = styleLayers;
-    window.facidraHeaderStyle?.(focus >= betweenBoxes(6) ? 'medieval' : focus >= betweenBoxes(5) ? 'painting' : focus >= frameCenter(3) ? 'nouveau' : 'copperplate');
+    window.facidraHeaderStyle?.(focus >= (betweenBoxes(6) + 35) ? 'medieval' : focus >= betweenBoxes(5) ? 'painting' : focus >= frameCenter(3) ? 'nouveau' : 'copperplate');
     function setOpacity(layer, target) {
       if (layer.lastOpacity === target) return;
       layer.lastOpacity = target;
@@ -1362,7 +1362,7 @@ async function start() {
     baroque.fade = oldBaroque + Math.sign(distance) * Math.min(Math.abs(distance), baroqueDelta / 650);
     setOpacity(baroque, baroque.fade);
     if (Math.abs(baroqueTarget - baroque.fade) > .00001) schedulePaint();
-    setOpacity(medieval, medieval.ready && art.revealComplete ? transition(betweenBoxes(6)) : 0);
+    setOpacity(medieval, medieval.ready && art.revealComplete ? transition((betweenBoxes(6) + 35)) : 0);
     // Start the final flourish only as the viewport reaches the last box.
     // It persists on scroll-up, just like the original beginning ink.
     if (medieval.ready && medieval.ending) medieval.ending.advance(centerFocus);
