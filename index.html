@@ -1337,7 +1337,7 @@ async function start() {
       lastShowcaseOpacity = entered;
     }
     const [art, baroque, medieval] = styleLayers;
-    window.facidraHeaderStyle?.(focus >= (betweenBoxes(6) + 35) ? 'medieval' : focus >= betweenBoxes(5) ? 'painting' : focus >= frameCenter(3) ? 'nouveau' : 'copperplate');
+    window.facidraHeaderStyle?.(focus >= (betweenBoxes(6) + 35) ? 'medieval' : focus >= betweenBoxes(5) ? 'painting' : focus >= frames[3].bottom ? 'nouveau' : 'copperplate');
     function setOpacity(layer, target) {
       if (layer.lastOpacity === target) return;
       layer.lastOpacity = target;
@@ -1610,7 +1610,7 @@ start().catch(error => {
 <script defer src="./homepage-product.js?v=1"></script>
 <script>
 (()=>{const link=document.querySelector('.site-header .start-link'),section=document.querySelector('main.scroll');if(!link||!section)return;
-const colors={copperplate:'#000000',nouveau:'rgb(165,140,152)',painting:'#92702d',medieval:'rgb(134,156,182)'};let current='copperplate';
+const colors={copperplate:'#000000',nouveau:'rgb(218,185,120)',painting:'#92702d',medieval:'rgb(134,156,182)'};let current='copperplate';
 function visible(){return section.getBoundingClientRect().bottom>document.querySelector('.site-header').getBoundingClientRect().bottom;}
 function paint(){const key=!visible()||window.scrollY<=8?'copperplate':current;link.style.setProperty('--start-color',colors[key]||colors.copperplate);link.closest('.site-header').style.setProperty('--logo-color',colors[key]||colors.copperplate);link.closest('.site-header').classList.toggle('historical-dark',key!=='copperplate');}
 window.facidraHeaderStyle=function(key){current=key;paint();};
