@@ -675,6 +675,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .home-header button,.home-header .topbar-action{color:#222!important;background:rgba(0,0,0,.04)!important;border-color:rgba(0,0,0,.15)!important}
 .home-header button:hover,.home-header .topbar-action:hover{background:rgba(0,0,0,.08)!important}
 </style>
+<script src="/facidra-account-menu.js"></script>
 </head>
 <body><script>
 (function(){
@@ -1591,6 +1592,7 @@ const Facidra = (() => {
             photoArchive.user = supabaseUser.id;
             photoArchive.connected = true;
             $('facidra-account-email').textContent = supabaseUser.email || '';
+ window.facidraMountAccountMenu({email:'facidra-account-email',signout:'facidra-signout',getClient:()=>supabaseClient,onPurchases:()=>document.getElementById('design-bought-button').click()});
             $('facidra-auth-error').textContent = '';
             if (remoteTreeSyncReady) {
                 $('facidra-auth-gate').hidden = true;
@@ -4405,7 +4407,7 @@ const Facidra = (() => {
                 await supabaseClient.auth.signOut();
             }catch(error){await showFacidraDialog({title:'Unsaved changes',message:'Your tree still has unsynced changes. Reconnect and resolve them before signing out.'});}
         });
-        initializeSupabaseAuth().catch(error => {
+        initializeSupabaseAuth().then(()=>{if(new URLSearchParams(location.search).get('account')==='purchases'){document.getElementById('design-bought-button').click();}}).catch(error => {
             console.error('Facidra editor initialization failed:', error);
             window.location.replace('login.html?error=' + encodeURIComponent(error.message || 'Could not initialize your account.'));
         });
