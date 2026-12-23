@@ -1645,7 +1645,7 @@ window.addEventListener('scroll',paint,{passive:true});window.addEventListener('
 const ctx=canvas.getContext('2d'),image=new Image();let pending=false;
 function draw(){pending=false;if(!image.naturalWidth)return;const w=header.clientWidth,h=header.clientHeight;if(!w||!h)return;const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
 // Expand the artwork around its center without changing the header layout.
-ctx.translate(w/2,h/2);ctx.scale(1.015,1.18);ctx.translate(-w/2,-h/2);
+ctx.translate(w/2,h/2);ctx.scale(1.025,1.22);ctx.translate(-w/2,-h/2);
 const sw=image.naturalWidth,sh=image.naturalHeight,scale=h/sh;
 // Preserve both end ornaments at their natural aspect ratio; stretch only the central strip.
 const cut=Math.min(Math.floor(sw*.32),Math.floor(sh*3),Math.floor(w*.46/scale)),edge=cut*scale;
