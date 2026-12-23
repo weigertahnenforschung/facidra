@@ -676,7 +676,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .home-header button:hover,.home-header .topbar-action:hover{background:rgba(0,0,0,.08)!important}
 </style>
 <script src="/facidra-account-menu.js"></script>
-<style id="gallery-sticky-mask">#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{position:sticky;top:0;z-index:5;background:#fff;isolation:isolate;box-shadow:0 -16px 0 0 #fff} @media(max-width:768px){#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{top:115px;z-index:30;box-shadow:0 -24px 0 0 #fff}} #design-gallery>.hydra-wait{min-height:140px}</style><style>#design-gallery .design-gallery-caption{display:flex;justify-content:space-between;align-items:baseline;gap:8px;width:100%;text-align:left}#design-gallery .design-gallery-caption time{margin-left:auto;white-space:nowrap;color:var(--text-muted);font-size:.72rem}#design-gallery .design-gallery-caption>span{min-width:0;overflow-wrap:anywhere}</style><style>#panel-design #design-box-style-picker{border-top:0}#panel-design .standard-outline-preview{display:block;width:75%;max-width:100px;aspect-ratio:2.5/1;border:3px solid #293e5b;box-sizing:border-box;margin:auto;border-radius:0;background:transparent}</style></head>
+<style id="gallery-sticky-mask">#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{position:sticky;top:0;z-index:5;background:#fff;isolation:isolate;box-shadow:0 -16px 0 0 #fff} @media(max-width:768px){#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{top:115px;z-index:30;box-shadow:0 -24px 0 0 #fff}} #design-gallery>.hydra-wait{min-height:140px}</style><style>#design-gallery .design-gallery-caption{display:flex;justify-content:space-between;align-items:baseline;gap:8px;width:100%;text-align:left}#design-gallery .design-gallery-caption time{margin-left:auto;white-space:nowrap;color:var(--text-muted);font-size:.72rem}#design-gallery .design-gallery-caption>span{min-width:0;overflow-wrap:anywhere}</style><style>#panel-design #design-box-style-picker{border-top:0}#panel-design .standard-outline-preview{display:block;width:75%;max-width:100px;aspect-ratio:2.5/1;border:3px solid #293e5b;box-sizing:border-box;margin:auto;border-radius:0;background:transparent}</style><style>#design-crest-edit[hidden]{display:none!important}.design-interactive-overlay,#tree-svg{touch-action:none}#facidra-city-handles{pointer-events:none}</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
@@ -733,7 +733,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                     <div class="active-person-banner selected-person-panel" id="sidebar-selected-card">
                         <div class="selected-person-layout"><div class="selected-person-photo-column">
                         <button type="button" class="selected-photo-box" id="selected-photo-box" aria-label="Add portrait">
-                            <img id="selected-person-portrait" alt="Portrait" hidden>
+                            <img id="selected-person-portrait" alt="" aria-label="Portrait" hidden>
                             <span class="selected-photo-plus" aria-hidden="true">+</span>
                             <span class="selected-photo-label">Add image</span>
                         </button>
@@ -1058,7 +1058,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
         <div class="photo-lightbox-stage">
             <button class="photo-lightbox-nav prev" type="button" id="photo-lightbox-prev">‹</button>
             <div class="photo-lightbox-image-wrap">
-                <img id="photo-lightbox-image" alt="Original archive photograph">
+                <img id="photo-lightbox-image" alt="">
                 <div class="photo-face-boxes" id="photo-lightbox-boxes"></div>
             </div>
             <button class="photo-lightbox-nav next" type="button" id="photo-lightbox-next">›</button>
@@ -2028,6 +2028,7 @@ const Facidra = (() => {
         function updatePersonalizationPreview() {
             const svg = $('tree-svg');
             const size = personalizationSvgSize();
+            svg.querySelector('#facidra-city-handles')?.remove();
             const oldCity = svg.querySelector('#facidra-city-guide');
             const oldCrest = svg.querySelector('#facidra-crest-guide');
             if (oldCity) oldCity.remove();
@@ -2045,7 +2046,7 @@ const Facidra = (() => {
                 ellipse.setAttribute('stroke-width', '2');
                 ellipse.setAttribute('stroke-dasharray', '9 7');
                 ellipse.setAttribute('transform', 'rotate(' + designPersonalization.cityRotation + ' ' + designPersonalization.cityX + ' ' + designPersonalization.cityY + ')');
-                ellipse.style.cursor = 'move';
+                ellipse.style.cursor = 'move'; ellipse.style.touchAction='none'; ellipse.style.pointerEvents='all'; ['mousedown','touchstart'].forEach(t=>ellipse.addEventListener(t,e=>e.stopPropagation()));
                 ellipse.addEventListener('pointerdown', event => beginPersonalizationDrag(event, 'city'));
                 // The person nodes live inside #main-group, so inserting
                 // directly before a nested .node-g on the SVG root throws
@@ -2054,6 +2055,17 @@ const Facidra = (() => {
                 const mainGroup = svg.querySelector('#main-group');
                 if (mainGroup && mainGroup.parentNode === svg) svg.insertBefore(ellipse, mainGroup);
                 else svg.appendChild(ellipse);
+                if(!designStylePage.hidden){
+                    const c=designPersonalization, g=document.createElementNS(svg.namespaceURI,'g');
+                    g.id='facidra-city-handles';g.setAttribute('transform','translate('+c.cityX+' '+c.cityY+') rotate('+c.cityRotation+')');
+                    const scale=Math.max(.02,Math.hypot(svg.getScreenCTM().a,svg.getScreenCTM().b));
+                    for(const [x,y,mode,label] of [[c.cityW/2,c.cityH/2,'scale','↘'],[0,-c.cityH/2-22/scale,'rotate','↻']]){
+                        const h=document.createElementNS(svg.namespaceURI,'g');h.setAttribute('transform','translate('+x+' '+y+')');h.style.pointerEvents='all';h.style.touchAction='none';h.style.cursor=mode==='scale'?'nwse-resize':'grab';
+                        const circle=document.createElementNS(svg.namespaceURI,'circle');circle.setAttribute('r',15/scale);circle.setAttribute('fill','#fff');circle.setAttribute('stroke','#5079a0');circle.setAttribute('vector-effect','non-scaling-stroke');
+                        const t=document.createElementNS(svg.namespaceURI,'text');t.setAttribute('text-anchor','middle');t.setAttribute('y',5/scale);t.setAttribute('font-size',19/scale);t.setAttribute('pointer-events','none');t.textContent=label;h.append(circle,t);
+                        h.addEventListener('pointerdown',e=>beginPersonalizationDrag(e,mode));['mousedown','touchstart'].forEach(t=>h.addEventListener(t,e=>e.stopPropagation()));g.append(h);
+                    }svg.append(g);
+                }
             }
         }
 
@@ -2068,7 +2080,8 @@ const Facidra = (() => {
             event.preventDefault(); event.stopPropagation();
             const p = svgPointerPosition(event);
             personalizationDrag = {
-                kind, startX: p.x, startY: p.y,
+                kind, id:event.pointerId, startX: p.x, startY: p.y,
+                w:designPersonalization.cityW,h:designPersonalization.cityH,rotation:designPersonalization.cityRotation,
                 x: designPersonalization.cityX,
                 y: designPersonalization.cityY
             };
@@ -2076,10 +2089,13 @@ const Facidra = (() => {
         }
 
         $('tree-svg').addEventListener('pointermove', event => {
-            if (!personalizationDrag) return;
+            if (!personalizationDrag || personalizationDrag.id!==event.pointerId) return;
+            event.preventDefault();event.stopPropagation();
             const p = svgPointerPosition(event), d = personalizationDrag;
             // Amplify pointer movement slightly for more responsive positioning.
-            const dragSpeed = 1.65;
+            if(d.kind==='rotate'){designPersonalization.cityRotation=d.rotation+(Math.atan2(p.y-d.y,p.x-d.x)-Math.atan2(d.startY-d.y,d.startX-d.x))*180/Math.PI;updatePersonalizationPreview();return;}
+            if(d.kind==='scale'){const factor=Math.max(.05,Math.hypot(p.x-d.x,p.y-d.y)/Math.max(1,Math.hypot(d.startX-d.x,d.startY-d.y)));designPersonalization.cityW=d.w*factor;designPersonalization.cityH=d.h*factor;updatePersonalizationPreview();return;}
+            const dragSpeed = 1;
             const x = d.x + (p.x - d.startX) * dragSpeed, y = d.y + (p.y - d.startY) * dragSpeed;
             {
                 const z = personalizationSvgSize();
@@ -2804,7 +2820,7 @@ const Facidra = (() => {
             if(!crestSelected||designCustomizePage.hidden)return;
             const m=designOverlaySvg.getScreenCTM(), scale=Math.max(.02,Math.hypot(m.a,m.b));
             const r=15/scale, offset=22/scale;
-            controls.append(crestEl('rect',{x:-c.w/2,y:-c.h/2,width:c.w,height:c.h,fill:'none',stroke:'#5079a0','stroke-dasharray':'5 3','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+            controls.append(crestEl('rect',{x:-c.w/2,y:-c.h/2,width:c.w,height:c.h,fill:'none',stroke:crestFits(c)?'#5079a0':'#c62828','stroke-dasharray':'5 3','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
             const handle=(x,y,label,mode,title)=>{
                 const h=crestEl('g',{transform:'translate('+x+' '+y+')',role:'button','aria-label':title,tabindex:0});
                 h.style.pointerEvents='all';h.style.touchAction='none';h.style.cursor=mode==='scale'?'nwse-resize':mode==='rotate'?'grab':'pointer';
@@ -2839,8 +2855,8 @@ const Facidra = (() => {
                 if(d.mode==='move'){c.x+=p.x-d.start.x;c.y+=p.y-d.start.y;}
                 else if(d.mode==='rotate')c.rotation=(initial.rotation+(Math.atan2(p.y-c.y,p.x-c.x)-Math.atan2(d.start.y-c.y,d.start.x-c.x))*180/Math.PI)%360;
                 else {const factor=Math.max(.05,Math.hypot(p.x-c.x,p.y-c.y)/Math.max(1,Math.hypot(d.start.x-c.x,d.start.y-c.y)));c.w*=factor;c.h*=factor;}
-                if(crestFits(c)){designCrest=c;crestDirty=true;crestStatus.textContent='';updateCrestLayer();}
-                else crestStatus.textContent='Keep the coat of arms clear of the person boxes and artwork edges.';
+                designCrest=c;crestDirty=true;updateCrestLayer();
+                crestStatus.textContent=crestFits(c)?'':'Move the coat of arms clear of person boxes and artwork edges before saving.';
             });
             const end=e=>{if(crestDrag?.id===e.pointerId)crestDrag=null;};
             svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);svg.addEventListener('lostpointercapture',end);
@@ -3888,7 +3904,7 @@ const Facidra = (() => {
                 card.className = 'photo-person-card';
 
                 const image = document.createElement('img');
-                image.alt = 'Best detected face';
+                image.alt = '';
                 image.loading = 'lazy';
                 if (bestFace) loadProtectedImage(image, photoCropUrl(bestFace.face_id));
 
@@ -4001,7 +4017,7 @@ const Facidra = (() => {
                 choice.type = 'button';
                 choice.className = 'photo-face-choice' + (face.face_id === currentFaceId ? ' active' : '');
                 const img = document.createElement('img');
-                img.alt = 'Detected face';
+                img.alt = '';
                 img.loading = 'lazy';
                 loadProtectedImage(img, photoCropUrl(face.face_id));
                 const label = document.createElement('span');
@@ -4034,7 +4050,7 @@ const Facidra = (() => {
                 card.type = 'button';
                 card.className = 'photo-original-card';
                 const img = document.createElement('img');
-                img.alt = photo.filename || 'Archive photograph';
+                img.alt = '';
                 img.loading = 'lazy';
                 loadProtectedImage(img, photoOriginalUrl(photo.id));
                 const title = document.createElement('span');
@@ -4337,7 +4353,7 @@ const Facidra = (() => {
                     card.type = 'button';
                     card.className = 'photo-search-card';
                     const image = document.createElement('img');
-                    image.alt = photo.filename || 'Search result';
+                    image.alt = '';
                     image.loading = 'lazy';
                     loadProtectedImage(image, photoApiUrl('/api/photo/' + encodeURIComponent(photo.id)));
                     const meta = document.createElement('div');
@@ -4382,7 +4398,7 @@ const Facidra = (() => {
                     const bestFace = (person.faces || []).find(face => linkedTo && face.face_id === linkedTo.photoFaceId) || (person.faces || [])[0];
                     const option = document.createElement('button');
                     option.type = 'button'; option.className = 'unlinked-face-option';
-                    const image = document.createElement('img'); image.alt = 'Detected face'; image.loading = 'lazy';
+                    const image = document.createElement('img'); image.alt = ''; image.loading = 'lazy';
                     loadProtectedImage(image, photoCropUrl(bestFace.face_id));
                     const details = document.createElement('div');
                     const name = document.createElement('strong'); name.textContent = person.name || 'Unknown person';
