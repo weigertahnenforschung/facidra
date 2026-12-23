@@ -381,13 +381,13 @@
 :root{--header-height:calc(56px + env(safe-area-inset-top,0px))}
 .site-header{padding-top:env(safe-area-inset-top,0px)}
 .site-header nav{height:56px;min-height:56px;max-height:56px}
-.scroll{margin-top:var(--header-height)}
+.scroll{margin-top:0}
 .site-header .navigation .start-link .start-text{font-size:clamp(10px,1.65vw,14px);line-height:1;white-space:nowrap;max-width:90%}
 .site-header .navigation .link-button{font-size:clamp(10px,1.65vw,14px)}
 .site-header .navigation .start-link{height:42px;min-height:42px;width:clamp(76px,16vw,128px);flex:0 0 clamp(76px,16vw,128px)}
 .site-header .navigation .login-link{width:clamp(46px,9.5vw,76px);flex:0 0 clamp(46px,9.5vw,76px)}
 .site-header .brand img{height:34px;max-width:clamp(70px,23vw,150px)}
-@media(max-width:767px){:root{--mobile-header-height:var(--header-height)}}
+@media(max-width:767px){:root{--mobile-header-height:var(--header-height)}.scroll{margin-top:0}.paper-viewport{top:0; height:var(--viewport-height)}.scroll{--visible-height:var(--viewport-height)}}
 
 .product-demo .product-step h3{font-weight:400;transition:color .4s,font-weight .4s}.product-demo .product-step.is-current h3{font-weight:700;color:#342e26}.product-demo .product-step.is-current>span{color:#342e26;font-weight:700}.product-demo .product-step.is-complete>span{color:#756b5e}.step-preview{display:grid;align-items:center;isolation:isolate}.product-preview .step-preview img{grid-area:1/1;opacity:0;transition:opacity .85s ease;object-fit:contain;box-shadow:none}.product-preview .step-preview{position:relative;overflow:visible;margin-right:5%;margin-bottom:clamp(28px,5vw,65px)}.product-preview .step-preview img.step-detail{position:absolute;grid-area:auto;right:-5%;bottom:-12%;width:48%;height:auto;max-width:none;z-index:2;opacity:0;transform:translate(8px,8px) scale(.96);transform-origin:center;box-shadow:0 6px 22px #342e2630;transition:opacity .85s ease,transform .85s ease;pointer-events:none}.product-preview .step-preview img.step-detail.is-current{opacity:1;transform:translate(0,0) scale(1)}@media(prefers-reduced-motion:reduce){.product-preview .step-preview img.step-detail{transition:none}}.product-preview .step-preview img:first-child{transform:scale(1.02);transform-origin:center center}.product-preview .step-preview img.is-current{opacity:1}.demo-export{opacity:0;transition:opacity .5s;min-height:1.5em}.product-step.is-current .demo-export{opacity:1;color:#52634b;font-weight:600}@media(prefers-reduced-motion:reduce){.product-preview .step-preview img,.demo-export{transition:none}}
 </style>
