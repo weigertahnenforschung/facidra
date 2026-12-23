@@ -11,6 +11,13 @@
 header,main{max-width:760px;margin:auto;padding:20px 24px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #bba78a;gap:12px}header img{display:block;width:auto;height:36px;max-width:140px;object-fit:contain}header a,a{color:inherit;text-underline-offset:4px}h1{font-size:clamp(28px,5vw,42px);font-weight:500;line-height:1.2;margin:16px 0}h2{font-size:24px;font-weight:500;margin:0 0 8px}section{border-bottom:1px solid #bba78a;padding:25px 0}p{margin:0 0 10px}nav{display:flex;flex-wrap:wrap;gap:6px 20px;margin:20px 0}a:focus-visible{outline:2px solid #795339;outline-offset:3px}.notice{font-size:15px;color:#604831}footer{margin-top:24px}
 @media(max-width:600px){header,main{padding:16px}body{background-attachment:scroll}nav{gap:4px 16px}}
 </style>
+<style id="facidra-dark-header">
+body > header{background:rgba(15,13,12,.82)!important;color:#eee7dc!important;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom-color:rgba(255,255,255,.12)!important}
+body > header a,body > header .topbar-title,body > header .account,body > header .home-brand,body > header #email{color:#eee7dc!important}
+body > header img[src$="facidra-icon.png"]{filter:brightness(0) invert(.92)!important}
+body > header button,body > header .topbar-action{color:#eee7dc!important;background:rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.25)!important}
+body > header button:hover,body > header .topbar-action:hover{background:rgba(255,255,255,.16)!important}
+</style>
 </head>
 <body>
 <header><a href="index.html"><img src="facidra-icon.png" alt="Facidra"></a><a href="index.html" id="back">← Back to Facidra</a></header>
