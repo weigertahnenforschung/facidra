@@ -819,8 +819,8 @@ async function start() {
   }
   const context = ink.getContext('2d');
   const writing = text.getContext('2d');
-  // Style images are complete, aligned layers. Scroll changes their opacity,
-  // never their crop, so there is no seam between Art Nouveau, Baroque and Medieval.
+  // Style images are complete, aligned layers. Art Nouveau is drawn once;
+  // the later styles retain their scroll-controlled transitions.
   // This transparent parchment cover was prepared from the exact Medieval
   // photograph's own surrounding paper, with the original checkerboard and
   // inner boxes entirely excluded. The derivative is deliberately separate
@@ -955,6 +955,8 @@ async function start() {
     if (mobileInk) img.fetchPriority = i === 0 ? 'high' : 'low';
     img.style.top = (-100 * styleSourceTop / styleSpan) + '%';
     img.style.height = (100 * 950 / styleSpan) + '%';
+    // Never let the mobile opacity transition fade in the completed drawing.
+    if (i === 0) img.style.transition = 'none';
     // Fade the Medieval image and its removable parchment cover as a unit.
     // The full-resolution image itself is never clipped or regenerated.
     const node = i === 2 ? document.createElement('div') : img;
@@ -1230,7 +1232,7 @@ async function start() {
   let pending = false;
   let animationReady = !mobileInk;
   let lastPaintNow = 0, lastPaperShift = NaN, mobileViewportHeight = 1, mobileViewportWidth = 0;
-  let lastShowcaseOpacity = -1, resizePending = false, opaqueSince = null;
+  let lastShowcaseOpacity = -1, resizePending = false;
   writing.setTransform(width / 504, 0, 0, height / pageHeight, 0, 0);
   writing.strokeStyle = '#362820';
   writing.lineCap = 'round';
@@ -1261,9 +1263,63 @@ async function start() {
     }
     schedulePaint();
   }
+  // Use the very same per-pixel drawing order as Copperplate. Keep pixels
+  // already painted intact, and upload only the moving band of newly drawn
+  // artwork. No destination-in compositing, image fade or CSS mask animation.
+  function createArtReveal(art) {
+    const canvas = document.createElement('canvas');
+    const W = canvas.width = mobile.matches ? 504 : 756;
+    const H = canvas.height = Math.round(W * styleSpan / 504);
+    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const sx = 504 / W, sy = styleSpan / H;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(art.img, 0, -styleSourceTop / sy, W, 950 / sy);
+    let pixels = ctx.getImageData(0, 0, W, H);
+    ctx.clearRect(0, 0, W, H);
+    art.node.before(canvas);
+
+    const feather = 20, waveLimit = 13;
+    const start = styleStart - feather - waveLimit - 2;
+    const end = styleStart + styleSpan + feather + waveLimit + 2;
+    const buildDuration = 850;
+    let elapsed = 0, lastNow = null, front = start;
+    return {
+      advance(now) {
+        // Limit large frame gaps so Safari cannot skip the whole sweep after
+        // a slow frame or touch-scroll stall. The first frame is always blank.
+        if (lastNow !== null) elapsed += clamp(now - lastNow, 0, 40);
+        lastNow = now;
+        const progress = clamp(elapsed / buildDuration);
+        const next = start + (end - start) * progress;
+        const firstRow = clamp(Math.floor((front - feather - waveLimit - styleStart) / sy), 0, H);
+        const lastRow = clamp(Math.ceil((next + feather + waveLimit - styleStart) / sy), 0, H);
+        for (let py = firstRow; py < lastRow; py++) {
+          const y = styleStart + (py + .5) * sy;
+          const opaque = y + waveLimit <= next - feather;
+          const transparent = y - waveLimit >= next + feather;
+          for (let px = 0; px < W; px++) {
+            // The original JPEG is opaque. Only its local drawing front
+            // receives transparency, never the artwork as a whole.
+            const f = opaque ? 1 : transparent ? 0
+              : clamp((next + feather - waveTime((px + .5) * sx, y)) / (2 * feather));
+            pixels.data[(py * W + px) * 4 + 3] = Math.round(255 * f * f * (3 - 2 * f));
+          }
+        }
+        if (lastRow > firstRow) ctx.putImageData(pixels, 0, 0, 0, firstRow, W, lastRow - firstRow);
+        front = next;
+        return progress >= 1;
+      },
+      dispose() {
+        canvas.remove();
+        canvas.width = canvas.height = 1;
+        pixels = null;
+      }
+    };
+  }
   function updateShowcase(time, localScroll, now) {
     // Use the physical midpoint of the visible paper, including on mobile.
-    // The art changes in both directions while the ink remains drawn.
+    // Later styles follow scroll position; the initial Art Nouveau drawing persists.
     let focus, centerFocus;
     if (mobile.matches) {
       // Use known sticky viewport geometry rather than forcing a synchronous
@@ -1299,55 +1355,24 @@ async function start() {
       layer.lastOpacity = target;
       layer.node.style.opacity = String(target);
     }
-    const artActive = focus >= frameCenter(3) && previous >= frames[3].start + 110 && art.ready;
-    if (artActive !== art.wasActive) {
-      art.wasActive = artActive;
-      art.fadeFrom = art.fadeValue || 0;
-      art.fadeStarted = now;
-    }
-    const artProgress = clamp((now - (art.fadeStarted ?? now)) / (artActive ? 600 : 400));
-    const fastBuild = artProgress;
-    art.fadeValue = (art.fadeFrom || 0) + ((artActive ? 1 : 0) - (art.fadeFrom || 0)) * fastBuild;
-    if (artProgress < 1 && art.fadeValue !== (artActive ? 1 : 0)) schedulePaint();
-    // Render the actual artwork through a moving ink front on a canvas.
-    // No CSS image masks or whole-image opacity transitions are involved.
-    if (art.ready && !art.revealCanvas) {
-      const canvas = document.createElement('canvas');
-      canvas.width = mobile.matches ? 504 : 756;
-      canvas.height = Math.round(canvas.width * styleSpan / 504);
-      canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
-      art.node.before(canvas);
-      art.revealCanvas = canvas;
-      art.revealContext = canvas.getContext('2d');
-    }
-    if (art.ready && art.revealCanvas && art.lastMaskProgress !== art.fadeValue) {
-      art.lastMaskProgress = art.fadeValue;
-      const canvas = art.revealCanvas, ctx = art.revealContext;
-      const w = canvas.width, h = canvas.height, scale = h / styleSpan;
-      ctx.clearRect(0,0,w,h);
-      if (art.fadeValue > 0 && art.fadeValue < 1) {
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(art.img,0,-styleSourceTop*scale,w,950*scale);
-        ctx.globalCompositeOperation = 'destination-in';
-        const feather = 22*scale;
-        const front = -35 + art.fadeValue*(styleSpan+75);
-        // Same three sine components as the original Copperplate waveTime.
-        for(let x=0;x<w;x+=2) {
-          const u=x*504/w, y=styleStart+front;
-          const wave=7*Math.sin(u*.025+y*.012)+3.5*Math.sin(u*.061-y*.019)+1.5*Math.sin(u*.137+y*.043);
-          const edge=(front-wave)*scale;
-          const g=ctx.createLinearGradient(0,edge-feather,0,edge+feather);
-          g.addColorStop(0,'rgba(0,0,0,1)');
-          g.addColorStop(.5,'rgba(0,0,0,.65)');
-          g.addColorStop(1,'rgba(0,0,0,0)');
-          ctx.fillStyle=g;
-          ctx.fillRect(x,0,Math.min(2,w-x),h);
+    // Latch the entry even if the image is still decoding or the visitor
+    // immediately swipes back. The normal ink gets to finish its first sweep.
+    if (focus >= frameCenter(3)) art.requested = true;
+    if (art.requested && art.ready && previous >= frames[3].start + 110) {
+      if (!art.revealComplete) {
+        art.reveal ??= createArtReveal(art);
+        if (art.reveal.advance(now)) {
+          art.revealComplete = true;
+          // Atomically exchange the fully drawn canvas for the native image.
+          // There is no opacity transition, and we never rewind this state.
+          setOpacity(art, 1);
+          art.reveal.dispose();
+          art.reveal = null;
+        } else {
+          schedulePaint();
         }
-        ctx.globalCompositeOperation='source-over';
       }
-      art.revealCanvas.style.visibility = art.fadeValue > 0 && art.fadeValue < 1 ? 'visible' : 'hidden';
     }
-    setOpacity(art, art.ready && art.fadeValue >= 1 ? 1 : 0);
     setOpacity(baroque, baroque.ready ? transition(betweenBoxes(5)) : 0);
     setOpacity(medieval, medieval.ready ? transition(betweenBoxes(6)) : 0);
     // Start the final flourish only as the viewport reaches the last box.
@@ -1441,12 +1466,15 @@ async function start() {
     const focus = updateShowcase(Math.max(previous, scrollTime), localScroll, now);
     const resume = clamp((focus - (frameCenter(6) + 35)) / Math.max(1, styleEnd - frameCenter(6) - 35));
     const resumeTime = resume > 0 ? Math.round(frames[7].start - 65 + resume * 105) : 0;
-    const desiredTime = Math.max(previous, scrollTime, resumeTime, focus >= frameCenter(3) ? frames[3].start + 110 : 0);
+    const art = styleLayers[0];
+    const artEntryTime = frames[3].start + 110;
+    const desiredTime = Math.max(previous, scrollTime, resumeTime, art.requested ? artEntryTime : 0);
     const gap = desiredTime - previous;
     const time = mobile.matches && !motionReduced()
       ? Math.min(desiredTime, previous + Math.max(1, Math.ceil(delta * Math.max(.65, gap / 135))))
       : desiredTime;
-    if ((openingTime && openingProgress < 1 && time < duration) || time < desiredTime) schedulePaint();
+    if ((openingTime && openingProgress < 1 && time < duration) || time < desiredTime ||
+        (art.requested && previous < artEntryTime && time >= artEntryTime)) schedulePaint();
     // Mobile captions can still be writing after the paper has stopped.
     if (time === previous && !mobile.matches) return;
     if (time !== previous) indicator.style.transform = 'scaleX(' + time / duration + ')';
@@ -1456,8 +1484,6 @@ async function start() {
     // remains in the backing data but does not need repeated GPU uploads.
     // Keep the entire feathered entry area, where the normal lines matter.
     if (mobileInk) {
-      if (styleLayers[0].fadeValue === 1 && styleLayers[0].ready) opaqueSince ??= now;
-      else opaqueSince = null;
       const hiddenFrom = height;
       if (time > previous) {
         dirtyRows.fill(0);
