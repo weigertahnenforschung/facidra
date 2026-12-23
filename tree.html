@@ -6032,7 +6032,20 @@ const Facidra = (() => {
             }
         }
 
-        $('tree-back-link').addEventListener('click', async event => { event.preventDefault(); try { await authActivationPromise; await save(); await cloudTreeSaveQueue; } catch (error) { await showFacidraDialog({ title:'Cloud save incomplete', message:'Your local copy is retained and will be retried.' }); } window.location.href = 'main.html'; });
+        let leavingTree=false;
+        $('tree-back-link').addEventListener('click', async event => {
+            if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+            event.preventDefault();if(leavingTree)return;leavingTree=true;
+            try {
+                await authActivationPromise;
+                if(await save()===false)throw new Error('Local save failed');
+                await Promise.race([cloudTreeSaveQueue.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,900))]);
+                window.location.assign('main.html');
+            } catch(error) {
+                leavingTree=false;
+                await showFacidraDialog({title:'Save incomplete',message:'Your latest changes could not be saved locally. Please try again.'});
+            }
+        });
         $('home-new-tree').addEventListener('click', async () => {
             const title = await showFacidraDialog({ title:'New family tree', message:'Choose a title for this family tree.', inputValue:'', confirmText:'Create', cancel:true });
             if (title === null) return;
