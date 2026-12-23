@@ -1113,8 +1113,8 @@ const Facidra = (() => {
     function fitArtwork() {
         const w=v.sW||cv.offsetWidth||420,h=v.sH||cv.offsetHeight||420;
         const rect=ws.getBoundingClientRect();
-        const centerY=window.innerHeight/2-rect.top;
-        const availableH=2*Math.min(centerY,ws.clientHeight-centerY);
+        const centerY=mob()?ws.clientHeight/2:Math.max(0,Math.min(ws.clientHeight,window.innerHeight/2-rect.top));
+        const availableH=mob()?ws.clientHeight:2*Math.min(centerY,ws.clientHeight-centerY);
         v.scale=Math.min(Math.max(1,ws.clientWidth-48)/w,Math.max(1,availableH-48)/h);
         v.pX=(ws.clientWidth-w*v.scale)/2;
         v.pY=centerY-h*v.scale/2;
@@ -4523,7 +4523,7 @@ const Facidra = (() => {
                 await supabaseClient.auth.signOut();
             }catch(error){await showFacidraDialog({title:'Unsaved changes',message:'Your tree still has unsynced changes. Reconnect and resolve them before signing out.'});}
         });
-        initializeSupabaseAuth().then(()=>{builderTabReady=true;const params=new URLSearchParams(location.search);if(!params.has('new')&&!params.has('import')&&['tree','view','photos','design'].includes(restoreBuilderTab)){activateBuilderTab(restoreBuilderTab);}else{try{sessionStorage.setItem('facidraActiveBuilderTab',activeBuilderTab);}catch{}}delete document.documentElement.dataset.initialBuilderTab;requestAnimationFrame(()=>requestAnimationFrame(()=>{Facidra.fitArtwork();document.getElementById('a4-canvas').removeAttribute('data-initializing');}));if(new URLSearchParams(location.search).get('account')==='purchases'){document.getElementById('design-bought-button').click();}}).catch(error => {
+        initializeSupabaseAuth().then(()=>{builderTabReady=true;const params=new URLSearchParams(location.search);if(!params.has('new')&&!params.has('import')&&['tree','view','photos','design'].includes(restoreBuilderTab)){activateBuilderTab(restoreBuilderTab);}else{try{sessionStorage.setItem('facidraActiveBuilderTab',activeBuilderTab);}catch{}}delete document.documentElement.dataset.initialBuilderTab;requestAnimationFrame(()=>requestAnimationFrame(()=>{const canvas=document.getElementById('a4-canvas');if(innerWidth>768){Facidra.fitArtwork();canvas.removeAttribute('data-initializing');return;}const workspace=document.getElementById('workspace');let last='',stable=0,frames=0;function settle(){const size=[workspace.clientWidth,workspace.clientHeight,Facidra.view.sW,Facidra.view.sH].join(':');stable=size===last?stable+1:0;last=size;frames++;if((stable>=3&&workspace.clientWidth>0&&workspace.clientHeight>0)||frames>=45){Facidra.fitArtwork();canvas.removeAttribute('data-initializing');}else requestAnimationFrame(settle);}requestAnimationFrame(settle);}));if(new URLSearchParams(location.search).get('account')==='purchases'){document.getElementById('design-bought-button').click();}}).catch(error => {
             console.error('Facidra editor initialization failed:', error);
             window.location.replace('login.html?error=' + encodeURIComponent(error.message || 'Could not initialize your account.'));
         });
