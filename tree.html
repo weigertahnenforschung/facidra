@@ -676,7 +676,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .home-header button:hover,.home-header .topbar-action:hover{background:rgba(0,0,0,.08)!important}
 </style>
 <script src="/facidra-account-menu.js"></script>
-<style id="gallery-sticky-mask">#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{position:sticky;top:0;z-index:5;background:#fff;isolation:isolate;box-shadow:0 -16px 0 0 #fff} @media(max-width:768px){#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{top:115px;z-index:30;box-shadow:0 -24px 0 0 #fff}} #design-gallery>.hydra-wait{min-height:140px}</style><style>#design-gallery .design-gallery-caption{display:flex;justify-content:space-between;align-items:baseline;gap:8px;width:100%;text-align:left}#design-gallery .design-gallery-caption time{margin-left:auto;white-space:nowrap;color:var(--text-muted);font-size:.72rem}#design-gallery .design-gallery-caption>span{min-width:0;overflow-wrap:anywhere}</style><style>#panel-design #design-box-style-picker{border-top:0}#panel-design .standard-outline-preview{display:block;width:75%;max-width:100px;aspect-ratio:2.5/1;border:3px solid #293e5b;box-sizing:border-box;margin:auto;border-radius:0;background:transparent}</style><style>#design-crest-edit[hidden]{display:none!important}.design-interactive-overlay,#tree-svg{touch-action:none}#facidra-city-handles{pointer-events:none}</style><style>.hydra-design-opening{position:fixed;inset:56px 0 0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.18);pointer-events:auto;touch-action:none;overscroll-behavior:contain}.hydra-design-opening img{width:110px;height:110px;object-fit:contain}</style></head>
+<style id="gallery-sticky-mask">#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{position:sticky;top:0;z-index:5;background:#fff;isolation:isolate;box-shadow:0 -16px 0 0 #fff} @media(max-width:768px){#panel-design .design-gallery-page>.design-gallery-header,#panel-design .design-style-page>.design-gallery-header,#design-customize-page>.design-gallery-header{top:115px;z-index:30;box-shadow:0 -24px 0 0 #fff}} #design-gallery>.hydra-wait{min-height:140px}</style><style>#design-gallery .design-gallery-caption{display:flex;justify-content:space-between;align-items:baseline;gap:8px;width:100%;text-align:left}#design-gallery .design-gallery-caption time{margin-left:auto;white-space:nowrap;color:var(--text-muted);font-size:.72rem}#design-gallery .design-gallery-caption>span{min-width:0;overflow-wrap:anywhere}</style><style>#panel-design #design-box-style-picker{border-top:0}#panel-design .standard-outline-preview{display:block;width:75%;max-width:100px;aspect-ratio:2.5/1;border:3px solid #293e5b;box-sizing:border-box;margin:auto;border-radius:0;background:transparent}</style><style>#design-crest-edit[hidden]{display:none!important}.design-interactive-overlay,#tree-svg{touch-action:none}#facidra-city-handles{pointer-events:none}</style><style>.hydra-design-opening{position:fixed;inset:56px 0 0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.18);pointer-events:auto;touch-action:none;overscroll-behavior:contain}.hydra-design-opening img{width:110px;height:110px;object-fit:contain}</style><style>#design-frame-adjust-toggle{display:none!important}.design-box-option-wrap .design-box-adjust{right:25px;left:auto;font-size:16px;line-height:1}.design-color-section:empty{display:none}</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
@@ -896,6 +896,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                         <section class="design-customize-page" id="design-customize-page" hidden>
                             <header class="design-gallery-header"><button type="button" class="design-gallery-back" id="design-customize-back">← Back</button><h3>Customise design</h3></header>
                             <section class="design-box-style-picker" id="design-box-style-picker" hidden aria-label="Choose a decorative name box"><div class="design-box-style-heading"><strong>Box outlines</strong></div><div class="design-box-style-options" id="design-box-style-options"></div><button type="button" class="secondary" id="design-frame-adjust-toggle" hidden>Adjust selected outline</button></section>
+                            <div class="design-color-section"><div class="design-canvas-color-controls" id="design-background-color-controls"><div class="design-color-palette" id="design-color-palette"></div></div></div>
                             <section class="design-frame-editor" id="design-frame-editor" hidden aria-label="Adjust selected outline"><div class="design-box-style-heading"><strong id="design-frame-editor-title">Adjust all outlines</strong><span>Applies to every person</span></div><div class="design-frame-stepper"><label>Width</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="width" data-direction="-1" aria-label="Decrease Width">−</button><output id="design-frame-width-value">100%</output><button type="button" class="design-stepper-button" data-frame-step="width" data-direction="1" aria-label="Increase Width">+</button></div></div><div class="design-frame-stepper"><label>Height</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="height" data-direction="-1" aria-label="Decrease Height">−</button><output id="design-frame-height-value">100%</output><button type="button" class="design-stepper-button" data-frame-step="height" data-direction="1" aria-label="Increase Height">+</button></div></div><div class="design-frame-stepper"><label>Horizontal position</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="x" data-direction="-1" aria-label="Decrease Horizontal position">−</button><output id="design-frame-x-value">0%</output><button type="button" class="design-stepper-button" data-frame-step="x" data-direction="1" aria-label="Increase Horizontal position">+</button></div></div><div class="design-frame-stepper"><label>Vertical position</label><div class="design-stepper-controls"><button type="button" class="design-stepper-button" data-frame-step="y" data-direction="-1" aria-label="Decrease Vertical position">−</button><output id="design-frame-y-value">0%</output><button type="button" class="design-stepper-button" data-frame-step="y" data-direction="1" aria-label="Increase Vertical position">+</button></div></div><button type="button" class="secondary" id="design-frame-reset">Reset this outline</button></section>
                             <section class="design-personalization" aria-label="Family coat of arms">
                                 <strong>Family coat of arms</strong>
@@ -904,7 +905,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                                 <button type="button" class="secondary" id="design-crest-edit" hidden>Edit position</button>
                                 <p id="design-crest-status" role="status" aria-live="polite"></p>
                             </section>
-                            <div class="design-color-section"><div class="design-canvas-color-controls" id="design-background-color-controls"><div class="design-color-palette" id="design-color-palette"></div></div></div>
+                            
                             <div class="design-actions" id="design-customize-actions"><button type="button" class="design-save-button" id="design-save-button" hidden>Save design</button><button type="button" class="design-save-button" id="design-save-as-new-button" hidden>Save as new one</button><button type="button" class="design-print-button" id="design-print-button" hidden>Buy print</button></div>
                         </section>
                         <section class="design-gallery-page" id="design-bought-page" hidden>
@@ -2706,6 +2707,7 @@ const Facidra = (() => {
                     remove.setAttribute('aria-label', 'Delete outline ' + (index + 1));
                     remove.addEventListener('click', event => { event.stopPropagation(); deleteSharedFrame(designBoxVariantIds[index]); });
                     wrap.appendChild(remove);
+                    const adjust=document.createElement('button');adjust.type='button';adjust.className='design-box-delete design-box-adjust';adjust.textContent='⋯';adjust.title='Adjust outline';adjust.setAttribute('aria-label','Adjust outline');adjust.onclick=e=>{e.stopPropagation();const wasOpen=designFrameEditorOpen&&selectedDesignBoxVariantId===designBoxVariantIds[index];selectedDesignBoxVariant=url;selectedDesignBoxVariantId=designBoxVariantIds[index];designFrameEditorOpen=!wasOpen;renderBoxVariantPicker();renderDesignFrameEditor();if(designOverlaySvg)renderInteractiveDesignOverlay(designImageWidth,designImageHeight);};wrap.appendChild(adjust);
                 }
                 designBoxStyleOptions.appendChild(wrap);
             });
@@ -2808,19 +2810,23 @@ const Facidra = (() => {
             designOverlaySvg.setPointerCapture(event.pointerId);
             updateCrestLayer();
         }
+        let crestValidationFrame=0;
         function updateCrestLayer(){
             syncDesignSaveActions();
             if(!designOverlaySvg||!designCrest)return;
             const c=designCrest,g=designOverlaySvg.querySelector('#design-crest-art'),controls=designOverlaySvg.querySelector('#design-crest-controls');
             const transform='translate('+c.x+' '+c.y+') rotate('+c.rotation+')';
             if(g){g.setAttribute('transform',transform);const img=g.querySelector('image');
+                if(!crestValidationFrame)crestValidationFrame=requestAnimationFrame(()=>{crestValidationFrame=0;if(designCrest&&designOverlaySvg){const art=designOverlaySvg.querySelector('#design-crest-art image');if(art)art.style.filter=crestFits(designCrest)?'':'brightness(0) saturate(100%) invert(20%) sepia(95%) saturate(3500%) hue-rotate(350deg)';}});
                 for(const [k,v] of Object.entries({x:-c.w/2,y:-c.h/2,width:c.w,height:c.h}))img.setAttribute(k,v);}
             if(!controls)return;
-            controls.replaceChildren();controls.setAttribute('transform',transform);
+            controls.setAttribute('transform',transform);
+            if(crestDrag&&crestDrag.mode==='move'&&controls.childNodes.length)return;
+            controls.replaceChildren();
             if(!crestSelected||designCustomizePage.hidden)return;
             const m=designOverlaySvg.getScreenCTM(), scale=Math.max(.02,Math.hypot(m.a,m.b));
             const r=15/scale, offset=22/scale;
-            controls.append(crestEl('rect',{x:-c.w/2,y:-c.h/2,width:c.w,height:c.h,fill:'none',stroke:crestFits(c)?'#5079a0':'#c62828','stroke-dasharray':'5 3','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+            controls.append(crestEl('rect',{x:-c.w/2,y:-c.h/2,width:c.w,height:c.h,fill:'none',stroke:'#5079a0','stroke-dasharray':'5 3','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
             const handle=(x,y,label,mode,title)=>{
                 const h=crestEl('g',{transform:'translate('+x+' '+y+')',role:'button','aria-label':title,tabindex:0});
                 h.style.pointerEvents='all';h.style.touchAction='none';h.style.cursor=mode==='scale'?'nwse-resize':mode==='rotate'?'grab':'pointer';
@@ -2854,9 +2860,9 @@ const Facidra = (() => {
                 const d=crestDrag,p=crestPoint(event),initial=d.initial,c={...initial};
                 if(d.mode==='move'){c.x+=p.x-d.start.x;c.y+=p.y-d.start.y;}
                 else if(d.mode==='rotate')c.rotation=(initial.rotation+(Math.atan2(p.y-c.y,p.x-c.x)-Math.atan2(d.start.y-c.y,d.start.x-c.x))*180/Math.PI)%360;
-                else {const factor=Math.max(.05,Math.hypot(p.x-c.x,p.y-c.y)/Math.max(1,Math.hypot(d.start.x-c.x,d.start.y-c.y)));c.w*=factor;c.h*=factor;}
+                else {const angle=initial.rotation*Math.PI/180, vx=initial.w/2,vy=initial.h/2,dx=p.x-d.start.x,dy=p.y-d.start.y;const lx=dx*Math.cos(angle)+dy*Math.sin(angle),ly=-dx*Math.sin(angle)+dy*Math.cos(angle);const factor=Math.max(.05,1+(lx*vx+ly*vy)/Math.max(1,vx*vx+vy*vy));c.w*=factor;c.h*=factor;}
                 designCrest=c;crestDirty=true;updateCrestLayer();
-                crestStatus.textContent=crestFits(c)?'':'Move the coat of arms clear of person boxes and artwork edges before saving.';
+                crestStatus.textContent='';
             });
             const end=e=>{if(crestDrag?.id===e.pointerId)crestDrag=null;};
             svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);svg.addEventListener('lostpointercapture',end);
