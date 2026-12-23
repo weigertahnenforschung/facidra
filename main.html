@@ -75,6 +75,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,.titl
 .facidra-topbar button,.facidra-topbar .topbar-action{color:#222!important;background:rgba(0,0,0,.04)!important;border-color:rgba(0,0,0,.15)!important}
 .facidra-topbar button:hover,.facidra-topbar .topbar-action:hover{background:rgba(0,0,0,.08)!important}
 </style>
+<script src="/facidra-account-menu.js"></script>
 </head>
 <body><script>
 (function(){
@@ -318,6 +319,7 @@ async function init(){
  if(verified.data.user?.id!==session.user.id){location.replace('login.html?reauth=1');return;}
  client.auth.onAuthStateChange((_event,next)=>{if(next&&next.user.id===session.user.id)session=next;else if(!next||next.user.id!==session.user.id)location.replace('login.html');});
  document.getElementById('email').textContent=data.session.user.email||'';
+ window.facidraMountAccountMenu({email:'email',signout:'signout',getClient:()=>client,onPurchases:()=>location.href='tree.html?account=purchases'});
  document.getElementById('signout').addEventListener('click',async()=>{
   try{
    if((await getLocalTrees()).some(row=>row.pendingSync)){await refreshTreeList();if((await getLocalTrees()).some(row=>row.pendingSync))throw new Error('Some edits have not reached the cloud. Reconnect and resolve them before signing out.');}
