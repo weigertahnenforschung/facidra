@@ -3342,12 +3342,13 @@ const Facidra = (() => {
         async function loadSavedDesigns() {
             if (!supabaseClient || !supabaseUser || !activeTreeId) throw new Error('Open a family tree to view its saved designs.');
             const treeId = activeTreeId;
+            if(!treeId) throw new Error('Open a family tree first.');
             const request = ++galleryRequest;
             const groups = new Map();
             for(let offset=0;;offset+=500) {
                 const {data,error} = await supabaseClient.from('family_tree_designs')
                     .select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name,created_at')
-                    .eq('user_id',supabaseUser.id).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
+                    .eq('user_id',supabaseUser.id).eq('tree_id',treeId).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
                 if(error) throw error;
                 if(request!==galleryRequest || treeId!==activeTreeId) return;
                 for(const item of data || []) { const style=String(item.style_name || 'Other').trim() || 'Other'; if(!groups.has(style)) groups.set(style,[]); groups.get(style).push(item); }
@@ -3406,6 +3407,8 @@ const Facidra = (() => {
         }
         $('design-bought-button').addEventListener('click', async () => {
             if (!supabaseClient || !supabaseUser) { designStatus.textContent = 'Sign in to view bought designs.'; return; }
+            const treeId = activeTreeId;
+            if(!treeId){designStatus.textContent='Open a family tree first.';return;}
             const request = ++boughtRequest;
             const list = $('design-bought-list');
             designWorkspace.hidden = true; designCustomizePage.hidden = true; designGalleryPage.hidden = true;
@@ -3417,7 +3420,7 @@ const Facidra = (() => {
                 for (let offset = 0; ; offset += 100) {
                     const { data, error } = await storage.list(prefix, { limit: 100, offset, sortBy: { column:'created_at', order:'desc' } });
                     if (error) throw error;
-                    if (request !== boughtRequest) return;
+                    if (request !== boughtRequest || treeId !== activeTreeId) return;
                     for (const object of data || []) {
                         const match = /^([0-9a-f-]{36})--([0-9a-f-]{36})\.png$/i.exec(object.name || '');
                         if (match) entries.push({ designId:match[1], path:prefix + '/' + object.name, created_at:object.created_at });
@@ -3427,9 +3430,9 @@ const Facidra = (() => {
                 const designs = new Map();
                 for (let offset = 0; ; offset += 500) {
                     const {data, error} = await supabaseClient.from('family_tree_designs')
-                        .select('id,title,preview_path').eq('user_id', supabaseUser.id).range(offset, offset + 499);
+                        .select('id,tree_id,title,preview_path').eq('user_id', supabaseUser.id).eq('tree_id',treeId).range(offset, offset + 499);
                     if (error) throw error;
-                    if (request !== boughtRequest) return;
+                    if (request !== boughtRequest || treeId !== activeTreeId) return;
                     for (const design of data || []) designs.set(design.id, design);
                     if (!data || data.length < 500) break;
                 }
@@ -3437,10 +3440,10 @@ const Facidra = (() => {
                 const purchaseResponse=await fetch(HERITAGEPRINT_API+'/api/facidra-purchases',{headers:{Authorization:'Bearer '+sessionData.session.access_token}});
                 const purchaseData=await purchaseResponse.json();
                 if(!purchaseResponse.ok)throw new Error(purchaseData.error||'Could not load paid orders.');
-                if(request!==boughtRequest)return;
+                if(request!==boughtRequest || treeId!==activeTreeId)return;
                 const paid=purchaseData.purchases||[];
                 const paidPaths=new Set(paid.map(p=>p.path).filter(Boolean));
-                boughtEntries = [...paid,...entries.filter(e=>!paidPaths.has(e.path))].sort((a,b)=>Date.parse(b.created_at||0)-Date.parse(a.created_at||0)); boughtDesigns = designs;
+                boughtEntries = [...paid,...entries.filter(e=>!paidPaths.has(e.path))].filter(entry=>designs.has(entry.designId) || String(entry.tree_id || entry.treeId || '')===String(treeId)).sort((a,b)=>Date.parse(b.created_at||0)-Date.parse(a.created_at||0)); boughtDesigns = designs;
                 await renderBoughtPage(1);
             } catch (error) {
                 if (request === boughtRequest) list.textContent = error.message || 'Could not load bought designs.';
