@@ -501,8 +501,7 @@ const captions = [
   ['Well...', 'It could look like this:'],
   ['Art Nouveau'],
   ['Baroque Painting'],
-  ['Medieval'],
-  ['And so much more']
+  ['Medieval']
 ];
 const extraHeight = (captions.length - 5) * 158;
 const pageHeight = 950 + extraHeight;
@@ -568,13 +567,13 @@ const section = document.querySelector('.scroll');
 section.style.setProperty('--paper-units', pageHeight);
 const showcase = document.querySelector('#style-showcase');
 const frameCenter = index => (frames[index].top + frames[index].bottom) / 2;
-const styleStart = frames[3].top - 18;
+const styleStart = frames[4].top - 18;
 // Keep the original sweep/caption timing, but the complete style artwork
 // now extends all the way to its own lower edge, rather than fading back.
-const styleEnd = frameCenter(7);
+const styleEnd = frameCenter(6);
 const styleSpan = pageHeight - styleStart;
 const styleFeather = 28;
-const styleSourceTop = styleStart - 3 * 158;
+const styleSourceTop = styleStart - extraHeight;
 showcase.style.top = (100 * styleStart / pageHeight) + '%';
 showcase.style.height = (100 * styleSpan / pageHeight) + '%';
 showcase.style.setProperty('--style-feather', (100 * styleFeather / styleSpan) + '%');
@@ -902,11 +901,11 @@ async function start() {
   // inner boxes entirely excluded. The derivative is deliberately separate
   // so iPhones need not reconstruct the paper or alter the original JPEG.
   async function makeMedievalEnding(img, parent) {
-    const startY = frames[7].top, top = startY - 15;
+    const startY = 865.3 + extraHeight - 8, top = startY;
     // The mask stays in exactly the same place. Begin growing the outer
     // vines while the viewer leaves Medieval and finish around the middle
     // of the last box, rather than waiting until its lower ornament.
-    const triggerY = startY - 96, finishY = frameCenter(7) + 10;
+    const triggerY = frames[6].top, finishY = frames[6].bottom + 10;
     const innerBottom = 865.3 + extraHeight;
     const endY = pageHeight;
     const maskImage = new Image();
@@ -924,7 +923,8 @@ async function start() {
     const ctx = cover.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('No ending canvas context');
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(maskImage, 0, 0, W, H);
+    const cropHeight = maskImage.naturalHeight * Math.min(1,(endY-top)/(950+3*158-(110+7*158-15))); 
+    ctx.drawImage(maskImage, 0, maskImage.naturalHeight-cropHeight, maskImage.naturalWidth, cropHeight, 0, 0, W, H);
     let pixels = ctx.getImageData(0, 0, W, H);
     const stepCount = 240;
     const buckets = Array.from({ length: stepCount + 1 }, () => []);
@@ -1401,7 +1401,7 @@ async function start() {
       return f * f * (3 - 2 * f);
     };
     const betweenBoxes = index => (frames[index - 1].bottom + frames[index].top) / 2;
-    const baroqueAt = betweenBoxes(5), medievalAt = betweenBoxes(6) + 35;
+    const baroqueAt = frameCenter(5), medievalAt = frameCenter(6);
     const entered = 1;
     if (lastShowcaseOpacity !== entered) {
       showcase.style.opacity = String(entered);
@@ -1429,7 +1429,7 @@ async function start() {
     }
     // Normal browsing retains the original sweep; if the next style is
     // already approaching, shorten the sweep rather than skipping it.
-    if (focus >= frameCenter(3)) art.requested = true;
+    if (focus >= frameCenter(4)) art.requested = true;
     const artCatchup = smooth((focus - (baroqueAt - 130)) / 130);
     art.revealRate = Math.max(1, 1 + 17 * artCatchup, 1 + 17 * clamp(styleVelocity / 2.5));
     if (art.requested && art.ready && !art.reveal) art.reveal = createArtReveal(art);
@@ -1454,7 +1454,7 @@ async function start() {
       medieval.fade = medievalTarget;
       setOpacity(medieval, medievalTarget);
     }
-    window.facidraHeaderStyle?.(medieval.fade >= .5 ? 'medieval' : baroque.fade >= .5 ? 'painting' : art.reveal && focus >= frames[3].bottom ? 'nouveau' : 'copperplate');
+    window.facidraHeaderStyle?.(medieval.fade >= .5 ? 'medieval' : baroque.fade >= .5 ? 'painting' : art.reveal && focus >= frames[4].top ? 'nouveau' : 'copperplate');
     // Start the final flourish only as the viewport reaches the last box.
     // It persists on scroll-up, just like the original beginning ink.
     if (medieval.ready && medieval.ending) medieval.ending.advance(centerFocus);
@@ -1487,18 +1487,6 @@ async function start() {
         label.penMask ??= makeLabelMask(trace.strokes, w * width / 504, h * height / pageHeight, label.penTimes)
       ).render(label.image, progress);
       writing.drawImage(source, 249 - w / 2, (frame.top + frame.bottom - h) / 2, w, h);
-    }
-    // Match the style titles: "And so much more" starts at the actual
-    // upper edge of its own box, independent of the background ink clock.
-    const lastFrame = frames[7], lastLine = lastFrame.caption[0];
-    if (centerFocus >= lastFrame.top) lastLine.finalStartedAt ??= now;
-    if (lastLine.finalStartedAt != null && lastLine.finalFraction !== 1) {
-      const fraction = clamp((now - lastLine.finalStartedAt) / 440);
-      if (lastLine.finalFraction !== fraction) {
-        lastLine.finalFraction = fraction;
-        drawCaptionLine(lastLine, fraction);
-      }
-      if (fraction < 1) schedulePaint();
     }
     return focus;
   }
@@ -1542,10 +1530,10 @@ async function start() {
     const scrollTime = !mobile.matches && progress === 1 ? duration : motionReduced()
       ? Math.round(clamp(opening + Math.floor((rawTime - opening) / 12) * 12, 0, duration)) : Math.round(rawTime);
     const focus = updateShowcase(Math.max(previous, scrollTime), localScroll, now);
-    const resume = clamp((focus - (frameCenter(6) + 35)) / Math.max(1, styleEnd - frameCenter(6) - 35));
-    const resumeTime = resume > 0 ? Math.round(frames[7].start - 65 + resume * 105) : 0;
+    const resume = clamp((focus - frameCenter(6)) / Math.max(1, frames[6].bottom - frameCenter(6)));
+    const resumeTime = resume > 0 ? Math.round(frames[6].start + 65 + resume * 105) : 0;
     const art = styleLayers[0];
-    const artEntryTime = frames[3].start + 110;
+    const artEntryTime = frames[4].start + 110;
     const desiredTime = Math.max(previous, scrollTime, resumeTime, art.requested ? artEntryTime : 0);
     const gap = desiredTime - previous;
     const time = mobile.matches && !motionReduced()
