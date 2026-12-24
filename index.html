@@ -1405,7 +1405,7 @@ async function start() {
       return f * f * (3 - 2 * f);
     };
     const betweenBoxes = index => (frames[index - 1].bottom + frames[index].top) / 2;
-    const baroqueAt = frameCenter(5), medievalAt = frameCenter(6);
+    const baroqueAt = frameCenter(5), medievalAt = frames[6].top + 15;
     const entered = 1;
     if (lastShowcaseOpacity !== entered) {
       showcase.style.opacity = String(entered);
@@ -1433,7 +1433,7 @@ async function start() {
     }
     // Normal browsing retains the original sweep; if the next style is
     // already approaching, shorten the sweep rather than skipping it.
-    if (focus >= frameCenter(4)) art.requested = true;
+    if (focus >= frames[3].top) art.requested = true;
     const artCatchup = smooth((focus - (baroqueAt - 130)) / 130);
     art.revealRate = Math.max(1, 1 + 17 * artCatchup, 1 + 17 * clamp(styleVelocity / 2.5));
     if (art.requested && art.ready && !art.reveal) art.reveal = createArtReveal(art);
