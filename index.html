@@ -1405,7 +1405,7 @@ async function start() {
       return f * f * (3 - 2 * f);
     };
     const betweenBoxes = index => (frames[index - 1].bottom + frames[index].top) / 2;
-    const baroqueAt = frames[4].bottom + (frames[5].top - frames[4].bottom) * .25, medievalAt = frames[6].top + 15;
+    const baroqueAt = frames[4].bottom + (frames[5].top - frames[4].bottom) * .25, medievalAt = (frames[5].bottom + frames[6].top) / 2;
     const entered = 1;
     if (lastShowcaseOpacity !== entered) {
       showcase.style.opacity = String(entered);
