@@ -506,7 +506,15 @@
 .facidra-hero h1{font-size:calc(68px * var(--hero-image-scale,1));top:var(--hero-title-top,105px);padding:0;line-height:1.15}
 .facidra-hero .hero-title-first,.facidra-hero .hero-title-second{display:inline}
 .facidra-hero.hero-title-wrap .hero-title-first,.facidra-hero.hero-title-wrap .hero-title-second{display:block}
-</style><style>.facidra-hero .hero-style-labels{font-size:calc(19px * var(--hero-image-scale,1));top:var(--hero-label-top,77.5%)}</style><style>.facidra-hero.is-after .hero-word .hero-with{color:#293e5b}.facidra-hero .hero-cta{position:absolute;z-index:6;left:50%;top:var(--hero-cta-top,85%);transform:translateX(-50%);display:flex;align-items:center;justify-content:center;box-sizing:border-box;border:2px solid #293e5b;border-radius:0;background:#293e5b;color:white;text-decoration:none;font:600 16px/1.2 system-ui,sans-serif;padding:11px 26px;white-space:nowrap}.facidra-hero .hero-cta:hover{background:#1e3049}.facidra-hero .hero-cta:focus-visible{outline:2px solid #293e5b;outline-offset:4px}</style></head>
+</style><style>.facidra-hero .hero-style-labels{font-size:calc(15px * var(--hero-image-scale,1));top:var(--hero-label-top,77.5%)}</style><style>.facidra-hero.is-after .hero-word .hero-with{color:#293e5b}.facidra-hero .hero-cta{position:absolute;z-index:6;left:50%;top:var(--hero-cta-top,85%);transform:translateX(-50%);display:flex;align-items:center;justify-content:center;box-sizing:border-box;border:2px solid #293e5b;border-radius:0;background:#293e5b;color:white;text-decoration:none;font:600 16px/1.2 system-ui,sans-serif;padding:11px 26px;white-space:nowrap}.facidra-hero .hero-cta:hover{background:#1e3049}.facidra-hero .hero-cta:focus-visible{outline:2px solid #293e5b;outline-offset:4px}</style><style>
+.site-header nav{min-width:0;gap:12px}
+.site-header .brand{flex-shrink:0}
+.site-header .navigation{flex-shrink:0;min-width:max-content}
+.site-header.compact-brand .brand img{width:34px;height:34px;max-width:34px;object-fit:contain}
+.site-header.compact-brand .brand::after{mask-image:url('/favicon.png?v=2');-webkit-mask-image:url('/favicon.png?v=2')}
+.site-header.compact-nav .section-nav{display:none!important}
+.facidra-hero .hero-cta{top:auto;bottom:clamp(16px,3.2vh,32px);width:clamp(120px,11vw,160px);height:clamp(36px,4.5vh,44px);padding:0 10px;font-size:clamp(13px,1.1vw,16px)}
+</style></head>
 <body>
 <header class="site-header">
   <span class="header-ornament" aria-hidden="true"></span>
@@ -518,7 +526,9 @@
       <a class="start-link login-link" href="login.html" aria-label="Log in"><span class="start-text">Log In</span><span class="start-art" aria-hidden="true"></span></a>
     </div>
   </nav>
-</header>
+</header><script>
+(()=>{const header=document.querySelector('.site-header'),nav=header.querySelector('nav'),brand=header.querySelector('.brand'),img=brand.querySelector('img'),links=header.querySelector('.navigation');const original=img.getAttribute('src');let fullWidth=150;function fit(){const w=nav.clientWidth;if(!w)return;header.classList.remove('compact-nav');if(!header.classList.contains('compact-brand'))fullWidth=brand.getBoundingClientRect().width||fullWidth;const gap=12;if(fullWidth+links.scrollWidth+gap>w)header.classList.add('compact-nav');const compact=fullWidth+links.scrollWidth+gap>w;header.classList.toggle('compact-brand',compact);const src=compact?'/favicon.png?v=2':original;if(img.getAttribute('src')!==src)img.setAttribute('src',src)}new ResizeObserver(fit).observe(nav);img.addEventListener('load',fit);document.fonts.ready.then(fit);fit()})();
+</script>
 <section class="facidra-hero" aria-label="Your family tree with Facidra">
 <h1><span class="hero-title-first">Your family tree</span> <span class="hero-title-second"><span class="hero-word"><span class="hero-word-measure" aria-hidden="true">without</span><span class="hero-with">with</span><span class="hero-out">out</span></span> Facidra.</span></h1>
 <figure class="hero-images"><img src="./image_assets/hero/hero_0.jpeg" alt="Family tree before Facidra" fetchpriority="high"><img src="./image_assets/hero/hero_1.jpeg" alt="Family tree designed with Facidra" fetchpriority="high"><img src="./image_assets/hero/hero_2.jpeg" alt="" fetchpriority="high"><img src="./image_assets/hero/hero_3.jpeg" alt="" fetchpriority="high"></figure>
