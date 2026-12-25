@@ -800,9 +800,8 @@ function paint(){steps.forEach((step,i)=>{step.classList.toggle('is-current',i==
 function schedule(){if(!visible||document.hidden){clearTimeout(timer);timer=null;return;}if(timer!==null)return;timer=setTimeout(()=>{timer=null;if(!visible||document.hidden)return;index=(index+1)%steps.length;paint();schedule()},stepDuration);}
 // Do not block the entire sequence on a slow or unsupported image decode.
 images.forEach(img=>{if(typeof img.decode==='function')img.decode().catch(()=>{});});
-function visibility(){const r=section.getBoundingClientRect();visible=r.bottom>0&&r.top<window.innerHeight;schedule();}
-if('IntersectionObserver' in window)new IntersectionObserver(visibility,{threshold:[0,.1]}).observe(section);
-else{window.addEventListener('scroll',visibility,{passive:true});window.addEventListener('resize',visibility,{passive:true});}
+function visibility(){const r=section.getBoundingClientRect(),preview=section.querySelector('.step-preview').getBoundingClientRect(),first=steps[0].getBoundingClientRect(),top=document.querySelector('.site-header')?.getBoundingClientRect().bottom||0,bottom=window.innerHeight;const shown=b=>Math.max(0,Math.min(b.bottom,bottom)-Math.max(b.top,top));visible=shown(preview)>=Math.min(preview.height,bottom-top)*.85&&shown(first)>=first.height*.95;if(!visible){clearTimeout(timer);timer=null;index=0;paint();}schedule();}
+window.addEventListener('scroll',visibility,{passive:true});window.addEventListener('resize',visibility,{passive:true});if('IntersectionObserver' in window)new IntersectionObserver(visibility,{threshold:[0,.25,.5,.75,1]}).observe(section);
 document.addEventListener('visibilitychange',visibility);window.addEventListener('pageshow',visibility);paint();visibility();
 })();
 </script>
@@ -845,5 +844,5 @@ new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;schedule()}
  check();
 })();
 </script>
-<script>document.querySelectorAll('.site-header .section-nav a[href^="#"]').forEach(link=>link.addEventListener('click',event=>{const target=document.getElementById(link.getAttribute('href').slice(1));if(!target)return;event.preventDefault();target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});}));</script><script>(()=>{const intro=document.querySelector('.styles-intro');if(!intro||matchMedia('(prefers-reduced-motion: reduce)').matches)return;new IntersectionObserver(([entry])=>intro.classList.toggle('is-stretched',entry.isIntersecting),{threshold:.6}).observe(intro)})();</script></body>
+<script>document.querySelectorAll('.site-header .section-nav a[href^="#"]').forEach(link=>link.addEventListener('click',event=>{const target=document.getElementById(link.getAttribute('href').slice(1));if(!target)return;event.preventDefault();target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});}));</script><script>(()=>{const intro=document.querySelector('.styles-intro');if(!intro||matchMedia('(prefers-reduced-motion: reduce)').matches)return;let timer=null;const heading=intro.querySelector('h2');new IntersectionObserver(([entry])=>{clearTimeout(timer);if(entry.intersectionRatio>=.98){timer=setTimeout(()=>intro.classList.add('is-stretched'),450)}else intro.classList.remove('is-stretched')},{threshold:[0,.98],rootMargin:'-65px 0px -32px 0px'}).observe(heading)})();</script></body>
 </html>
