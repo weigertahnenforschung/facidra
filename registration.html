@@ -4,6 +4,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
 <script src="/facidra-account-security.js"></script>
+<script src="/facidra-guest.js"></script>
 <link rel="icon" type="image/png" sizes="386x386" href="/favicon.png?v=2">
 
 <meta charset="utf-8">
@@ -65,7 +66,10 @@ document.getElementById('auth-form').addEventListener('submit',async e=>{
   if(!client)message.textContent='Connecting to the account service…';
   await init();
   message.textContent='';
-  const {data,error}=await client.auth.signUp({email:document.getElementById('email').value.trim(),password:document.getElementById('password').value});if(error)throw error;if(data.session){location.replace('main.html');}else{message.textContent='Account created. Check your email to confirm it, then sign in.';message.className='message success';}
+  const email=document.getElementById('email').value.trim(),guest=new URLSearchParams(location.search).has('guest');
+  if(guest)await window.FacidraGuest.update(d=>{d.claim={email:email.toLowerCase()};});
+  const next=guest?'tree.html?claim=1':'main.html';
+  const {data,error}=await client.auth.signUp({email,password:document.getElementById('password').value,options:guest?{emailRedirectTo:new URL(next,location.href).href}:{}});if(error)throw error;if(data.session){location.replace(next);}else{message.textContent=guest?'Account created. Open the confirmation email, then sign in here in this browser. Your tree will be added automatically.':'Account created. Check your email to confirm it, then sign in.';message.className='message success';}
  }catch(error){message.textContent=error.message||'Authentication failed.';}
  finally{button.disabled=false;}
 });

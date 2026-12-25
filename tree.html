@@ -4,6 +4,8 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
 <script src="/facidra-account-security.js"></script>
+<script src="/facidra-guest.js"></script>
+<style>.facidra-guest #design-view-button,.facidra-guest #design-bought-button,.facidra-guest #e-sources-section,.facidra-guest #facidra-sync-status,.facidra-guest #panel-photos>*{display:none!important}</style>
 <link rel="icon" type="image/png" sizes="386x386" href="/favicon.png?v=2">
 
     <meta charset="UTF-8">
@@ -1561,7 +1563,127 @@ const Facidra = (() => {
                 throw new Error('Supabase-Bibliothek wurde geladen, stellt aber keinen gültigen Client bereit.');
             }
         }
+        /* ---------- Guest mode: everything stays in IndexedDB ---------- */
+        const GUEST = window.facidraGuest === true;
+        let guestSaveQueue = Promise.resolve();
+        function guestSave() {
+            if (!activeTreeId || !heldTreeLocks.has(activeTreeId)) return Promise.resolve();
+            const data = structuredClone(getTreeSnapshot());
+            guestSaveQueue = guestSaveQueue.catch(()=>{}).then(() => window.FacidraGuest.update(d => { if (!d.transferredTo) d.data = data; }));
+            guestSaveQueue.catch(error => console.error('Could not save guest draft:', error));
+            return guestSaveQueue;
+        }
+        async function guestSignup(message) {
+            if (!await showFacidraDialog({ title:'Create your free account', message, confirmText:'Sign up', cancel:true })) return;
+            await guestSave();
+            await window.FacidraGuest.update(d => { d.claim = d.claim || { email:null }; });
+            window.location.assign('registration.html?guest=1');
+        }
+        async function startGuest() {
+            if (window.facidraHasStoredSession?.()) { location.replace('main.html'); return; }
+            let draft = await window.FacidraGuest.get();
+            if (draft?.transferredTo) { location.replace('login.html'); return; }
+            if (!draft) {
+                uid = 1; people = {};
+                const start = createPerson(); rootId = focusId = selectedId = start.id;
+                activeTreeTitle = 'My family tree';
+                draft = { id:treeId(), data:structuredClone(getTreeSnapshot()), claim:null, intent:null };
+                await window.FacidraGuest.put(draft);
+            }
+            activeTreeId = draft.id;
+            if (!await requireTreeLock(activeTreeId)) { location.replace('index.html'); return; }
+            load(draft.data);
+            activeTreeTitle = draft.data.docTitle || 'My family tree';
+            $('active-tree-title').textContent = activeTreeTitle;
+            $('home-screen').hidden = true;
+            $('tree-back-link').href = 'index.html';
+            const signup = document.createElement('button');
+            signup.type = 'button'; signup.className = 'account-signout'; signup.textContent = 'Sign up';
+            signup.onclick = () => guestSignup('Your tree is saved only in this browser. It moves to your account after you verify your email.');
+            $('facidra-signout').after(signup);
+            const importer = document.createElement('button');
+            importer.type = 'button'; importer.className = 'design-personalize-button'; importer.textContent = 'Import GEDCOM';
+            importer.onclick = () => $('home-import-trigger').click();
+            $('person-search').before(importer);
+            $('tab-photos').addEventListener('click', event => {
+                event.stopImmediatePropagation();
+                guestSignup('Photos and sources are available with a free account.');
+            }, true);
+            syncViewControls();
+            activateBuilderTab('tree');
+            draw(true);
+        }
+        async function importGuestTree(snapshot, title) {
+            if (Object.keys(people).length > 1 && !await showFacidraDialog({ title:'Replace current tree?', message:'The import replaces the tree saved in this browser.', confirmText:'Replace', cancel:true, danger:true })) return;
+            snapshot.docTitle = activeTreeTitle = title;
+            load(snapshot);
+            $('active-tree-title').textContent = title;
+            syncViewControls(); activateBuilderTab('tree'); draw(true);
+            await guestSave();
+        }
+        async function requestGuestDesign(style) {
+            syncPersonalizationTree();
+            const intent = { styleName:style.name, jobId:crypto.randomUUID(), personalization:structuredClone(designPersonalization) };
+            await guestSave();
+            await window.FacidraGuest.update(d => { d.intent = intent; });
+            await guestSignup('Sign up and verify your email to generate this design. Your tree and chosen style are saved in this browser.');
+        }
+
+        /* Moves the guest draft into the signed-in account. Safe to repeat after a reload. */
+        async function claimGuestDraft() {
+            let draft = await window.FacidraGuest.get();
+            if (!draft?.claim || (draft.transferredTo && draft.transferredTo !== supabaseUser.id)) { location.replace('main.html'); return; }
+            const email = String(supabaseUser.email || '').toLowerCase();
+            if (!draft.transferredTo && draft.claim.email !== email) {
+                if (!await showFacidraDialog({ title:'Add your guest tree?', message:'Move the tree created in this browser to ' + email + '?', confirmText:'Add tree', cancel:true })) {
+                    await window.FacidraGuest.update(d => { d.claim = null; });
+                    location.replace('main.html'); return;
+                }
+            }
+            if (!await requireTreeLock(draft.id)) { location.replace('main.html'); return; }
+            const exists = async () => {
+                const response = await supabaseRest('family_trees?select=id&id=eq.' + encodeURIComponent(draft.id));
+                if (!response.ok) throw new Error('Could not check your account.');
+                return (await response.json()).length > 0;
+            };
+            if (!draft.transferredTo) {
+                if (!await exists()) {
+                    const data = draft.data;
+                    await syncTreeRecordToCloud({ id:draft.id, ownerId:supabaseUser.id, pendingSync:true, cloudUpdatedAt:null,
+                        title:data.docTitle, peopleCount:Object.keys(data.people).length, updatedAt:nextTreeSaveTime(), data });
+                    if (!await exists()) throw new Error('The transfer could not be confirmed.');
+                }
+                draft = await window.FacidraGuest.update(d => { d.transferredTo = supabaseUser.id; });
+                treeCloudVersions.delete(draft.id);
+            }
+            await loadRemoteTreeRecords(draft.id);
+            await initializeTreeLibrary(false);
+            if (!await openFamilyTree(draft.id)) {
+                // Transferred once, but no longer in the account (deleted there).
+                await window.FacidraGuest.del(); location.replace('main.html'); return;
+            }
+            history.replaceState(null, '', 'tree.html?id=' + encodeURIComponent(draft.id) + (draft.intent ? '&claim=1' : ''));
+            const intent = draft.intent;
+            if (!intent) { await window.FacidraGuest.del(); return; }
+            await loadDesignStyles();
+            const style = designStyles.find(s => s.name === intent.styleName);
+            if (!style) return;
+            syncPersonalizationTree();
+            Object.assign(designPersonalization, intent.personalization);
+            syncPersonalizationControls();
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            updatePersonalizationPreview();
+            const done = async () => {
+                await window.FacidraGuest.del();
+                history.replaceState(null, '', 'tree.html?id=' + encodeURIComponent(draft.id));
+            };
+            // Not awaited: generation runs in the background. It sets its busy flag synchronously.
+            generateHeritageDesign(style, { jobId:intent.jobId, onAccepted:done, onRejected:done });
+            activateBuilderTab('design');
+        }
+
         async function initializeSupabaseAuth() {
+            if (GUEST) return startGuest();
             await ensureSupabaseSdk();
             const configCacheKey = 'facidraSupabaseConfigV1';
             let config = null;
@@ -1613,7 +1735,8 @@ const Facidra = (() => {
             const requestedTree = route.get('id');
             const isNewTree = route.get('new') === '1';
             const isImport = route.get('import') === '1';
-            if (!requestedTree && !isNewTree && !isImport) {
+            const isClaim = route.get('claim') === '1';
+            if (!requestedTree && !isNewTree && !isImport && !isClaim) {
                 window.location.replace('main.html');
                 return;
             }
@@ -1641,6 +1764,16 @@ const Facidra = (() => {
                 await initializeTreeLibrary(false);
                 remoteTreeSyncReady = true;
                 let openedRequestedTree = false;
+                if (isClaim) {
+                    try { await claimGuestDraft(); }
+                    catch (error) {
+                        console.warn('Guest tree transfer pending:', error);
+                        if (await showFacidraDialog({ title:'Transfer not finished', message:'Your tree is still safe in this browser.', confirmText:'Try again', cancel:true })) location.reload();
+                        else { sessionStorage.setItem('facidraClaimLater','1'); location.replace('main.html'); }
+                    }
+                    $('facidra-auth-gate').hidden = true;
+                    return;
+                }
                 if (requestedTree) {
                     try {
                         await loadRemoteTreeRecords(requestedTree);
@@ -3145,7 +3278,8 @@ const Facidra = (() => {
                 if(jobs.length&&!designIsGenerating)designStatus.textContent='A design is being created on the server. It will appear under View designs.';
             }catch(error){}
         }
-        async function generateHeritageDesign(style) {
+        async function generateHeritageDesign(style, resume = {}) {
+            if (GUEST) return requestGuestDesign(style);
             if (designIsGenerating) return;
             syncPersonalizationTree();
             if (designPersonalization.city) updatePersonalizationPreview();
@@ -3154,7 +3288,7 @@ const Facidra = (() => {
                 return;
             }
             const sourceTreeId=activeTreeId;
-            const jobId=crypto.randomUUID();
+            const jobId=resume.jobId||crypto.randomUUID();
             designIsGenerating=true;
             clearDesignResult();
             selectedDesignStyle=style.name;
@@ -3209,12 +3343,14 @@ const Facidra = (() => {
                         const result=await response.json();
                         if(!response.ok)throw Object.assign(new Error(result.error||'Could not queue generation.'),{permanent:response.status>=400&&response.status<500});
                         accepted=true;
-                    }catch(error){lastError=error;if(error.permanent)throw error;await new Promise(r=>setTimeout(r,1500));}
+                        await resume.onAccepted?.();
+                    }catch(error){lastError=error;if(error.permanent){await resume.onRejected?.();throw error;}await new Promise(r=>setTimeout(r,1500));}
                 }
                 if(!accepted){
                     designStatus.textContent='Connection interrupted. Checking whether the server accepted the request…';
                 }
                 completed=await waitForQueuedDesign(jobId,sourceTreeId);
+                if(completed&&!accepted)await resume.onAccepted?.();
             }catch(error){
                 designStatus.textContent=error.message||'Could not check design creation. Check View designs.';
             }finally{
@@ -4533,6 +4669,7 @@ const Facidra = (() => {
         }
 
         function addPortraitToSelectedPerson() {
+            if (GUEST) return guestSignup('Photos and sources are available with a free account.');
             const person = people[selectedId] || people[focusId];
             if (!person) return;
             $('selected-photo-actions').hidden = !$('selected-photo-actions').hidden;
@@ -4684,6 +4821,7 @@ const Facidra = (() => {
         function nextTreeSaveTime(){lastLocalSaveMs=Math.max(Date.now(),lastLocalSaveMs+1);return new Date(lastLocalSaveMs).toISOString();}
         function showTreeSyncStatus(text){const el=$('facidra-sync-status');if(el)el.textContent=text;}
         function save() {
+            if (GUEST) return guestSave();
             try {
                 if (!activeTreeId || !heldTreeLocks.has(activeTreeId)) return Promise.resolve();
                 const snapshot = structuredClone(getTreeSnapshot());
@@ -6020,6 +6158,7 @@ const Facidra = (() => {
             const snapshot = parseGedcom(contents);
             if (startPersonId != null && snapshot.people[startPersonId]) { snapshot.rootId = Number(startPersonId); snapshot.focusId = Number(startPersonId); }
             const baseName = String(documentTitle || fileName || 'Imported family tree').replace(/\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
+            if (GUEST) return importGuestTree(snapshot, baseName);
             snapshot.docTitle = baseName;
             activeTreeId = treeId();
             if(!await requireTreeLock(activeTreeId)){location.replace('main.html');return;}
@@ -6070,6 +6209,7 @@ const Facidra = (() => {
         $('tree-back-link').addEventListener('click', async event => {
             if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
             event.preventDefault();if(leavingTree)return;leavingTree=true;
+            if(GUEST){await guestSave().catch(()=>{});window.location.assign('index.html');return;}
             try {
                 await authActivationPromise;
                 if(await save()===false)throw new Error('Local save failed');

@@ -4,6 +4,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
 <script src="/facidra-account-security.js"></script>
+<script src="/facidra-guest.js"></script>
 <script>
   if(window.facidraHasStoredSession?.()===false && !window.facidraIsAuthCallback?.()) location.replace("login.html");
 </script>
@@ -373,6 +374,7 @@ async function init(){
   throw new Error('Could not verify your account. Check your connection and try again.');
  }
  if(verified.data.user?.id!==session.user.id){location.replace('login.html?reauth=1');return;}
+ if(await window.FacidraGuest?.pendingFor(verified.data.user).catch(()=>false)){location.replace('tree.html?claim=1');return;}
  client.auth.onAuthStateChange((_event,next)=>{if(next&&next.user.id===session.user.id)session=next;else if(!next||next.user.id!==session.user.id)location.replace('login.html');});
  document.getElementById('email').textContent=data.session.user.email||'';
  window.facidraMountAccountMenu({email:'email',signout:'signout',getClient:()=>client,onPurchases:()=>document.getElementById('dashboard-purchases').scrollIntoView({behavior:'smooth'})});
