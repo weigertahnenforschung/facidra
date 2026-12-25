@@ -689,6 +689,12 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 #panel-design .design-preview-card:not(.has-preview):after{display:none}
 #panel-design .design-preview-card:not(.has-preview) strong,#panel-design .design-preview-card:not(.has-preview) .design-preview-arrow{color:#293e5b}
 #panel-design .design-preview-card:hover{border-color:#293e5b}
+</style><style>
+#design-style-page .facidra-select-chevron{display:flex;align-items:center;justify-content:center;line-height:1;width:16px;height:16px;font-size:0}
+#design-style-page .facidra-select-chevron:after{content:'';width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+#design-style-page .facidra-select-menu{box-sizing:border-box;overscroll-behavior:contain;touch-action:pan-y}
+#generate-style-button:not([hidden]){position:sticky;bottom:0;z-index:80;flex-shrink:0;margin-top:auto;box-shadow:0 8px 0 8px white}
+@media(max-width:768px){#design-style-page:has(#design-style-detail:not([hidden])){min-height:calc(100dvh - 140px);box-sizing:border-box}#generate-style-button:not([hidden]){bottom:env(safe-area-inset-bottom,0px)}}
 </style></head>
 <body><script>
 (function(){
@@ -1316,8 +1322,20 @@ const Facidra = (() => {
                 ui.menu.appendChild(option);
             });
             ui.menu.hidden = false;
+            if(ui.trigger.closest('#design-style-page')){
+                const rect=ui.trigger.getBoundingClientRect();
+                const footer=document.getElementById('generate-style-button');
+                const sidebar=document.getElementById('sidebar-content').getBoundingClientRect();
+                const bottom=Math.min(window.innerHeight-12,sidebar.bottom,footer&&!footer.hidden?footer.getBoundingClientRect().top-8:Infinity);
+                const top=Math.max(0,sidebar.top);
+                const below=Math.max(0,bottom-rect.bottom-4),above=Math.max(0,rect.top-top-4);
+                const upward=below<160&&above>below;
+                ui.menu.style.top=upward?'auto':'calc(100% + 4px)';
+                ui.menu.style.bottom=upward?'calc(100% + 4px)':'auto';
+                ui.menu.style.maxHeight=Math.max(32,Math.min(230,upward?above:below))+'px';
+            }
             ui.trigger.setAttribute('aria-expanded', 'true');
-            if (focusOption) (ui.menu.querySelector('[aria-selected="true"]:not(:disabled)') || ui.menu.querySelector('button:not(:disabled)'))?.focus();
+            if (focusOption) (ui.menu.querySelector('[aria-selected="true"]:not(:disabled)') || ui.menu.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
         }
         let facidraSelectSequence = 0;
         function installFacidraViewSelects(scope = document) {
