@@ -735,6 +735,9 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #edit-modal .source-row input,#edit-modal .source-row select,#edit-modal .source-row .facidra-select-trigger{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:0 9px}
 #edit-modal .source-row .source-remove{width:36px;min-width:36px;padding:0}
 #edit-modal .source-row .source-remove:hover{border-color:#c98a8a}
+</style><style>
+.node-g,.node-g *{-webkit-user-select:none;user-select:none}
+.node-g text,.node-g tspan{pointer-events:none}
 </style></head>
 <body><script>
 (function(){
@@ -5926,7 +5929,7 @@ const Facidra = (() => {
                         draw(false);
                         if (doubleClick) openEdit(p.id);
                     })
-                    .on('dblclick', event => event.stopPropagation());
+                    .on('dblclick', event => { event.preventDefault(); event.stopPropagation(); });
 
                 if (isSelected) {
                     ng.append('rect')
