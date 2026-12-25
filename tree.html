@@ -729,7 +729,13 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #edit-modal #sidebar-root-btn:not([hidden]){display:inline-flex}
 .selected-quick-actions .quick-full{grid-column:1/-1}
 .quick-family-divider{grid-column:1/-1;width:24px;height:1px;background:var(--border-color);justify-self:center;margin:3px 0}
-</style><style>#panel-design .design-subpage-scroll{padding-top:12px}#panel-design #design-bought-page .design-subpage-scroll:has(.design-bought-empty){padding:0}</style><style>#edit-modal #e-del{width:41px;min-width:41px;padding:7px 10px!important;display:inline-flex;align-items:center;justify-content:center;border:1px solid #a34848;border-radius:7px;background:#fff}#edit-modal .person-editor-secondary{margin-right:auto;gap:8px}</style></head>
+</style><style>#panel-design .design-subpage-scroll{padding-top:12px}#panel-design #design-bought-page .design-subpage-scroll:has(.design-bought-empty){padding:0}</style><style>#edit-modal #e-del{width:41px;min-width:41px;padding:7px 10px!important;display:inline-flex;align-items:center;justify-content:center;border:1px solid #a34848;border-radius:7px;background:#fff}#edit-modal .person-editor-secondary{margin-right:auto;gap:8px}</style><style>
+#edit-modal .source-row{grid-template-columns:minmax(0,.95fr) minmax(0,1.4fr) 36px;align-items:center}
+#edit-modal .source-row input,#edit-modal .source-row select,#edit-modal .source-row .facidra-select-trigger,#edit-modal .source-row .source-remove{box-sizing:border-box;height:36px;min-height:36px;border-radius:7px;border-color:#dce3e9}
+#edit-modal .source-row input,#edit-modal .source-row select,#edit-modal .source-row .facidra-select-trigger{font:400 13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:0 9px}
+#edit-modal .source-row .source-remove{width:36px;min-width:36px;padding:0}
+#edit-modal .source-row .source-remove:hover{border-color:#c98a8a}
+</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
