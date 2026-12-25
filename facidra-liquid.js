@@ -19,20 +19,20 @@
 #step-by-step .lq .wrap{stroke-width:4;transition:opacity .35s}
 #step-by-step .product-cta{border:3px solid transparent;padding:10px 15px;transition:background-color .35s,color .35s,border-color .25s}
 #step-by-step .product-cta.lq-white{background:#fff;color:${BLUE}}
-#step-by-step .product-cta.lq-done{border-color:${BLUE};animation:lq-pop .6s ease-out}
-@keyframes lq-pop{30%{transform:scale(1.06,.94)}55%{transform:scale(.97,1.04)}80%{transform:scale(1.015,.99)}}`;
+#step-by-step .product-cta.lq-done{border-color:${BLUE};animation:lq-pop .45s ease-out}
+@keyframes lq-pop{40%{transform:scale(1.02,.975)}70%{transform:scale(.995,1.006)}}`;
   document.head.append(style);
 
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('class', 'lq');
   svg.setAttribute('aria-hidden', 'true');
-  svg.innerHTML = '<filter id="lq-goo" filterUnits="userSpaceOnUse" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.2"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8"/></filter><g filter="url(#lq-goo)"></g>';
+  svg.innerHTML = '<g></g>';
   section.append(svg);
   const g = svg.querySelector('g');
   const make = (tag, cls = '') => { const el = document.createElementNS(NS, tag); el.setAttribute('class', cls); g.append(el); return el; };
   const path = cls => { const p = make('path', cls); p.setAttribute('pathLength', '1'); return p; };
   const hook = path(), under = path(), bar = path(), lead = path(), top = path('wrap'), bottom = path('wrap');
-  const dot = make('circle'), a = make('circle'), b = make('circle');
+  const dot = make('circle');
 
   const show = (p, from, to) => {
     p.style.display = to - from > .002 ? '' : 'none';
@@ -40,8 +40,6 @@
     p.setAttribute('stroke-dashoffset', -from);
   };
   const blob = (c, x, y, r) => { c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', Math.max(0, r)); };
-  const at = (c, p, t, r) => { const pt = p.getPointAtLength(p.getTotalLength() * t); blob(c, pt.x, pt.y, r); };
-  const hide = (...circles) => circles.forEach(c => c.setAttribute('r', 0));
 
   let q = { x: 0, y: 0, r: 4 }, run = 0, started = false;
 
@@ -78,7 +76,7 @@
 
   function reset() {
     run++; started = false; layout(); step(0);
-    show(hook, 0, 1); blob(dot, q.x, q.y, q.r); hide(a, b);
+    show(hook, 0, 1); blob(dot, q.x, q.y, q.r); 
     [under, bar, lead, top, bottom].forEach(p => show(p, 0, 0));
     top.style.opacity = bottom.style.opacity = 1;
     buttons.forEach(el => el.classList.remove('lq-white', 'lq-done'));
@@ -102,40 +100,30 @@
     const id = run; started = true; layout();
     await tween(900, id);
     // 1. Fragezeichen schmilzt
-    await tween(600, id, u => { show(hook, ease(u), 1); blob(dot, q.x, q.y, q.r * (1 + .7 * u)); });
+    await tween(600, id, u => { show(hook, ease(u), 1); blob(dot, q.x, q.y, q.r); });
     // 2. Fließt als Unterstrich nach links in den Balken
-    await tween(1100, id, u => { show(under, 0, ease(u)); at(a, under, ease(u), 6 - u); blob(dot, q.x, q.y, q.r * 1.7 * (1 - u)); });
-    await tween(600, id, u => { const t = .25 * ease(u); show(bar, 0, t); at(a, bar, t, 5); });
-    hide(a);
-    // 3. Tropfen für Tropfen
+    await tween(1100, id, u => { show(under, 0, ease(u)); blob(dot, q.x, q.y, q.r * (1 - ease(u))); });
+    await tween(600, id, u => { const t = .25 * ease(u); show(bar, 0, t); });
+    // 3. Schlange wächst Schritt für Schritt
     for (let i = 1; i < 4; i++) {
-      await tween(1400, id);
-      const from = i / 4, to = (i + 1) / 4;
-      await tween(320, id, u => at(a, bar, from, 2.5 + 3.5 * u));
-      await tween(520, id, u => {
-        at(a, bar, from + (to - from) * u * u, 6 - u);
-        show(bar, 0, from + (to - from) * ease(Math.max(0, (u - .3) / .7)));
-      });
+      await tween(750, id);
+      await tween(450, id, u => show(bar, 0, (i + ease(u)) / 4));
       step(i);
-      await tween(260, id, u => at(a, bar, to, 4.5 + 3 * Math.sin(Math.PI * u)));
-      hide(a);
     }
     // 4. Zum Button und außen herum
-    await tween(1200, id);
-    await tween(700, id, u => { show(lead, 0, ease(u)); at(a, lead, ease(u), 6); });
+    await tween(750, id);
+    await tween(700, id, u => { show(lead, 0, ease(u)); });
     buttons.forEach(el => el.classList.add('lq-white'));
     await tween(900, id, u => {
       const t = ease(u);
       show(lead, t, 1); show(top, 0, t); show(bottom, 0, t);
-      at(a, top, t, 5 - 2 * u); at(b, bottom, t, 5 - 2 * u);
     });
-    hide(a, b);
     buttons.forEach(el => el.classList.add('lq-done'));
     top.style.opacity = bottom.style.opacity = 0;
   }
 
   function finish() {
-    started = true; step(3); hide(dot, a, b);
+    started = true; step(3); dot.setAttribute('r', 0);
     show(hook, 0, 0); show(under, 0, 1); show(bar, 0, 1);
     buttons.forEach(el => el.classList.add('lq-white', 'lq-done'));
   }
