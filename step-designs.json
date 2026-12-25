@@ -1,11 +1,5 @@
 {
   "template": "image_assets/step_by_step.png",
-  "templateIsDesign": true,
-  "designs": [
-    {
-      "id": "early_print",
-      "name": "Early print",
-      "image": "image_assets/designs/early_print/step_by_step.png"
-    }
-  ]
+  "templateIsDesign": false,
+  "designs": []
 }
