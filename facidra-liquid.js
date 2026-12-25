@@ -127,7 +127,7 @@
   }
 
   function reset() {
-    run++; started = false; layout(); step(0);
+    run++; started = false; layout(); step(-1); images[0]?.classList.add('is-current');
     upper.style.visibility = upper.style.transform = dotEl.style.transform = dotEl.style.visibility = ''; 
     [under, bar, lead, top, bottom].forEach(p => show(p, 0, 0));
     top.style.opacity = bottom.style.opacity = 1;
@@ -174,6 +174,7 @@
       const l1=under.getTotalLength(), own=bar.getTotalLength()/4;
       dotEl.style.visibility='hidden';
       snake([under,bar],own+ease(u)*l1,own);
+      if(ease(u)*l1+own>=l1+own/2)step(0);
     });
     for(let i=1;i<4;i++){
       await tween(1350,id);
