@@ -415,6 +415,7 @@ async function getDeliveryBoxes(){
   return {
    x:Number(box.x),y:Number(box.y),w:Number(box.w),h:Number(box.h),
    fillRatio:Number(box.fillRatio||0.9),name,
+   textColor:/^#[0-9a-f]{6}$/i.test(String(box.textColor||''))?box.textColor:null,
    birth:box.birth??[person.birth,person.birthPlace].filter(Boolean).join(' · '),
    death:box.death??[person.death,person.deathPlace].filter(Boolean).join(' · '),
    frameId:box.frameId||null,
@@ -443,9 +444,9 @@ async function createDeliveryTextOverlay(boxes) {
   const details=[birth,death].filter(Boolean).join('   ');
   const layout=window.facidraDesignTextLayout(box,saved.name,details);
   let y=layout.y;
-  ctx.fillStyle='#211d19';ctx.font='bold '+layout.fontSize+'px Georgia, serif';
+  ctx.fillStyle=saved.textColor||'#211d19';ctx.font='bold '+layout.fontSize+'px Georgia, serif';
   layout.lines.forEach(line=>{ctx.fillText(line,box.x+box.w/2,y);y+=layout.lineGap;});
-  if(details){ctx.fillStyle='#45413b';ctx.font=layout.detailSize+'px Georgia, serif';ctx.fillText(details,box.x+box.w/2,y+layout.detailSize*0.1);}
+  if(details){ctx.fillStyle=saved.textColor||'#45413b';ctx.font=layout.detailSize+'px Georgia, serif';ctx.fillText(details,box.x+box.w/2,y+layout.detailSize*0.1);}
  });
  return canvas.toDataURL('image/png');
 }
