@@ -2112,11 +2112,16 @@ const Facidra = (() => {
         const designActions = $('design-actions');
         const designSaveButton = $('design-save-button');
         const designSaveAsNewButton = $('design-save-as-new-button');
+        let savedCustomizeRecord=null;
+        function hasUnsavedDesignChanges(){
+            return !currentSavedDesignId || savedDesignSignature!==designSignature() || crestDirty;
+        }
         function syncDesignSaveActions() {
-            designSaveButton.textContent = currentSavedDesignId ? 'Save changes' : 'Save design';
+            designSaveButton.textContent = 'Save';
             const dirty = !currentSavedDesignId || (savedDesignSignature !== null && savedDesignSignature !== designSignature()) || crestDirty;
-            designSaveButton.hidden = !designOverlayActive || !dirty;
-            designSaveAsNewButton.hidden = !currentSavedDesignId || !designOverlayActive || !dirty;
+            designSaveButton.hidden = !designOverlayActive;
+            if(designOverlayActive)designSaveButton.disabled=!dirty;
+            designSaveAsNewButton.hidden = true;
         }
         const designViewButton = $('design-view-button');
         const designRemoveButton = $('design-remove-button');
@@ -2132,6 +2137,7 @@ const Facidra = (() => {
             const returnCustomizeButton = $('design-return-customize-button');
             if (returnCustomizeButton) returnCustomizeButton.hidden = true;
             currentSavedDesignId = null;
+            savedCustomizeRecord=null;
             designStartingPersonName = '';
             savedDesignSignature = null;
             designBaseImagePath = null;
@@ -3568,6 +3574,7 @@ const Facidra = (() => {
                 throw error || new Error('The saved design could not be updated. Check that you can edit this design.');
             }
             currentSavedDesignId = designId;
+            savedCustomizeRecord={...savedRecord,baseSignedUrl:generatedDesignUrl};
             designBaseImagePath = baseImagePath;
             crestDirty=false;
             savedDesignSignature=designSignature();
@@ -3867,7 +3874,22 @@ const Facidra = (() => {
             return Boolean(generatedDesignUrl && designOverlayActive &&
                 $('a4-canvas').querySelector('.design-result-image')?.isConnected);
         }
-        designCustomizeBack.addEventListener('click', () => {
+        designCustomizeBack.addEventListener('click', async () => {
+            if(designSaveAsNewButton.disabled || $('design-crest-add').disabled)return;
+            if(hasUnsavedDesignChanges()){
+                const choice=await new Promise(resolve=>{
+                    const dialog=document.createElement('dialog');dialog.className='facidra-dialog';
+                    dialog.innerHTML='<form><h2>Unsaved changes</h2><p>Would you like to save your changes before leaving?</p><div class="facidra-dialog-actions" style="flex-wrap:wrap"><button type="button" data-choice="cancel">Cancel</button><button type="button" data-choice="discard" class="facidra-danger">Discard changes</button><button type="button" data-choice="save" class="facidra-primary">Save</button></div></form>';
+                    dialog.querySelectorAll('[data-choice]').forEach(button=>button.onclick=()=>dialog.close(button.dataset.choice));
+                    dialog.addEventListener('close',()=>{resolve(dialog.returnValue);dialog.remove();},{once:true});
+                    document.body.appendChild(dialog);dialog.showModal();
+                });
+                if(choice==='save'){if(!await saveDesignFromEditor(false))return;}
+                else if(choice==='discard'){
+                    try{if(savedCustomizeRecord)await restoreSavedDesign(savedCustomizeRecord);else removeCurrentDesign();}
+                    catch(error){designStatus.textContent=error.message||'Could not restore saved design.';return;}
+                }else return;
+            }
             designCustomizePage.hidden = true;
             crestSelected=false;syncCrestUI();updateCrestLayer();
             designWorkspace.hidden = false;
@@ -3949,6 +3971,7 @@ const Facidra = (() => {
             try{await img.decode();}catch(error){if(!img.naturalWidth)throw new Error('Could not load design image.');}
             $('tree-svg').style.display = 'none';
             ensureDesignOverlayControls(); renderInteractiveDesignOverlay(designImageWidth, designImageHeight);
+            savedCustomizeRecord=structuredClone(item);
             savedDesignSignature=designSignature(); crestDirty=false;
             designActions.hidden = true; designPrintButton.hidden = false; syncDesignSaveActions();
             designStatus.textContent = '';
@@ -3971,8 +3994,8 @@ const Facidra = (() => {
             designSaveAsNewButton.disabled = true;
             const activeButton = saveAsNew ? designSaveAsNewButton : designSaveButton;
             activeButton.textContent = 'Saving…';
-            try { await saveGeneratedDesign({ saveAsNew }); }
-            catch (error) { designStatus.textContent = error.message || 'Could not save this design.'; }
+            try { await saveGeneratedDesign({ saveAsNew }); return true; }
+            catch (error) { designStatus.textContent = error.message || 'Could not save this design.'; return false; }
             finally {
                 designSaveButton.disabled = false;
                 designSaveAsNewButton.disabled = false;
@@ -3981,11 +4004,11 @@ const Facidra = (() => {
             }
         }
         designSaveButton.addEventListener('click', () => saveDesignFromEditor(false));
-        designSaveAsNewButton.addEventListener('click', () => saveDesignFromEditor(true));
+        designSaveAsNewButton.style.setProperty('display','none','important');
         designPrintButton.addEventListener('click', async () => {
             if (!generatedDesignUrl || $('design-crest-add').disabled || designSaveButton.disabled) return;
             if (!currentSavedDesignId) { designStatus.textContent = 'Save this design before continuing.'; return; }
-            if(crestDirty){
+            if(hasUnsavedDesignChanges()){
                 designPrintButton.disabled=true;designSaveButton.disabled=true;designSaveAsNewButton.disabled=true;
                 try{await saveGeneratedDesign();}
                 catch(error){designStatus.textContent=error.message||'Could not save coat of arms.';return;}
