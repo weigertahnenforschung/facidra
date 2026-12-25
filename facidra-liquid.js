@@ -23,6 +23,8 @@
 #step-by-step{position:relative}
 #step-by-step .product-progress{display:none}
 #step-by-step .product-step h3,#step-by-step .product-step>span{transition:none!important}
+body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600!important}
+@media(max-width:767px){body #step-by-step .product-step h3{font-size:clamp(8px,2.55vw,12px)!important;letter-spacing:-.035em!important}body #step-by-step .product-step{gap:3px!important;padding-inline:5px!important}}
 #step-by-step h2{white-space:nowrap;transform:scaleY(1.16);transform-origin:left center}
 #step-by-step .lq-mark{display:inline-block;color:${BLUE};position:relative;margin-left:.09em}
 #step-by-step .lq-mark span{display:block}
@@ -112,19 +114,19 @@
     if(!button)return;
     const k=rel(button.getBoundingClientRect());
     const outline=(box,el)=>{
-      const x=box.l,y=box.t,X=box.r,Y=box.b,c=(x+X)/2;
+      const x=box.l,y=box.t,X=box.r,Y=box.b,c=Math.max(x,Math.min(X,q.x));
       const r=Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius)||0,(X-x)/2,(Y-y)/2);
       return {c,y,Y,d:`M${c},${y}H${X-r}Q${X},${y} ${X},${y+r}V${Y-r}Q${X},${Y} ${X-r},${Y}H${x+r}Q${x},${Y} ${x},${Y-r}V${y+r}Q${x},${y} ${x+r},${y}H${c}`};
     };
     const outlines=boxes.map((box,i)=>outline(box,steps[i]));
     const target=outline(k,button);
     const first=outlines[0];
-    under.setAttribute('d',`M${q.x},${q.y}V${first.y-4}H${first.c}V${first.y}`);
+    under.setAttribute('d',`M${q.x},${q.y}V${first.y}`);
     outlines.forEach((o,i)=>{
       loops[i].setAttribute('d',o.d);
       const next=outlines[i+1]||target;
       // Travel down the centre, behind the compartment, then emerge below it.
-      links[i].setAttribute('d',`M${o.c},${o.Y}V${(o.Y+next.y)/2}H${next.c}V${next.y}`);
+      links[i].setAttribute('d',`M${o.c},${o.Y}V${next.y}`);
     });
     top.setAttribute('d',target.d);
     [bar,lead,bottom].forEach(p=>p.setAttribute('d','M0,0'));
