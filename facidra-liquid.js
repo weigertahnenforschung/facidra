@@ -11,8 +11,11 @@
 
   const heading = section.querySelector('h2');
   const mark = document.createElement('span'), baseline = document.createElement('span');
-  mark.className = 'lq-mark'; mark.textContent = '?'; mark.setAttribute('aria-hidden', 'true');
+  mark.className = 'lq-mark'; mark.setAttribute('aria-hidden', 'true');
   baseline.className = 'lq-base';
+  const upper = document.createElement('span'), dotEl = document.createElement('span');
+  upper.textContent = dotEl.textContent = '?'; dotEl.className = 'lq-dot';
+  mark.append(upper, dotEl);
   heading.append(mark, baseline);
 
   const style = document.createElement('style');
@@ -20,13 +23,15 @@
 #step-by-step{position:relative}
 #step-by-step .product-progress{display:none}
 #step-by-step h2{white-space:nowrap}
-#step-by-step .lq-mark{display:inline-block;color:${BLUE};transform-origin:bottom;margin-left:.14em}
+#step-by-step .lq-mark{display:inline-block;color:${BLUE};position:relative;margin-left:.14em}
+#step-by-step .lq-mark span{display:block}
+#step-by-step .lq-mark .lq-dot{position:absolute;left:0;top:0}
 #step-by-step .lq-base{display:inline-block;width:0;height:0}
 #step-by-step .lq{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:4}
-#step-by-step .lq path{fill:none;stroke:${BLUE};stroke-width:5;stroke-linecap:butt;stroke-linejoin:round}
+#step-by-step .lq path{fill:none;stroke:${BLUE};stroke-width:4;stroke-linecap:butt;stroke-linejoin:round}
 #step-by-step .lq circle{fill:${BLUE}}
-#step-by-step .lq .wrap{stroke-width:3;stroke-linejoin:miter}
-#step-by-step .product-cta{border:3px solid transparent;padding:10px 15px;transition:background-color .35s,color .35s}
+#step-by-step .lq .wrap{stroke-width:4;stroke-linejoin:miter}
+#step-by-step .product-cta{border:4px solid transparent;padding:9px 14px;transition:background-color .35s,color .35s}
 #step-by-step .product-cta.lq-white{background:#fff;color:${BLUE}}
 #step-by-step .product-cta.lq-done{border-color:${BLUE};animation:lq-pop .45s ease-out}
 @keyframes lq-pop{40%{transform:scale(1.02,.975)}70%{transform:scale(.995,1.006)}}`;
@@ -73,10 +78,13 @@
     const m = rel(mark.getBoundingClientRect()), base = rel(baseline.getBoundingClientRect()).t;
     const st = rel(section.querySelector('.product-steps').getBoundingClientRect());
     const F = parseFloat(getComputedStyle(heading).fontSize);
-    const barX = st.l + 2.5;
+    const barX = st.l + 2;
     const uy = Math.min(base + .2 * F, st.t - 6), r = 4;
     const d = measureDot();
     q = { x: m.l + d.x, y: base + d.y, clip: base + d.top - m.t - 1 };
+    upper.style.transformOrigin = dotEl.style.transformOrigin = `${d.x}px ${base + d.y - m.t}px`;
+    upper.style.clipPath = `inset(-20% -10% calc(100% - ${q.clip}px) -10%)`;
+    dotEl.style.clipPath = `inset(${q.clip}px -10% -20% -10%)`;
 
     // Fragezeichen -> Unterstrich -> Ladebalken
     under.setAttribute('d', `M${q.x},${q.y}V${uy - r}Q${q.x},${uy} ${q.x - r},${uy}H${barX + r}Q${barX},${uy} ${barX},${uy + r}V${st.t + 3}`);
@@ -84,7 +92,7 @@
 
     // Vom Balken um den sichtbaren Button (Desktop oder Mobil)
     const k = rel(buttons.find(el => el.offsetParent).getBoundingClientRect());
-    const x0 = k.l + 1.5, x1 = k.r - 1.5, y0 = k.t + 1.5, y1 = k.b - 1.5, ym = (y0 + y1) / 2;
+    const x0 = k.l + 2, x1 = k.r - 2, y0 = k.t + 2, y1 = k.b - 2, ym = (y0 + y1) / 2;
     // Steht der Balken bündig über dem Button, an der oberen Ecke andocken, sonst seitlich in der Mitte.
     const sy = barX <= k.l + 8 ? y0 : ym;
     lead.setAttribute('d', `M${barX},${st.b - 3}V${sy}L${x0},${sy}`);
@@ -99,7 +107,7 @@
 
   function reset() {
     run++; started = false; layout(); step(0);
-    mark.style.visibility = mark.style.clipPath = ''; 
+    upper.style.visibility = upper.style.transform = dotEl.style.transform = ''; 
     [under, bar, lead, top, bottom].forEach(p => show(p, 0, 0));
     top.style.opacity = bottom.style.opacity = 1;
     buttons.forEach(el => el.classList.remove('lq-white', 'lq-done'));
@@ -123,10 +131,23 @@
     const id = run; started = true; layout();
     await tween(2000, id);
     // 1. Fragezeichen schmilzt
-    await tween(600, id, u => { mark.style.clipPath = `inset(${q.clip * ease(u)}px -10% -10% -10%)`; });
-    // 2. Fließt als Unterstrich nach links in den Balken
-    await tween(1100, id, u => { show(under, 0, ease(u)); });
-    await tween(600, id, u => { const t = .25 * ease(u); show(bar, 0, t); });
+    const F = parseFloat(getComputedStyle(heading).fontSize);
+    await tween(700, id, u => {
+      const hop = Math.sin(Math.min(1, u / .35) * Math.PI / 2), e = ease(Math.max(0, (u - .35) / .65));
+      upper.style.transform = `translateY(${-.14 * F * hop * (1 - e)}px) scale(${1 - e})`;
+    });
+    upper.style.visibility = 'hidden';
+    await tween(450, id, u => {
+      const w = Math.sin(u * Math.PI * 2) * (1 - u);
+      dotEl.style.transform = `scale(${1 + .55 * w}, ${1 - .35 * w})`;
+    });
+    // 2. Schlange verlässt den Punkt und wandert zum ersten Schritt
+    const l1 = under.getTotalLength(), l2 = bar.getTotalLength();
+    await tween(1500, id, u => {
+      const head = ease(u) * (l1 + .25 * l2), tail = ease(Math.max(0, (u - .3) / .7)) * l1;
+      show(under, tail / l1, Math.min(1, head / l1));
+      show(bar, 0, Math.max(0, (head - l1) / l2));
+    });
     // 3. Schlange wächst Schritt für Schritt
     for (let i = 1; i < 4; i++) {
       await tween(1150, id);
@@ -144,8 +165,7 @@
     });
     buttons.forEach(el => el.classList.add('lq-done'));
     top.style.opacity = bottom.style.opacity = 0;
-    mark.style.visibility = 'hidden';
-    const parts = [under, bar, lead], lengths = parts.map(p => p.getTotalLength());
+    const parts = [bar, lead], lengths = parts.map(p => p.getTotalLength());
     const total = lengths.reduce((sum, l) => sum + l, 0);
     await tween(1100, id, u => {
       let rest = ease(u) * total;
@@ -158,7 +178,7 @@
 
   function finish() {
     started = true; step(3);
-    mark.style.visibility = 'hidden';
+    upper.style.visibility = 'hidden';
     buttons.forEach(el => el.classList.add('lq-white', 'lq-done'));
   }
 
