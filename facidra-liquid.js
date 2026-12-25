@@ -118,8 +118,9 @@
     const mobile = matchMedia('(max-width:767px)').matches;
     const sy = ym;
     lead.setAttribute('d', mobile ? `M${barX},${st.b - 3}V${sy}H${x0}` : `M${barX},${st.b - 3}V${sy}L${x0},${sy}`);
-    top.setAttribute('d', `M${x0},${sy}V${y0}H${x1}V${ym}`);
-    bottom.setAttribute('d', `M${x0},${sy}V${y1}H${x1}V${ym}`);
+    const radius=Math.min(parseFloat(getComputedStyle(buttons.find(el=>el.getClientRects().length)).borderTopLeftRadius)||0,(y1-y0)/2,(x1-x0)/2);
+    top.setAttribute('d', `M${x0},${sy}V${y0+radius}Q${x0},${y0} ${x0+radius},${y0}H${x1-radius}Q${x1},${y0} ${x1},${y0+radius}V${ym}`);
+    bottom.setAttribute('d', `M${x0},${sy}V${y1-radius}Q${x0},${y1} ${x0+radius},${y1}H${x1-radius}Q${x1},${y1} ${x1},${y1-radius}V${ym}`);
   }
 
   function step(i) {
