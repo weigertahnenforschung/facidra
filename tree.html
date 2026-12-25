@@ -1530,7 +1530,7 @@ const Facidra = (() => {
             if(heldTreeLocks.has(id))return true;
             if(!navigator.locks){await showFacidraDialog({title:'Editing unavailable',message:'This browser does not support safe multi-tab editing. Please use a current browser.'});return false;}
             return new Promise(resolve=>{
-                navigator.locks.request('facidra-tree-edit:'+id,{ifAvailable:true},async lock=>{
+                navigator.locks.request((GUEST?'facidra-guest-edit:':'facidra-tree-edit:')+id,{ifAvailable:true},async lock=>{
                     if(!lock){resolve(false);return;}
                     let release;const hold=new Promise(r=>release=r);heldTreeLocks.set(id,release);resolve(true);await hold;
                 }).catch(()=>resolve(false));
@@ -1569,7 +1569,7 @@ const Facidra = (() => {
         function guestSave() {
             if (!activeTreeId || !heldTreeLocks.has(activeTreeId)) return Promise.resolve();
             const data = structuredClone(getTreeSnapshot());
-            guestSaveQueue = guestSaveQueue.catch(()=>{}).then(() => window.FacidraGuest.update(d => { if (!d.transferredTo) d.data = data; }));
+            guestSaveQueue = guestSaveQueue.catch(()=>{}).then(() => window.FacidraGuest.update(d => { if (!d.transferredTo && !d.claimingBy) d.data = data; }));
             guestSaveQueue.catch(error => console.error('Could not save guest draft:', error));
             return guestSaveQueue;
         }
@@ -1641,6 +1641,9 @@ const Facidra = (() => {
                 }
             }
             if (!await requireTreeLock(draft.id)) { location.replace('main.html'); return; }
+            // Freeze the guest draft before reading the final snapshot. Guest saves
+            // are serialized by IndexedDB and must not overwrite a claimed draft.
+            draft = await window.FacidraGuest.update(d => { d.claimingBy = supabaseUser.id; });
             const exists = async () => {
                 const response = await supabaseRest('family_trees?select=id&id=eq.' + encodeURIComponent(draft.id));
                 if (!response.ok) throw new Error('Could not check your account.');
@@ -1653,7 +1656,7 @@ const Facidra = (() => {
                         title:data.docTitle, peopleCount:Object.keys(data.people).length, updatedAt:nextTreeSaveTime(), data });
                     if (!await exists()) throw new Error('The transfer could not be confirmed.');
                 }
-                draft = await window.FacidraGuest.update(d => { d.transferredTo = supabaseUser.id; });
+                draft = await window.FacidraGuest.update(d => { d.transferredTo = supabaseUser.id; delete d.claimingBy; });
                 treeCloudVersions.delete(draft.id);
             }
             await loadRemoteTreeRecords(draft.id);
