@@ -135,11 +135,11 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
 
   function step(i) {
     steps.forEach((el, j) => { el.classList.toggle('is-current', j === i); el.classList.toggle('is-complete', j < i); });
-    images.forEach((img, j) => img.classList.toggle('is-current', j === Math.min(i, 2) || (j === 3 && i === 3)));
+    images.forEach((img, j) => img.classList.toggle('is-current', i >= 0 && (j === Math.min(i, 2) || (j === 3 && i === 3))));
   }
 
   function reset() {
-    run++; started = false; layout(); step(-1); images[0]?.classList.add('is-current');
+    run++; started = false; layout(); step(-1);
     upper.style.visibility = upper.style.transform = dotEl.style.transform = dotEl.style.visibility = ''; 
     [under, bar, lead, top, bottom,...loops,...links].forEach(p => show(p, 0, 0));
     top.style.opacity = bottom.style.opacity = 1;
