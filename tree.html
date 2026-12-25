@@ -5641,7 +5641,22 @@ const Facidra = (() => {
             // Keep partner order independent of the currently focused person.
             const partnerRank = person => person.sex === 'male' ? 0 : person.sex === 'female' ? 2 : 1;
             const couple = spouse ? [focusPerson, spouse].sort((a,b) => partnerRank(a) - partnerRank(b) || String(a.id).localeCompare(String(b.id))) : [focusPerson];
-            const focusRowPeople = [...couple, ...siblings];
+            function siblingBirthKey(person) {
+                const value = String(person.birth || '').trim().toUpperCase();
+                const year = value.match(/\b(\d{3,4})\b/g)?.at(-1);
+                if (!year) return Infinity;
+                const iso = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+                if (iso) return Number(iso[1])*10000+Number(iso[2])*100+Number(iso[3]);
+                const numeric = value.match(/(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{3,4})/);
+                if (numeric) return Number(numeric[3])*10000+Number(numeric[2])*100+Number(numeric[1]);
+                const named = value.match(/(?:(\d{1,2})\s+)?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+(\d{3,4})/);
+                return named ? Number(named[3])*10000+(MONTHS.indexOf(named[2])+1)*100+Number(named[1]||1) : Number(year)*10000+101;
+            }
+            const orderedSiblings = [focusPerson, ...siblings.filter(p => !spouse || p.id !== spouse.id)].sort((a,b) => {
+                const ak = siblingBirthKey(a), bk = siblingBirthKey(b);
+                return (ak === bk ? 0 : ak < bk ? -1 : 1) || Number(a.id)-Number(b.id) || String(a.id).localeCompare(String(b.id));
+            });
+            const focusRowPeople = orderedSiblings.flatMap(p => p.id === focusId ? couple : [p]);
 
             // 2. Build Descendant Subtrees for Focus Row
             function buildDescTree(pid, depth, visited) {
