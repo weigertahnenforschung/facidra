@@ -716,7 +716,20 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #panel-design :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden]){gap:0}
 #panel-design :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page)>.design-gallery-header{margin-bottom:0;padding-bottom:8px;box-shadow:none!important}
 #panel-design .design-subpage-scroll{padding-top:0}
-</style><style>#panel-view .siblings-toggle{display:grid;grid-template-columns:minmax(0,1fr) 52px 52px;gap:4px;justify-content:initial}#panel-view .siblings-toggle input{margin:0}</style></head>
+</style><style>#panel-view .siblings-toggle{display:grid;grid-template-columns:minmax(0,1fr) 52px 52px;gap:4px;justify-content:initial}#panel-view .siblings-toggle input{margin:0}</style><style>
+#edit-modal .person-editor{width:min(510px,100%);max-width:510px}
+#edit-modal .person-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+#edit-modal .person-fields .person-field-wide{grid-column:auto}
+#edit-modal .person-fields .control-group:has(#e-first-name){grid-column:1}
+#edit-modal .person-fields .control-group:has(#e-sex){grid-column:2;grid-row:1}
+#edit-modal .person-event-grid{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+#edit-modal .person-profile-copy #e-portrait-change{width:auto;min-width:0;align-self:flex-start;flex:none}
+#edit-modal .person-relatives[hidden]{display:none!important}
+#edit-modal #sidebar-root-btn{width:36px;min-width:36px;padding:0;align-items:center;justify-content:center}
+#edit-modal #sidebar-root-btn:not([hidden]){display:inline-flex}
+.selected-quick-actions .quick-full{grid-column:1/-1}
+.quick-family-divider{grid-column:1/-1;width:24px;height:1px;background:var(--border-color);justify-self:center;margin:3px 0}
+</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
@@ -792,6 +805,11 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                         <div class="selected-quick-actions">
                             <button type="button" class="secondary" id="quick-add-father">+ Father</button>
                             <button type="button" class="secondary" id="quick-add-mother">+ Mother</button>
+<button type="button" class="secondary quick-full" id="quick-add-both">+ Both</button>
+<div class="quick-family-divider" aria-hidden="true"></div>
+<button type="button" class="secondary quick-full" id="quick-add-sibling">+ Sibling</button>
+<button type="button" class="secondary quick-full" id="quick-add-spouse">+ Partner</button>
+<button type="button" class="secondary quick-full" id="quick-add-child">+ Child</button>
                         </div>
                     </div>
                 </section>
@@ -1065,13 +1083,13 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                     <button type="button" class="person-inline-link person-add-source" id="e-add-source">＋ Add a source</button>
                 </div>
             </details>
-            <section class="person-relatives">
+            <section class="person-relatives" hidden>
                 <div class="person-section-title"><div><h4>Family members</h4></div><span id="e-hint" class="person-family-hint"></span></div>
                 <div class="person-relative-row"><span>Parents</span><div><button class="person-relative" id="e-add-father" type="button">＋ Father</button><button class="person-relative" id="e-add-mother" type="button">＋ Mother</button><button class="person-relative" id="e-add-both" type="button">＋ Both</button></div></div>
                 <div class="person-relative-row"><span>More family</span><div><button class="person-relative" id="e-add-spouse" type="button">＋ Partner</button><button class="person-relative" id="e-add-sibling" type="button">＋ Sibling</button><button class="person-relative" id="e-add-child" type="button">＋ Child</button></div></div>
             </section>
             <div class="person-editor-footer">
-                <div class="person-editor-secondary"><button type="button" class="person-root" id="sidebar-root-btn" hidden>Set as starting person</button><button class="person-delete" id="e-del" type="button">Delete person</button></div>
+                <div class="person-editor-secondary"><button type="button" class="person-root" id="sidebar-root-btn" title="Set as starting person" aria-label="Set as starting person" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3l5 5-4 2-3 5v3l-8-8h3l5-3 2-4zM10 14l-7 7"/></svg></button><button class="person-delete" id="e-del" type="button">Delete person</button></div>
                 <div><button class="person-cancel" id="e-cancel" type="button">Cancel</button><button class="person-save" id="e-save" type="button">Save changes</button></div>
             </div>
         </div>
@@ -5545,6 +5563,7 @@ const Facidra = (() => {
             detailRows.forEach(([label, value]) => { const row=document.createElement('div'); row.className='selected-detail-row'; const key=document.createElement('span'); key.textContent=label; const val=document.createElement('strong'); val.textContent=value; row.append(key,val); $('selected-person-details').append(row); });
             $('quick-add-father').disabled = Boolean(selPerson.fatherId && people[selPerson.fatherId]);
             $('quick-add-mother').disabled = Boolean(selPerson.motherId && people[selPerson.motherId]);
+            $('quick-add-both').disabled=$('quick-add-father').disabled||$('quick-add-mother').disabled;
             const isAwayFromRoot = selectedId !== rootId;
             $('sidebar-root-btn').hidden = !isAwayFromRoot;
             $('focus-root-pill').style.display = isAwayFromRoot ? 'inline-flex' : 'none';
@@ -6561,6 +6580,14 @@ const Facidra = (() => {
             openEdit(id);
             if (!people[id].motherId || !people[people[id].motherId]) $('e-add-mother').click();
         });
+        for(const relation of ['both','sibling','spouse','child']){
+            $('quick-add-'+relation).addEventListener('click',()=>{
+                const id=selectedId||focusId;
+                if(!people[id])return;
+                openEdit(id);
+                $('e-add-'+relation).click();
+            });
+        }
         $('focus-root-pill').addEventListener('click', () => {
             focusId = rootId;
             selectedId = rootId;
