@@ -3454,7 +3454,7 @@ const Facidra = (() => {
                         await openQueuedDesign(result.designId,sourceTreeId);
                         return true;
                     }
-                    designStatus.textContent=result.status==='queued'?'Design queued on the server. You can close this page.':'Design is being created and saved on the server. You can close this page.';
+                    designStatus.textContent=result.status==='queued'?'Design queued on the server. You could close this page.':'Design is being created and saved on the server. You could close this page.';
                 }catch(error){
                     if(error.permanent)throw error;
                     failures++;
