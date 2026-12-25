@@ -111,6 +111,20 @@ body{background:#f1eee7;color:#252525;font-family:system-ui,-apple-system,sans-s
 .tree-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .tree-lock-note{font-size:11px;line-height:1.2}
 @media(max-width:720px){.dashboard-trees .tree-list{max-height:min(55dvh,520px);overflow-y:auto;overscroll-behavior:contain}.dashboard-trees .tree-card{height:136px;min-height:136px;max-height:136px;grid-template-rows:minmax(0,1fr) 30px}.tree-info{gap:3px}}
+</style><style id="dashboard-homepage-refinement">
+.dashboard-tree-heading .title,.dashboard-purchases h2{font-size:clamp(23px,3vw,34px);line-height:1.15;font-weight:800;letter-spacing:-.045em}
+.dashboard-purchases h2{min-height:44px}
+.dashboard-tree-heading #new-tree-trigger{border-radius:8px;corner-shape:squircle}
+button,.facidra-dialog-actions button,.gedcom-import-actions button,.gedcom-dropzone button,.dashboard-pagination button{border-radius:8px;corner-shape:squircle}
+.tree-card,.dashboard-purchase-card{border-radius:12px;corner-shape:squircle}
+.tree-card{grid-template-columns:64px minmax(0,1fr) auto auto;gap:14px}
+.tree-symbol{width:64px;height:64px;border-radius:8px;corner-shape:squircle;background:#eeece7}
+.tree-actions button{border-radius:7px;corner-shape:squircle}
+@media(max-width:720px){
+.dashboard-tree-heading .title,.dashboard-purchases h2{font-size:clamp(19px,5vw,25px)}
+.tree-card{grid-template-columns:56px minmax(0,1fr) auto;gap:7px 10px}
+.tree-symbol{width:56px;height:56px}
+}
 </style></head>
 <body><script>
 (function(){
@@ -203,7 +217,7 @@ function renderTrees(rows){
   const remove=document.createElement('button');remove.type='button';remove.className='delete-tree';remove.textContent='Delete';
   remove.addEventListener('click',()=>deleteTree(row));
   const lockNote=document.createElement('span');lockNote.className='tree-lock-note';lockNote.textContent='Open in another tab';lockNote.hidden=true;open.addEventListener('click',async event=>{if(!navigator.locks)return;event.preventDefault();const state=await navigator.locks.query();if(state.held.some(lock=>lock.name==='facidra-tree-edit:'+row.id)){refreshDashboardLocks();return;}location.assign(open.href)});actions.append(rename,remove);
-  const icon=document.createElement('span');icon.className='tree-symbol';icon.setAttribute('aria-hidden','true');icon.innerHTML='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="11" y="3" width="10" height="7"/><path d="M16 10v6M6 22v-6h20v6"/><rect x="1" y="22" width="10" height="7"/><rect x="21" y="22" width="10" height="7"/></svg>';
+  const icon=document.createElement('span');icon.className='tree-symbol';icon.setAttribute('aria-hidden','true');
   const info=document.createElement('div');info.className='tree-info';info.append(title,meta);
   const date=new Date(row.updated_at||row.updatedAt||'');if(Number.isFinite(date.getTime())){const time=document.createElement('time');time.className='tree-date';time.dateTime=date.toISOString();time.textContent='Edited '+new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'}).format(date);info.append(time);}
   info.append(lockNote);const arrow=document.createElement('span');arrow.className='tree-arrow';arrow.setAttribute('aria-hidden','true');arrow.textContent='→';
