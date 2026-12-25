@@ -7,6 +7,13 @@
   const steps = [...section.querySelectorAll('.product-step')];
   const images = [...section.querySelectorAll('.step-preview img')];
   const buttons = [...section.querySelectorAll('.product-cta')];
+  const loader=document.createElement('div');
+  loader.className='lq-file-loader';
+  loader.setAttribute('aria-hidden','true');
+  loader.innerHTML='<span>File is loading</span><div class="lq-file-track"><i></i></div>';
+  section.querySelector('.step-preview').append(loader);
+  const fill=loader.querySelector('i');
+  const progress=u=>fill.style.transform='scaleX('+Math.max(0,Math.min(1,u))+')';
   const BLUE = '#293e5b', NS = 'http://www.w3.org/2000/svg';
 
   const heading = section.querySelector('h2');
@@ -21,6 +28,10 @@
   const style = document.createElement('style');
   style.textContent = `
 #step-by-step{position:relative}
+#step-by-step .lq-file-loader{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;z-index:2;color:#293e5b;font:500 clamp(11px,1.4vw,15px)/1.3 system-ui,sans-serif;pointer-events:none}
+#step-by-step .lq-file-loader[hidden]{display:none}
+#step-by-step .lq-file-track{width:64%;max-width:180px;height:4px;background:#293e5b20;overflow:hidden;border-radius:2px}
+#step-by-step .lq-file-track i{display:block;width:100%;height:100%;background:#293e5b;transform:scaleX(0);transform-origin:left center}
 #step-by-step .product-progress{display:none}
 #step-by-step .product-step h3,#step-by-step .product-step>span{transition:none!important}
 body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600!important}
@@ -134,6 +145,7 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
   }
 
   function step(i) {
+    loader.hidden=i>=0;if(i<0)progress(0);
     steps.forEach((el, j) => { el.classList.toggle('is-current', j === i); el.classList.toggle('is-complete', j < i); });
     images.forEach((img, j) => img.classList.toggle('is-current', i >= 0 && (j === Math.min(i, 2) || (j === 3 && i === 3))));
   }
@@ -166,10 +178,11 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
   async function play() {
     const id = run; started = true; layout();
     if(phase()!==0) await waitPhase(0,id);
-    await tween(700, id);
+    await tween(700, id,u=>progress(.45*u));
     // 1. Fragezeichen schmilzt
     const F = parseFloat(getComputedStyle(heading).fontSize);
     await tween(450, id, u => {
+      progress(.45+.35*u);
       const hop = Math.sin(Math.min(1, u / .35) * Math.PI / 2), e = Math.max(0, (u - .35) / .65) ** 2;
       upper.style.transform = `translateY(${-.14 * F * hop * (1 - e)}px) scale(${1 - e})`;
     });
@@ -186,7 +199,7 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
         offset+=n;
       }
     }
-    await tween(320,id,u=>show(under,0,ease(u)));
+    await tween(320,id,u=>{show(under,0,ease(u));progress(.8+.2*u);});
     for(let i=0;i<4;i++){
       await waitPhase((i+1)%4,id);
       step(i);
