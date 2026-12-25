@@ -729,7 +729,7 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #edit-modal #sidebar-root-btn:not([hidden]){display:inline-flex}
 .selected-quick-actions .quick-full{grid-column:1/-1}
 .quick-family-divider{grid-column:1/-1;width:24px;height:1px;background:var(--border-color);justify-self:center;margin:3px 0}
-</style><style>#panel-design .design-subpage-scroll{padding-top:12px}#panel-design #design-bought-page .design-subpage-scroll:has(.design-bought-empty){padding:0}</style><style>#edit-modal #e-del{width:36px;min-width:36px;padding:0;display:inline-flex;align-items:center;justify-content:center}#edit-modal .person-editor-secondary{margin-right:auto;gap:8px}</style></head>
+</style><style>#panel-design .design-subpage-scroll{padding-top:12px}#panel-design #design-bought-page .design-subpage-scroll:has(.design-bought-empty){padding:0}</style><style>#edit-modal #e-del{width:41px;min-width:41px;padding:7px 10px!important;display:inline-flex;align-items:center;justify-content:center;border:1px solid #a34848;border-radius:7px;background:#fff}#edit-modal .person-editor-secondary{margin-right:auto;gap:8px}</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
@@ -5530,6 +5530,7 @@ const Facidra = (() => {
             return lines;
         }
 
+        let lastTreePersonClick = null;
         function draw(fitAfter = false) {
             if (generatedDesignUrl && !designOverlayActive) clearDesignResult();
             const focusPerson = people[focusId] || people[rootId];
@@ -5908,16 +5909,18 @@ const Facidra = (() => {
                     .attr('data-person-id', String(p.id))
                     .attr('transform', `translate(${n.x}, ${n.y})`)
                     .style('cursor', 'pointer')
-                    .on('click', () => {
-                        if (Facidra.view.moved) return;
+                    .on('click', (event) => {
+                        if (Facidra.view.moved) { lastTreePersonClick = null; return; }
+                        const now = performance.now();
+                        const previous = lastTreePersonClick;
+                        const doubleClick = previous && previous.id === p.id && now - previous.time <= 400 && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 12;
+                        lastTreePersonClick = doubleClick ? null : { id: p.id, time: now, x: event.clientX, y: event.clientY };
                         selectedId = p.id;
                         focusId = p.id;
                         draw(false);
+                        if (doubleClick) openEdit(p.id);
                     })
-                    .on('dblclick', (e) => {
-                        e.stopPropagation();
-                        openEdit(p.id);
-                    });
+                    .on('dblclick', event => event.stopPropagation());
 
                 if (isSelected) {
                     ng.append('rect')
