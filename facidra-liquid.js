@@ -31,7 +31,7 @@
 #step-by-step .lq{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:4}
 #step-by-step .lq path{fill:none;stroke:${BLUE};stroke-width:4;stroke-linecap:butt;stroke-linejoin:round}
 #step-by-step .lq circle{fill:${BLUE}}
-#step-by-step .lq .wrap{stroke-width:4;stroke-linejoin:miter}
+#step-by-step .lq .wrap{stroke-width:4;stroke-linejoin:miter;stroke-linecap:square}
 #step-by-step .product-cta{border:4px solid transparent;padding:9px 14px;transition:background-color .35s,color .35s}
 #step-by-step .product-cta.lq-white{background:#fff;color:${BLUE}}
 #step-by-step .product-cta.lq-done{border-color:${BLUE};animation:lq-pop .45s ease-out}
@@ -113,10 +113,10 @@
 
     // Vom Balken um den sichtbaren Button (Desktop oder Mobil)
     const k = rel(buttons.find(el => el.getClientRects().length).getBoundingClientRect());
-    const x0 = k.l + 2, x1 = k.r - 2, y0 = k.t + 2, y1 = k.b - 2, ym = (y0 + y1) / 2;
+    const inset=matchMedia('(max-width:767px)').matches?1.25:2; const x0 = k.l + inset, x1 = k.r - inset, y0 = k.t + inset, y1 = k.b - inset, ym = (y0 + y1) / 2;
     // Steht der Balken bündig über dem Button, an der oberen Ecke andocken, sonst seitlich in der Mitte.
     const mobile = matchMedia('(max-width:767px)').matches;
-    const sy = mobile ? ym : (barX <= k.l + 8 ? y0 : ym);
+    const sy = ym;
     lead.setAttribute('d', mobile ? `M${barX},${st.b - 3}V${sy}H${x0}` : `M${barX},${st.b - 3}V${sy}L${x0},${sy}`);
     top.setAttribute('d', `M${x0},${sy}V${y0}H${x1}V${ym}`);
     bottom.setAttribute('d', `M${x0},${sy}V${y1}H${x1}V${ym}`);
@@ -200,8 +200,8 @@
       }else{
         steps[3]?.classList.remove('is-current');
         const p=(elapsed-220)/500;
-        const distance=(1-(1-p)**2)*(t+b);
-        snake([bar,lead],n+l,Math.max(0,own-distance));
+        const distance=p*(t+b);
+        snake([bar,lead],n+l+Math.min(own,distance),own);
         show(top,0,Math.min(1,distance/(t+b)));
         show(bottom,0,Math.min(1,distance/(t+b)));
         buttons.forEach(el=>el.classList.add('lq-white'));
@@ -225,7 +225,7 @@
     if ('ResizeObserver' in window) new ResizeObserver(() => { layout(); }).observe(section);
     // Mobile keeps the requested liquid demo even when iOS Reduce Motion is enabled.
     if (matchMedia('(prefers-reduced-motion: reduce)').matches && !matchMedia('(max-width:767px)').matches) return finish();
-    const check = () => { const r=section.getBoundingClientRect(), h=heading.getBoundingClientRect(), vh=window.visualViewport?.height || innerHeight; if(r.bottom<=0 || r.top>=vh){if(started)reset();} else if(!started && h.top<vh && r.bottom>0){play();} };
+    const check = () => { const r=section.getBoundingClientRect(), h=heading.getBoundingClientRect(), vh=window.visualViewport?.height || innerHeight; if(r.bottom<=0 || r.top>=vh){if(started)reset();} else if(!started && h.bottom+24<vh && r.bottom>0){play();} };
     window.addEventListener('scroll',check,{passive:true});window.addEventListener('resize',check,{passive:true});window.addEventListener('pageshow',check);if ('IntersectionObserver' in window) new IntersectionObserver(check,{threshold:[0,.1,.5]}).observe(section);window.visualViewport?.addEventListener('resize',check);check();
   });
 })();
