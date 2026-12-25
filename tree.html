@@ -716,7 +716,7 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #panel-design :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden]){gap:0}
 #panel-design :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page)>.design-gallery-header{margin-bottom:0;padding-bottom:8px;box-shadow:none!important}
 #panel-design .design-subpage-scroll{padding-top:0}
-</style></head>
+</style><style>#panel-view .siblings-toggle{display:grid;grid-template-columns:minmax(0,1fr) 52px 52px;gap:4px;justify-content:initial}#panel-view .siblings-toggle input{margin:0}</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
@@ -825,7 +825,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                                 </div>
                             </div>
                         </div>
-                        <label class="siblings-toggle" for="opt-show-siblings"><span>Show siblings</span><input type="checkbox" id="opt-show-siblings" checked></label>
+                        <label class="siblings-toggle info-middle" for="opt-show-siblings"><span>Show siblings</span><span class="info-middle-spacer" aria-hidden="true"></span><span class="info-middle-check"><input type="checkbox" id="opt-show-siblings" checked></span></label>
                         <div class="control-group structure-field">
                             <label for="opt-parent-order">Parent position</label>
                             <select id="opt-parent-order">
