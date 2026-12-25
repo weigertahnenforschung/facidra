@@ -22,6 +22,7 @@
   style.textContent = `
 #step-by-step{position:relative}
 #step-by-step .product-progress{display:none}
+#step-by-step .product-step h3,#step-by-step .product-step>span{transition:none!important}
 #step-by-step h2{white-space:nowrap;transform:scaleY(1.16);transform-origin:left center}
 #step-by-step .lq-mark{display:inline-block;color:${BLUE};position:relative;margin-left:.09em}
 #step-by-step .lq-mark span{display:block}
@@ -179,6 +180,7 @@
       await tween(600,id,u=>{
         const n=bar.getTotalLength();
         snake([bar],(i+ease(u))*n/4,n/4);
+        if(ease(u)>=.5)step(i);
       });
       step(i);
     }
