@@ -5152,8 +5152,19 @@ const Facidra = (() => {
             return p.lastName || p.maidenName || '';
         }
 
+        function getUnnamedParentLabel(p) {
+            if (!p || p.firstName || !p.unnamedParentOf) return '';
+            const child = people[p.unnamedParentOf];
+            if (!child) return '';
+            const role = child.motherId === p.id ? 'Mother' : child.fatherId === p.id ? 'Father' : '';
+            const name = [child.firstName, getPersonSurname(child)].filter(Boolean).join(' ').trim();
+            return role ? role + ' of ' + (name || 'unnamed person') : '';
+        }
+
         function getDisplayName(p, fallback = 'New Person') {
             if (!p) return fallback;
+            const relationLabel = getUnnamedParentLabel(p);
+            if (relationLabel) return relationLabel;
             const surname = getPersonSurname(p);
             const given = viewOpts.hideMiddleNames ? String(p.firstName || '').trim().split(/\s+/)[0] : p.firstName;
             const full = [given, surname].filter(Boolean).join(' ').trim();
@@ -5943,13 +5954,13 @@ const Facidra = (() => {
                                 event.stopPropagation();
                                 const surname = getPersonBaseLastName(p);
                                 if (role === 'father' && !(p.fatherId && people[p.fatherId])) {
-                                    const parent = createPerson({ sex: 'male', lastName: surname, childrenIds: [p.id] });
+                                    const parent = createPerson({ sex: 'male', lastName: surname, unnamedParentOf: p.id, childrenIds: [p.id] });
                                     p.fatherId = parent.id;
                                     attachParentToSiblings(p, 'father', parent.id);
                                     draw(false);
                                     openEdit(parent.id, p.id);
                                 } else if (role === 'mother' && !(p.motherId && people[p.motherId])) {
-                                    const parent = createPerson({ sex: 'female', maidenName: surname, marriedName: '', childrenIds: [p.id] });
+                                    const parent = createPerson({ sex: 'female', maidenName: surname, marriedName: '', unnamedParentOf: p.id, childrenIds: [p.id] });
                                     p.motherId = parent.id;
                                     attachParentToSiblings(p, 'mother', parent.id);
                                     draw(false);
@@ -6799,16 +6810,17 @@ const Facidra = (() => {
             renderSources(current);
         });
 
+        let editNameTouched = false;
         let editPortraitDraft = null;
         let editPortraitRequest = 0;
 
         function updateEditProfileName() {
             const first = $('e-first-name').value.trim();
             const surname = $('e-maiden-name').value.trim() || $('e-married-name').value.trim();
-            $('e-profile-name').textContent = [first, surname].filter(Boolean).join(' ') || 'New person';
+            $('e-profile-name').textContent = (!editNameTouched && !first && getUnnamedParentLabel(people[editId])) || [first, surname].filter(Boolean).join(' ') || 'New person';
         }
         ['e-first-name', 'e-maiden-name', 'e-married-name'].forEach(id =>
-            $(id).addEventListener('input', updateEditProfileName));
+            $(id).addEventListener('input', () => { editNameTouched = true; updateEditProfileName(); }));
 
         function closeEditPortraitPicker() {
             ++editPortraitRequest;
@@ -6914,6 +6926,7 @@ const Facidra = (() => {
             const p = people[id];
             if (!p) return;
             editId = id;
+            editNameTouched = false;
             editReturnSelectionId = returnSelectionId;
             selectedId = id;
 
@@ -6977,6 +6990,7 @@ const Facidra = (() => {
             }
 
             p.firstName = $('e-first-name').value.trim();
+            if (editNameTouched && (p.firstName || $('e-maiden-name').value.trim() || $('e-married-name').value.trim())) delete p.unnamedParentOf;
             p.sex = $('e-sex').value;
             p.maidenName = $('e-maiden-name').value.trim();
             p.marriedName = $('e-married-name').value.trim();
@@ -7033,6 +7047,7 @@ const Facidra = (() => {
             const father = createPerson({
                 sex: 'male',
                 lastName: childSurname,
+                unnamedParentOf: p.id,
                 childrenIds: [p.id]
             });
             p.fatherId = father.id;
@@ -7049,6 +7064,7 @@ const Facidra = (() => {
                 sex: 'female',
                 maidenName: childSurname,
                 marriedName: '',
+                unnamedParentOf: p.id,
                 childrenIds: [p.id]
             });
             p.motherId = mother.id;
@@ -7064,12 +7080,14 @@ const Facidra = (() => {
             const father = createPerson({
                 sex: 'male',
                 lastName: childSurname,
+                unnamedParentOf: p.id,
                 childrenIds: [p.id]
             });
             const mother = createPerson({
                 sex: 'female',
                 maidenName: childSurname,
                 marriedName: '',
+                unnamedParentOf: p.id,
                 childrenIds: [p.id]
             });
             p.fatherId = father.id;
