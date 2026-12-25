@@ -38,14 +38,14 @@
 #step-by-step{padding:34px 5vw 30px;gap:22px;grid-template-columns:minmax(0,1fr)}
 #step-by-step .product-copy h2{font-size:clamp(29px,8vw,38px);margin:0 0 24px;text-align:left;transform-origin:left center}
 #step-by-step .product-steps{margin:0;position:relative}
-#step-by-step .product-step{padding:12px 12px 12px 18px;border:0;position:relative;min-height:44px;box-sizing:border-box}
-#step-by-step .product-step:not(:first-of-type)::before{content:'';position:absolute;top:0;left:18px;right:18px;border-top:1px solid #ded9ce}
+#step-by-step .product-step{padding:12px 10px 12px 12px;border:0;position:relative;min-height:44px;box-sizing:border-box}
+#step-by-step .product-step:not(:first-of-type)::before{content:'';position:absolute;top:0;left:12px;right:12px;border-top:1px solid #ded9ce}
 #step-by-step .product-step h3{font-size:15px;line-height:1.35;margin:0}
 #step-by-step .product-preview{display:flex;flex-direction:column;align-items:stretch;gap:0;width:100%}
 #step-by-step .product-preview .step-preview{order:1;margin:0 0 18px;width:100%}
 #step-by-step .product-preview .step-preview img.step-detail{width:43%;right:0;bottom:-6%}
 #step-by-step .product-note{order:2;font-size:11px;margin:6px 0 0;text-align:left}
-#step-by-step .product-cta-mobile{order:0;align-self:flex-start;margin:0 0 22px 18px;font-size:14px;border-width:2px;padding:10px 14px}
+#step-by-step .product-cta-mobile{order:0;align-self:flex-start;margin:0 0 22px 12px;font-size:14px;border-width:2px;padding:10px 14px}
 #step-by-step .lq path,#step-by-step .lq .wrap{stroke-width:2.5}
 }
 @keyframes lq-pop{40%{transform:scale(1.02,.975)}70%{transform:scale(.995,1.006)}}`;
