@@ -34,6 +34,7 @@
 #step-by-step .product-cta{border:4px solid transparent;padding:9px 14px;transition:background-color .35s,color .35s}
 #step-by-step .product-cta.lq-white{background:#fff;color:${BLUE}}
 #step-by-step .product-cta.lq-done{border-color:${BLUE};animation:lq-pop .45s ease-out}
+@media(max-width:767px){#step-by-step{padding:22px 6vw 24px;gap:12px}#step-by-step .product-copy h2{font-size:clamp(25px,7.2vw,32px);margin:0 0 15px}#step-by-step .product-steps{margin:0}#step-by-step .product-step{padding:7px 0 7px 14px}#step-by-step .product-step h3{font-size:14px;line-height:1.35;margin:0}#step-by-step .product-preview .step-preview{margin:0 4% 20px 4%}#step-by-step .product-preview .step-preview img.step-detail{width:43%;right:-4%;bottom:-8%}#step-by-step .product-note{font-size:11px;margin:4px 0 0}#step-by-step .product-cta-mobile{margin:10px auto 0;font-size:13px;border-width:3px;padding:8px 13px}#step-by-step .lq path{stroke-width:3}#step-by-step .lq .wrap{stroke-width:3}}
 @keyframes lq-pop{40%{transform:scale(1.02,.975)}70%{transform:scale(.995,1.006)}}`;
   document.head.append(style);
 
@@ -44,13 +45,15 @@
   section.append(svg);
   const g = svg.querySelector('g');
   const make = (tag, cls = '') => { const el = document.createElementNS(NS, tag); el.setAttribute('class', cls); g.append(el); return el; };
-  const path = cls => { const p = make('path', cls); p.setAttribute('pathLength', '1'); return p; };
+  const path = cls => { const p = make('path', cls); return p; };
   const under = path(), bar = path(), lead = path(), top = path('wrap'), bottom = path('wrap');
 
   const show = (p, from, to) => {
-    p.style.display = to - from > .002 ? '' : 'none';
-    p.setAttribute('stroke-dasharray', `${to - from} 2`);
-    p.setAttribute('stroke-dashoffset', -from);
+    p.style.visibility = to - from > .002 ? 'visible' : 'hidden';
+    const length = p.getTotalLength();
+    p.removeAttribute('pathLength');
+    p.setAttribute('stroke-dasharray', `${Math.max(0,to-from)*length} ${2*length}`);
+    p.setAttribute('stroke-dashoffset', -from*length);
   };
 
   let q = { x: 0, y: 0, clip: 0 }, run = 0, started = false;
@@ -74,6 +77,7 @@
 
   function layout() {
     const s = section.getBoundingClientRect();
+    svg.setAttribute('viewBox', `0 0 ${section.clientWidth} ${section.clientHeight}`);
     const rel = r => ({ l: r.left - s.left, t: r.top - s.top, r: r.right - s.left, b: r.bottom - s.top });
     const m = rel(mark.getBoundingClientRect()), base = rel(baseline.getBoundingClientRect()).t;
     const st = rel(section.querySelector('.product-steps').getBoundingClientRect());
@@ -91,11 +95,12 @@
     bar.setAttribute('d', `M${barX},${st.t + 3}V${st.b - 3}`);
 
     // Vom Balken um den sichtbaren Button (Desktop oder Mobil)
-    const k = rel(buttons.find(el => el.offsetParent).getBoundingClientRect());
+    const k = rel(buttons.find(el => el.getClientRects().length).getBoundingClientRect());
     const x0 = k.l + 2, x1 = k.r - 2, y0 = k.t + 2, y1 = k.b - 2, ym = (y0 + y1) / 2;
     // Steht der Balken bündig über dem Button, an der oberen Ecke andocken, sonst seitlich in der Mitte.
+    const mobile = matchMedia('(max-width:767px)').matches;
     const sy = barX <= k.l + 8 ? y0 : ym;
-    lead.setAttribute('d', `M${barX},${st.b - 3}V${sy}L${x0},${sy}`);
+    lead.setAttribute('d', mobile ? `M${barX},${st.b - 3}H${Math.max(3,barX-8)}V${sy}H${x0}` : `M${barX},${st.b - 3}V${sy}L${x0},${sy}`);
     top.setAttribute('d', `M${x0},${sy}V${y0}H${x1}V${ym}`);
     bottom.setAttribute('d', `M${x0},${sy}V${y1}H${x1}V${ym}`);
   }
@@ -182,8 +187,7 @@
     reset();
     new ResizeObserver(() => { layout(); }).observe(section);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
-    new IntersectionObserver(([e]) => { if (e.isIntersecting && !started) play(); }, { threshold: 0 })
-      .observe(heading);
-    new IntersectionObserver(([e]) => { if (!e.isIntersecting && started) reset(); }).observe(section);
+    const check = () => { const r=section.getBoundingClientRect(), h=heading.getBoundingClientRect(), vh=window.visualViewport?.height || innerHeight; if(r.bottom<=0 || r.top>=vh){if(started)reset();} else if(!started && h.top<vh && r.bottom>0){play();} };
+    window.addEventListener('scroll',check,{passive:true});window.addEventListener('resize',check,{passive:true});window.addEventListener('pageshow',check);new IntersectionObserver(check,{threshold:[0,.1,.5]}).observe(section);check();
   });
 })();
