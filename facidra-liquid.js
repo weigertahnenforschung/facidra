@@ -182,7 +182,7 @@
     reset();
     new ResizeObserver(() => { layout(); }).observe(section);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
-    new IntersectionObserver(([e]) => { if (e.intersectionRatio >= .89 && !started) play(); }, { threshold: .9 })
+    new IntersectionObserver(([e]) => { if (e.isIntersecting && e.intersectionRatio >= .35 && !started) play(); }, { threshold: .35 })
       .observe(section.querySelector('.product-steps'));
     new IntersectionObserver(([e]) => { if (!e.isIntersecting && started) reset(); }).observe(section);
   });
