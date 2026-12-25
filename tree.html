@@ -2199,10 +2199,33 @@ const Facidra = (() => {
           'Barockgemälde':['homepage_baroque_painting.jpeg','Rich oil-painting colours, dramatic light and gilded ornament.'],
           'Hochmittelalterliches Manuskript – illuminiert':['','Rich medieval illumination with lapis blue, gold leaf and marginal figures.']
         };
+        // Discover design preview files from the repository's public directory index.
+        const previewKey = value => String(value).normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+        let previewIndexPromise;
+        function designPreviewIndex(){
+            if (!previewIndexPromise) previewIndexPromise = (async()=>{
+                const response=await fetch('https://api.github.com/repos/weigertahnenforschung/facidra/git/trees/HEAD?recursive=1',{credentials:'omit'});
+                if(!response.ok) return [];
+                const result=await response.json();
+                return (result.tree||[]).filter(entry=>entry.type==='blob' && /^image_assets\/designs\/[^/]+\/[^/]+\.(?:png|jpe?g|webp|avif|gif)$/i.test(entry.path)).map(entry=>entry.path).sort();
+            })().catch(()=>[]);
+            return previewIndexPromise;
+        }
+        async function applyFolderPreview(style,image){
+            const paths=await designPreviewIndex();
+            if(detailStyle!==style)return;
+            const path=paths.find(path=>previewKey(path.split('/')[2])===previewKey(style.name));
+            if(!path)return;
+            const url=path.split('/').map(encodeURIComponent).join('/');
+            const probe=new Image();
+            probe.onload=()=>{if(detailStyle===style){image.src=url;image.hidden=false;styleDetail.querySelector('.style-example').hidden=false;}};
+            probe.src=url;
+        }
         function openStyleDetail(style){
             detailStyle=style;const [file,description]=styleExamples[style.name]||['',''];
             const image=styleDetail.querySelector('img');image.hidden=!file;if(file)image.src='image_assets/'+file;else image.removeAttribute('src');
             styleDetail.querySelector('.style-example').hidden=!file;
+            applyFolderPreview(style,image);
             styleDetail.querySelector('strong').textContent=style.name;styleDetail.querySelector('p').textContent=style.description||description;
             designStylePage.querySelector('h3').textContent=style.name;styleDetail.hidden=false;designStyleList.hidden=true;personalizeButton.hidden=false;generateStyleButton.hidden=false;
             $('sidebar-content').scrollTop=0;
