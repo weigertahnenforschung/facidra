@@ -4701,7 +4701,7 @@ const Facidra = (() => {
                 localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({
                     id:item.id, title:item.title, peopleCount:item.peopleCount || 0, updatedAt:item.updatedAt
                 }))));
-                const record = { id:activeTreeId, ownerId:supabaseUser?.id, pendingSync:true, cloudUpdatedAt, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot };
+                const record = { id:activeTreeId, ownerId:supabaseUser?.id, pendingSync:true, preferOnExit:leavingTree, cloudUpdatedAt, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people || {}).length, updatedAt, data:snapshot };
                 showTreeSyncStatus('Saving…');
                 const localSave = putTreeRecord(record).catch(error => { showTreeSyncStatus('Save failed');console.error('Could not save family tree to IndexedDB:', error); throw error; });
                 if (supabaseUser && supabaseSession) {
@@ -6073,7 +6073,7 @@ const Facidra = (() => {
             try {
                 await authActivationPromise;
                 if(await save()===false)throw new Error('Local save failed');
-                await Promise.race([cloudTreeSaveQueue.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,8000))]);
+                // Dashboard resumes cloud sync from the durable local snapshot.
                 // Local snapshot is durable even if the network is unavailable.
                 // Release the editor lock before returning to the dashboard.
                 for(const release of heldTreeLocks.values())release();
