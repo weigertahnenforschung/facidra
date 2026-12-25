@@ -132,27 +132,28 @@
     await tween(2000, id);
     // 1. Fragezeichen schmilzt
     const F = parseFloat(getComputedStyle(heading).fontSize);
-    await tween(700, id, u => {
-      const hop = Math.sin(Math.min(1, u / .35) * Math.PI / 2), e = ease(Math.max(0, (u - .35) / .65));
+    await tween(450, id, u => {
+      const hop = Math.sin(Math.min(1, u / .35) * Math.PI / 2), e = Math.max(0, (u - .35) / .65) ** 2;
       upper.style.transform = `translateY(${-.14 * F * hop * (1 - e)}px) scale(${1 - e})`;
     });
     upper.style.visibility = 'hidden';
     // 2. Schlange verlässt den Punkt und wandert zum ersten Schritt
     const l1 = under.getTotalLength(), l2 = bar.getTotalLength();
-    await tween(1500, id, u => {
-      const b = Math.min(1, u * 1500 / 450), w = Math.sin(b * Math.PI * 2) * (1 - b);
+    await tween(1200, id, u => {
+      const b = Math.min(1, u * 1200 / 450), w = Math.sin(b * Math.PI * 2) * (1 - b);
       dotEl.style.transform = `scale(${1 + .55 * w}, ${1 - .35 * w})`;
-      const head = ease(u) * (l1 + .25 * l2), tail = ease(Math.max(0, (u - .3) / .7)) * l1;
+      const head = (1 - (1 - u) ** 2) * (l1 + .25 * l2), tail = ease(Math.max(0, (u - .3) / .7)) * l1;
       show(under, tail / l1, Math.min(1, head / l1));
       show(bar, 0, Math.max(0, (head - l1) / l2));
     });
     // 3. Schlange wandert Schritt für Schritt
     for (let i = 1; i < 4; i++) {
-      await tween(1150, id);
-      await tween(550, id, u => { const from = (i - 1 + ease(u)) / 4; show(bar, from, from + .25); });
+      await tween(1350, id);
+      await tween(600, id, u => { const from = (i - 1 + ease(u)) / 4; show(bar, from, from + .25); });
       step(i);
     }
-    // 4. Ohne Pause in den Button und außen herum
+    // 4. Nach der Lesezeit in den Button und außen herum
+    await tween(1350, id);
     const barLen = bar.getTotalLength(), own = barLen / 4;
     const leadLen = lead.getTotalLength(), wrapLen = top.getTotalLength();
     await tween(1500, id, u => {
