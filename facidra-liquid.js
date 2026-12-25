@@ -20,13 +20,13 @@
 #step-by-step{position:relative}
 #step-by-step .product-progress{display:none}
 #step-by-step h2{white-space:nowrap}
-#step-by-step .lq-mark{display:inline-block;color:${BLUE};transform-origin:bottom}
+#step-by-step .lq-mark{display:inline-block;color:${BLUE};transform-origin:bottom;margin-left:.14em}
 #step-by-step .lq-base{display:inline-block;width:0;height:0}
 #step-by-step .lq{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:4}
 #step-by-step .lq path{fill:none;stroke:${BLUE};stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
 #step-by-step .lq circle{fill:${BLUE}}
-#step-by-step .lq .wrap{stroke-width:4;transition:opacity .35s}
-#step-by-step .product-cta{border:3px solid transparent;padding:10px 15px;transition:background-color .35s,color .35s,border-color .25s}
+#step-by-step .lq .wrap{stroke-width:3;stroke-linejoin:miter}
+#step-by-step .product-cta{border:3px solid transparent;padding:10px 15px;transition:background-color .35s,color .35s}
 #step-by-step .product-cta.lq-white{background:#fff;color:${BLUE}}
 #step-by-step .product-cta.lq-done{border-color:${BLUE};animation:lq-pop .45s ease-out}
 @keyframes lq-pop{40%{transform:scale(1.02,.975)}70%{transform:scale(.995,1.006)}}`;
@@ -69,9 +69,11 @@
     // Vom Balken um den sichtbaren Button (Desktop oder Mobil)
     const k = rel(buttons.find(el => el.offsetParent).getBoundingClientRect());
     const x0 = k.l + 1.5, x1 = k.r - 1.5, y0 = k.t + 1.5, y1 = k.b - 1.5, ym = (y0 + y1) / 2;
-    lead.setAttribute('d', `M${barX},${st.b - 3}V${ym}H${x0}`);
-    top.setAttribute('d', `M${x0},${ym}V${y0}H${x1}V${ym}`);
-    bottom.setAttribute('d', `M${x0},${ym}V${y1}H${x1}V${ym}`);
+    // Steht der Balken bündig über dem Button, an der oberen Ecke andocken, sonst seitlich in der Mitte.
+    const sy = barX <= k.l + 8 ? y0 : ym;
+    lead.setAttribute('d', `M${barX},${st.b - 3}V${sy}L${x0},${sy}`);
+    top.setAttribute('d', `M${x0},${sy}V${y0}H${x1}V${ym}`);
+    bottom.setAttribute('d', `M${x0},${sy}V${y1}H${x1}V${ym}`);
   }
 
   function step(i) {
@@ -103,7 +105,7 @@
 
   async function play() {
     const id = run; started = true; layout();
-    await tween(900, id);
+    await tween(2000, id);
     // 1. Fragezeichen schmilzt
     await tween(600, id, u => {
       const e = ease(u);
