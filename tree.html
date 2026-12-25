@@ -738,6 +738,11 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 </style><style>
 .node-g,.node-g *{-webkit-user-select:none;user-select:none}
 .node-g text,.node-g tspan{pointer-events:none}
+</style><style>
+#edit-modal{overflow-x:hidden}
+#edit-modal .person-editor{box-sizing:border-box;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-x:none}
+#edit-modal .person-editor-footer{box-sizing:border-box;min-width:0}
+#edit-modal .person-fields>*,#edit-modal .person-event-grid>*,#edit-modal .source-row>*{min-width:0}
 </style></head>
 <body><script>
 (function(){
