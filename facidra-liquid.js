@@ -13,6 +13,7 @@
   loader.innerHTML='<span>File is loading</span><div class="lq-file-track"><i></i></div>';
   section.querySelector('.step-preview').append(loader);
   const fill=loader.querySelector('i');
+  const empty=document.createElement('div');empty.className='lq-file-loader';empty.textContent='No file yet';empty.setAttribute('aria-hidden','true');section.querySelector('.step-preview').append(empty);
   const progress=u=>fill.style.transform='scaleX('+Math.max(0,Math.min(1,u))+')';
   const BLUE = '#293e5b', NS = 'http://www.w3.org/2000/svg';
 
@@ -145,7 +146,7 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
   }
 
   function step(i) {
-    loader.hidden=true;if(i<0)progress(0);
+    loader.hidden=true;empty.hidden=i>=0;if(i<0)progress(0);
     steps.forEach((el, j) => { el.classList.toggle('is-current', j === i); el.classList.toggle('is-complete', j < i); });
     images.forEach((img, j) => img.classList.toggle('is-current', i >= 0 && (j === Math.min(i, 2) || (j === 3 && i === 3))));
   }
@@ -198,11 +199,11 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
         offset+=n;
       }
     }
-    await tween(320,id,u=>{show(under,0,ease(u));if(u>=.75){loader.hidden=false;progress((u-.75)*.8);}});
+    await tween(320,id,u=>{show(under,0,ease(u));if(u>=.75){loader.hidden=false;empty.hidden=true;progress((u-.75)*.8);}});
     for(let i=0;i<4;i++){
       await waitPhase((i+1)%4,id);
       if(i!==0)step(i);
-      await tween(420,id,u=>{show(i?links[i-1]:under,ease(u),1);loops[i].forEach(p=>show(p,0,ease(u)));if(i===0&&u<.55){loader.hidden=false;progress(.2+.8*u/.55);}else if(i===0&& !loader.hidden){progress(1);step(0);}});
+      await tween(420,id,u=>{show(i?links[i-1]:under,ease(u),1);loops[i].forEach(p=>show(p,0,ease(u)));if(i===0&&u<.55){loader.hidden=false;empty.hidden=true;progress(.2+.8*u/.55);}else if(i===0&& !loader.hidden){progress(1);step(0);}});
       await tween(140,id);
       await tween(240,id,u=>{loops[i].forEach(p=>show(p,ease(u),1));show(links[i],0,ease(u));});
     }
