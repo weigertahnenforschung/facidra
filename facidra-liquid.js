@@ -178,7 +178,7 @@
       if(ease(u)*l1+own>=l1+own/2)step(0);
     });
     for(let i=1;i<4;i++){
-      await tween(1350,id);
+      await tween(1250,id);
       await tween(600,id,u=>{
         const n=bar.getTotalLength();
         snake([bar],(i+ease(u))*n/4,n/4);
@@ -186,7 +186,7 @@
       });
       step(i);
     }
-    await tween(1350,id);
+    await tween(1250,id);
     // Keep the same length until the head reaches the button; only then
     // transform the snake into the two halves of the permanent outline.
     await tween(720,id,u=>{
