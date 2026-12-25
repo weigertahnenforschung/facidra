@@ -5947,13 +5947,13 @@ const Facidra = (() => {
                                     p.fatherId = parent.id;
                                     attachParentToSiblings(p, 'father', parent.id);
                                     draw(false);
-                                    openEdit(parent.id);
+                                    openEdit(parent.id, p.id);
                                 } else if (role === 'mother' && !(p.motherId && people[p.motherId])) {
                                     const parent = createPerson({ sex: 'female', maidenName: surname, marriedName: '', childrenIds: [p.id] });
                                     p.motherId = parent.id;
                                     attachParentToSiblings(p, 'mother', parent.id);
                                     draw(false);
-                                    openEdit(parent.id);
+                                    openEdit(parent.id, p.id);
                                 }
                             });
                         parentButton.append('rect')
@@ -6909,10 +6909,12 @@ const Facidra = (() => {
             openUnlinkedFacePicker();
         });
 
-        function openEdit(id) {
+        let editReturnSelectionId = null;
+        function openEdit(id, returnSelectionId = null) {
             const p = people[id];
             if (!p) return;
             editId = id;
+            editReturnSelectionId = returnSelectionId;
             selectedId = id;
 
             $('e-first-name').value = p.firstName || '';
@@ -6955,6 +6957,7 @@ const Facidra = (() => {
             $('edit-modal').style.display = 'none';
             editPortraitDraft = null;
             editId = null;
+            editReturnSelectionId = null;
         };
 
         function applyFields() {
@@ -6997,6 +7000,7 @@ const Facidra = (() => {
 
         $('e-save').onclick = () => {
             if (applyFields()) {
+                if (editReturnSelectionId && people[editReturnSelectionId]) selectedId = editReturnSelectionId;
                 draw(false);
                 closeEdit();
             }
@@ -7034,7 +7038,7 @@ const Facidra = (() => {
             p.fatherId = father.id;
             attachParentToSiblings(p, 'father', father.id);
             draw(false);
-            openEdit(father.id);
+            openEdit(father.id, p.id);
         };
 
         $('e-add-mother').onclick = () => {
@@ -7050,7 +7054,7 @@ const Facidra = (() => {
             p.motherId = mother.id;
             attachParentToSiblings(p, 'mother', mother.id);
             draw(false);
-            openEdit(mother.id);
+            openEdit(mother.id, p.id);
         };
 
         $('e-add-both').onclick = () => {
@@ -7073,7 +7077,7 @@ const Facidra = (() => {
             attachParentToSiblings(p, 'father', father.id);
             attachParentToSiblings(p, 'mother', mother.id);
             draw(false);
-            openEdit(father.id);
+            openEdit(father.id, p.id);
         };
 
         $('e-add-spouse').onclick = () => {
@@ -7094,7 +7098,7 @@ const Facidra = (() => {
                 else if (!p.sex && spouse.sex === 'male' && !child.fatherId) child.fatherId = spouse.id;
                 if ((child.fatherId === spouse.id || child.motherId === spouse.id) && !spouse.childrenIds.includes(child.id)) spouse.childrenIds.push(child.id);
             });
-            draw(false); openEdit(spouse.id);
+            draw(false); openEdit(spouse.id, p.id);
         };
 
         $('e-add-sibling').onclick = () => {
@@ -7113,7 +7117,7 @@ const Facidra = (() => {
                 sib.siblingIds.push(p.id);
             }
             draw(false);
-            openEdit(sib.id);
+            openEdit(sib.id, p.id);
         };
 
         $('e-add-child').onclick = () => {
@@ -7127,7 +7131,7 @@ const Facidra = (() => {
             p.childrenIds.push(child.id);
             if (spouse && (fatherId === spouse.id || motherId === spouse.id) && !spouse.childrenIds.includes(child.id)) spouse.childrenIds.push(child.id);
             draw(false);
-            openEdit(child.id);
+            openEdit(child.id, p.id);
         };
 
         $('e-del').onclick = async () => {
