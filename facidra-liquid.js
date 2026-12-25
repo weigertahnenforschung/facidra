@@ -175,7 +175,7 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
 
   const hero = document.querySelector('.facidra-hero');
   const phase = () => Number(hero?.dataset.heroSlide || 0);
-  const waitPhase = (target,id) => new Promise(done=>{function tick(){if(id!==run)return;if(phase()===target)done();else requestAnimationFrame(tick)}tick()});
+  const waitPhase = (target,id) => new Promise(done=>{const start=performance.now();function tick(){if(id!==run)return;if(phase()===target || performance.now()-start>=2500)done();else requestAnimationFrame(tick)}tick()});
   async function play() {
     const id = run; started = true; layout();
     if(phase()!==0) await waitPhase(0,id);
@@ -224,11 +224,11 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
     buttons.forEach(el => el.classList.add('lq-white', 'lq-done'));
   }
 
-  document.fonts.ready.then(() => {
+  Promise.race([document.fonts.ready, new Promise(resolve=>setTimeout(resolve,1500))]).then(() => {
     reset();
     if ('ResizeObserver' in window) new ResizeObserver(() => { layout(); }).observe(section);
     // Mobile keeps the requested liquid demo even when iOS Reduce Motion is enabled.
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches && !matchMedia('(max-width:767px)').matches) return finish();
+    // Keep the workflow demonstration active on desktop and mobile.
     const check = () => { const r=section.getBoundingClientRect(), h=heading.getBoundingClientRect(), vh=window.visualViewport?.height || innerHeight; if(r.bottom<=0 || r.top>=vh){if(started)reset();} else if(!started && h.bottom+24<vh && r.bottom>0){play();} };
     window.addEventListener('scroll',check,{passive:true});window.addEventListener('resize',check,{passive:true});window.addEventListener('pageshow',check);if ('IntersectionObserver' in window) new IntersectionObserver(check,{threshold:[0,.1,.5]}).observe(section);window.visualViewport?.addEventListener('resize',check);check();
   });
