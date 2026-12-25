@@ -9,10 +9,19 @@
   const buttons = [...section.querySelectorAll('.product-cta')];
   const BLUE = '#293e5b', NS = 'http://www.w3.org/2000/svg';
 
+  const heading = section.querySelector('h2');
+  const mark = document.createElement('span'), baseline = document.createElement('span');
+  mark.className = 'lq-mark'; mark.textContent = '?'; mark.setAttribute('aria-hidden', 'true');
+  baseline.className = 'lq-base';
+  heading.append(mark, baseline);
+
   const style = document.createElement('style');
   style.textContent = `
 #step-by-step{position:relative}
 #step-by-step .product-progress{display:none}
+#step-by-step h2{white-space:nowrap}
+#step-by-step .lq-mark{display:inline-block;color:${BLUE};transform-origin:bottom}
+#step-by-step .lq-base{display:inline-block;width:0;height:0}
 #step-by-step .lq{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:4}
 #step-by-step .lq path{fill:none;stroke:${BLUE};stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
 #step-by-step .lq circle{fill:${BLUE}}
@@ -31,7 +40,7 @@
   const g = svg.querySelector('g');
   const make = (tag, cls = '') => { const el = document.createElementNS(NS, tag); el.setAttribute('class', cls); g.append(el); return el; };
   const path = cls => { const p = make('path', cls); p.setAttribute('pathLength', '1'); return p; };
-  const hook = path(), under = path(), bar = path(), lead = path(), top = path('wrap'), bottom = path('wrap');
+  const under = path(), bar = path(), lead = path(), top = path('wrap'), bottom = path('wrap');
   const dot = make('circle');
 
   const show = (p, from, to) => {
@@ -46,18 +55,14 @@
   function layout() {
     const s = section.getBoundingClientRect();
     const rel = r => ({ l: r.left - s.left, t: r.top - s.top, r: r.right - s.left, b: r.bottom - s.top });
-    const title = section.querySelector('h2'), range = document.createRange();
-    range.selectNodeContents(title);
-    const h = rel(title.getBoundingClientRect()), text = rel(range.getBoundingClientRect());
+    const m = rel(mark.getBoundingClientRect()), base = rel(baseline.getBoundingClientRect()).t;
     const st = rel(section.querySelector('.product-steps').getBoundingClientRect());
-    const F = parseFloat(getComputedStyle(title).fontSize);
-    const base = h.t + .89 * F, x = text.r + .14 * F, barX = st.l + 2.5;
+    const F = parseFloat(getComputedStyle(heading).fontSize);
+    const barX = st.l + 2.5;
     const uy = Math.min(base + .2 * F, st.t - 6), r = Math.min(10, st.t - uy);
-    q = { x: x + .2 * F, y: base - .05 * F, r: Math.max(3.5, .075 * F) };
+    q = { x: m.l + (m.r - m.l + .045 * F) * .45, y: base - .07 * F, r: Math.max(3.5, .075 * F) };
 
     // Fragezeichen -> Unterstrich -> Ladebalken
-    hook.setAttribute('d', `M${x},${base - .55 * F}C${x},${base - .8 * F} ${x + .4 * F},${base - .8 * F} ${x + .4 * F},${base - .56 * F}C${x + .4 * F},${base - .4 * F} ${q.x},${base - .42 * F} ${q.x},${base - .24 * F}`);
-    hook.style.strokeWidth = Math.max(4.5, .12 * F) + 'px';
     under.setAttribute('d', `M${q.x},${q.y}Q${q.x},${uy} ${q.x - .25 * F},${uy}H${barX + r}Q${barX},${uy} ${barX},${uy + r}V${st.t + 3}`);
     bar.setAttribute('d', `M${barX},${st.t + 3}V${st.b - 3}`);
 
@@ -76,7 +81,7 @@
 
   function reset() {
     run++; started = false; layout(); step(0);
-    show(hook, 0, 1); blob(dot, q.x, q.y, q.r); 
+    dot.setAttribute('r', 0); mark.style.visibility = mark.style.clipPath = mark.style.transform = ''; 
     [under, bar, lead, top, bottom].forEach(p => show(p, 0, 0));
     top.style.opacity = bottom.style.opacity = 1;
     buttons.forEach(el => el.classList.remove('lq-white', 'lq-done'));
@@ -100,7 +105,13 @@
     const id = run; started = true; layout();
     await tween(900, id);
     // 1. Fragezeichen schmilzt
-    await tween(600, id, u => { show(hook, ease(u), 1); blob(dot, q.x, q.y, q.r); });
+    await tween(600, id, u => {
+      const e = ease(u);
+      mark.style.clipPath = `inset(${100 * e}% -10% -10% -10%)`;
+      mark.style.transform = `scaleY(${1 - .25 * e})`;
+      blob(dot, q.x, q.y, q.r * Math.min(1, 1.6 * e));
+    });
+    mark.style.visibility = 'hidden';
     // 2. Fließt als Unterstrich nach links in den Balken
     await tween(1100, id, u => { show(under, 0, ease(u)); blob(dot, q.x, q.y, q.r * (1 - ease(u))); });
     await tween(600, id, u => { const t = .25 * ease(u); show(bar, 0, t); });
@@ -120,17 +131,27 @@
     });
     buttons.forEach(el => el.classList.add('lq-done'));
     top.style.opacity = bottom.style.opacity = 0;
+    await tween(250, id);
+    const l1 = under.getTotalLength(), l2 = bar.getTotalLength();
+    await tween(800, id, u => {
+      const d = ease(u) * (l1 + l2);
+      show(under, Math.min(1, d / l1), 1);
+      show(bar, Math.max(0, (d - l1) / l2), 1);
+    });
+    await tween(4000, id);
+    reset();
+    play();
   }
 
   function finish() {
     started = true; step(3); dot.setAttribute('r', 0);
-    show(hook, 0, 0); show(under, 0, 1); show(bar, 0, 1);
+    mark.style.visibility = 'hidden';
     buttons.forEach(el => el.classList.add('lq-white', 'lq-done'));
   }
 
   document.fonts.ready.then(() => {
     reset();
-    new ResizeObserver(() => { layout(); if (!started) blob(dot, q.x, q.y, q.r); }).observe(section);
+    new ResizeObserver(() => { layout(); }).observe(section);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
     new IntersectionObserver(([e]) => { if (e.intersectionRatio >= .89 && !started) play(); }, { threshold: .9 })
       .observe(section.querySelector('.product-steps'));
