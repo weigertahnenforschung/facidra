@@ -3477,14 +3477,14 @@ const Facidra = (() => {
             finally { wait.remove(); designViewButton.disabled = false; }
         });
         let boughtRequest = 0;
-        let boughtEntries = [], boughtDesigns = new Map();
+        let boughtEntries = [], boughtDesigns = new Map(), boughtPollTimer, boughtPage=1, boughtSignature='';
         async function renderBoughtPage(page) {
             const request = ++boughtRequest;
             const list = $('design-bought-list');
             list.replaceChildren();
             if (!boughtEntries.length) { list.textContent = 'No bought designs yet.'; return; }
             const total = Math.max(1, Math.ceil(boughtEntries.length / 5));
-            page = Math.max(1, Math.min(total, page));
+            page = Math.max(1, Math.min(total, page)); boughtPage=page;
             const storage = supabaseClient.storage.from('family-tree-designs');
             const nav = document.createElement('div'); nav.className = 'gallery-pagination';
             const previous = document.createElement('button'), next = document.createElement('button'), label = document.createElement('span');
@@ -3515,14 +3515,16 @@ const Facidra = (() => {
             }
             if (request === boughtRequest) list.append(nav);
         }
-        $('design-bought-button').addEventListener('click', async () => {
+        async function loadBoughtDesigns(refresh=false) {
+            clearTimeout(boughtPollTimer);
+            if(refresh && ($('design-bought-page').hidden || activeBuilderTab!=='design'))return;
             if (!supabaseClient || !supabaseUser) { designStatus.textContent = 'Sign in to view bought designs.'; return; }
             const treeId = activeTreeId;
             if(!treeId){designStatus.textContent='Open a family tree first.';return;}
             const request = ++boughtRequest;
             const list = $('design-bought-list');
             designWorkspace.hidden = true; designCustomizePage.hidden = true; designGalleryPage.hidden = true;
-            $('design-bought-page').hidden = false; list.replaceChildren(facidraLoading('Loading bought designs'));
+            $('design-bought-page').hidden = false; if(!refresh){boughtPage=1;list.replaceChildren(facidraLoading('Loading bought designs'));}
             try {
                 const storage = supabaseClient.storage.from('family-tree-designs');
                 const prefix = supabaseUser.id + '/purchased-designs';
@@ -3554,13 +3556,17 @@ const Facidra = (() => {
                 const paid=purchaseData.purchases||[];
                 const paidPaths=new Set(paid.map(p=>p.path).filter(Boolean));
                 boughtEntries = [...paid,...entries.filter(e=>!paidPaths.has(e.path))].filter(entry=>designs.has(entry.designId) || String(entry.tree_id || entry.treeId || '')===String(treeId)).sort((a,b)=>Date.parse(b.created_at||0)-Date.parse(a.created_at||0)); boughtDesigns = designs;
-                await renderBoughtPage(1);
+                if($('design-bought-page').hidden||treeId!==activeTreeId)return;
+                const signature=JSON.stringify(boughtEntries.map(e=>[e.designId,e.path,e.status,e.created_at]));
+                if(!refresh||signature!==boughtSignature){boughtSignature=signature;await renderBoughtPage(boughtPage);}
+                if(boughtEntries.some(e=>!e.path&&e.status!=='failed'))boughtPollTimer=setTimeout(()=>loadBoughtDesigns(true),5000);
             } catch (error) {
-                if (request === boughtRequest) list.textContent = error.message || 'Could not load bought designs.';
+                if(request===boughtRequest){if(refresh)boughtPollTimer=setTimeout(()=>loadBoughtDesigns(true),5000);else list.textContent=error.message||'Could not load bought designs.';}
             }
-        });
+        }
+        $('design-bought-button').addEventListener('click',()=>loadBoughtDesigns());
         $('design-bought-back').addEventListener('click', () => {
-            ++boughtRequest; $('design-bought-page').hidden = true;
+            clearTimeout(boughtPollTimer); ++boughtRequest; $('design-bought-page').hidden = true;
             designWorkspace.hidden = false;
             $('design-return-customize-button').hidden = !hasDesignOnCanvas();
         });
