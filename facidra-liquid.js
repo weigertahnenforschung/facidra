@@ -61,6 +61,7 @@
   const make = (tag, cls = '') => { const el = document.createElementNS(NS, tag); el.setAttribute('class', cls); g.append(el); return el; };
   const path = cls => { const p = make('path', cls); return p; };
   const under = path(), bar = path(), lead = path(), top = path('wrap'), bottom = path('wrap');
+  const loops = steps.map(()=>path('wrap')); const links = steps.map(()=>path());
 
   const show = (p, from, to) => {
     p.style.visibility = to - from > .002 ? 'visible' : 'hidden';
@@ -106,21 +107,28 @@
     upper.style.clipPath = `inset(-20% -10% calc(100% - ${q.clip}px) -10%)`;
     dotEl.style.clipPath = `inset(${q.clip}px -10% -20% -10%)`;
 
-    // Fragezeichen -> Unterstrich -> Ladebalken
-    under.style.strokeLinejoin='miter';
-    under.setAttribute('d', `M${q.x},${q.y}V${uy}H${barX}V${st.t + 3}`);
-    bar.setAttribute('d', `M${barX},${st.t + 3}V${st.b - 3}`);
+    const boxes=steps.map(el=>rel(el.getBoundingClientRect()));
+    const button=buttons.find(el=>el.getClientRects().length);
+    if(!button)return;
+    const k=rel(button.getBoundingClientRect());
+    const outline=(box,el)=>{
+      const x=box.l,y=box.t,X=box.r,Y=box.b,c=(x+X)/2;
+      const r=Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius)||0,(X-x)/2,(Y-y)/2);
+      return {c,y,Y,d:`M${c},${y}H${X-r}Q${X},${y} ${X},${y+r}V${Y-r}Q${X},${Y} ${X-r},${Y}H${x+r}Q${x},${Y} ${x},${Y-r}V${y+r}Q${x},${y} ${x+r},${y}H${c}`};
+    };
+    const outlines=boxes.map((box,i)=>outline(box,steps[i]));
+    const target=outline(k,button);
+    const first=outlines[0];
+    under.setAttribute('d',`M${q.x},${q.y}V${first.y-4}H${first.c}V${first.y}`);
+    outlines.forEach((o,i)=>{
+      loops[i].setAttribute('d',o.d);
+      const next=outlines[i+1]||target;
+      // Travel down the centre, behind the compartment, then emerge below it.
+      links[i].setAttribute('d',`M${o.c},${o.Y}V${(o.Y+next.y)/2}H${next.c}V${next.y}`);
+    });
+    top.setAttribute('d',target.d);
+    [bar,lead,bottom].forEach(p=>p.setAttribute('d','M0,0'));
 
-    // Vom Balken um den sichtbaren Button (Desktop oder Mobil)
-    const k = rel(buttons.find(el => el.getClientRects().length).getBoundingClientRect());
-    const inset=matchMedia('(max-width:767px)').matches?1.25:2; const x0 = k.l + inset, x1 = k.r - inset, y0 = k.t + inset, y1 = k.b - inset, ym = (y0 + y1) / 2;
-    // Steht der Balken bündig über dem Button, an der oberen Ecke andocken, sonst seitlich in der Mitte.
-    const mobile = matchMedia('(max-width:767px)').matches;
-    const sy = ym;
-    lead.setAttribute('d', mobile ? `M${barX},${st.b - 3}V${sy}H${x0}` : `M${barX},${st.b - 3}V${sy}L${x0},${sy}`);
-    const radius=Math.min(parseFloat(getComputedStyle(buttons.find(el=>el.getClientRects().length)).borderTopLeftRadius)||0,(y1-y0)/2,(x1-x0)/2);
-    top.setAttribute('d', `M${x0},${sy}V${y0+radius}Q${x0},${y0} ${x0+radius},${y0}H${x1-radius}Q${x1},${y0} ${x1},${y0+radius}V${ym}`);
-    bottom.setAttribute('d', `M${x0},${sy}V${y1-radius}Q${x0},${y1} ${x0+radius},${y1}H${x1-radius}Q${x1},${y1} ${x1},${y1-radius}V${ym}`);
   }
 
   function step(i) {
@@ -131,7 +139,7 @@
   function reset() {
     run++; started = false; layout(); step(-1); images[0]?.classList.add('is-current');
     upper.style.visibility = upper.style.transform = dotEl.style.transform = dotEl.style.visibility = ''; 
-    [under, bar, lead, top, bottom].forEach(p => show(p, 0, 0));
+    [under, bar, lead, top, bottom,...loops,...links].forEach(p => show(p, 0, 0));
     top.style.opacity = bottom.style.opacity = 1;
     buttons.forEach(el => el.classList.remove('lq-white', 'lq-done'));
   }
@@ -176,43 +184,17 @@
         offset+=n;
       }
     }
-    await tween(320,id,u=>{
-      const l1=under.getTotalLength(), own=bar.getTotalLength()/4;
-      dotEl.style.visibility='visible';
-      snake([under,bar],own+ease(u)*l1,own);
-      if(phase()===1&&ease(u)*l1+own>=l1+own/2)step(0);
-    });
-    await waitPhase(1,id); step(0);
-    for(let i=1;i<4;i++){
+    await tween(320,id,u=>show(under,0,ease(u)));
+    for(let i=0;i<4;i++){
       await waitPhase((i+1)%4,id);
       step(i);
-      await tween(350,id,u=>{
-        const n=bar.getTotalLength();
-        snake([bar],(i+ease(u))*n/4,n/4);
-        if(ease(u)>=.5)step(i);
-      });
-      step(i);
+      await tween(420,id,u=>{show(i?links[i-1]:under,ease(u),1);show(loops[i],0,ease(u));});
+      await tween(140,id);
+      await tween(240,id,u=>{show(loops[i],ease(u),1);show(links[i],0,ease(u));});
     }
-    await tween(100,id);
-    // Keep the same length until the head reaches the button; only then
-    // transform the snake into the two halves of the permanent outline.
-    await tween(720,id,u=>{
-      const n=bar.getTotalLength(), l=lead.getTotalLength(), own=n/4;
-      const t=top.getTotalLength(), b=bottom.getTotalLength();
-      const elapsed=u*720;
-      if(elapsed<220){
-        const travel=elapsed/220;
-        snake([bar,lead],n+travel*l,own);
-        if(travel*l>=n/8) steps[3]?.classList.remove('is-current');
-      }else{
-        steps[3]?.classList.remove('is-current');
-        const p=(elapsed-220)/500;
-        const distance=p*(t+b);
-        snake([bar,lead],n+l+Math.min(own,distance),own);
-        show(top,0,Math.min(1,distance/(t+b)));
-        show(bottom,0,Math.min(1,distance/(t+b)));
-        buttons.forEach(el=>el.classList.add('lq-white'));
-      }
+    await tween(520,id,u=>{
+      show(links[3],ease(u),1);show(top,0,ease(u));
+      buttons.forEach(el=>el.classList.add('lq-white'));
     });
     buttons.forEach(el => el.classList.add('lq-done'));
     top.style.opacity = bottom.style.opacity = 0;
