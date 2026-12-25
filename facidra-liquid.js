@@ -23,7 +23,7 @@
 #step-by-step .lq-mark{display:inline-block;color:${BLUE};transform-origin:bottom;margin-left:.14em}
 #step-by-step .lq-base{display:inline-block;width:0;height:0}
 #step-by-step .lq{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:4}
-#step-by-step .lq path{fill:none;stroke:${BLUE};stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+#step-by-step .lq path{fill:none;stroke:${BLUE};stroke-width:5;stroke-linecap:butt;stroke-linejoin:round}
 #step-by-step .lq circle{fill:${BLUE}}
 #step-by-step .lq .wrap{stroke-width:3;stroke-linejoin:miter}
 #step-by-step .product-cta{border:3px solid transparent;padding:10px 15px;transition:background-color .35s,color .35s}
@@ -119,17 +119,18 @@
     await tween(600, id, u => { const t = .25 * ease(u); show(bar, 0, t); });
     // 3. Schlange wächst Schritt für Schritt
     for (let i = 1; i < 4; i++) {
-      await tween(750, id);
-      await tween(450, id, u => show(bar, 0, (i + ease(u)) / 4));
+      await tween(1150, id);
+      await tween(550, id, u => show(bar, 0, (i + ease(u)) / 4));
       step(i);
     }
     // 4. Zum Button und außen herum
-    await tween(750, id);
-    await tween(700, id, u => { show(lead, 0, ease(u)); });
-    buttons.forEach(el => el.classList.add('lq-white'));
-    await tween(900, id, u => {
-      const t = ease(u);
-      show(lead, t, 1); show(top, 0, t); show(bottom, 0, t);
+    await tween(1150, id);
+    const len = lead.getTotalLength(), k = len / (len + top.getTotalLength());
+    await tween(1300, id, u => {
+      const t = ease(u), w = Math.max(0, (t - k) / (1 - k));
+      show(lead, w, Math.min(1, t / k));
+      show(top, 0, w); show(bottom, 0, w);
+      if (w > 0) buttons.forEach(el => el.classList.add('lq-white'));
     });
     buttons.forEach(el => el.classList.add('lq-done'));
     top.style.opacity = bottom.style.opacity = 0;
