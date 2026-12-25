@@ -709,7 +709,7 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #sidebar:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden])){display:flex;flex:1 1 0;min-height:0;overflow:hidden}
 #sidebar-content:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden])){flex:1 1 0;min-height:0}
 }
-</style></head>
+</style><style>#panel-design #design-customize-actions{display:grid;grid-template-columns:minmax(0,1fr)}#panel-design #design-customize-actions #design-save-button,#panel-design #design-customize-actions #design-print-button{width:100%;grid-column:1/-1;box-sizing:border-box}</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
