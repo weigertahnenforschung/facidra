@@ -516,7 +516,7 @@
 .facidra-hero .hero-cta{top:auto;bottom:clamp(16px,3.2vh,32px);width:clamp(120px,11vw,160px);height:clamp(36px,4.5vh,44px);padding:0 10px;font-size:clamp(13px,1.1vw,16px)}
 </style><style>
 .facidra-hero{margin-top:var(--header-height);height:calc(100svh - var(--header-height) - clamp(24px,5svh,48px));min-height:440px}
-</style><style>.facidra-hero{margin-top:calc(var(--header-height) - var(--hero-cut,0px));clip-path:inset(var(--hero-cut,0px) 0 0 0)}</style></head>
+</style><style>.facidra-hero{margin-top:calc(var(--header-height) - var(--hero-cut,0px));clip-path:inset(var(--hero-cut,0px) 0 0 0)}</style><style>.site-header nav{width:calc(100% - 32px);max-width:none;margin-inline:16px}@media(max-width:767px){.site-header nav{width:calc(100% - 20px);margin-inline:10px}}</style><script>if('scrollRestoration' in history)history.scrollRestoration='manual';if(location.hash&&['#step-by-step','#personalization','#print-gallery'].includes(location.hash))history.replaceState(history.state,'',location.pathname+location.search);</script></head>
 <body>
 <header class="site-header">
   <span class="header-ornament" aria-hidden="true"></span>
@@ -832,5 +832,5 @@ new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;schedule()}
  check();
 })();
 </script>
-</body>
+<script>document.querySelectorAll('.site-header .section-nav a[href^="#"]').forEach(link=>link.addEventListener('click',event=>{const target=document.getElementById(link.getAttribute('href').slice(1));if(!target)return;event.preventDefault();target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});}));</script></body>
 </html>
