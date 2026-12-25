@@ -63,7 +63,7 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
   const make = (tag, cls = '') => { const el = document.createElementNS(NS, tag); el.setAttribute('class', cls); g.append(el); return el; };
   const path = cls => { const p = make('path', cls); return p; };
   const under = path(), bar = path(), lead = path(), top = path('wrap'), bottom = path('wrap');
-  const loops = steps.map(()=>path('wrap')); const links = steps.map(()=>path());
+  const loops = steps.map(()=>[path('wrap'),path('wrap')]); const links = steps.map(()=>path());
 
   const show = (p, from, to) => {
     p.style.visibility = to - from > .002 ? 'visible' : 'hidden';
@@ -116,20 +116,20 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
     const outline=(box,el)=>{
       const x=box.l,y=box.t,X=box.r,Y=box.b,c=Math.max(x,Math.min(X,q.x));
       const r=Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius)||0,(X-x)/2,(Y-y)/2);
-      return {c,y,Y,d:`M${c},${y}H${X-r}Q${X},${y} ${X},${y+r}V${Y-r}Q${X},${Y} ${X-r},${Y}H${x+r}Q${x},${Y} ${x},${Y-r}V${y+r}Q${x},${y} ${x+r},${y}H${c}`};
+      return {c,y,Y,d:[`M${c},${y}H${X-r}Q${X},${y} ${X},${y+r}V${Y-r}Q${X},${Y} ${X-r},${Y}H${c}`,`M${c},${y}H${x+r}Q${x},${y} ${x},${y+r}V${Y-r}Q${x},${Y} ${x+r},${Y}H${c}`]};
     };
     const outlines=boxes.map((box,i)=>outline(box,steps[i]));
     const target=outline(k,button);
     const first=outlines[0];
     under.setAttribute('d',`M${q.x},${q.y}V${first.y}`);
     outlines.forEach((o,i)=>{
-      loops[i].setAttribute('d',o.d);
+      loops[i].forEach((p,j)=>p.setAttribute('d',o.d[j]));
       const next=outlines[i+1]||target;
       // Travel down the centre, behind the compartment, then emerge below it.
       links[i].setAttribute('d',`M${o.c},${o.Y}V${next.y}`);
     });
-    top.setAttribute('d',target.d);
-    [bar,lead,bottom].forEach(p=>p.setAttribute('d','M0,0'));
+    top.setAttribute('d',target.d[0]); bottom.setAttribute('d',target.d[1]);
+    [bar,lead].forEach(p=>p.setAttribute('d','M0,0'));
 
   }
 
@@ -141,7 +141,7 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
   function reset() {
     run++; started = false; layout(); step(-1);
     upper.style.visibility = upper.style.transform = dotEl.style.transform = dotEl.style.visibility = ''; 
-    [under, bar, lead, top, bottom,...loops,...links].forEach(p => show(p, 0, 0));
+    [under, bar, lead, top, bottom,...loops.flat(),...links].forEach(p => show(p, 0, 0));
     top.style.opacity = bottom.style.opacity = 1;
     buttons.forEach(el => el.classList.remove('lq-white', 'lq-done'));
   }
@@ -190,12 +190,12 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
     for(let i=0;i<4;i++){
       await waitPhase((i+1)%4,id);
       step(i);
-      await tween(420,id,u=>{show(i?links[i-1]:under,ease(u),1);show(loops[i],0,ease(u));});
+      await tween(420,id,u=>{show(i?links[i-1]:under,ease(u),1);loops[i].forEach(p=>show(p,0,ease(u)));});
       await tween(140,id);
-      await tween(240,id,u=>{show(loops[i],ease(u),1);show(links[i],0,ease(u));});
+      await tween(240,id,u=>{loops[i].forEach(p=>show(p,ease(u),1));show(links[i],0,ease(u));});
     }
     await tween(520,id,u=>{
-      show(links[3],ease(u),1);show(top,0,ease(u));
+      show(links[3],ease(u),1);show(top,0,ease(u));show(bottom,0,ease(u));
       buttons.forEach(el=>el.classList.add('lq-white'));
     });
     buttons.forEach(el => el.classList.add('lq-done'));
