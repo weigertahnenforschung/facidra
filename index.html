@@ -233,7 +233,7 @@
   @media (prefers-reduced-motion: reduce) { .example-track { scroll-behavior: auto; } }
   .site-footer {
     padding: 3.2rem 0 5rem; border-top: 1px solid #c5b18d;
-    background: #eee1c8 url('./image_assets/facidra-footer.jpg') center bottom / cover no-repeat;
+    background: #f7f7f5;
   }
   .site-footer .footer-inner { flex-wrap: wrap; }
   .legal-links { display: flex; flex-wrap: wrap; gap: .45rem 1.25rem; font: 1rem/1.6 Georgia, serif; }
@@ -531,7 +531,7 @@
 .product-demo h2{font-weight:800;letter-spacing:-.045em}
 .product-demo .product-step h3{letter-spacing:-.025em}
 .product-demo .product-cta{background:#293e5b;font-weight:700;letter-spacing:-.025em}
-</style></head>
+</style><style>.site-footer{background:#f7f7f5;color:#20252d;border-top:1px solid #dedfdf;padding:52px 0 20px;font:14px/1.5 system-ui,-apple-system,sans-serif}.site-footer .footer-inner{display:block;width:min(90%,1440px);max-width:none;margin:0 auto}.footer-grid{display:grid;grid-template-columns:1.5fr 1fr 1.2fr 1fr;gap:32px;padding-bottom:44px}.footer-brand{display:flex;flex-direction:column;align-items:flex-start;gap:24px}.footer-brand img{display:block;width:144px;max-width:100%;height:auto}.site-footer .footer-start{display:inline-flex;align-items:center;gap:20px;background:#293e5b;color:white!important;padding:10px 15px;font-weight:650;text-decoration:none}.footer-column{display:flex;flex-direction:column;align-items:flex-start;gap:10px}.site-footer .footer-column h2{font:700 14px/1.4 system-ui,sans-serif;margin:0 0 6px}.site-footer .footer-column a,.site-footer .footer-bottom a{color:#515861;text-decoration:none}.site-footer .footer-column a:hover,.site-footer .footer-bottom a:hover{text-decoration:underline;color:#293e5b}.footer-bottom{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid #dedfdf;padding-top:18px;color:#656b72;font-size:12px}@media(max-width:767px){.site-footer{padding:32px 0 18px}.footer-grid{grid-template-columns:1fr 1fr;gap:28px 20px;padding-bottom:30px}.footer-brand{grid-column:1/-1;gap:16px}.footer-brand img{width:125px}}@media(max-width:340px){.footer-grid{grid-template-columns:1fr}}</style></head>
 <body>
 <header class="site-header">
   <span class="header-ornament" aria-hidden="true"></span>
@@ -576,19 +576,16 @@
 <section class="product-print" id="print-gallery"><p class="product-kicker">From screen to paper</p><h2>Made to be printed.</h2><div class="prop-carousel" aria-label="Printed family tree examples"><div class="prop-track" tabindex="0"><figure><img src="./image_assets/image_prop/image_prop1.jpeg" alt="Printed family tree example 1" loading="lazy"></figure><figure><img src="./image_assets/image_prop/image_prop2.jpeg" alt="Printed family tree example 2" loading="lazy"></figure></div><div class="prop-controls"><button type="button" class="prop-prev" aria-label="Previous image">←</button><button type="button" class="prop-dot is-current" aria-label="Image 1" aria-current="true"></button><button type="button" class="prop-dot" aria-label="Image 2"></button><button type="button" class="prop-next" aria-label="Next image">→</button></div></div></section>
 <footer class="site-footer">
   <div class="footer-inner">
-    <div>
-      <nav class="legal-links" aria-label="Legal and contact">
-        <a href="legal.html#imprint">Imprint</a>
-        <a href="legal.html#privacy">Privacy</a>
-        <a href="legal.html#terms">Terms</a>
-        <a href="legal.html#withdrawal">Returns &amp; withdrawal</a>
-        <a href="legal.html#shipping">Shipping &amp; delivery</a>
-        <a href="legal.html#contact">Contact</a>
-      </nav>
+    <div class="footer-grid">
+      <div class="footer-brand"><a href="index.html" aria-label="Facidra home"><img src="./facidra-icon.png" alt="Facidra"></a><a class="footer-start" data-start href="login.html">Design your tree <span aria-hidden="true">→</span></a></div>
+      <nav class="footer-column" aria-label="Explore"><h2>Explore</h2><a href="#step-by-step">How it works</a><a href="#personalization">Personalization</a><a href="#print-gallery">Frame it</a></nav>
+      <nav class="footer-column" aria-label="Support"><h2>Support</h2><a href="legal.html#contact">Contact</a><a href="legal.html#shipping">Shipping &amp; delivery</a><a href="legal.html#withdrawal">Returns &amp; withdrawal</a></nav>
+      <nav class="footer-column" aria-label="Legal"><h2>Legal</h2><a href="legal.html#imprint">Imprint</a><a href="legal.html#privacy">Privacy</a><a href="legal.html#terms">Terms</a></nav>
     </div>
-    <a class="action" data-start href="login.html">Design your tree</a>
+    <div class="footer-bottom"><span>© <span id="footer-year">2026</span> Facidra</span><a href="index.html">Back to top ↑</a></div>
   </div>
 </footer>
+<script>document.getElementById('footer-year').textContent=new Date().getFullYear();document.querySelectorAll('.site-footer a[href^="#"]').forEach(a=>a.addEventListener('click',e=>{const target=document.getElementById(a.hash.slice(1));if(target){e.preventDefault();target.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}}));document.querySelector('.footer-bottom a').addEventListener('click',e=>{e.preventDefault();window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});});</script>
 <script>
   // Route immediately from local session presence, without a network request on click.
   function updateStartLinks(){
