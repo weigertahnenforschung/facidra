@@ -23,7 +23,7 @@
 #step-by-step{position:relative}
 #step-by-step .product-progress{display:none}
 #step-by-step h2{white-space:nowrap}
-#step-by-step .lq-mark{display:inline-block;color:${BLUE};position:relative;margin-left:.14em}
+#step-by-step .lq-mark{display:inline-block;color:${BLUE};position:relative;margin-left:.09em}
 #step-by-step .lq-mark span{display:block}
 #step-by-step .lq-mark .lq-dot{position:absolute;left:0;top:0}
 #step-by-step .lq-base{display:inline-block;width:0;height:0}
@@ -137,40 +137,35 @@
       upper.style.transform = `translateY(${-.14 * F * hop * (1 - e)}px) scale(${1 - e})`;
     });
     upper.style.visibility = 'hidden';
-    await tween(450, id, u => {
-      const w = Math.sin(u * Math.PI * 2) * (1 - u);
-      dotEl.style.transform = `scale(${1 + .55 * w}, ${1 - .35 * w})`;
-    });
     // 2. Schlange verlässt den Punkt und wandert zum ersten Schritt
     const l1 = under.getTotalLength(), l2 = bar.getTotalLength();
     await tween(1500, id, u => {
+      const b = Math.min(1, u * 1500 / 450), w = Math.sin(b * Math.PI * 2) * (1 - b);
+      dotEl.style.transform = `scale(${1 + .55 * w}, ${1 - .35 * w})`;
       const head = ease(u) * (l1 + .25 * l2), tail = ease(Math.max(0, (u - .3) / .7)) * l1;
       show(under, tail / l1, Math.min(1, head / l1));
       show(bar, 0, Math.max(0, (head - l1) / l2));
     });
-    // 3. Schlange wächst Schritt für Schritt
+    // 3. Schlange wandert Schritt für Schritt
     for (let i = 1; i < 4; i++) {
       await tween(1150, id);
-      await tween(550, id, u => show(bar, 0, (i + ease(u)) / 4));
+      await tween(550, id, u => { const from = (i - 1 + ease(u)) / 4; show(bar, from, from + .25); });
       step(i);
     }
-    // 4. Zum Button und außen herum
-    await tween(1150, id);
-    const len = lead.getTotalLength(), k = len / (len + top.getTotalLength());
-    await tween(1300, id, u => {
-      const t = ease(u), w = Math.max(0, (t - k) / (1 - k));
-      show(lead, 0, Math.min(1, t / k));
+    // 4. Ohne Pause in den Button und außen herum
+    const barLen = bar.getTotalLength(), own = barLen / 4;
+    const leadLen = lead.getTotalLength(), wrapLen = top.getTotalLength();
+    await tween(1500, id, u => {
+      const head = ease(u) * (leadLen + wrapLen);
+      const tail = ease(Math.max(0, (u - .25) / .75)) * (own + leadLen);
+      const w = Math.max(0, Math.min(1, (head - leadLen) / wrapLen));
+      show(bar, Math.min(1, .75 + tail / barLen), 1);
+      show(lead, Math.max(0, (tail - own) / leadLen), Math.min(1, head / leadLen));
       show(top, 0, w); show(bottom, 0, w);
       if (w > 0) buttons.forEach(el => el.classList.add('lq-white'));
     });
     buttons.forEach(el => el.classList.add('lq-done'));
     top.style.opacity = bottom.style.opacity = 0;
-    const parts = [bar, lead], lengths = parts.map(p => p.getTotalLength());
-    const total = lengths.reduce((sum, l) => sum + l, 0);
-    await tween(1100, id, u => {
-      let rest = ease(u) * total;
-      parts.forEach((p, i) => { show(p, Math.max(0, Math.min(1, rest / lengths[i])), 1); rest -= lengths[i]; });
-    });
     await tween(4000, id);
     reset();
     play();
