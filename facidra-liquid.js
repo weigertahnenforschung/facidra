@@ -129,7 +129,7 @@
 
   async function play() {
     const id = run; started = true; layout();
-    await tween(2000, id);
+    await tween(250, id);
     // 1. Fragezeichen schmilzt
     const F = parseFloat(getComputedStyle(heading).fontSize);
     await tween(450, id, u => {
@@ -182,8 +182,8 @@
     reset();
     new ResizeObserver(() => { layout(); }).observe(section);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
-    new IntersectionObserver(([e]) => { if (e.isIntersecting && e.intersectionRatio >= .35 && !started) play(); }, { threshold: .35 })
-      .observe(section.querySelector('.product-steps'));
+    new IntersectionObserver(([e]) => { if (e.isIntersecting && !started) play(); }, { threshold: 0 })
+      .observe(heading);
     new IntersectionObserver(([e]) => { if (!e.isIntersecting && started) reset(); }).observe(section);
   });
 })();
