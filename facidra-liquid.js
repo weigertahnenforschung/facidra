@@ -107,7 +107,8 @@
     dotEl.style.clipPath = `inset(${q.clip}px -10% -20% -10%)`;
 
     // Fragezeichen -> Unterstrich -> Ladebalken
-    under.setAttribute('d', `M${q.x},${q.y}V${uy - r}Q${q.x},${uy} ${q.x - r},${uy}H${barX + r}Q${barX},${uy} ${barX},${uy + r}V${st.t + 3}`);
+    under.style.strokeLinejoin='miter';
+    under.setAttribute('d', `M${q.x},${q.y}V${uy}H${barX}V${st.t + 3}`);
     bar.setAttribute('d', `M${barX},${st.t + 3}V${st.b - 3}`);
 
     // Vom Balken um den sichtbaren Button (Desktop oder Mobil)
@@ -185,13 +186,12 @@
       });
       step(i);
     }
-    await tween(1350,id);
     // Keep the same length until the head reaches the button; only then
     // transform the snake into the two halves of the permanent outline.
     await tween(matchMedia('(max-width:767px)').matches ? 450 : 1000,id,u=>{
       const n=bar.getTotalLength(), l=lead.getTotalLength();
-      snake([bar,lead],n+ease(u)*l,n/4);
-      if(ease(u)*l>=n/8) steps[3]?.classList.remove('is-current');
+      snake([bar,lead],n+u*l,n/4);
+      if(u*l>=n/8) steps[3]?.classList.remove('is-current');
     });
     await tween(500,id,u=>{
       steps[3]?.classList.remove('is-current');
