@@ -98,7 +98,7 @@
     const st = rel(section.querySelector('.product-steps').getBoundingClientRect());
     const F = parseFloat(getComputedStyle(heading).fontSize);
     const barX = st.l + 2;
-    const uy = Math.min(base + .2 * F, st.t - 6), r = 4;
+    const uy = Math.min(base + .38 * F, st.t - 6), r = 4;
     const d = measureDot();
     const scaleY = 1.16;
     q = { x: m.l + d.x, y: base + d.y*scaleY, clip: (base-m.t)/scaleY + d.top - 1 };
