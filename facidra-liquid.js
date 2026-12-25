@@ -189,20 +189,23 @@
     await tween(1350,id);
     // Keep the same length until the head reaches the button; only then
     // transform the snake into the two halves of the permanent outline.
-    await tween(220,id,u=>{
-      const n=bar.getTotalLength(), l=lead.getTotalLength();
-      snake([bar,lead],n+u*l,n/4);
-      if(u*l>=n/8) steps[3]?.classList.remove('is-current');
-    });
-    await tween(500,id,u=>{
-      steps[3]?.classList.remove('is-current');
+    await tween(720,id,u=>{
       const n=bar.getTotalLength(), l=lead.getTotalLength(), own=n/4;
       const t=top.getTotalLength(), b=bottom.getTotalLength();
-      const distance=ease(u)*(t+b);
-      snake([bar,lead],n+l,Math.max(0,own-distance));
-      show(top,0,Math.min(1,distance/(t+b)));
-      show(bottom,0,Math.min(1,distance/(t+b)));
-      if(u>0)buttons.forEach(el=>el.classList.add('lq-white'));
+      const elapsed=u*720;
+      if(elapsed<220){
+        const travel=elapsed/220;
+        snake([bar,lead],n+travel*l,own);
+        if(travel*l>=n/8) steps[3]?.classList.remove('is-current');
+      }else{
+        steps[3]?.classList.remove('is-current');
+        const p=(elapsed-220)/500;
+        const distance=(1-(1-p)**2)*(t+b);
+        snake([bar,lead],n+l,Math.max(0,own-distance));
+        show(top,0,Math.min(1,distance/(t+b)));
+        show(bottom,0,Math.min(1,distance/(t+b)));
+        buttons.forEach(el=>el.classList.add('lq-white'));
+      }
     });
     buttons.forEach(el => el.classList.add('lq-done'));
     top.style.opacity = bottom.style.opacity = 0;
