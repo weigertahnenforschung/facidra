@@ -2217,7 +2217,7 @@ const Facidra = (() => {
             const aliases={
                 'Mittelalter':['medieval','middle ages'],
                 'Barock':['baroque','baroque engraving'],
-                'Art Nouveau':['art nouveau','art nouveau 1'],
+                'Art Nouveau':['art nouveau','art nouveau 1','art nouveau i','artnouveau01','jugendstil','jugendstil 1','art nouveau first'],
                 'Renaissance-Inkunabel':['renaissance','incunabula','renaissance incunabula'],
                 'Karolingische Minuskel':['carolingian','carolingian minuscule'],
                 'Hochmittelalterliches Manuskript':['high medieval manuscript','medieval manuscript','high medieval'],
@@ -2230,12 +2230,21 @@ const Facidra = (() => {
                 'Hochmittelalterliches Manuskript – illuminiert':['illuminated manuscript','illuminated medieval manuscript','high medieval illuminated manuscript','medieval illuminated','medieval manuscript illuminated']
             };
             const keys=[style.name,...(aliases[style.name]||[])].map(previewKey);
-            const path=keys.map(key=>paths.find(path=>previewKey(path.split('/')[2])===key)).find(Boolean);
-            if(!path)return;
-            const url=path.split('/').map(encodeURIComponent).join('/');
-            const probe=new Image();
-            probe.onload=()=>{if(detailStyle===style){image.src=url;image.hidden=false;styleDetail.querySelector('.style-example').hidden=false;}};
-            probe.src=url;
+            const candidates=keys.flatMap(key=>paths.filter(path=>previewKey(path.split('/')[2])===key));
+            for(const path of new Set(candidates)){
+                if(detailStyle!==style)return;
+                const url=path.split('/').map(encodeURIComponent).join('/');
+                const loaded=await new Promise(resolve=>{
+                    const probe=new Image();
+                    probe.onload=()=>resolve(true);
+                    probe.onerror=()=>resolve(false);
+                    probe.src=url;
+                });
+                if(loaded && detailStyle===style){
+                    image.src=url;image.hidden=false;styleDetail.querySelector('.style-example').hidden=false;
+                    return;
+                }
+            }
         }
         function openStyleDetail(style){
             detailStyle=style;const [,description]=styleExamples[style.name]||['',''];
