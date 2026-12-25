@@ -22,7 +22,7 @@
   style.textContent = `
 #step-by-step{position:relative}
 #step-by-step .product-progress{display:none}
-#step-by-step h2{white-space:nowrap}
+#step-by-step h2{white-space:nowrap;transform:scaleY(1.16);transform-origin:left center}
 #step-by-step .lq-mark{display:inline-block;color:${BLUE};position:relative;margin-left:.09em}
 #step-by-step .lq-mark span{display:block}
 #step-by-step .lq-mark .lq-dot{position:absolute;left:0;top:0}
@@ -85,8 +85,9 @@
     const barX = st.l + 2;
     const uy = Math.min(base + .2 * F, st.t - 6), r = 4;
     const d = measureDot();
-    q = { x: m.l + d.x, y: base + d.y, clip: base + d.top - m.t - 1 };
-    upper.style.transformOrigin = dotEl.style.transformOrigin = `${d.x}px ${base + d.y - m.t}px`;
+    const scaleY = 1.16;
+    q = { x: m.l + d.x, y: base + d.y*scaleY, clip: (base-m.t)/scaleY + d.top - 1 };
+    upper.style.transformOrigin = dotEl.style.transformOrigin = `${d.x}px ${(base-m.t)/scaleY + d.y}px`;
     upper.style.clipPath = `inset(-20% -10% calc(100% - ${q.clip}px) -10%)`;
     dotEl.style.clipPath = `inset(${q.clip}px -10% -20% -10%)`;
 
