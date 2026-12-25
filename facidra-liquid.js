@@ -149,9 +149,13 @@
   });
   const ease = u => u < .5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
 
+  const hero = document.querySelector('.facidra-hero');
+  const phase = () => Number(hero?.dataset.heroSlide || 0);
+  const waitPhase = (target,id) => new Promise(done=>{function tick(){if(id!==run)return;if(phase()===target)done();else requestAnimationFrame(tick)}tick()});
   async function play() {
     const id = run; started = true; layout();
-    await tween(250, id);
+    if(phase()!==0) await waitPhase(0,id);
+    await tween(700, id);
     // 1. Fragezeichen schmilzt
     const F = parseFloat(getComputedStyle(heading).fontSize);
     await tween(450, id, u => {
@@ -175,18 +179,20 @@
       const l1=under.getTotalLength(), own=bar.getTotalLength()/4;
       dotEl.style.visibility='visible';
       snake([under,bar],own+ease(u)*l1,own);
-      if(ease(u)*l1+own>=l1+own/2)step(0);
+      if(phase()===1&&ease(u)*l1+own>=l1+own/2)step(0);
     });
+    await waitPhase(1,id); step(0);
     for(let i=1;i<4;i++){
-      await tween(1250,id);
-      await tween(600,id,u=>{
+      await waitPhase((i+1)%4,id);
+      step(i);
+      await tween(350,id,u=>{
         const n=bar.getTotalLength();
         snake([bar],(i+ease(u))*n/4,n/4);
         if(ease(u)>=.5)step(i);
       });
       step(i);
     }
-    await tween(1250,id);
+    await tween(100,id);
     // Keep the same length until the head reaches the button; only then
     // transform the snake into the two halves of the permanent outline.
     await tween(720,id,u=>{
@@ -209,7 +215,7 @@
     });
     buttons.forEach(el => el.classList.add('lq-done'));
     top.style.opacity = bottom.style.opacity = 0;
-    await tween(4000, id);
+    await tween(100,id);
     reset();
     play();
   }
