@@ -449,6 +449,10 @@
 .facidra-hero .hero-images img{object-fit:cover;object-position:center center}
 .facidra-hero h1{position:absolute;z-index:2;top:calc(var(--header-height) + clamp(24px,5vh,60px));left:0;right:0;padding:0 12px;margin:0}
 @media(max-width:767px){.facidra-hero{margin:0}.facidra-hero h1{top:calc(var(--header-height) + 24px)}.facidra-hero .hero-images img{object-position:center top}}
+</style><style>
+.facidra-hero{height:calc(100svh - clamp(24px,5svh,48px))}
+.facidra-hero .hero-images img:first-child,.facidra-hero.is-after .hero-images img:first-child{opacity:1;transition:none}
+.facidra-hero .hero-images img+img{z-index:1;transition:opacity .8s ease}
 </style></head>
 <body>
 <header class="site-header">
