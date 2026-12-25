@@ -149,9 +149,10 @@
     await tween(1200, id, u => {
       const b = Math.min(1, u * 1200 / 450), w = Math.sin(b * Math.PI * 2) * (1 - b);
       dotEl.style.transform = `scale(${1 + .55 * w}, ${1 - .35 * w})`;
-      const head = (1 - (1 - u) ** 2) * (l1 + .25 * l2), tail = ease(Math.max(0, (u - .3) / .7)) * l1;
-      show(under, tail / l1, Math.min(1, head / l1));
-      show(bar, 0, Math.max(0, (head - l1) / l2));
+      const own = .25*l2;
+      const head = own + ease(u)*l1, tail = head-own;
+      show(under, Math.min(1,tail/l1), Math.min(1,head/l1));
+      show(bar, Math.max(0,(tail-l1)/l2), Math.max(0,(head-l1)/l2));
     });
     // 3. Schlange wandert Schritt für Schritt
     for (let i = 1; i < 4; i++) {
