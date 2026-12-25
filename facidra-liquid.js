@@ -34,7 +34,20 @@
 #step-by-step .product-cta{border:4px solid transparent;padding:9px 14px;transition:background-color .35s,color .35s}
 #step-by-step .product-cta.lq-white{background:#fff;color:${BLUE}}
 #step-by-step .product-cta.lq-done{border-color:${BLUE};animation:lq-pop .45s ease-out}
-@media(max-width:767px){#step-by-step{padding:22px 6vw 24px;gap:12px}#step-by-step .product-copy h2{font-size:clamp(25px,7.2vw,32px);margin:0 0 15px;text-align:center;transform-origin:center center}#step-by-step .product-steps{margin:0}#step-by-step .product-step{padding:7px 0 7px 14px;border-top:0;position:relative}#step-by-step .product-step::before{content:'';position:absolute;top:0;left:14px;right:14px;border-top:1px solid #ded9ce}#step-by-step .product-step h3{font-size:14px;line-height:1.35;margin:0}#step-by-step .product-preview .step-preview{margin:0 4% 20px 4%}#step-by-step .product-preview .step-preview img.step-detail{width:43%;right:-4%;bottom:-8%}#step-by-step .product-note{font-size:11px;margin:4px 0 0}#step-by-step .product-cta-mobile{margin:10px auto 0;font-size:13px;border-width:3px;padding:8px 13px}#step-by-step .lq path{stroke-width:3}#step-by-step .lq .wrap{stroke-width:3}}
+@media(max-width:767px){
+#step-by-step{padding:34px 5vw 30px;gap:22px;grid-template-columns:minmax(0,1fr)}
+#step-by-step .product-copy h2{font-size:clamp(29px,8vw,38px);margin:0 0 24px;text-align:left;transform-origin:left center}
+#step-by-step .product-steps{margin:0;position:relative}
+#step-by-step .product-step{padding:12px 12px 12px 18px;border:0;position:relative;min-height:44px;box-sizing:border-box}
+#step-by-step .product-step:not(:first-of-type)::before{content:'';position:absolute;top:0;left:18px;right:18px;border-top:1px solid #ded9ce}
+#step-by-step .product-step h3{font-size:15px;line-height:1.35;margin:0}
+#step-by-step .product-preview{display:flex;flex-direction:column;align-items:stretch;gap:0;width:100%}
+#step-by-step .product-preview .step-preview{order:1;margin:0 0 18px;width:100%}
+#step-by-step .product-preview .step-preview img.step-detail{width:43%;right:0;bottom:-6%}
+#step-by-step .product-note{order:2;font-size:11px;margin:6px 0 0;text-align:left}
+#step-by-step .product-cta-mobile{order:0;align-self:flex-start;margin:0 0 22px 18px;font-size:14px;border-width:2px;padding:10px 14px}
+#step-by-step .lq path,#step-by-step .lq .wrap{stroke-width:2.5}
+}
 @keyframes lq-pop{40%{transform:scale(1.02,.975)}70%{transform:scale(.995,1.006)}}`;
   document.head.append(style);
 
@@ -101,7 +114,7 @@
     const x0 = k.l + 2, x1 = k.r - 2, y0 = k.t + 2, y1 = k.b - 2, ym = (y0 + y1) / 2;
     // Steht der Balken bündig über dem Button, an der oberen Ecke andocken, sonst seitlich in der Mitte.
     const mobile = matchMedia('(max-width:767px)').matches;
-    const sy = barX <= k.l + 8 ? y0 : ym;
+    const sy = mobile ? ym : (barX <= k.l + 8 ? y0 : ym);
     lead.setAttribute('d', mobile ? `M${barX},${st.b - 3}V${sy}H${x0}` : `M${barX},${st.b - 3}V${sy}L${x0},${sy}`);
     top.setAttribute('d', `M${x0},${sy}V${y0}H${x1}V${ym}`);
     bottom.setAttribute('d', `M${x0},${sy}V${y1}H${x1}V${ym}`);
@@ -172,7 +185,7 @@
     await tween(1350,id);
     // Keep the same length until the head reaches the button; only then
     // transform the snake into the two halves of the permanent outline.
-    await tween(1000,id,u=>{
+    await tween(matchMedia('(max-width:767px)').matches ? 450 : 1000,id,u=>{
       const n=bar.getTotalLength(), l=lead.getTotalLength();
       snake([bar,lead],n+ease(u)*l,n/4);
     });
