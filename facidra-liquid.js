@@ -186,9 +186,10 @@
       });
       step(i);
     }
+    await tween(1350,id);
     // Keep the same length until the head reaches the button; only then
     // transform the snake into the two halves of the permanent outline.
-    await tween(matchMedia('(max-width:767px)').matches ? 450 : 1000,id,u=>{
+    await tween(220,id,u=>{
       const n=bar.getTotalLength(), l=lead.getTotalLength();
       snake([bar,lead],n+u*l,n/4);
       if(u*l>=n/8) steps[3]?.classList.remove('is-current');
