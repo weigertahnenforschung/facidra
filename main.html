@@ -232,8 +232,8 @@ async function refreshTreeList(){
  for(const row of pending){
   if(!remoteIds.has(row.id))rows.push(row);
   try{
-   const saved=await fetch(config.supabase_url+'/rest/v1/rpc/save_facidra_tree_v2',{method:'POST',headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({p_id:row.id,p_title:row.title,p_people_count:row.peopleCount||0,p_updated_at:row.updatedAt,p_expected_updated_at:row.cloudUpdatedAt??null,p_data:row.data})});
-   if(saved.ok&&await saved.json()===true){const item=rows.find(item=>item.id===row.id);if(item){item.pendingSync=false;item.cloudUpdatedAt=row.updatedAt;item.updated_at=row.updatedAt;}}
+   const saved=await fetch(config.supabase_url+'/rest/v1/rpc/save_facidra_tree_v2',{method:'POST',headers:{apikey:config.supabase_publishable_key,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({p_id:row.id,p_title:row.title,p_people_count:row.peopleCount||0,p_updated_at:row.updatedAt,p_expected_updated_at:row.preferOnExit?(remoteRows.find(r=>r.id===row.id)?.updated_at??null):(row.cloudUpdatedAt??null),p_data:row.data})});
+   if(saved.ok&&await saved.json()===true){const item=rows.find(item=>item.id===row.id);if(item){item.pendingSync=false;item.preferOnExit=false;item.cloudUpdatedAt=row.updatedAt;item.updated_at=row.updatedAt;}}
    else console.warn('Unsynced tree retained; a more recent cloud version may exist.');
   }catch(error){console.warn('Pending tree retained locally',error);}
  }
