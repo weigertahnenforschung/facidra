@@ -462,6 +462,11 @@
 .facidra-hero .hero-word .hero-with{transform-origin:left center;transform:translateX(var(--hero-nudge,0px)) scaleX(var(--hero-stretch,1));transition:transform .8s cubic-bezier(.22,.7,.2,1)}
 .facidra-hero .hero-word .hero-out{transform-origin:right center;transform:scaleX(var(--hero-out-scale,1));transition:transform .8s cubic-bezier(.22,.7,.2,1)}
 .facidra-hero .hero-word:has(.hero-with){overflow:hidden}
+</style><style>
+.facidra-hero .hero-title-second{white-space:nowrap}
+@media(max-width:767px){.facidra-hero .hero-title-first,.facidra-hero .hero-title-second{display:block}}
+.facidra-hero .hero-word .hero-with{transition-property:transform,color;transition-timing-function:cubic-bezier(.22,.7,.2,1),ease}
+.facidra-hero.is-after .hero-word .hero-with{color:#34c759}
 </style></head>
 <body>
 <header class="site-header">
@@ -476,7 +481,7 @@
   </nav>
 </header>
 <section class="facidra-hero" aria-label="Your family tree with Facidra">
-<h1>Your family tree <span class="hero-word"><span class="hero-word-measure" aria-hidden="true">without</span><span class="hero-with">with</span><span class="hero-out">out</span></span> Facidra.</h1>
+<h1><span class="hero-title-first">Your family tree</span> <span class="hero-title-second"><span class="hero-word"><span class="hero-word-measure" aria-hidden="true">without</span><span class="hero-with">with</span><span class="hero-out">out</span></span> Facidra.</span></h1>
 <figure class="hero-images"><img src="./image_assets/hero/hero_0.jpeg" alt="Family tree before Facidra" fetchpriority="high"><img src="./image_assets/hero/hero_1.jpeg" alt="Family tree designed with Facidra" fetchpriority="high"><img src="./image_assets/hero/hero_2.jpeg" alt="" fetchpriority="high"><img src="./image_assets/hero/hero_3.jpeg" alt="" fetchpriority="high"></figure>
 </section>
 <script>
