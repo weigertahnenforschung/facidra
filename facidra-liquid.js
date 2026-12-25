@@ -114,7 +114,7 @@
 
   function reset() {
     run++; started = false; layout(); step(0);
-    upper.style.visibility = upper.style.transform = dotEl.style.transform = ''; 
+    upper.style.visibility = upper.style.transform = dotEl.style.transform = dotEl.style.visibility = ''; 
     [under, bar, lead, top, bottom].forEach(p => show(p, 0, 0));
     top.style.opacity = bottom.style.opacity = 1;
     buttons.forEach(el => el.classList.remove('lq-white', 'lq-done'));
@@ -145,33 +145,45 @@
     });
     upper.style.visibility = 'hidden';
     // 2. Schlange verlässt den Punkt und wandert zum ersten Schritt
-    const l1 = under.getTotalLength(), l2 = bar.getTotalLength();
-    await tween(1200, id, u => {
-      const b = Math.min(1, u * 1200 / 450), w = Math.sin(b * Math.PI * 2) * (1 - b);
-      dotEl.style.transform = `scale(${1 + .55 * w}, ${1 - .35 * w})`;
-      const own = .25*l2;
-      const head = own + ease(u)*l1, tail = head-own;
-      show(under, Math.min(1,tail/l1), Math.min(1,head/l1));
-      show(bar, Math.max(0,(tail-l1)/l2), Math.max(0,(head-l1)/l2));
+    // One continuous distance interval, measured in actual SVG pixels.
+    function snake(paths, head, length) {
+      let offset=0;
+      for(const p of paths){
+        const n=p.getTotalLength();
+        const from=Math.max(0,Math.min(n,head-length-offset));
+        const to=Math.max(0,Math.min(n,head-offset));
+        show(p, n?from/n:0, n?to/n:0);
+        offset+=n;
+      }
+    }
+    await tween(1200,id,u=>{
+      const l1=under.getTotalLength(), own=bar.getTotalLength()/4;
+      dotEl.style.visibility='hidden';
+      snake([under,bar],own+ease(u)*l1,own);
     });
-    // 3. Schlange wandert Schritt für Schritt
-    for (let i = 1; i < 4; i++) {
-      await tween(1350, id);
-      await tween(600, id, u => { const from = (i - 1 + ease(u)) / 4; show(bar, from, from + .25); });
+    for(let i=1;i<4;i++){
+      await tween(1350,id);
+      await tween(600,id,u=>{
+        const n=bar.getTotalLength();
+        snake([bar],(i+ease(u))*n/4,n/4);
+      });
       step(i);
     }
-    // 4. Nach der Lesezeit in den Button und außen herum
-    await tween(1350, id);
-    const barLen = bar.getTotalLength(), own = barLen / 4;
-    const leadLen = lead.getTotalLength(), wrapLen = top.getTotalLength();
-    await tween(1500, id, u => {
-      const head = ease(u) * (leadLen + wrapLen);
-      const tail = ease(Math.max(0, (u - .25) / .75)) * (own + leadLen);
-      const w = Math.max(0, Math.min(1, (head - leadLen) / wrapLen));
-      show(bar, Math.min(1, .75 + tail / barLen), 1);
-      show(lead, Math.max(0, (tail - own) / leadLen), Math.min(1, head / leadLen));
-      show(top, 0, w); show(bottom, 0, w);
-      if (w > 0) buttons.forEach(el => el.classList.add('lq-white'));
+    await tween(1350,id);
+    // Keep the same length until the head reaches the button; only then
+    // transform the snake into the two halves of the permanent outline.
+    await tween(1000,id,u=>{
+      const n=bar.getTotalLength(), l=lead.getTotalLength();
+      snake([bar,lead],n+ease(u)*l,n/4);
+    });
+    await tween(500,id,u=>{
+      const n=bar.getTotalLength(), l=lead.getTotalLength(), own=n/4;
+      const t=top.getTotalLength(), b=bottom.getTotalLength();
+      const distance=ease(u)*(t+b);
+      snake([bar,lead],n+l,Math.max(0,own-distance));
+      show(top,0,Math.min(1,distance/(t+b)));
+      show(bottom,0,Math.min(1,distance/(t+b)));
+      if(u>0)buttons.forEach(el=>el.classList.add('lq-white'));
     });
     buttons.forEach(el => el.classList.add('lq-done'));
     top.style.opacity = bottom.style.opacity = 0;
