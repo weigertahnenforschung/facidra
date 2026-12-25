@@ -2214,7 +2214,23 @@ const Facidra = (() => {
         async function applyFolderPreview(style,image){
             const paths=await designPreviewIndex();
             if(detailStyle!==style)return;
-            const path=paths.find(path=>previewKey(path.split('/')[2])===previewKey(style.name));
+            const aliases={
+                'Mittelalter':['medieval','middle ages'],
+                'Barock':['baroque','baroque engraving'],
+                'Art Nouveau':['art nouveau','art nouveau 1'],
+                'Renaissance-Inkunabel':['renaissance','incunabula','renaissance incunabula'],
+                'Karolingische Minuskel':['carolingian','carolingian minuscule'],
+                'Hochmittelalterliches Manuskript':['high medieval manuscript','medieval manuscript','high medieval'],
+                'Frühdruck-Holzschnitt':['woodcut','early print','early print woodcut','early printing'],
+                'Kupferstich des 18. Jahrhunderts':['copperplate','copperplate engraving','18th century','18th century engraving','18th century copperplate'],
+                '1940er Deutscher Buchdruck':['1940s','1940','1940s german printing','1940s german book printing'],
+                'Historistischer Familienatlas':['family atlas','historical atlas','historical family atlas','historicist family atlas'],
+                'Art Nouveau 2':['art nouveau 2','art nouveau ii'],
+                'Barockgemälde':['baroque painting'],
+                'Hochmittelalterliches Manuskript – illuminiert':['illuminated manuscript','illuminated medieval manuscript','high medieval illuminated manuscript','medieval illuminated','medieval manuscript illuminated']
+            };
+            const keys=[style.name,...(aliases[style.name]||[])].map(previewKey);
+            const path=keys.map(key=>paths.find(path=>previewKey(path.split('/')[2])===key)).find(Boolean);
             if(!path)return;
             const url=path.split('/').map(encodeURIComponent).join('/');
             const probe=new Image();
