@@ -1,0 +1,51 @@
+name: Optimize homepage images
+on:
+  push:
+    paths:
+      - '.github/workflows/optimize-homepage-images.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install Pillow
+      - name: Convert homepage assets
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageChops
+          import re
+          page=Path('index.html')
+          html=page.read_text()
+          paths=set(re.findall(r'\./image_assets/[^"\x27()\s<>]+\.(?:png|jpe?g)',html,re.I))
+          for url in sorted(paths):
+              if '/hero/' in url or Path(url).stem.lower() in {'get_started','log_in','logo'}:
+                  continue
+              src=Path(url)
+              if not src.is_file(): continue
+              dst=src.with_name(src.name+'.webp')
+              with Image.open(src) as im:
+                  if getattr(im,'is_animated',False): continue
+                  if im.getexif().get(274,1)!=1: continue
+                  mode='RGBA' if 'A' in im.getbands() or 'transparency' in im.info else 'RGB'
+                  original=im.convert(mode)
+                  original.save(dst,format='WEBP',lossless=True,method=6,exact=True,**({'icc_profile':im.info['icc_profile']} if im.info.get('icc_profile') else {}))
+                  with Image.open(dst) as check:
+                      if check.convert(mode).tobytes()!=original.tobytes() or dst.stat().st_size>=src.stat().st_size:
+                          dst.unlink()
+                          continue
+              html=html.replace(url,url+'.webp')
+              print(src,src.stat().st_size,dst.stat().st_size)
+          page.write_text(html)
+          PY
+      - name: Commit smaller verified images
+        run: |
+          git add index.html image_assets
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Optimize homepage images with verified lossless WebP"
+          git push
