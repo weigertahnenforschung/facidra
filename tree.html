@@ -1523,6 +1523,22 @@ const Facidra = (() => {
         const ACTIVE_TREE_KEY = 'facidraActiveTreeIdV1';
         let treeCatalog = [];
         let activeTreeId = null;
+        const heldTreeLocks=new Map();
+        async function acquireTreeLock(id){
+            if(heldTreeLocks.has(id))return true;
+            if(!navigator.locks){await showFacidraDialog({title:'Editing unavailable',message:'This browser does not support safe multi-tab editing. Please use a current browser.'});return false;}
+            return new Promise(resolve=>{
+                navigator.locks.request('facidra-tree-edit:'+id,{ifAvailable:true},async lock=>{
+                    if(!lock){resolve(false);return;}
+                    let release;const hold=new Promise(r=>release=r);heldTreeLocks.set(id,release);resolve(true);await hold;
+                }).catch(()=>resolve(false));
+            });
+        }
+        async function requireTreeLock(id){
+            if(await acquireTreeLock(id))return true;
+            await showFacidraDialog({title:'Family tree already open',message:'This family tree is being edited in another tab. Close that tab before opening it here.'});return false;
+        }
+
         let activeTreeTitle = 'Family tree';
         let treeDbPromise = null;
         let supabaseClient = null;
@@ -1613,6 +1629,7 @@ const Facidra = (() => {
             }
             if (authActivationPromise) return authActivationPromise;
             authActivationPromise = (async () => {
+                if(requestedTree&&!await requireTreeLock(requestedTree)){location.replace('main.html');return;}
                 const ownerKey = 'facidraLocalTreeOwnerV1';
                 const previousOwner = localStorage.getItem(ownerKey);
                 if (previousOwner !== supabaseUser.id) await clearLocalTreeRecords();
@@ -1648,7 +1665,7 @@ const Facidra = (() => {
                 if (isNewTree) {
                     const pendingTitle = String(sessionStorage.getItem('facidraPendingTreeTitle') || '').trim();
                     sessionStorage.removeItem('facidraPendingTreeTitle');
-                    createEmptyFamilyTree(pendingTitle || 'New family tree');
+                    await createEmptyFamilyTree(pendingTitle || 'New family tree');
                 } else if (isImport) {
                     let pendingImport = null;
                     try { pendingImport = JSON.parse(sessionStorage.getItem('facidraPendingGedcom') || 'null'); } catch (error) {}
@@ -4664,7 +4681,7 @@ const Facidra = (() => {
         function showTreeSyncStatus(text){const el=$('facidra-sync-status');if(el)el.textContent=text;}
         function save() {
             try {
-                if (!activeTreeId) return Promise.resolve();
+                if (!activeTreeId || !heldTreeLocks.has(activeTreeId)) return Promise.resolve();
                 const snapshot = structuredClone(getTreeSnapshot());
                 const entry = treeCatalog.find(item => item.id === activeTreeId);
                 const updatedAt = nextTreeSaveTime();
@@ -5859,6 +5876,7 @@ const Facidra = (() => {
         }
 
         async function openFamilyTree(id) {
+            if(!await requireTreeLock(id))return false;
             let entry = treeCatalog.find(item => item.id === id);
             if (!entry) {
                 const record = (await getAllTreeRecords()).find(item => item.id === id);
@@ -5880,13 +5898,14 @@ const Facidra = (() => {
             return true;
         }
 
-        function createEmptyFamilyTree(title) {
+        async function createEmptyFamilyTree(title) {
             uid = 1; people = {};
             const start = createPerson();
             rootId = start.id; focusId = rootId; selectedId = rootId;
             activeTreeTitle = title || 'New family tree';
             $('active-tree-title').textContent = activeTreeTitle;
             activeTreeId = treeId();
+            if(!await requireTreeLock(activeTreeId)){location.replace('main.html');return;}
             treeCloudVersions.set(activeTreeId,null);
             const snapshot = getTreeSnapshot();
             const record = { id:activeTreeId,ownerId:supabaseUser?.id,pendingSync:true, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people).length, data:structuredClone(snapshot), updatedAt:nextTreeSaveTime() };
@@ -5999,6 +6018,7 @@ const Facidra = (() => {
             const baseName = String(documentTitle || fileName || 'Imported family tree').replace(/\.(ged|gedcom)$/i, '').trim() || 'Imported family tree';
             snapshot.docTitle = baseName;
             activeTreeId = treeId();
+            if(!await requireTreeLock(activeTreeId)){location.replace('main.html');return;}
             const record = { id:activeTreeId, ownerId:supabaseUser?.id, pendingSync:true, title:baseName, peopleCount:Object.keys(snapshot.people).length, data:snapshot, updatedAt:nextTreeSaveTime() };
             await putTreeRecord(record);
             treeCatalog.push(record);
