@@ -2268,7 +2268,7 @@ const Facidra = (() => {
                 'Historistischer Familienatlas':['atlas','family atlas','historical atlas','historical family atlas','historicist family atlas'],
                 'Art Nouveau 2':['nouveau2','art nouveau 2','art nouveau ii'],
                 'Barockgemälde':['painting','baroque painting'],
-                'Hochmittelalterliches Manuskript – illuminiert':['illuminated manuscript','illuminated medieval manuscript','high medieval illuminated manuscript','medieval illuminated','medieval manuscript illuminated']
+                'Hochmittelalterliches Manuskript – illuminiert':['illuminated','illuminated manuscript','illuminated medieval manuscript','high medieval illuminated manuscript','medieval illuminated','medieval manuscript illuminated']
             };
             const keys=[style.name,...(aliases[style.name]||[])].map(previewKey);
             const candidates=keys.flatMap(key=>paths.filter(path=>previewKey(path.split('/')[2])===key));
