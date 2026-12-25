@@ -8,12 +8,12 @@
   const images = [...section.querySelectorAll('.step-preview img')];
   const buttons = [...section.querySelectorAll('.product-cta')];
   const loader=document.createElement('div');
-  loader.className='lq-file-loader';
+  loader.className='lq-file-loader';loader.hidden=true;
   loader.setAttribute('aria-hidden','true');
   loader.innerHTML='<span>File is loading</span><div class="lq-file-track"><i></i></div>';
   section.querySelector('.step-preview').append(loader);
   const fill=loader.querySelector('i');
-  const empty=document.createElement('div');empty.className='lq-file-loader';empty.textContent='No file yet';empty.setAttribute('aria-hidden','true');section.querySelector('.step-preview').append(empty);
+  const empty=document.createElement('div');empty.className='lq-file-loader';empty.hidden=true;empty.textContent='No file yet';empty.setAttribute('aria-hidden','true');section.querySelector('.step-preview').append(empty);
   const progress=u=>fill.style.transform='scaleX('+Math.max(0,Math.min(1,u))+')';
   const BLUE = '#293e5b', NS = 'http://www.w3.org/2000/svg';
 
