@@ -2495,6 +2495,11 @@ const Facidra = (() => {
         
         designAddButton.addEventListener('click', async () => {
             if (designIsGenerating) return;
+            if (generatedDesignUrl || designOverlayActive) {
+                removeCurrentDesign();
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                Facidra.fitArtwork();
+            }
             designWorkspace.hidden = true;
             designStylePage.hidden = false;
             resetStyleDetail();
@@ -3316,7 +3321,15 @@ const Facidra = (() => {
             const sourceTreeId=activeTreeId;
             const jobId=resume.jobId||crypto.randomUUID();
             designIsGenerating=true;
+            const replacingDesign=Boolean(generatedDesignUrl || designOverlayActive);
             clearDesignResult();
+            if(replacingDesign){
+                Facidra.resetView();
+                draw(true);
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                Facidra.fitArtwork();
+            }
+            if(designPersonalization.city) updatePersonalizationPreview();
             selectedDesignStyle=style.name;
             designIsGenerating=true;
             renderDesignStyles();
