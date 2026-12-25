@@ -2238,9 +2238,11 @@ const Facidra = (() => {
             probe.src=url;
         }
         function openStyleDetail(style){
-            detailStyle=style;const [file,description]=styleExamples[style.name]||['',''];
-            const image=styleDetail.querySelector('img');image.hidden=!file;if(file)image.src='image_assets/'+file;else image.removeAttribute('src');
-            styleDetail.querySelector('.style-example').hidden=!file;
+            detailStyle=style;const [,description]=styleExamples[style.name]||['',''];
+            const image=styleDetail.querySelector('img');
+            image.hidden=true;
+            image.removeAttribute('src');
+            styleDetail.querySelector('.style-example').hidden=true;
             applyFolderPreview(style,image);
             styleDetail.querySelector('strong').textContent=style.name;styleDetail.querySelector('p').textContent=style.description||description;
             designStylePage.querySelector('h3').textContent=style.name;styleDetail.hidden=false;designStyleList.hidden=true;personalizeButton.hidden=false;generateStyleButton.hidden=false;
