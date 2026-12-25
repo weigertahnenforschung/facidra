@@ -34,7 +34,7 @@
 #step-by-step .product-cta{border:4px solid transparent;padding:9px 14px;transition:background-color .35s,color .35s}
 #step-by-step .product-cta.lq-white{background:#fff;color:${BLUE}}
 #step-by-step .product-cta.lq-done{border-color:${BLUE};animation:lq-pop .45s ease-out}
-@media(max-width:767px){#step-by-step{padding:22px 6vw 24px;gap:12px}#step-by-step .product-copy h2{font-size:clamp(25px,7.2vw,32px);margin:0 0 15px}#step-by-step .product-steps{margin:0}#step-by-step .product-step{padding:7px 0 7px 14px}#step-by-step .product-step h3{font-size:14px;line-height:1.35;margin:0}#step-by-step .product-preview .step-preview{margin:0 4% 20px 4%}#step-by-step .product-preview .step-preview img.step-detail{width:43%;right:-4%;bottom:-8%}#step-by-step .product-note{font-size:11px;margin:4px 0 0}#step-by-step .product-cta-mobile{margin:10px auto 0;font-size:13px;border-width:3px;padding:8px 13px}#step-by-step .lq path{stroke-width:3}#step-by-step .lq .wrap{stroke-width:3}}
+@media(max-width:767px){#step-by-step{padding:22px 6vw 24px;gap:12px}#step-by-step .product-copy h2{font-size:clamp(25px,7.2vw,32px);margin:0 0 15px;text-align:center;transform-origin:center center}#step-by-step .product-steps{margin:0}#step-by-step .product-step{padding:7px 0 7px 14px}#step-by-step .product-step h3{font-size:14px;line-height:1.35;margin:0}#step-by-step .product-preview .step-preview{margin:0 4% 20px 4%}#step-by-step .product-preview .step-preview img.step-detail{width:43%;right:-4%;bottom:-8%}#step-by-step .product-note{font-size:11px;margin:4px 0 0}#step-by-step .product-cta-mobile{margin:10px auto 0;font-size:13px;border-width:3px;padding:8px 13px}#step-by-step .lq path{stroke-width:3}#step-by-step .lq .wrap{stroke-width:3}}
 @keyframes lq-pop{40%{transform:scale(1.02,.975)}70%{transform:scale(.995,1.006)}}`;
   document.head.append(style);
 
@@ -50,7 +50,7 @@
 
   const show = (p, from, to) => {
     p.style.visibility = to - from > .002 ? 'visible' : 'hidden';
-    const length = p.getTotalLength();
+    const length = p.getTotalLength(); if (!Number.isFinite(length) || length <= 0) return;
     p.removeAttribute('pathLength');
     p.setAttribute('stroke-dasharray', `${Math.max(0,to-from)*length} ${2*length}`);
     p.setAttribute('stroke-dashoffset', -from*length);
@@ -71,6 +71,7 @@
     let bottom = S - 1;
     while (bottom > 0 && !columns(bottom).length) bottom--;
     let top = bottom, ink = columns(bottom);
+    if (!ink.length) return {x: F*.23,y:-F*.08,top:-F*.14};
     while (top > 0 && columns(top - 1).length) ink = ink.concat(columns(--top));
     return { x: (Math.min(...ink) + Math.max(...ink) + 1) / 2 - F * .5, y: (top + bottom + 1) / 2 - F * 1.4, top: top - F * 1.4 };
   }
@@ -186,9 +187,10 @@
 
   document.fonts.ready.then(() => {
     reset();
-    new ResizeObserver(() => { layout(); }).observe(section);
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
+    if ('ResizeObserver' in window) new ResizeObserver(() => { layout(); }).observe(section);
+    // Mobile keeps the requested liquid demo even when iOS Reduce Motion is enabled.
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches && !matchMedia('(max-width:767px)').matches) return finish();
     const check = () => { const r=section.getBoundingClientRect(), h=heading.getBoundingClientRect(), vh=window.visualViewport?.height || innerHeight; if(r.bottom<=0 || r.top>=vh){if(started)reset();} else if(!started && h.top<vh && r.bottom>0){play();} };
-    window.addEventListener('scroll',check,{passive:true});window.addEventListener('resize',check,{passive:true});window.addEventListener('pageshow',check);new IntersectionObserver(check,{threshold:[0,.1,.5]}).observe(section);check();
+    window.addEventListener('scroll',check,{passive:true});window.addEventListener('resize',check,{passive:true});window.addEventListener('pageshow',check);if ('IntersectionObserver' in window) new IntersectionObserver(check,{threshold:[0,.1,.5]}).observe(section);window.visualViewport?.addEventListener('resize',check);check();
   });
 })();
