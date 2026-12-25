@@ -2050,6 +2050,32 @@ const Facidra = (() => {
         const designCanvasColorControls = $('design-background-color-controls');
         const designColorPalette = $('design-color-palette');
         const designStatus = $('design-status');
+        // Design notifications are transient and never occupy sidebar space.
+        const designToastHost=document.createElement('div');
+        designToastHost.setAttribute('role','status');
+        designToastHost.setAttribute('aria-live','polite');
+        designToastHost.style.cssText='position:fixed;right:16px;bottom:max(16px,env(safe-area-inset-bottom));width:min(360px,calc(100vw - 32px));z-index:10000;display:flex;flex-direction:column;gap:8px;pointer-events:none';
+        document.body.appendChild(designToastHost);
+        let lastDesignToast='';
+        function notifyDesign(message){
+            message=String(message||'').trim();
+            if(!message||message===lastDesignToast)return;
+            lastDesignToast=message;
+            const toast=document.createElement('div');
+            toast.style.cssText='display:flex;align-items:flex-start;gap:12px;padding:13px 14px;background:#fff;color:#263344;border:1px solid #dce1e7;border-radius:8px;box-shadow:0 4px 20px #0002;font:13px/1.5 system-ui,sans-serif;pointer-events:auto;transition:opacity .2s,transform .2s';
+            const label=document.createElement('span');label.style.flex='1';label.textContent=message;
+            const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Dismiss notification');close.style.cssText='border:0;background:transparent;color:inherit;font-size:20px;line-height:1;cursor:pointer;padding:0 2px';
+            const dismiss=()=>{toast.style.opacity='0';toast.style.transform='translateY(6px)';setTimeout(()=>toast.remove(),220);};
+            close.addEventListener('click',dismiss);
+            toast.append(label,close);designToastHost.appendChild(toast);
+            while(designToastHost.children.length>3)designToastHost.firstElementChild.remove();
+            setTimeout(dismiss,6500);
+        }
+        for(const status of [designStatus,$('design-style-status')]){
+            status.style.setProperty('display','none','important');
+            new MutationObserver(()=>{const message=status.textContent.trim();if(message)notifyDesign(message);else lastDesignToast='';}).observe(status,{childList:true,characterData:true,subtree:true});
+        }
+
         $('design-workspace').parentElement.insertBefore(designStatus, $('design-workspace'));
         const designBoxStylePicker = $('design-box-style-picker');
         const designBoxStyleOptions = $('design-box-style-options');
