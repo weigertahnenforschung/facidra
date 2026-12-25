@@ -41,16 +41,31 @@
   const make = (tag, cls = '') => { const el = document.createElementNS(NS, tag); el.setAttribute('class', cls); g.append(el); return el; };
   const path = cls => { const p = make('path', cls); p.setAttribute('pathLength', '1'); return p; };
   const under = path(), bar = path(), lead = path(), top = path('wrap'), bottom = path('wrap');
-  const dot = make('circle');
 
   const show = (p, from, to) => {
     p.style.display = to - from > .002 ? '' : 'none';
     p.setAttribute('stroke-dasharray', `${to - from} 2`);
     p.setAttribute('stroke-dashoffset', -from);
   };
-  const blob = (c, x, y, r) => { c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', Math.max(0, r)); };
 
-  let q = { x: 0, y: 0, r: 4 }, run = 0, started = false;
+  let q = { x: 0, y: 0, clip: 0 }, run = 0, started = false;
+
+  // Lage des unteren Punkts im „?“ der Überschriftenschrift
+  function measureDot() {
+    const cs = getComputedStyle(heading), F = parseFloat(cs.fontSize), S = Math.ceil(F * 2);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = S;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    ctx.fillText('?', F * .5, F * 1.4);
+    const px = ctx.getImageData(0, 0, S, S).data;
+    const columns = y => [...Array(S).keys()].filter(x => px[(y * S + x) * 4 + 3] > 127);
+    let bottom = S - 1;
+    while (bottom > 0 && !columns(bottom).length) bottom--;
+    let top = bottom, ink = columns(bottom);
+    while (top > 0 && columns(top - 1).length) ink = ink.concat(columns(--top));
+    return { x: (Math.min(...ink) + Math.max(...ink) + 1) / 2 - F * .5, y: (top + bottom + 1) / 2 - F * 1.4, top: top - F * 1.4 };
+  }
 
   function layout() {
     const s = section.getBoundingClientRect();
@@ -59,11 +74,12 @@
     const st = rel(section.querySelector('.product-steps').getBoundingClientRect());
     const F = parseFloat(getComputedStyle(heading).fontSize);
     const barX = st.l + 2.5;
-    const uy = Math.min(base + .2 * F, st.t - 6), r = Math.min(10, st.t - uy);
-    q = { x: m.l + (m.r - m.l + .045 * F) * .45, y: base - .07 * F, r: Math.max(3.5, .075 * F) };
+    const uy = Math.min(base + .2 * F, st.t - 6), r = 4;
+    const d = measureDot();
+    q = { x: m.l + d.x, y: base + d.y, clip: base + d.top - m.t - 1 };
 
     // Fragezeichen -> Unterstrich -> Ladebalken
-    under.setAttribute('d', `M${q.x},${q.y}Q${q.x},${uy} ${q.x - .25 * F},${uy}H${barX + r}Q${barX},${uy} ${barX},${uy + r}V${st.t + 3}`);
+    under.setAttribute('d', `M${q.x},${q.y}V${uy - r}Q${q.x},${uy} ${q.x - r},${uy}H${barX + r}Q${barX},${uy} ${barX},${uy + r}V${st.t + 3}`);
     bar.setAttribute('d', `M${barX},${st.t + 3}V${st.b - 3}`);
 
     // Vom Balken um den sichtbaren Button (Desktop oder Mobil)
@@ -83,7 +99,7 @@
 
   function reset() {
     run++; started = false; layout(); step(0);
-    dot.setAttribute('r', 0); mark.style.visibility = mark.style.clipPath = mark.style.transform = ''; 
+    mark.style.visibility = mark.style.clipPath = ''; 
     [under, bar, lead, top, bottom].forEach(p => show(p, 0, 0));
     top.style.opacity = bottom.style.opacity = 1;
     buttons.forEach(el => el.classList.remove('lq-white', 'lq-done'));
@@ -107,15 +123,9 @@
     const id = run; started = true; layout();
     await tween(2000, id);
     // 1. Fragezeichen schmilzt
-    await tween(600, id, u => {
-      const e = ease(u);
-      mark.style.clipPath = `inset(${100 * e}% -10% -10% -10%)`;
-      mark.style.transform = `scaleY(${1 - .25 * e})`;
-      blob(dot, q.x, q.y, q.r * Math.min(1, 1.6 * e));
-    });
-    mark.style.visibility = 'hidden';
+    await tween(600, id, u => { mark.style.clipPath = `inset(${q.clip * ease(u)}px -10% -10% -10%)`; });
     // 2. Fließt als Unterstrich nach links in den Balken
-    await tween(1100, id, u => { show(under, 0, ease(u)); blob(dot, q.x, q.y, q.r * (1 - ease(u))); });
+    await tween(1100, id, u => { show(under, 0, ease(u)); });
     await tween(600, id, u => { const t = .25 * ease(u); show(bar, 0, t); });
     // 3. Schlange wächst Schritt für Schritt
     for (let i = 1; i < 4; i++) {
@@ -128,18 +138,18 @@
     const len = lead.getTotalLength(), k = len / (len + top.getTotalLength());
     await tween(1300, id, u => {
       const t = ease(u), w = Math.max(0, (t - k) / (1 - k));
-      show(lead, w, Math.min(1, t / k));
+      show(lead, 0, Math.min(1, t / k));
       show(top, 0, w); show(bottom, 0, w);
       if (w > 0) buttons.forEach(el => el.classList.add('lq-white'));
     });
     buttons.forEach(el => el.classList.add('lq-done'));
     top.style.opacity = bottom.style.opacity = 0;
-    await tween(250, id);
-    const l1 = under.getTotalLength(), l2 = bar.getTotalLength();
-    await tween(800, id, u => {
-      const d = ease(u) * (l1 + l2);
-      show(under, Math.min(1, d / l1), 1);
-      show(bar, Math.max(0, (d - l1) / l2), 1);
+    mark.style.visibility = 'hidden';
+    const parts = [under, bar, lead], lengths = parts.map(p => p.getTotalLength());
+    const total = lengths.reduce((sum, l) => sum + l, 0);
+    await tween(1100, id, u => {
+      let rest = ease(u) * total;
+      parts.forEach((p, i) => { show(p, Math.max(0, Math.min(1, rest / lengths[i])), 1); rest -= lengths[i]; });
     });
     await tween(4000, id);
     reset();
@@ -147,7 +157,7 @@
   }
 
   function finish() {
-    started = true; step(3); dot.setAttribute('r', 0);
+    started = true; step(3);
     mark.style.visibility = 'hidden';
     buttons.forEach(el => el.classList.add('lq-white', 'lq-done'));
   }
