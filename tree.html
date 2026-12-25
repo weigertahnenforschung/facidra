@@ -5638,7 +5638,10 @@ const Facidra = (() => {
             // 1. Collect Focus Row (focus person + siblings in stable ID order)
             const siblings = viewOpts.showSiblings !== false ? getSiblings(focusId) : [];
             const spouse = getSpouses(focusId)[0] || null;
-            const focusRowPeople = [focusPerson, ...(spouse ? [spouse] : []), ...siblings];
+            // Keep partner order independent of the currently focused person.
+            const partnerRank = person => person.sex === 'male' ? 0 : person.sex === 'female' ? 2 : 1;
+            const couple = spouse ? [focusPerson, spouse].sort((a,b) => partnerRank(a) - partnerRank(b) || String(a.id).localeCompare(String(b.id))) : [focusPerson];
+            const focusRowPeople = [...couple, ...siblings];
 
             // 2. Build Descendant Subtrees for Focus Row
             function buildDescTree(pid, depth, visited) {
