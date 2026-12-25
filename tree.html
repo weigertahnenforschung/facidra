@@ -695,6 +695,20 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 #design-style-page .facidra-select-menu{box-sizing:border-box;overscroll-behavior:contain;touch-action:pan-y}
 #generate-style-button:not([hidden]){position:sticky;bottom:0;z-index:80;flex-shrink:0;margin-top:auto;box-shadow:0 8px 0 8px white}
 @media(max-width:768px){#design-style-page:has(#design-style-detail:not([hidden])){min-height:calc(100dvh - 140px);box-sizing:border-box}#generate-style-button:not([hidden]){bottom:env(safe-area-inset-bottom,0px)}}
+</style><style>
+#sidebar-content:has(#panel-design:not([hidden]) .design-subpage-scroll){min-height:0}
+#sidebar-content:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden])){overflow:hidden!important;gap:0}
+#panel-design:not([hidden]):has(:is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden])),#panel-design:has(:is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden]))>.design-panel{display:flex;flex-direction:column;flex:1;min-height:0;padding-bottom:0}
+#panel-design :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0!important;overflow:hidden!important;gap:10px}
+#panel-design .design-subpage-scroll{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:12px;padding:2px 2px 8px}
+#panel-design .design-subpage-scroll>*{flex-shrink:0}
+#panel-design :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page)>.design-gallery-header{position:static!important;flex-shrink:0;box-shadow:none!important}
+#panel-design #generate-style-button,#panel-design #design-customize-actions{position:static!important;flex-shrink:0;margin-top:0;box-shadow:none}
+@media(max-width:768px){
+body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden])){overflow:hidden!important;height:100dvh!important;overscroll-behavior:none}
+#sidebar:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden])){display:flex;flex:1 1 0;min-height:0;overflow:hidden}
+#sidebar-content:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden])){flex:1 1 0;min-height:0}
+}
 </style></head>
 <body><script>
 (function(){
@@ -2247,6 +2261,18 @@ const Facidra = (() => {
         designStylePage.insertBefore(styleDetail,designStyleList);
         const generateStyleButton=document.createElement('button');generateStyleButton.type='button';generateStyleButton.id='generate-style-button';generateStyleButton.textContent='Generate';generateStyleButton.hidden=true;
         designStylePage.append(generateStyleButton);
+        // Keep subpage chrome outside the independently scrolling content.
+        for(const id of ['design-style-page','design-customize-page','design-gallery-page','design-bought-page']){
+            const page=$(id),body=document.createElement('div');
+            body.className='design-subpage-scroll';
+            const footer=page.querySelector(':scope > #generate-style-button, :scope > #design-customize-actions');
+            for(const child of Array.from(page.children)){
+                if(child.matches('.design-gallery-header')||child===footer)continue;
+                body.appendChild(child);
+            }
+            page.insertBefore(body,footer||null);
+        }
+
         generateStyleButton.onclick=()=>{if(detailStyle&&!designIsGenerating){closePersonalizationEditor();generateHeritageDesign(detailStyle);}};
         const styleExamples={
           'Mittelalter':['homepage_medieval.jpeg','Aged parchment, heraldic shields and hand-drawn medieval ornament.'],
@@ -2523,7 +2549,7 @@ const Facidra = (() => {
                     <option>Hamburg</option><option>Köln</option><option>Dresden</option><option>Frankfurt am Main</option>
                 </select>
                 <button type="button" class="design-personalization-done" id="facidra-personalization-done">Done</button>`;
-            designStylePage.insertBefore(personalizationEditor, designStyleList);
+            designStyleList.parentElement.insertBefore(personalizationEditor, designStyleList);
             installFacidraViewSelects(personalizationEditor);
             const byId = id => personalizationEditor.querySelector('#' + id);
             byId('facidra-density').addEventListener('change', event => { designPersonalization.density=event.target.value; });
@@ -2610,7 +2636,7 @@ const Facidra = (() => {
         personalizeButton.textContent = 'Personalization';
         personalizeButton.setAttribute('aria-expanded', 'false');
         personalizeButton.addEventListener('click',()=>{if(personalizationEditor&&!personalizationEditor.hidden)closePersonalizationEditor();else openPersonalizationEditor();});
-        designStylePage.insertBefore(personalizeButton, designStyleList);
+        designStyleList.parentElement.insertBefore(personalizeButton, designStyleList);
                 designStyleBack.addEventListener('click', () => {
             if(detailStyle){resetStyleDetail();return;}
             $('design-style-status').textContent = '';
