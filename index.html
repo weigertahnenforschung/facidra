@@ -661,9 +661,184 @@
     };
   }
 
+const labelPenPaths = {
+  4: { duration: 650, strokes: [
+    '68,205 45,224 30,244 29,258 43,278 65,285 87,281 108,268 126,246 143,213 160,170 177,132 194,105 217,85 240,72 258,70',
+    '256,71 240,83 231,106 222,138 218,170 218,205 220,232 230,247 244,233 260,220',
+    '234,82 219,105 210,136 201,171 185,203 162,225 145,235',
+    '74,202 81,183 104,162 130,153 150,155 171,164 195,174 215,174',
+    '251,169 268,157 274,164 270,190 262,218 279,173 294,157 304,163 301,174 313,159 327,151',
+    '357,108 347,120 333,151 327,181 322,211 326,228 336,230 356,213 363,209',
+    '310,151 337,146 356,145 372,138',
+    '396,113 394,101 404,88 422,80 440,78 452,84 450,110 444,155 438,188 428,221 410,256 390,281 370,292 354,291 347,281 352,263 366,248 384,244 405,247 427,244 444,232',
+    '444,80 460,87 470,103 481,135 488,167 494,199 499,230 512,249 531,255 542,251',
+    '498,227 497,186 503,144 518,104 538,76 558,62 573,65 579,70',
+    '575,146 557,143 542,153 529,172 524,197 533,218 549,229 567,226 580,210 588,185 584,161 575,146',
+    '602,151 620,139 624,143 617,173 608,207 609,221 616,225 633,215 651,189 666,143 675,135 658,182 651,207 656,223 665,226 678,215',
+    '684,144 692,140 703,151 706,174 705,198 700,223 711,211 730,189 745,165 750,144 747,131 739,127 728,137 724,141',
+    '756,186 779,176 794,164 808,148 807,137 796,135 783,143 769,162 756,189 755,208 763,219 776,220 793,209 807,194',
+    '867,137 850,136 834,145 820,160 812,184 813,205 826,214 839,204 854,185 866,154 878,135 867,162 860,193 859,207 866,214 878,204 894,188',
+    '891,140 909,131 914,131 909,150 900,178 892,198 896,211 907,213 920,201 937,179 950,132 966,124 951,149 942,177 942,200 949,214 962,208 976,190 995,170 1014,162 1043,167 1059,181 1059,203 1051,229 1035,246',
+    '1014,162 1019,178 1035,188 1057,194',
+    '594,275 611,282 641,282 682,270 726,254 766,242 811,236 846,237 873,240 902,253 934,272 953,272 969,260 970,245 959,224',
+    '846,237 870,250 879,265 879,281 871,298 848,308',
+    '954,223 968,221 979,226 985,232 986,243 979,252 995,242 1000,233 1006,235 1010,245 1002,255 1013,257 1022,269 1023,283 1015,289 1014,276 1003,268 988,268 981,279 988,290 996,296 1003,289 1005,278 995,270',
+    '870,240 897,249 913,262 920,274 923,287'
+  ] },
+  5: { duration: 720, strokes: [
+    '80,166 67,169 45,185 25,205 15,223 19,231 37,233 58,226 86,203 111,179 139,139 168,105 187,85 202,74 214,71',
+    '117,122 107,134 91,137 85,130 89,118 110,101 137,86 162,81 180,88 192,105 190,119 180,135 159,149 140,157 138,152 155,144 173,144 183,153 189,168 178,186 155,204 128,217 114,219 120,205 140,193 155,189',
+    '261,159 244,157 221,169 206,186 199,199 211,204 229,195 247,180 263,158 252,177 238,192 237,201 250,201 273,185 291,170',
+    '295,151 291,164 297,169 309,164 324,153 316,163 302,181 292,194 294,199 309,194 328,183',
+    '371,159 355,162 336,176 332,189 338,197 352,194 368,181 374,167 370,159',
+    '365,169 377,174 392,170',
+    '426,157 408,162 390,177 379,190 382,198 397,190 413,177 426,159 414,178 402,196 386,224 369,247 348,269 350,265 373,243',
+    '431,174 459,154 451,165 437,184 432,196 437,199 453,193 473,177 493,155 480,172 469,187 468,195 480,196 500,184 510,175',
+    '504,181 527,173 543,159 543,152 532,155 515,173 506,187 508,196 521,198 541,188 565,167',
+    '595,200 579,211 568,231 570,241 582,236 606,214 635,181 664,140 689,114 713,97',
+    '650,121 638,136 623,141 617,134 632,113 661,93 692,80 714,77 732,84 735,99 726,121 705,143 687,157 671,157 665,149 674,141 684,140',
+    '740,158 732,154 710,160 685,178 675,196 681,199 703,194 724,175 740,158 725,179 724,193 734,193 750,181',
+    '754,171 780,155 768,171 754,190 748,197 758,196 783,178',
+    '781,178 803,164 820,153 813,167 794,193 793,197 810,183 832,164 850,158 850,165 834,186 832,197 844,193 865,178',
+    '937,104 923,116 905,137 888,155 873,177 867,194 873,197 895,186 911,174',
+    '908,172 936,155 927,171 915,188 914,196 926,190 947,175',
+    '945,176 964,160 980,150 976,161 955,185 951,194 967,181 988,164 1008,155 1010,161 995,181 993,186 1005,184 1024,176',
+    '1069,150 1058,151 1037,162 1015,180 1009,193 1017,198 1037,186 1059,169 1074,150 1063,175 1049,197 1029,219 1005,244 977,269 949,290 944,290 947,282 960,263 983,244 1011,225 1034,216',
+    '792,131 801,125',
+    '865,166 886,160 904,159 920,156',
+    '958,127 967,122'
+  ] },
+  6: { duration: 540, strokes: [
+    '198,164 182,173 164,171 154,160 156,140 170,116 197,99 220,95 236,99 246,114',
+    '246,106 240,143 227,177 210,205 194,220',
+    '112,270 111,261 124,244 142,234 162,225 185,224 207,231 224,239 245,230 252,223',
+    '255,126 285,98 299,96',
+    '299,96 309,109 307,140 300,168 288,194 280,222 283,239 289,248 304,231 316,224',
+    '310,141 340,119 377,96',
+    '377,96 371,113 365,139 355,174 346,203 349,230 352,248 369,229 385,219',
+    '423,144 405,157 397,178 394,203 400,224 412,243 424,248 442,231 449,218',
+    '423,144 432,166 415,183 399,194',
+    '491,59 475,66 463,80 455,97 461,116 475,131 493,145 507,162 516,181 516,204 508,220 489,240 481,245',
+    '480,158 470,175 460,197 461,219 476,241 487,247',
+    '534,172 561,149',
+    '561,149 568,159 562,186 558,216 560,238 570,243 587,226',
+    '552,126 575,110',
+    '626,149 610,161 605,178 602,200 611,227 625,243 641,231 653,212',
+    '630,149 634,165 620,181 605,192',
+    '658,158 674,152 689,157 695,173',
+    '695,173 692,198 687,220 699,244',
+    '700,244 716,226 738,200 748,179 746,161 737,147 721,166 700,180',
+    '815,150 787,163 770,177 768,207 775,230 788,245 800,231 811,216',
+    '813,158 817,183 819,213 832,239 847,224 855,211',
+    '863,119 889,91 917,80 930,95 927,115 915,133',
+    '893,94 887,116 879,147 878,182 879,214 881,232 892,242 910,225 919,213',
+    '892,234 880,250 866,271 852,290 845,307 845,320 850,326'
+  ] }
+};
+
+// Build a tiny local reveal-time mask once per label, on demand. Propagating
+// the nearest pen sample across its surroundings reveals the entire original
+// ink silhouette (including thick nib strokes and textured edges). No full
+// page pixel processing, image downloads, or new font are required.
+function buildLabelTimes(strokes, W = 288, H = 96) {
+  const count = W * H;
+  const seedTime = new Float32Array(count);
+  const nearest = new Int32Array(count);
+  nearest.fill(-1);
+  let length = 0;
+  function seed(x, y, at) {
+    const ix = clamp(Math.round(x * (W - 1) / 1086), 0, W - 1);
+    const iy = clamp(Math.round(y * (H - 1) / 362), 0, H - 1);
+    const index = iy * W + ix;
+    if (nearest[index] !== -1) return; // A crossing already inked stays inked.
+    nearest[index] = index;
+    seedTime[index] = at;
+  }
+  for (const stroke of strokes) {
+    const points = stroke.split(' ').map(point => point.split(',').map(Number));
+    for (let i = 1; i < points.length; i++) {
+      const [x0, y0] = points[i - 1], [x1, y1] = points[i];
+      const distance = Math.hypot(x1 - x0, y1 - y0);
+      const samples = Math.max(1, Math.ceil(distance / 1.5));
+      for (let j = 0; j <= samples; j++) {
+        const t = j / samples;
+        seed(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, length + distance * t);
+      }
+      length += distance;
+    }
+    length += 10; // a brief natural pen lift
+  }
+  function distance2(index, source) {
+    const dx = index % W - source % W;
+    const dy = Math.floor(index / W) - Math.floor(source / W);
+    return dx * dx + dy * dy;
+  }
+  function relax(index, neighbor) {
+    const candidate = nearest[neighbor], current = nearest[index];
+    if (candidate < 0 || current === index) return;
+    if (current < 0 || distance2(index, candidate) < distance2(index, current)) nearest[index] = candidate;
+  }
+  // Two small forward/backward sweeps; nearest-seed assignment also fills
+  // any stray ink pixels outside the centre line without a final pop-in.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (x > 0) relax(i, i - 1);
+      if (y > 0) {
+        relax(i, i - W);
+        if (x > 0) relax(i, i - W - 1);
+        if (x + 1 < W) relax(i, i - W + 1);
+      }
+    }
+    for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) {
+      const i = y * W + x;
+      if (x + 1 < W) relax(i, i + 1);
+      if (y + 1 < H) {
+        relax(i, i + W);
+        if (x > 0) relax(i, i + W - 1);
+        if (x + 1 < W) relax(i, i + W + 1);
+      }
+    }
+  }
+  const times = new Float32Array(count);
+  for (let i = 0; i < count; i++) times[i] = nearest[i] < 0 ? .988 : .012 + .976 * seedTime[nearest[i]] / length;
+  return times;
+}
+function makeLabelMask(strokes, outputWidth, outputHeight, preparedTimes) {
+  const mask = document.createElement('canvas');
+  mask.width = 288;
+  mask.height = 96;
+  const maskContext = mask.getContext('2d');
+  const W = mask.width, H = mask.height, count = W * H;
+  const times = preparedTimes || buildLabelTimes(strokes, W, H);
+  const pixels = maskContext.createImageData(W, H);
+  const painted = document.createElement('canvas');
+  painted.width = Math.max(1, Math.ceil(outputWidth));
+  painted.height = Math.max(1, Math.ceil(outputHeight));
+  const pen = painted.getContext('2d');
+  return {
+    render(image, progress) {
+      // A soft nib edge keeps the tiny moving tip from looking pixel-stepped.
+      for (let i = 0; i < count; i++) pixels.data[i * 4 + 3] =
+        255 * clamp((progress - times[i]) / .012 + .5);
+      maskContext.putImageData(pixels, 0, 0);
+      pen.globalCompositeOperation = 'source-over';
+      pen.clearRect(0, 0, painted.width, painted.height);
+      pen.imageSmoothingQuality = 'high';
+      pen.drawImage(image, 0, 0, painted.width, painted.height);
+      pen.globalCompositeOperation = 'destination-in';
+      pen.drawImage(mask, 0, 0, painted.width, painted.height);
+      pen.globalCompositeOperation = 'source-over';
+      return painted;
+    }
+  };
+}
+
+const labels=[...art.querySelectorAll('.compact-label')].map((node,i)=>{const image=node.querySelector('img');image.style.visibility='hidden';const canvas=document.createElement('canvas');canvas.style.cssText='max-width:100%;max-height:100%;object-fit:contain;display:none';node.append(canvas);const label={image,canvas,trace:labelPenPaths[i+4],index:i+4};image.decode().then(()=>{label.ready=true;schedulePaint()}).catch(()=>{image.style.visibility='visible'});return label});
+function writeLabels(focus,now){for(const label of labels){if(!label.ready||label.done)continue;const frame=frames[label.index];if(focus>=frame.top)label.startedAt??=now;if(label.startedAt==null)continue;const p=clamp((now-label.startedAt)/label.trace.duration);if(p>=1){label.done=true;label.canvas.style.display='none';label.image.style.display='';label.image.style.visibility='visible';continue}if(!label.mask){const w=label.image.naturalWidth,h=label.image.naturalHeight,scale=Math.min(560/w,152/h);label.canvas.width=Math.ceil(w*scale);label.canvas.height=Math.ceil(h*scale);label.mask=makeLabelMask(label.trace.strokes,label.canvas.width,label.canvas.height);label.image.style.display='none';label.canvas.style.display='block'}const ctx=label.canvas.getContext('2d');ctx.clearRect(0,0,label.canvas.width,label.canvas.height);ctx.drawImage(label.mask.render(label.image,p),0,0);schedulePaint()}}
 let ending=null;makeMedievalEnding(layers[2].querySelector('img'),layers[2]).then(e=>{ending=e;schedulePaint()}).catch(console.error);
 function clip(front=styleSpan+30){const points=[];const topEdge=x=>9+4*Math.sin(x*.045)+2.5*Math.sin(x*.123+1)+1.8*Math.sin(x*.39);for(let i=0;i<=96;i++){const x=i*504/96;points.push((i*100/96)+'% '+(100*clamp(topEdge(x)/styleSpan))+'%')}for(let i=96;i>=0;i--){const x=i*504/96,y=front-12*Math.sin(x*.025+(front+styleStart)*.012)-6*Math.sin(x*.061-(front+styleStart)*.019)-3*Math.sin(x*.137+(front+styleStart)*.043);points.push((i*100/96)+'% '+(100*clamp(Math.max(topEdge(x),y)/styleSpan))+'%')}return 'polygon('+points.join(',')+')'}
-function applyClip(v){art.style.clipPath=v;art.style.webkitClipPath=v}applyClip(clip(-30));let revealStart=null,complete=false,pending=false,last=0,baroque=0,medieval=0,fullSince=null,lastFocus=null;const smooth=n=>{const t=clamp(n);return t*t*(3-2*t)};function schedulePaint(){if(!pending){pending=true;requestAnimationFrame(paint)}}function paint(now){pending=false;const r=art.getBoundingClientRect(),focus=styleStart+(innerHeight*.42-r.top)*styleSpan/Math.max(1,r.height),dt=last?Math.min(34,now-last):16,speed=lastFocus==null?0:Math.abs(focus-lastFocus)/Math.max(8,dt);last=now;lastFocus=focus;if(revealStart===null&&r.top<innerHeight*1.35)revealStart=now;if(revealStart!==null&&!complete){const p=clamp((now-revealStart)/420);applyClip(clip(-30+(styleSpan+60)*p));complete=p===1;if(!complete)schedulePaint()}const bAt=frames[4].bottom+(frames[5].top-frames[4].bottom)*.25,mAt=(frames[5].bottom+frames[6].top)/2;const bt=complete?smooth((focus-bAt+32)/64):0;function fade(v,t,ms){return v+Math.sign(t-v)*Math.min(Math.abs(t-v),dt/ms)}baroque=fade(baroque,bt,650-550*Math.max(smooth((focus-bAt)/(mAt-bAt)),clamp(speed/2.5)));if(baroque===1)fullSince??=now;else fullSince=null;const mt=complete&&fullSince!==null&&now-fullSince>=80?smooth((focus-mAt+32)/64):0;medieval=fade(medieval,mt,240-140*Math.max(smooth((focus-mAt)/100),clamp(speed/2.5)));layers[1].style.opacity=baroque;layers[2].style.opacity=medieval;if(baroque!==bt||medieval!==mt||(fullSince!==null&&now-fullSince<80))schedulePaint();if(ending&&medieval>0)ending.advance(focus);if(r.top<innerHeight*.42&&r.bottom>document.querySelector('.site-header').offsetHeight)window.facidraHeaderStyle?.(medieval>=.5?'medieval':baroque>=.5?'painting':'nouveau');else window.facidraHeaderStyle?.('copperplate')}
+function applyClip(v){art.style.clipPath=v;art.style.webkitClipPath=v}applyClip(clip(-30));let revealStart=null,complete=false,pending=false,last=0,baroque=0,medieval=0,fullSince=null,lastFocus=null;const smooth=n=>{const t=clamp(n);return t*t*(3-2*t)};function schedulePaint(){if(!pending){pending=true;requestAnimationFrame(paint)}}function paint(now){pending=false;const r=art.getBoundingClientRect(),focus=styleStart+(innerHeight*.42-r.top)*styleSpan/Math.max(1,r.height),dt=last?Math.min(34,now-last):16,speed=lastFocus==null?0:Math.abs(focus-lastFocus)/Math.max(8,dt);last=now;lastFocus=focus;if(revealStart===null&&r.top<innerHeight*.82)revealStart=now;if(revealStart!==null&&!complete){const p=clamp((now-revealStart)/420);applyClip(clip(-30+(styleSpan+60)*p));complete=p===1;if(!complete)schedulePaint()}const bAt=frames[4].bottom+(frames[5].top-frames[4].bottom)*.25,mAt=(frames[5].bottom+frames[6].top)/2;const bt=complete?smooth((focus-bAt+32)/64):0;function fade(v,t,ms){return v+Math.sign(t-v)*Math.min(Math.abs(t-v),dt/ms)}baroque=fade(baroque,bt,650-550*Math.max(smooth((focus-bAt)/(mAt-bAt)),clamp(speed/2.5)));if(baroque===1)fullSince??=now;else fullSince=null;const mt=complete&&fullSince!==null&&now-fullSince>=80?smooth((focus-mAt+32)/64):0;medieval=fade(medieval,mt,240-140*Math.max(smooth((focus-mAt)/100),clamp(speed/2.5)));layers[1].style.opacity=baroque;layers[2].style.opacity=medieval;if(baroque!==bt||medieval!==mt||(fullSince!==null&&now-fullSince<80))schedulePaint();if(complete)writeLabels(focus,now);if(ending&&medieval>0)ending.advance(focus);if(r.top<innerHeight*.42&&r.bottom>document.querySelector('.site-header').offsetHeight)window.facidraHeaderStyle?.(medieval>=.5?'medieval':baroque>=.5?'painting':'nouveau');else window.facidraHeaderStyle?.('copperplate')}
 addEventListener('scroll',schedulePaint,{passive:true});addEventListener('resize',schedulePaint,{passive:true});addEventListener('pageshow',schedulePaint);schedulePaint();})();
 </script>
 
