@@ -145,7 +145,7 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
   }
 
   function step(i) {
-    loader.hidden=i>=0;if(i<0)progress(0);
+    loader.hidden=true;if(i<0)progress(0);
     steps.forEach((el, j) => { el.classList.toggle('is-current', j === i); el.classList.toggle('is-complete', j < i); });
     images.forEach((img, j) => img.classList.toggle('is-current', i >= 0 && (j === Math.min(i, 2) || (j === 3 && i === 3))));
   }
@@ -178,11 +178,10 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
   async function play() {
     const id = run; started = true; layout();
     if(phase()!==0) await waitPhase(0,id);
-    await tween(700, id,u=>progress(.45*u));
+    await tween(700, id);
     // 1. Fragezeichen schmilzt
     const F = parseFloat(getComputedStyle(heading).fontSize);
     await tween(450, id, u => {
-      progress(.45+.35*u);
       const hop = Math.sin(Math.min(1, u / .35) * Math.PI / 2), e = Math.max(0, (u - .35) / .65) ** 2;
       upper.style.transform = `translateY(${-.14 * F * hop * (1 - e)}px) scale(${1 - e})`;
     });
@@ -199,11 +198,11 @@ body #step-by-step .product-step h3{white-space:nowrap!important;font-weight:600
         offset+=n;
       }
     }
-    await tween(320,id,u=>{show(under,0,ease(u));progress(.8+.2*u);});
+    await tween(320,id,u=>{show(under,0,ease(u));if(u>=.75){loader.hidden=false;progress((u-.75)*.8);}});
     for(let i=0;i<4;i++){
       await waitPhase((i+1)%4,id);
-      step(i);
-      await tween(420,id,u=>{show(i?links[i-1]:under,ease(u),1);loops[i].forEach(p=>show(p,0,ease(u)));});
+      if(i!==0)step(i);
+      await tween(420,id,u=>{show(i?links[i-1]:under,ease(u),1);loops[i].forEach(p=>show(p,0,ease(u)));if(i===0&&u<.55){loader.hidden=false;progress(.2+.8*u/.55);}else if(i===0&& !loader.hidden){progress(1);step(0);}});
       await tween(140,id);
       await tween(240,id,u=>{loops[i].forEach(p=>show(p,ease(u),1));show(links[i],0,ease(u));});
     }
