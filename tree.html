@@ -1647,6 +1647,7 @@ const Facidra = (() => {
                         await initializeTreeLibrary(false);
                     } catch (error) {
                         console.warn('Using the locally cached tree because cloud refresh failed:', error);
+                        await initializeTreeLibrary(false);
                     }
                     openedRequestedTree = await openFamilyTree(requestedTree);
                     if (!openedRequestedTree) {
@@ -5882,7 +5883,7 @@ const Facidra = (() => {
             if(!await requireTreeLock(id))return false;
             let entry = treeCatalog.find(item => item.id === id);
             if (!entry) {
-                const record = (await getAllTreeRecords()).find(item => item.id === id);
+                const record = (await getAllTreeRecords()).find(item => item.id === id && item.ownerId === supabaseUser?.id);
                 if (!record) return false;
                 entry = record;
             }
@@ -6072,7 +6073,11 @@ const Facidra = (() => {
             try {
                 await authActivationPromise;
                 if(await save()===false)throw new Error('Local save failed');
-                await Promise.race([cloudTreeSaveQueue.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,900))]);
+                await Promise.race([cloudTreeSaveQueue.catch(()=>{}),new Promise(resolve=>setTimeout(resolve,8000))]);
+                // Local snapshot is durable even if the network is unavailable.
+                // Release the editor lock before returning to the dashboard.
+                for(const release of heldTreeLocks.values())release();
+                heldTreeLocks.clear();
                 window.location.assign('main.html');
             } catch(error) {
                 leavingTree=false;
