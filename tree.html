@@ -709,7 +709,14 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #sidebar:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden])){display:flex;flex:1 1 0;min-height:0;overflow:hidden}
 #sidebar-content:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden])){flex:1 1 0;min-height:0}
 }
-</style><style>#panel-design #design-customize-actions{display:grid;grid-template-columns:minmax(0,1fr)}#panel-design #design-customize-actions #design-save-button,#panel-design #design-customize-actions #design-print-button{width:100%;grid-column:1/-1;box-sizing:border-box}</style></head>
+</style><style>#panel-design #design-customize-actions{display:grid;grid-template-columns:minmax(0,1fr)}#panel-design #design-customize-actions #design-save-button,#panel-design #design-customize-actions #design-print-button{width:100%;grid-column:1/-1;box-sizing:border-box}</style><style>
+#panel-design #design-bought-page .design-subpage-scroll:has(.design-bought-empty){padding:0}
+#panel-design #design-bought-list:has(.design-bought-empty){flex:1;display:grid;place-items:center;min-height:0}
+#panel-design .design-bought-empty{margin:0;text-align:center;color:var(--text-muted)}
+#panel-design :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page):not([hidden]){gap:0}
+#panel-design :is(#design-style-page,#design-customize-page,#design-gallery-page,#design-bought-page)>.design-gallery-header{margin-bottom:0;padding-bottom:8px;box-shadow:none!important}
+#panel-design .design-subpage-scroll{padding-top:0}
+</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
@@ -3796,7 +3803,7 @@ const Facidra = (() => {
             const request = ++boughtRequest;
             const list = $('design-bought-list');
             list.replaceChildren();
-            if (!boughtEntries.length) { list.textContent = 'No bought designs yet.'; return; }
+            if (!boughtEntries.length) { const empty=document.createElement('p');empty.className='design-bought-empty';empty.textContent='No bought designs yet.';list.appendChild(empty);return; }
             const total = Math.max(1, Math.ceil(boughtEntries.length / 5));
             page = Math.max(1, Math.min(total, page)); boughtPage=page;
             const storage = supabaseClient.storage.from('family-tree-designs');
