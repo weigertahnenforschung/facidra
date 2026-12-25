@@ -170,9 +170,9 @@
         offset+=n;
       }
     }
-    await tween(1200,id,u=>{
+    await tween(320,id,u=>{
       const l1=under.getTotalLength(), own=bar.getTotalLength()/4;
-      dotEl.style.visibility='hidden';
+      dotEl.style.visibility='visible';
       snake([under,bar],own+ease(u)*l1,own);
       if(ease(u)*l1+own>=l1+own/2)step(0);
     });
