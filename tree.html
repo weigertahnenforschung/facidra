@@ -769,6 +769,19 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 .add-child-dialog .add-child-actions .add-child-confirm{background:#293e5b;border-color:#293e5b;color:white}
 .add-child-dialog button:hover{filter:brightness(.96)}
 .add-child-dialog :is(button,select):focus-visible{outline:2px solid #6487b4;outline-offset:2px}
+.existing-person-dialog{width:min(440px,calc(100vw - 32px));border-radius:16px}
+.existing-person-dialog h2{margin-bottom:14px}
+.existing-person-dialog .existing-person-summary{display:flex;flex-direction:column;gap:4px;padding:12px;border:1px solid #e1e6eb;border-radius:10px;background:#f7f9fa;margin-bottom:16px;overflow-wrap:anywhere}
+.existing-person-dialog .existing-person-summary small{color:#66788a}
+.existing-person-dialog .person-search-field{border-radius:10px;gap:8px;padding:0 12px}
+.existing-person-dialog .existing-person-input{height:40px;width:100%;min-width:0;border:0;background:transparent;outline:0;font:inherit;color:inherit;box-shadow:none;padding:0}
+.existing-person-dialog .existing-person-results{position:static;max-height:180px;overflow:auto;margin:5px 0 16px;padding:4px;border:1px solid #dce3e9;border-radius:10px;background:#fff}
+.existing-person-dialog .existing-person-results[hidden]{display:none}
+.existing-person-dialog .existing-person-choice{margin:8px 0 16px;color:#293e5b;overflow-wrap:anywhere}
+.existing-person-dialog .existing-person-message{margin:0 0 12px;color:#6b5260;font-size:12px;line-height:1.45}
+.existing-person-dialog .add-child-actions button{border-radius:10px}
+.existing-person-dialog .add-child-actions button:disabled{opacity:.42;cursor:not-allowed}
+#quick-add-existing{white-space:normal;line-height:1.3;padding:8px}
 </style>
 </head>
 <body><script>
@@ -851,6 +864,8 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
 <button type="button" class="secondary quick-full" id="quick-add-sibling">+ Sibling</button>
 <button type="button" class="secondary quick-full" id="quick-add-spouse">+ Partner</button>
 <button type="button" class="secondary quick-full" id="quick-add-child">+ Child</button>
+<div class="quick-family-divider" aria-hidden="true"></div>
+<button type="button" class="secondary quick-full" id="quick-add-existing">Add person already on the tree</button>
                         </div>
                     </div>
                 </section>
@@ -5758,16 +5773,21 @@ const Facidra = (() => {
             for (let depth=0; depth<viewOpts.descendantGenerations && level.length; depth++) {
                 const next = [];
                 for (const family of level) {
-                    const positions = new Map(family.members.map((n,i) => [n.person.id,i]));
-                    const children = [...new Map(family.members.flatMap(n => getChildren(n.person.id)).map(c => [c.id,c])).values()];
+                    const positions = new Map(family.members.filter(n=>!n.reference).map((n,i) => [n.person.id,i]));
+                    const children = [...new Map(family.members.filter(n=>!n.reference).flatMap(n => getChildren(n.person.id)).map(c => [c.id,c])).values()];
                     const childPosition = child => {
                         const indices = [child.fatherId,child.motherId].filter(id => positions.has(id)).map(id => positions.get(id));
                         return indices.length ? indices.reduce((a,b)=>a+b,0)/indices.length : 0;
                     };
                     children.sort((a,b) => childPosition(a)-childPosition(b) || byBirth(a,b));
                     for (const child of children) {
-                        const group = makeFamily(child);
-                        if (!group) continue;
+                        let group = makeFamily(child);
+                        if (!group) {
+                            // A node already in the next row receives the normal rail.
+                            // Otherwise put a terminal continuation where the branch repeats.
+                            if (next.some(f=>f.members.some(n=>n.person.id===child.id))) continue;
+                            group = {seed:child,members:[{person:child,reference:true,x:0,y:0}],children:[],width:0};
+                        }
                         family.children.push(group); next.push(group);
                     }
                 }
@@ -5787,12 +5807,15 @@ const Facidra = (() => {
             // 3. Build Ancestor Tree for Focus Person
             function buildAncTree(pid, depth, visited) {
                 const person = people[pid];
+                if (depth > 0 && (reservedPeople.has(pid) || visited.has(pid))) {
+                    return {person,reference:true,parents:[],width:bw,x:0,y:0};
+                }
+                reservedPeople.add(pid);
                 const nextVisited = new Set(visited);
                 nextVisited.add(pid);
                 let parentTrees = [];
                 if (depth < viewOpts.ancestorGenerations) {
-                    const pars = getParentsOrdered(pid).filter(par => !nextVisited.has(par.id));
-                    parentTrees = pars.map(par => buildAncTree(par.id, depth + 1, nextVisited));
+                    parentTrees = getParentsOrdered(pid).map(par => buildAncTree(par.id, depth + 1, nextVisited));
                 }
                 const width = parentTrees.length
                     ? parentTrees.reduce((sum, par) => sum + par.width, 0) + (parentTrees.length - 1) * H_GAP
@@ -5810,6 +5833,7 @@ const Facidra = (() => {
 
             let maxContentH = 54;
             visibleNodes.forEach(n => {
+                if (n.reference) return;
                 const nodeTextWidth = n.person.photoFaceId ? textMaxW - 58 : textMaxW;
                 const nLines = Facidra.wrapText(getDisplayName(n.person), nodeTextWidth, nameFontSize, fontFam, true).slice(0, 2);
                 const dLines = getDetailLines(n.person, nodeTextWidth, fontFam).slice(0, 3);
@@ -5897,7 +5921,7 @@ const Facidra = (() => {
             const offX = padSide - minX;
             const offY = padTop - minY;
             const designRowYs = [...new Set(visibleNodes.map(node => Math.round(node.y * 100) / 100))].sort((a, b) => a - b);
-            designNodes = visibleNodes.map(node => ({
+            designNodes = visibleNodes.filter(node=>!node.reference).map(node => ({
                 personId: node.person.id,
                 svgX: node.x + offX,
                 depth: designRowYs.indexOf(Math.round(node.y * 100) / 100),
@@ -5913,27 +5937,30 @@ const Facidra = (() => {
             const overlayLayer = g.append('g').attr('class', 'overlay-layer');
 
             const lineStroke = '#6d5d53';
-            const drawPath = d => linksLayer.append('path')
+            const drawPath = (d, dotted = false) => linksLayer.append('path')
                 .attr('d', d)
                 .attr('fill', 'none')
                 .attr('stroke', lineStroke)
-                .attr('stroke-width', '2');
+                .attr('stroke-width', '2')
+                .attr('stroke-dasharray',dotted?'1 7':null)
+                .attr('stroke-linecap',dotted?'round':null);
 
             function pairKey(a,b) { return [String(a),String(b)].sort().join(':'); }
             function drawPartnership(a,b,y,anchorX) {
                 const left = a.x < b.x ? a : b, right = a.x < b.x ? b : a;
                 const record = getPartnership(a.person,b.person);
                 const divorced = Boolean(record.divorced || record.divorce || record.divorcePlace);
-                drawPath(`M ${left.x+bw/2} ${y} L ${right.x-bw/2} ${y}`)
+                drawPath(`M ${left.x+(left.reference?0:bw/2)} ${y} L ${right.x-(right.reference?0:bw/2)} ${y}`,left.reference||right.reference)
                     .attr('class','partnership-link').attr('stroke',divorced?'#999999':lineStroke);
 
             }
-            function drawChildRail(px, startY, railY, children) {
+            function drawChildRail(px, startY, railY, children, referenceParent = false) {
                 if (!children.length) return;
                 const xs = children.map(c=>c.x);
-                drawPath(`M ${px} ${startY} L ${px} ${railY}`);
-                drawPath(`M ${Math.min(px,...xs)} ${railY} L ${Math.max(px,...xs)} ${railY}`);
-                children.forEach(c => drawPath(`M ${c.x} ${railY} L ${c.x} ${c.y+dir*bh/2}`));
+                const dotted = referenceParent || children.every(c=>c.reference);
+                drawPath(`M ${px} ${startY} L ${px} ${railY}`,dotted);
+                drawPath(`M ${Math.min(px,...xs)} ${railY} L ${Math.max(px,...xs)} ${railY}`,dotted);
+                children.forEach(c => drawPath(`M ${c.x} ${railY} L ${c.x} ${c.y+(c.reference?0:dir*bh/2)}`,referenceParent||c.reference));
             }
 
             // 8. Ancestors: only full siblings share the couple's child rail.
@@ -5947,13 +5974,13 @@ const Facidra = (() => {
                     const [a,b] = tree.parents;
                     const x = (a.x+b.x)/2;
                     drawPartnership(a,b,py,x);
-                    drawChildRail(x,py,railY,exact);
+                    drawChildRail(x,py,railY,exact,a.reference&&b.reference);
                 } else {
-                    drawChildRail(tree.parents[0].x,py-dir*bh/2,railY,exact);
+                    drawChildRail(tree.parents[0].x,py-(tree.parents[0].reference?0:dir*bh/2),railY,exact,tree.parents[0].reference);
                 }
                 tree.parents.forEach((p,i) => {
                     const half = children.filter(c => !exact.includes(c) && (c.person.fatherId === p.person.id || c.person.motherId === p.person.id));
-                    drawChildRail(p.x,py-dir*bh/2,railY+dir*(i===0?16:-16),half);
+                    drawChildRail(p.x,py-(p.reference?0:dir*bh/2),railY+dir*(i===0?16:-16),half,p.reference);
                     drawAncLinks(p,false);
                 });
             }
@@ -5969,10 +5996,10 @@ const Facidra = (() => {
             // lanes. Child rails originate in a free gap on the correct pair's line.
             familyLevels.forEach((level, depth) => {
                 const nodes = level.flatMap(f=>f.members);
-                const byId = new Map(nodes.map(n=>[n.person.id,n]));
+                const byId = new Map(nodes.filter(n=>!n.reference).map(n=>[n.person.id,n]));
                 const pairAnchors = new Map();
                 level.forEach(family => {
-                    const members = family.members;
+                    const members = family.members.filter(n=>!n.reference);
                     const index = new Map(members.map((n,i)=>[n.person.id,i]));
                     const edges = [];
                     members.forEach((a,i) => partnersOf(a.person).forEach(p => {
@@ -6026,9 +6053,24 @@ const Facidra = (() => {
                 });
             });
 
-            // 10. Draw Person Boxes
+            // 10. Draw Person Boxes and terminal continuations. A continuation
+            // has no second box or export person marker, but can be opened by clicking.
             visibleNodes.forEach(n => {
                 const p = n.person;
+                if (n.reference) {
+                    const label = 'Continues at '+getDisplayName(p,'Person');
+                    const ref = nodesLayer.append('g').attr('class','tree-continuation')
+                        .attr('transform',`translate(${n.x}, ${n.y})`)
+                        .attr('role','button').attr('tabindex',0).attr('aria-label',label)
+                        .style('cursor','pointer');
+                    const go = () => { selectedId=focusId=p.id; draw(true); };
+                    ref.on('click',event=>{event.stopPropagation(); if(!Facidra.view.moved)go();})
+                        .on('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();go();}});
+                    ref.append('rect').attr('x',-21).attr('y',-12).attr('width',42).attr('height',24).attr('rx',8).attr('fill','#fdfbf7');
+                    [-8,0,8].forEach(x=>ref.append('circle').attr('cx',x).attr('cy',0).attr('r',2.2).attr('fill',lineStroke));
+                    ref.append('title').text(label);
+                    return;
+                }
                 const isSelected = p.id === selectedId;
                 const isFocused = p.id === focusId;
 
@@ -6217,7 +6259,7 @@ const Facidra = (() => {
             });
 
             if (designOverlayActive && designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
-            const centerNode=visibleNodes.find(n=>String(n.person.id)===String(selectedId)) || visibleNodes.find(n=>String(n.person.id)===String(focusId));
+            const centerNode=visibleNodes.find(n=>!n.reference&&String(n.person.id)===String(selectedId)) || visibleNodes.find(n=>!n.reference&&String(n.person.id)===String(focusId));
             if(centerNode)Facidra.centerOn(centerNode.x+offX,centerNode.y+offY);
             else if(fitAfter)Facidra.fit();
             save();
@@ -6751,6 +6793,7 @@ const Facidra = (() => {
                 $('e-add-'+relation).click();
             });
         }
+        $('quick-add-existing').addEventListener('click', () => openExistingPersonDialog(people[selectedId || focusId]));
         $('focus-root-pill').addEventListener('click', () => {
             focusId = rootId;
             selectedId = rootId;
@@ -7265,6 +7308,203 @@ const Facidra = (() => {
         });
 
         /* ---------- Adding Relatives ---------- */
+        // Plan the entire biological relationship before touching the saved model.
+        function planExistingRelationship(p, q, type) {
+            const fail = reason => ({reason});
+            if (!p || !q || p.id === q.id || people[p.id] !== p || people[q.id] !== q) return fail('Choose another person.');
+            const changes = new Map(), roles = ['fatherId','motherId'];
+            const parents = person => changes.get(person.id) || {fatherId:person.fatherId || null,motherId:person.motherId || null};
+            const slot = (person, role) => parents(person)[role];
+            const known = id => id != null && Boolean(people[id]);
+            const canParent = (person, role) => {
+                if (person.sex === (role === 'fatherId' ? 'female' : 'male')) return false;
+                const other = role === 'fatherId' ? 'motherId' : 'fatherId';
+                return !Object.values(people).some(child => slot(child,other) === person.id);
+            };
+            // Only explicit sibling links imply the same missing parents. Half
+            // siblings discovered from one shared parent must not inherit the other.
+            function explicitSiblings(person) {
+                const seen = new Map([[person.id,person]]), queue = [person];
+                for (let i=0;i<queue.length;i++) {
+                    const current = queue[i];
+                    for (const other of Object.values(people)) {
+                        if (seen.has(other.id)) continue;
+                        if ((current.siblingIds || []).includes(other.id) || (other.siblingIds || []).includes(current.id)) {
+                            seen.set(other.id,other); queue.push(other);
+                        }
+                    }
+                }
+                return [...seen.values()];
+            }
+            function putParent(child, role, parentId) {
+                const parent = people[parentId], other = role === 'fatherId' ? 'motherId' : 'fatherId';
+                if (!parent || !canParent(parent,role) || child.id === parentId || slot(child,other) === parentId) return false;
+                const current = slot(child,role);
+                if (known(current) && current !== parentId) return false;
+                if (current !== parentId) changes.set(child.id,{...parents(child),[role]:parentId});
+                return true;
+            }
+            let siblingLink = null, partnerLink = null;
+            if (type === 'partner') {
+                if (getSpouses(p.id).some(person => person.id === q.id)) return fail('These people are already partners.');
+                partnerLink = [p,q];
+            } else if (type === 'sibling') {
+                if (getSiblings(p.id).some(person => person.id === q.id)) return fail('These people are already siblings.');
+                if (known(q.fatherId) && known(q.motherId)) return fail('The person already has two biological parents.');
+                const group = [...new Map([...explicitSiblings(p),...explicitSiblings(q)].map(person=>[person.id,person])).values()];
+                for (const role of roles) {
+                    const ids = [...new Set(group.map(person=>slot(person,role)).filter(known))];
+                    if (ids.length > 1) return fail('Their existing biological parents conflict.');
+                    if (ids.length && !group.every(person=>putParent(person,role,ids[0]))) return fail('The sibling relationship conflicts with existing parents.');
+                }
+                if (!roles.some(role => known(slot(p,role)))) siblingLink = group;
+            } else {
+                const [direction,role] = type.split(':');
+                if (!['parent','child'].includes(direction) || !roles.includes(role)) return fail('Choose a relationship.');
+                const child = direction === 'parent' ? p : q;
+                const parent = direction === 'parent' ? q : p;
+                if (known(slot(child,role))) return fail('This biological parent is already specified.');
+                if (!canParent(parent,role)) return fail('The person cannot occupy this biological parent role.');
+                if (!explicitSiblings(child).every(person=>putParent(person,role,parent.id))) return fail('The relationship conflicts with existing parents.');
+            }
+            // Pedigree collapse is allowed; a directed biological ancestry cycle is not.
+            function reaches(start,target) {
+                const seen = new Set(), stack = [start];
+                while (stack.length) {
+                    const id = stack.pop();
+                    if (id === target) return true;
+                    if (seen.has(id) || !people[id]) continue;
+                    seen.add(id);
+                    const row = parents(people[id]);
+                    for (const role of roles) if (known(row[role])) stack.push(row[role]);
+                }
+                return false;
+            }
+            for (const [id,row] of changes) {
+                for (const role of roles) if (known(row[role]) && reaches(row[role],id)) return fail('This would make a person their own ancestor.');
+            }
+            return {changes,siblingLink,partnerLink};
+        }
+        function applyExistingRelationship(plan) {
+            const affected = new Set();
+            for (const [id,row] of plan.changes) {
+                for (const parentId of [row.fatherId,row.motherId]) if (people[parentId]) affected.add(people[parentId]);
+            }
+            if (plan.partnerLink) plan.partnerLink.forEach(person=>affected.add(person));
+            affected.forEach(preserveSinglePartnership);
+            for (const [id,row] of plan.changes) {
+                const child = people[id];
+                Object.assign(child,row);
+                for (const parentId of [row.fatherId,row.motherId]) if (people[parentId]) {
+                    const parent = people[parentId];
+                    parent.childrenIds = [...new Set([...(parent.childrenIds || []),child.id])];
+                }
+            }
+            if (plan.siblingLink) {
+                for (const person of plan.siblingLink) {
+                    person.siblingIds = [...new Set([...(person.siblingIds||[]),...plan.siblingLink.filter(other=>other.id!==person.id).map(other=>other.id)])];
+                }
+            }
+            if (plan.partnerLink) {
+                const [a,b] = plan.partnerLink;
+                a.spouseIds = [...new Set([...(a.spouseIds||[]),b.id])];
+                b.spouseIds = [...new Set([...(b.spouseIds||[]),a.id])];
+            }
+        }
+        function openExistingPersonDialog(p) {
+            if (!p) return;
+            if (designOverlayActive || designIsGenerating) { Facidra.toast('Return to the family tree before connecting people.'); return; }
+            const dialog = document.createElement('dialog');
+            dialog.className = 'add-child-dialog existing-person-dialog';
+            dialog.setAttribute('aria-labelledby','existing-person-heading');
+            dialog.innerHTML = '<h2 id="existing-person-heading">Add person already on the tree</h2><label>Selected person</label><div class="existing-person-summary"><strong></strong><small></small></div><label for="existing-person-input">Find a person</label><div class="person-search-field"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#718293" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="existing-person-input" class="existing-person-input" placeholder="Search name, date or place…" autocomplete="off"></div><div class="existing-person-results" hidden></div><div class="existing-person-choice" hidden></div><label for="existing-person-relation">Connect as</label><select id="existing-person-relation" disabled></select><p class="existing-person-message" role="status" hidden></p><div class="add-child-actions"><button type="button" class="existing-person-cancel">Cancel</button><button type="button" class="add-child-confirm" disabled>Connect</button></div>';
+            const atTree = activeTreeId;
+            const input = dialog.querySelector('input'), results = dialog.querySelector('.existing-person-results');
+            const choice = dialog.querySelector('.existing-person-choice'), select = dialog.querySelector('select');
+            const message = dialog.querySelector('.existing-person-message'), confirm = dialog.querySelector('.add-child-confirm');
+            const fullName = person => [person.firstName,getPersonSurname(person)].filter(Boolean).join(' ') || getDisplayName(person,'Unnamed person');
+            const details = person => [person.birth && 'Born '+person.birth,person.birthPlace,person.death && 'Died '+person.death,person.deathPlace].filter(Boolean).join(' · ');
+            dialog.querySelector('.existing-person-summary strong').textContent = fullName(p);
+            dialog.querySelector('.existing-person-summary small').textContent = details(p) || 'No dates or places specified';
+            const types = [['partner','Partner'],['parent:fatherId','Parent — Father'],['parent:motherId','Parent — Mother'],['child:fatherId','Child (selected person is father)'],['child:motherId','Child (selected person is mother)'],['sibling','Sibling']];
+            let target = null;
+            function updateValidity() {
+                const plan = target && select.value ? planExistingRelationship(p,target,select.value) : null;
+                message.textContent = plan?.reason || '';
+                message.hidden = !message.textContent;
+                confirm.disabled = !plan || Boolean(plan.reason);
+            }
+            function choose(person) {
+                target = person;
+                input.value = fullName(person);
+                results.hidden = true;
+                choice.hidden = false;
+                choice.textContent = [fullName(person),details(person)].filter(Boolean).join(' · ');
+                select.replaceChildren(new Option('Choose relationship',''));
+                let valid = 0;
+                for (const [value,label] of types) {
+                    const plan = planExistingRelationship(p,person,value);
+                    const option = new Option(plan.reason ? label+' — unavailable' : label,value);
+                    option.disabled = Boolean(plan.reason);
+                    select.add(option);
+                    if (!plan.reason) valid++;
+                }
+                select.disabled = !valid;
+                updateValidity();
+                if (!valid) { message.textContent = 'No compatible biological or partner relationship is available.'; message.hidden = false; }
+                else select.focus();
+            }
+            function renderSearch() {
+                target = null;
+                choice.hidden = true;
+                select.replaceChildren(new Option('Choose relationship',''));
+                select.disabled = true;
+                updateValidity();
+                const query = normalizePersonSearch(input.value);
+                results.replaceChildren();
+                if (!query) { results.hidden = true; return; }
+                const matches = Object.values(people).filter(person => person.id !== p.id &&
+                    query.split(/\s+/).every(term => normalizePersonSearch([person.firstName,person.lastName,person.maidenName,person.marriedName,fullName(person),person.birth,person.death,person.birthPlace,person.deathPlace].filter(Boolean).join(' ')).includes(term)))
+                    .sort((a,b)=>fullName(a).localeCompare(fullName(b)) || comparePersonIds(a,b)).slice(0,20);
+                for (const person of matches) {
+                    const button = document.createElement('button'); button.type = 'button'; button.className = 'person-search-option';
+                    const name = document.createElement('strong'); name.textContent = fullName(person); button.append(name);
+                    if (details(person)) { const extra = document.createElement('small'); extra.textContent = details(person); button.append(extra); }
+                    button.onclick = () => choose(person); results.append(button);
+                }
+                if (!matches.length) { const empty = document.createElement('p'); empty.className = 'person-search-empty'; empty.textContent = 'No matching people'; results.append(empty); }
+                results.hidden = false;
+            }
+            select.add(new Option('Choose relationship',''));
+            input.addEventListener('input',renderSearch);
+            input.addEventListener('keydown',event=>{
+                if (event.isComposing || results.hidden) return;
+                const first = results.querySelector('button');
+                if (first && event.key === 'ArrowDown') { event.preventDefault(); first.focus(); }
+                if (first && event.key === 'Enter' && results.querySelectorAll('button').length === 1) { event.preventDefault(); first.click(); }
+            });
+            results.addEventListener('keydown',event=>{
+                if (!['ArrowUp','ArrowDown'].includes(event.key)) return;
+                const options = [...results.querySelectorAll('button')], index = options.indexOf(document.activeElement);
+                if (index < 0) return;
+                event.preventDefault();
+                if (event.key === 'ArrowUp' && index === 0) input.focus();
+                else options[Math.max(0,Math.min(options.length-1,index+(event.key==='ArrowDown'?1:-1)))].focus();
+            });
+            select.addEventListener('change',updateValidity);
+            dialog.querySelector('.existing-person-cancel').onclick = () => dialog.close();
+            confirm.onclick = () => {
+                if (activeTreeId !== atTree || people[p.id] !== p || !target || people[target.id] !== target) { dialog.close(); return; }
+                const plan = planExistingRelationship(p,target,select.value);
+                if (plan.reason) { updateValidity(); return; }
+                applyExistingRelationship(plan);
+                selectedId = focusId = p.id;
+                dialog.close(); draw(false);
+            };
+            dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+            document.body.append(dialog); dialog.showModal(); input.focus();
+        }
+
         function attachParentToSiblings(person, role, parentId) {
             const sibs = getSiblings(person.id);
             sibs.forEach(s => {
