@@ -265,6 +265,12 @@
             button.type='button';button.className='secondary';button.textContent=title;button.style.flex='1 1 140px';searchActions.append(button);
         }
         locate.after(searchActions);
+        const scope=document.createElement('select');scope.id='map-person-scope';scope.innerHTML='<option value="all">Everyone</option><option value="ancestors">Direct ancestors only</option>';
+        const scopeWrap=document.createElement('div');scopeWrap.className='map-control';const scopeLabel=document.createElement('label');scopeLabel.htmlFor=scope.id;scopeLabel.textContent='People';scopeWrap.append(scopeLabel,scope);mode.closest('.map-control')?.before(scopeWrap);
+        if(!scope.isConnected)locate.before(scopeWrap);
+        const display=$('map-display-mode');display.add(new Option('Individual people','individual'));display.add(new Option('3D population columns','columns'));
+        const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='secondary';exportButton.textContent='Export map (PNG)';searchActions.after(exportButton);
+        exportButton.onclick=()=>{if(!state.map)return;state.map.once('render',()=>{try{const a=document.createElement('a');a.download='facidra-map.png';a.href=state.map.getCanvas().toDataURL('image/png');a.click();}catch{status.textContent='Map export unavailable.';}});state.map.triggerRepaint();};
         const fc=features=>({type:'FeatureCollection',features});
         function name(p){return options.personName(p)||'Unnamed person';}
         function refreshData(){
@@ -276,6 +282,8 @@
             state.job?.abort();state.manualJob?.abort();state.busy=false;state.pick=null;$('map-pick-hint').hidden=true;
             state.tree=snapshot.treeId;state.signature=signature;state.people=all;
             state.graph=familyGraph(all,snapshot.rootId);state.items=[];state.byEvent=new Map();
+            state.ancestors=new Set();const queue=[id(snapshot.rootId)];
+            for(let i=0;i<queue.length;i++){const p=state.graph.byId.get(queue[i]);if(!p)continue;for(const parent of [p.fatherId,p.motherId])if(parent!=null&&!state.ancestors.has(id(parent))&&id(parent)!==id(snapshot.rootId)){state.ancestors.add(id(parent));queue.push(id(parent));}}
             for(const p of all)for(const kind of ['birth','death']){
                 const raw=String(p[kind+'Place']||'').trim();
                 if(!raw)continue;
@@ -420,6 +428,7 @@
             $('map-gen-from-label').textContent=range?'From generation':'Generation';
         }
         function passes(personId){
+            if(scope.value==='ancestors'&&!state.ancestors?.has(id(personId)))return false;
             if(mode.value==='all')return true;
             const g=state.graph.generation.get(id(personId));
             if(g===undefined)return false;
@@ -493,7 +502,22 @@
             const peak=Math.max(1,...densityPlaces.map(p=>p.people.size));
             const heat=densityPlaces.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.c.lon,p.c.lat]},
                 properties:{count:p.people.size,weight:Math.max(.06,Math.pow(p.people.size/peak,.72))}}));
+            const individuals=[],columns=[];
+            for(const place of densityPlaces){
+                const c=place.c, count=place.people.size;
+                let i=0;for(const person of place.people){
+                    const angle=i*2.39996323, radius= i===0?0: .00022*Math.sqrt(i);
+                    const event=events.find(e=>id(e.person.id)===person&&e.result&&sameLocality(e.result.candidate,c));
+                    individuals.push({type:'Feature',geometry:{type:'Point',coordinates:[c.lon+Math.cos(angle)*radius/Math.max(.2,Math.cos(c.lat*Math.PI/180)),c.lat+Math.sin(angle)*radius]},properties:{event:event?.key||'',count}});i++;
+                }
+                const ring=[],radius=.0012;
+                for(let j=0;j<=16;j++){const a=j*Math.PI/8;ring.push([c.lon+Math.cos(a)*radius/Math.max(.2,Math.cos(c.lat*Math.PI/180)),c.lat+Math.sin(a)*radius]);}
+                columns.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{count,height:150+count/peak*9000}});
+            }
+            state.individuals=individuals;state.columns=columns;
             state.points=points;state.lines=lines;state.heat=heat;
+            state.map?.getSource('facidra-individuals')?.setData(fc(individuals));
+            state.map?.getSource('facidra-columns')?.setData(fc(columns));
             $('map-heat-maximum').textContent=!heat.length?'No reliable locations yet':peak>1?peak+' people at the busiest place':'1 person per place';
             if(!state.map)return;
             state.map.getSource('facidra-events')?.setData(fc(points));
@@ -669,6 +693,10 @@
             map.addSource('facidra-lives',{type:'geojson',data:fc(state.lines||[])});
             map.addSource('facidra-events',{type:'geojson',data:fc(state.points||[]),cluster:false});
             map.addSource('facidra-density',{type:'geojson',data:fc(state.heat||[]),cluster:false});
+            map.addSource('facidra-individuals',{type:'geojson',data:fc(state.individuals||[]),cluster:false});
+            map.addSource('facidra-columns',{type:'geojson',data:fc(state.columns||[])});
+            map.addLayer({id:'facidra-individual-dots',type:'circle',source:'facidra-individuals',layout:{visibility:'none'},paint:{'circle-radius':3,'circle-color':'#914d4d','circle-stroke-width':.7,'circle-stroke-color':'#fff'}});
+            map.addLayer({id:'facidra-population-columns',type:'fill-extrusion',source:'facidra-columns',layout:{visibility:'none'},paint:{'fill-extrusion-height':['get','height'],'fill-extrusion-color':'#914d4d','fill-extrusion-opacity':.85}});
             const line=state.style==='dark'?'#d9d3c8':'#536a7b';
             map.addLayer({id:'facidra-heatmap',type:'heatmap',source:'facidra-density',layout:{visibility:'none'},paint:{
                 'heatmap-weight':['get','weight'],
@@ -688,7 +716,7 @@
             if(state.map){state.map.resize();return;}
             try{
                 state.lib=await library();if(!state.visible||state.map)return;
-                state.map=new state.lib.Map({container:mapEl,style:STYLES[state.style],center:[10,50],zoom:3,minZoom:1,maxZoom:19,attributionControl:true,renderWorldCopies:false,dragRotate:false,pitchWithRotate:false});
+                state.map=new state.lib.Map({container:mapEl,style:STYLES[state.style],center:[10,50],zoom:3,minZoom:1,maxZoom:19,attributionControl:true,renderWorldCopies:false,canvasContextAttributes:{preserveDrawingBuffer:true},dragRotate:false,pitchWithRotate:false});
                 const map=state.map;
                 map.addControl(new state.lib.NavigationControl({showCompass:false}),'top-right');
                 map.on('style.load',addLayers);
@@ -700,7 +728,7 @@
                         if(e)confirmLocation(e,{key:'manual:'+ev.lngLat.lng+','+ev.lngLat.lat,lon:ev.lngLat.lng,lat:ev.lngLat.lat,name:e.parsed?.main||e.raw,source:'Manual map location'});
                         return;
                     }
-                    const hitLayers=['facidra-births','facidra-deaths'].filter(layer=>map.getLayer(layer));
+                    const hitLayers=['facidra-births','facidra-deaths','facidra-individual-dots'].filter(layer=>map.getLayer(layer));
                     if(!hitLayers.length)return;
                     const features=map.queryRenderedFeatures([[ev.point.x-8,ev.point.y-8],[ev.point.x+8,ev.point.y+8]],{layers:hitLayers});
                     const keys=[...new Set(features.map(f=>f.properties.event))];
@@ -724,16 +752,20 @@
             }catch(err){$('map-load-message').hidden=false;$('map-load-message').textContent='Map could not load. Reopen the tab to retry.';}
         }
         function updateMapMode(){
-            const heat=$('map-display-mode').value==='density';
+            const view=display.value,heat=view==='density',individual=view==='individual',columns=view==='columns';
             $('map-point-legend').hidden=heat;$('map-heat-legend').hidden=!heat;
             const map=state.map;if(!map)return;
             if(map.getLayer('facidra-heatmap'))map.setLayoutProperty('facidra-heatmap','visibility',heat?'visible':'none');
-            if(map.getLayer('facidra-life-lines'))map.setLayoutProperty('facidra-life-lines','visibility',heat?'none':'visible');
+            if(map.getLayer('facidra-life-lines'))map.setLayoutProperty('facidra-life-lines','visibility',view==='points'?'visible':'none');
+            for(const [layer,visible] of [['facidra-individual-dots',individual],['facidra-population-columns',columns]])if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',visible?'visible':'none');
+            for(const layer of ['facidra-births','facidra-deaths'])if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',individual||columns?'none':'visible');
+            map.easeTo({pitch:columns?55:0,duration:450});
             for(const layer of ['facidra-births','facidra-deaths'])if(map.getLayer(layer)){
                 map.setPaintProperty(layer,'circle-opacity',heat ? .40 : ['case',['==',['get','confidence'],'Low'],.55,.98]);
             }
         }
         $('map-display-mode').onchange=updateMapMode;
+        scope.onchange=()=>{render();fit();};
         locate.onclick=()=>locatePlaces();
         searchAll.onclick=()=>locatePlaces('all');
         searchUncertain.onclick=()=>locatePlaces('uncertain');
