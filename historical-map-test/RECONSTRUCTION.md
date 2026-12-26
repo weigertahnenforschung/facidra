@@ -38,3 +38,19 @@ the UI clearly labels the airphoto as provisional. No model is downloaded in
 geometry-only mode. No cloud generation. This work has not been run on the Mac.
 The historical data license remains restricted as documented in README.md;
 do not publish or commercialize derived maps without appropriate clearance.
+
+## v3 – Schlossberg / Context Eraser
+The default launch now selects an 840 × 840 m extent retaining the old core and
+including Schlossberg. Source/cache names are distinct from the original 500 m
+version; existing v2 results stay on disk. Existing XYZ and terrain tiles are
+reused. The new DOP20 extent and OSM result are fetched once.
+
+Ground uses classical context-aware patch inpainting from real nearby DOP20
+textures, no generated blue/yellow markers or MLX model. Water and land donors
+are separated by OSM outer/inner polygons and historical/photographic evidence.
+Unknown areas are treated conservatively; outside the difference mask all
+pixels remain exact. The result can still show repeating patches, or errors if
+a source mask or shoreline is wrong. The modelled roofs are unchanged; simple
+windows are procedurally placed on eligible vertical wall faces and are not
+evidence of actual historic facades. The castle zone is excluded from window
+guessing. The larger terrain is rendered at 257 × 257 elevation samples.
