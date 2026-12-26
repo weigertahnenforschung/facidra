@@ -18,8 +18,16 @@ ai_pid=""
 cleanup(){ if [ -n "$ai_pid" ]; then kill "$ai_pid" 2>/dev/null || true; fi; }
 trap cleanup EXIT
 if [[ " $* " != *" --geometry-only "* ]]; then
-  # v4 uses adaptive measured source-photo patches, not a diffusion model.
-  "$PY" reconstruction.py &
+  (
+    # Same MFLUX version and architecture as the successful v2 local test.
+    if ! "$PY" -c 'import importlib.metadata as m; assert m.version("mflux")=="0.25.0"' 2>/dev/null; then
+      echo "Installiere MFLUX 0.25.0 (einmalig) …"
+      if ! "$PY" -m pip install 'mflux==0.25.0'; then
+        "$PY" -c 'import json,pathlib;p=pathlib.Path(".local/kallmuenz/reconstruction-castle-v5/manifest.json");d=json.loads(p.read_text());d.update(status="ai_error",error="MFLUX-Installation fehlgeschlagen; Terminal prüfen");p.write_text(json.dumps(d))'; exit 1
+      fi
+    fi
+    exec "$PY" reconstruction.py
+  ) &
   ai_pid=$!
 fi
 "$PY" serve-reconstruction.py
