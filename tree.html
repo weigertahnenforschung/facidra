@@ -5556,7 +5556,7 @@ const Facidra = (() => {
             return str;
         }
 
-        ['e-birth', 'e-death'].forEach(id => {
+        ['e-birth', 'e-death', 'e-marriage', 'e-divorce'].forEach(id => {
             const input = $(id);
             input.addEventListener('keydown', (e) => {
                 if (e.key.length > 1 || e.ctrlKey || e.metaKey || e.altKey) {
@@ -5910,8 +5910,7 @@ const Facidra = (() => {
                 const divorced = Boolean(record.divorced || record.divorce || record.divorcePlace);
                 drawPath(`M ${left.x+bw/2} ${y} L ${right.x-bw/2} ${y}`)
                     .attr('class','partnership-link').attr('stroke',divorced?'#999999':lineStroke);
-                linksLayer.append('circle').attr('class','partnership-marker')
-                    .attr('cx',anchorX).attr('cy',y).attr('r',3.5).attr('fill',divorced?'#999999':'#914D4D');
+
             }
             function drawChildRail(px, startY, railY, children) {
                 if (!children.length) return;
