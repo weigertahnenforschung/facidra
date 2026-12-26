@@ -662,8 +662,17 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .selected-person-heading>strong{font:650 17px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.3px;overflow-wrap:anywhere;min-width:0}
 .selected-person-heading .relation-toggle{align-self:baseline;white-space:nowrap}
 .selected-person-panel{position:relative}
-#panel-tree .selected-person-heading{padding-right:35px}
-#panel-tree #sidebar-edit-btn{position:absolute;top:10px;right:10px;width:32px;height:32px;min-height:32px;padding:0;border:1px solid #cbd4df;border-radius:6px;display:grid;place-items:center;background:#fff;color:#293e5b}
+#panel-tree .selected-person-heading{display:grid;grid-template-columns:minmax(0,1fr) 32px;align-items:start;gap:4px 8px;padding:0}
+#panel-tree .selected-person-heading>strong{grid-column:1;grid-row:1;align-self:start;padding-top:1px}
+#panel-tree .selected-person-heading .relation-toggle{grid-column:1;grid-row:2;justify-self:start}
+#panel-tree #sidebar-edit-btn{position:static;grid-column:2;grid-row:1 / span 2;align-self:start;justify-self:end;width:32px;height:32px;min-height:32px;margin:0;padding:0;border:1px solid #cbd4df;border-radius:6px;display:grid;place-items:center;background:#fff;color:#293e5b}
+#panel-tree #sidebar-view-photos{display:flex;align-items:center;justify-content:center;gap:7px;min-height:34px;text-align:center;padding:6px 8px;font-size:12px}
+#sidebar-view-photos svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.facidra-guest #sidebar-view-photos{display:none!important}
+#selected-person-bio{border-top:1px solid var(--border-color);padding-top:7px;font-size:12px;line-height:1.5}
+#selected-person-bio summary{cursor:pointer;font-weight:600;color:#293e5b}
+#selected-person-bio-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;color:var(--text-main)}
+#e-bio{display:block;width:100%;min-height:110px;box-sizing:border-box;resize:vertical;font:inherit;line-height:1.5;padding:9px 10px;border:1px solid #cbd4df;border-radius:6px;background:#fff;color:var(--text-main)}
 #panel-tree #sidebar-edit-btn:hover{background:#edf3fb;border-color:#293e5b}
 #sidebar-edit-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .selected-detail-row .marriage-partner{font-size:11px;color:var(--text-muted);font-weight:500;line-height:1.3}
@@ -983,10 +992,12 @@ window.addEventListener('pageshow',event=>{if(event.persisted)window.facidraFini
                         <input type="file" id="person-photo-input" accept="image/jpeg,image/png,image/webp" hidden>
                         </div><div class="selected-person-summary">
                         <div class="selected-person-heading"><strong id="sidebar-selected-name">Starting Person</strong>
-                        <button type="button" class="relation-toggle" id="relation-toggle" aria-expanded="false" aria-controls="relation-panel" hidden>Show relation</button></div>
+                        <button type="button" class="relation-toggle" id="relation-toggle" aria-expanded="false" aria-controls="relation-panel" hidden>Show relation</button>
+                        <button type="button" class="secondary selected-edit-button" id="sidebar-edit-btn" title="Edit person" aria-label="Edit person"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1 12-12a2.8 2.8 0 0 0-4-4L5 15z"/></svg></button></div>
                         <div class="selected-person-details" id="selected-person-details"></div>
-                        <button type="button" class="secondary selected-edit-button" id="sidebar-edit-btn" title="Edit person" aria-label="Edit person"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1 12-12a2.8 2.8 0 0 0-4-4L5 15z"/></svg></button>
                         </div></div>
+                        <button type="button" class="secondary" id="sidebar-view-photos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 3-3 5 5"/></svg>View photos of this person</button>
+                        <details id="selected-person-bio" hidden><summary>Bio</summary><p id="selected-person-bio-text"></p></details>
                         <section class="relation-panel" id="relation-panel" aria-live="polite" hidden></section>
                         <div class="selected-quick-actions">
                             <button type="button" class="secondary" id="quick-add-father">+ Father</button>
@@ -1316,6 +1327,10 @@ window.addEventListener('pageshow',event=>{if(event.persisted)window.facidraFini
                         </div>
                     </div>
                 </div>
+            </details>
+            <details class="person-disclosure" id="e-bio-section">
+                <summary><span><strong>Bio</strong></span><span class="person-disclosure-icon" aria-hidden="true">＋</span></summary>
+                <div class="person-disclosure-body"><textarea id="e-bio" aria-label="Bio" placeholder="Write a biography or personal notes…" rows="5"></textarea></div>
             </details>
             <details class="person-disclosure" id="e-sources-section">
                 <summary><span><strong>Sources</strong></span><span class="person-disclosure-icon" aria-hidden="true">＋</span></summary>
@@ -5463,6 +5478,7 @@ const Facidra = (() => {
                 deathPlace: '',
                 marriage: '',
                 marriagePlace: '',
+                bio: '',
                 sources: [],
                 fatherId: null,
                 motherId: null,
@@ -5503,6 +5519,7 @@ const Facidra = (() => {
                 death: node.death || '',
                 birthPlace: node.birthPlace || '',
                 deathPlace: node.deathPlace || '',
+                bio: String(node.bio || ''),
                 sources: Array.isArray(node.sources) ? node.sources : [],
                 childrenIds: childId ? [childId] : []
             });
@@ -5596,6 +5613,7 @@ const Facidra = (() => {
                         p.deathPlace = p.deathPlace ?? '';
                         p.marriage = p.marriage ?? '';
                         p.marriagePlace = p.marriagePlace ?? '';
+                        p.bio = typeof p.bio==='string'?p.bio:'';
                         p.sources = Array.isArray(p.sources) ? p.sources : [];
                         p.fatherId = p.fatherId ?? null;
                         p.motherId = p.motherId ?? null;
@@ -6110,7 +6128,7 @@ function personRecordEvents(person){
             return saved?.raw===raw&&saved.date===date&&valid(saved.result?.candidate)?saved.result:null;
         }
         function renderSelectedPersonDetails(person){
-            const details=$('selected-person-details');details.replaceChildren();if(!person)return;
+            const details=$('selected-person-details');details.replaceChildren();const bio=$('selected-person-bio'),bioText=String(person?.bio||'');if($('selected-person-bio-text').textContent!==bioText)bio.open=false;$('selected-person-bio-text').textContent=bioText;bio.hidden=!bioText.trim();if(!person)return;
             const records=personRecordEvents(person);
             if(!records.some(r=>r.type==='marriage'))records.push({kind:'marriage',type:'marriage',date:'',raw:''});
             for(const {kind,type,date,raw:place,partnerId} of records){
@@ -7272,25 +7290,80 @@ function personRecordEvents(person){
             return prefix + day + month + match[4];
         }
 
+        // Family Echo places free-text biographies and pasted links in GEDCOM NOTE.
+        function classifyBioSourceHeading(value){
+            const name=String(value||'').trim().toLowerCase().replace(/[\u2018\u2019]/g,"'").replace(/\s+/g,' ');
+            if(name==='birth record')return 'birth';
+            if(name==='death record')return 'death';
+            if(name==='marriage record')return 'marriage';
+            if(/^(?:mentioned (?:as|of) (?:the )?mother|birth record of (?:his |her |their )?child \(mother\))$/.test(name))return 'child_birth_mother';
+            if(/^(?:mentioned (?:as|of) (?:the )?father|birth record of (?:his |her |their )?child \(father\))$/.test(name))return 'child_birth_father';
+            if(/^birth record of (?:his |her |their )?child$/.test(name))return 'child_birth';
+            if(/^marriage record of (?:his |her |their |the )?son$/.test(name))return 'son_marriage';
+            if(/^marriage record of (?:his |her |their |the )?daughter$/.test(name))return 'daughter_marriage';
+            return null;
+        }
+        function splitBiographySources(text){
+            const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n'),bio=[],sources=[],seen=new Set();
+            function linksOnly(value){
+                const tokens=value.trim().split(/\s+/).filter(Boolean);
+                if(!tokens.length)return null;
+                const urls=[];
+                for(let token of tokens){
+                    // Permit an optional <URL> wrapper, but never treat prose as a URL.
+                    if(token.startsWith('<')&&token.endsWith('>'))token=token.slice(1,-1);
+                    if(!/^https?:\/\//i.test(token))return null;
+                    try{const u=new URL(token);if(!u.hostname||!['http:','https:'].includes(u.protocol))return null;}catch{return null;}
+                    urls.push(token);
+                }
+                return urls;
+            }
+            for(let i=0;i<lines.length;i++){
+                const line=lines[i],heading=line.match(/^\s*([^:]+):[ \t]*(.*)$/),type=heading&&classifyBioSourceHeading(heading[1]);
+                if(!type){bio.push(line);continue;}
+                const tail=heading[2].trim(),urls=tail?linksOnly(tail):[];
+                if(!urls){bio.push(line);continue;}
+                let end=i;
+                for(let j=i+1;j<lines.length;){
+                    while(j<lines.length&&!lines[j].trim())j++;
+                    if(j===lines.length)break;
+                    const more=linksOnly(lines[j]);if(!more)break;
+                    urls.push(...more);end=j;j++;
+                }
+                if(!urls.length){bio.push(line);continue;}
+                for(const url of urls){const key=type+'\n'+url;if(!seen.has(key)){seen.add(key);sources.push({type,url});}}
+                i=end;
+            }
+            return {bio:bio.join('\n').trim(),sources};
+        }
+
         function parseGedcom(textValue) {
             const records = String(textValue || '').replace(/^\uFEFF/, '').split(/\r?\n/);
             const individuals = {};
             const families = {};
+            const sharedNotes=new Map();let noteTarget=null;
             let current = null, event = null, nameRecord = null;
             for (const line of records) {
                 const m = line.match(/^(\d+)\s+(?:(@[^@]+@)\s+)?([A-Z0-9_]+)(?:\s+(.*))?$/i);
                 if (!m) continue;
-                const level = Number(m[1]), xref = m[2], tag = m[3].toUpperCase(), value = (m[4] || '').trim();
+                const level = Number(m[1]), xref = m[2], tag = m[3].toUpperCase(), rawValue=m[4]||'',value=rawValue.trim();
+                if(noteTarget&&level===noteTarget.level+1&&(tag==='CONT'||tag==='CONC')){noteTarget.text+=(tag==='CONT'?'\n':'')+rawValue;continue;}
+                if(noteTarget&&level<=noteTarget.level)noteTarget=null;
                 if (level === 0) {
                     current = null; event = null; nameRecord = null;
-                    if (tag === 'INDI' && xref) { individuals[xref] = { xref, firstName:'', lastName:'', names:[], marriedName:'', sex:'', birth:'', death:'', birthPlace:'', deathPlace:'', fatherFamily:null, spouseFamilies:[] }; current = individuals[xref]; }
+                    if((tag==='NOTE'||tag==='SNOTE')&&xref){noteTarget={level:0,text:rawValue};sharedNotes.set(xref,noteTarget);continue;}
+                    if (tag === 'INDI' && xref) { individuals[xref] = { xref, firstName:'', lastName:'', names:[], marriedName:'', sex:'', birth:'', death:'', birthPlace:'', deathPlace:'', fatherFamily:null, spouseFamilies:[], notes:[] }; current = individuals[xref]; }
                     else if (tag === 'FAM' && xref) { families[xref] = { xref, husband:null, wife:null, children:[] }; current = families[xref]; }
                     continue;
                 }
                 if (!current) continue;
                 if (level === 1) {
                     event = null; nameRecord = null;
-                    if (tag === 'BIRT' || tag === 'DEAT' || (tag==='MARR'&&families[current.xref])) { event = tag; continue; }
+                    if(['NOTE','SNOTE','BIO','_BIO','_BIOGRAPHY'].includes(tag)&&individuals[current.xref]){
+                        const ref=/^@[^@]+@$/.test(value)?value:null;
+                        noteTarget={level:1,ref,text:ref?'':rawValue};current.notes.push(noteTarget);continue;
+                    }
+                    if (tag === 'BIRT' || tag === 'DEAT' || tag==='MARR') { event = tag; continue; }
                     if (tag === 'NAME' && individuals[current.xref]) {
                         const parts = value.match(/^(.*?)\/([^/]*)\/(.*)$/);
                         const words = value.trim().split(/\s+/);
@@ -7309,8 +7382,8 @@ function personRecordEvents(person){
                     else if (tag === 'SURN' && nameRecord) nameRecord.lastName = value;
                     else if (tag === 'TYPE' && nameRecord) nameRecord.type = value.toLowerCase();
                     else if (['_MARNM','_MARNAME','_MARRIEDNAME','_MARRIED_NAME'].includes(tag) && individuals[current.xref]) current.marriedName = (value.match(/\/([^/]*)\//)?.[1] || value).trim();
-                    else if (tag==='DATE'&&event==='MARR'&&families[current.xref]) current.marriage=parseGedcomDate(value);
-                    else if (tag==='PLAC'&&event==='MARR'&&families[current.xref]) current.marriagePlace=value;
+                    else if (tag==='DATE'&&event==='MARR') current.marriage=parseGedcomDate(value);
+                    else if (tag==='PLAC'&&event==='MARR') current.marriagePlace=value;
                     else if (tag === 'DATE' && event && individuals[current.xref]) current[event === 'BIRT' ? 'birth' : 'death'] = parseGedcomDate(value);
                     else if (tag === 'PLAC' && event && individuals[current.xref]) current[event === 'BIRT' ? 'birthPlace' : 'deathPlace'] = value;
                 }
@@ -7327,11 +7400,13 @@ function personRecordEvents(person){
                 item.firstName = birth?.firstName || married?.firstName || '';
                 item.lastName = birth?.lastName || '';
                 item.marriedName = item.marriedName || married?.lastName || '';
+                const noteParts=item.notes.map(note=>splitBiographySources((note.ref?(sharedNotes.get(note.ref)?.text??note.ref):'')+note.text));
+                const importedNotes={bio:noteParts.map(part=>part.bio).filter(Boolean).join('\n\n'),sources:[...new Map(noteParts.flatMap(part=>part.sources).map(source=>[source.type+'\n'+source.url,source])).values()]};
                 imported[nextId] = {
                     id: nextId, firstName:item.firstName, lastName:female ? '' : item.lastName,
                     maidenName:female ? item.lastName : '', marriedName:female ? item.marriedName : '', sex:item.sex,
                     birth:item.birth, death:item.death, birthPlace:item.birthPlace, deathPlace:item.deathPlace,
-                    sources:[], fatherId:null, motherId:null, siblingIds:[], childrenIds:[], spouseIds:[],
+                    marriage:item.marriage||'',marriagePlace:item.marriagePlace||'',bio:importedNotes.bio,sources:importedNotes.sources, fatherId:null, motherId:null, siblingIds:[], childrenIds:[], spouseIds:[],partnerships:{},
                 };
                 item.id = nextId++;
             });
@@ -7341,7 +7416,7 @@ function personRecordEvents(person){
                     imported[husband.id].spouseIds.push(wife.id);
                     imported[wife.id].spouseIds.push(husband.id);
                     if(family.marriage||family.marriagePlace){const record={marriage:family.marriage||'',marriagePlace:family.marriagePlace||''};(imported[husband.id].partnerships||={})[wife.id]={...record};(imported[wife.id].partnerships||={})[husband.id]={...record};}
-                }
+                }else if((husband||wife)&&(family.marriage||family.marriagePlace)){const person=imported[(husband||wife).id];person.marriage ||= family.marriage||'';person.marriagePlace ||= family.marriagePlace||'';}
                 family.children.forEach(childRef => {
                     const child = individuals[childRef];
                     if (!child) return;
@@ -7552,6 +7627,7 @@ function personRecordEvents(person){
 
 
         $('sidebar-edit-btn').addEventListener('click', () => openEdit(selectedId || focusId));
+        $('sidebar-view-photos').addEventListener('click',async()=>{const p=people[selectedId]||people[focusId];if(!p||GUEST)return;if(p.archivePersonId){await openPhotoPersonModal(p.archivePersonId);return;}if(await showFacidraDialog({title:'No photos linked',message:'Link a detected person from your photo archive to view their photographs.',confirmText:'Choose detected person',cancel:true})&&(people[selectedId]||people[focusId])?.id===p.id)openUnlinkedFacePicker();});
         $('selected-photo-box').addEventListener('click', () => addPortraitToSelectedPerson());
         $('selected-photo-upload').addEventListener('click', () => {
             $('selected-photo-actions').hidden = true;
@@ -7759,6 +7835,7 @@ function personRecordEvents(person){
                 type.setAttribute('aria-label', 'Source type');
                 [
                     ['birth', 'Birth record'], ['marriage', 'Marriage record'], ['death', 'Death record'],
+                    ['child_birth','Birth record of child'], ['child_birth_mother','Birth record of child (mother)'], ['child_birth_father','Birth record of child (father)'], ['son_marriage','Marriage record of son'], ['daughter_marriage','Marriage record of daughter'],
                     ['baptism', 'Baptism record'], ['census', 'Census'], ['parish', 'Parish register'],
                     ['obituary', 'Obituary'], ['other', 'Other']
                 ].forEach(([value, label]) => {
@@ -8031,6 +8108,8 @@ function personRecordEvents(person){
             $('e-birth-place').value = p.birthPlace || '';
             $('e-death-place').value = p.deathPlace || '';
             initPartnershipEditor(p);
+            $('e-bio').value=p.bio||'';
+            $('e-bio-section').open=Boolean(p.bio?.trim());
             $('e-sources-section').open = Boolean((p.sources || []).length);
             renderSources(p.sources || []);
             resetEditPortraitFromPerson(p);
@@ -8106,6 +8185,7 @@ function personRecordEvents(person){
                     if (partner) setPartnership(p,partner,record);
                 }
             }
+            p.bio = $('e-bio').value;
             p.sources = collectSources();
             syncArchivePersonName(p);
             return p;
