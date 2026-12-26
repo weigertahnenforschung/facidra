@@ -691,7 +691,7 @@
             liveLabel.textContent='People on the map'+(state.busy?' · Searching…':'');
             liveFill.style.width=(total?100*count/total:0)+'%';
         }
-        const scope=document.createElement('select');scope.id='map-person-scope';scope.innerHTML='<option value="all">Everyone</option><option value="ancestors">Direct ancestors only</option>';
+        const scope=document.createElement('select');scope.id='map-person-scope';scope.innerHTML='<option value="ancestors" selected>Direct ancestors only</option><option value="all">Everyone</option>';
         const scopeWrap=document.createElement('div');scopeWrap.className='map-control';const scopeLabel=document.createElement('label');scopeLabel.htmlFor=scope.id;scopeLabel.textContent='People';scopeWrap.append(scopeLabel,scope);mode.closest('.map-control')?.before(scopeWrap);
         if(!scope.isConnected)locate.before(scopeWrap);
         const display=$('map-display-mode');display.add(new Option('Individual people','individual'));display.add(new Option('3D population columns','columns'));
