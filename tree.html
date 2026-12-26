@@ -5988,7 +5988,7 @@ const Facidra = (() => {
                     .attr('stroke', isSelected ? '#914D4D' : boxStroke)
                     .attr('stroke-width', isSelected || isFocused ? '2.5' : '1.8');
 
-                if (isSelected && !((p.fatherId && people[p.fatherId]) || (p.motherId && people[p.motherId]))) {
+                if (isSelected) {
                     const addQuickParent = (role, x, color, label) => {
                         const parentButton = ng.append('g')
                             .attr('class', 'quick-parent-button')
@@ -6032,8 +6032,17 @@ const Facidra = (() => {
                     };
                     // Keep both square shortcuts attached to the upper-left box edge,
                     // away from the Edit control on the upper-right.
-                    addQuickParent('father', -bw / 2 + 12, '#4D8FC7', 'Vater hinzufügen');
-                    addQuickParent('mother', -bw / 2 + 36, '#D77C9B', 'Mutter hinzufügen');
+                    if (!(p.fatherId && people[p.fatherId])) addQuickParent('father', -12, '#4D8FC7', 'Add Father');
+                    if (!(p.motherId && people[p.motherId])) addQuickParent('mother', 12, '#D77C9B', 'Add Mother');
+                    const shortcut = (x,y,color,label,action) => {
+                        const g=ng.append('g').attr('class','quick-parent-button').attr('transform',`translate(${x},${y})`).style('cursor','pointer').on('mousedown',e=>e.stopPropagation()).on('touchstart',e=>e.stopPropagation()).on('click',e=>{e.stopPropagation();action(p);});
+                        g.append('rect').attr('x',-10).attr('y',-10).attr('width',20).attr('height',20).attr('fill',color).attr('stroke','#aaa');
+                        g.append('text').attr('text-anchor','middle').attr('dominant-baseline','central').attr('font-size',17).attr('fill','#293e5b').text('+');
+                        g.append('title').text(label);
+                    };
+                    shortcut(-bw/2-10,0,'#e9d39b','Add Partner',addPartner);
+                    shortcut(bw/2+10,0,'#fff','Add Sibling',addSibling);
+                    shortcut(0,bh/2+10,'#fff','Add Child',addChild);
                 }
 
                 const personPhotoUrl = getPersonPhotoUrl(p);
@@ -7158,29 +7167,19 @@ const Facidra = (() => {
             openEdit(father.id, p.id);
         };
 
-        $('e-add-spouse').onclick = () => {
-            const p = applyFields();
+        function addPartner(p) {
             if (!p) return;
-            const existing = getSpouses(p.id);
-            if (existing.length) { openEdit(existing[0].id); return; }
+            
             const spouse = createPerson({
                 sex: p.sex === 'male' ? 'female' : p.sex === 'female' ? 'male' : '',
                 lastName: getPersonBaseLastName(p)
             });
             p.spouseIds = [...(p.spouseIds || []), spouse.id];
             spouse.spouseIds = [...(spouse.spouseIds || []), p.id];
-            getChildren(p.id).forEach(child => {
-                if (p.sex === 'male' && !child.motherId) child.motherId = spouse.id;
-                else if (p.sex === 'female' && !child.fatherId) child.fatherId = spouse.id;
-                else if (!p.sex && spouse.sex === 'female' && !child.motherId) child.motherId = spouse.id;
-                else if (!p.sex && spouse.sex === 'male' && !child.fatherId) child.fatherId = spouse.id;
-                if ((child.fatherId === spouse.id || child.motherId === spouse.id) && !spouse.childrenIds.includes(child.id)) spouse.childrenIds.push(child.id);
-            });
             draw(false); openEdit(spouse.id, p.id);
-        };
+        }
 
-        $('e-add-sibling').onclick = () => {
-            const p = applyFields();
+        function addSibling(p) {
             if (!p) return;
             const sharedSurname = getPersonBaseLastName(p);
             const sib = createPerson({
@@ -7196,21 +7195,35 @@ const Facidra = (() => {
             }
             draw(false);
             openEdit(sib.id, p.id);
-        };
-
-        $('e-add-child').onclick = () => {
-            const p = applyFields();
+        }
+        function addChild(p) {
             if (!p) return;
-            const childSurname = getPersonBaseLastName(p);
-            const spouse = getSpouses(p.id)[0] || null;
-            const fatherId = p.sex === 'female' ? (spouse && spouse.sex !== 'female' ? spouse.id : null) : p.id;
-            const motherId = p.sex === 'female' ? p.id : (spouse && spouse.sex === 'female' ? spouse.id : null);
-            const child = createPerson({ lastName: childSurname, fatherId, motherId });
-            p.childrenIds.push(child.id);
-            if (spouse && (fatherId === spouse.id || motherId === spouse.id) && !spouse.childrenIds.includes(child.id)) spouse.childrenIds.push(child.id);
-            draw(false);
-            openEdit(child.id, p.id);
-        };
+            const dialog = document.createElement('dialog');
+            dialog.style.cssText = 'border:1px solid #dce3e9;border-radius:12px;padding:22px;width:min(340px,85vw);color:#293e5b;background:white';
+            const fixedMother = p.sex === 'female';
+            const heading = document.createElement('h2'); heading.textContent = 'Add Child'; dialog.append(heading);
+            const fixed = document.createElement('p'); fixed.textContent = (fixedMother ? 'Mother: ' : 'Father: ') + getDisplayName(p); dialog.append(fixed);
+            const label = document.createElement('label'); label.textContent = fixedMother ? 'Father' : 'Mother'; dialog.append(label);
+            const select = document.createElement('select'); select.style.cssText = 'display:block;width:100%;margin:8px 0 20px;height:36px';
+            const partners = getSpouses(p.id).filter(q => q.sex !== (fixedMother ? 'female' : 'male'));
+            partners.forEach(q => select.add(new Option(getDisplayName(q), String(q.id))));
+            select.add(new Option('New Person', '__new')); select.add(new Option('Unknown', '__unknown')); dialog.append(select);
+            const cancel = document.createElement('button'); cancel.textContent = 'Cancel'; cancel.onclick = () => dialog.close();
+            const confirm = document.createElement('button'); confirm.textContent = 'Add Child'; confirm.style.marginLeft = '8px';
+            confirm.onclick = () => {
+                if (people[p.id] !== p) { dialog.close(); return; }
+                let other = partners.find(q => String(q.id) === select.value);
+                if (select.value === '__new') other = createPerson({sex:fixedMother?'male':'female'});
+                const child = createPerson({lastName:getPersonBaseLastName(p),fatherId:fixedMother?(other?.id||null):p.id,motherId:fixedMother?p.id:(other?.id||null)});
+                p.childrenIds = [...new Set([...(p.childrenIds||[]),child.id])];
+                if(other) other.childrenIds = [...new Set([...(other.childrenIds||[]),child.id])];
+                dialog.close(); draw(false); openEdit(child.id,p.id);
+            };
+            dialog.append(cancel,confirm); dialog.addEventListener('close',()=>dialog.remove(),{once:true}); document.body.append(dialog); dialog.showModal();
+        }
+        $('e-add-spouse').onclick = () => addPartner(applyFields());
+        $('e-add-sibling').onclick = () => addSibling(applyFields());
+        $('e-add-child').onclick = () => addChild(applyFields());
 
         $('e-del').onclick = async () => {
             const p = people[editId];
