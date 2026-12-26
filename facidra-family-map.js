@@ -544,7 +544,7 @@
             for(const e of state.items){
                 const term=norm(e.parsed?.main);
                 if(e.override){e.ranked=[];next.set(e.key,{candidate:e.override,confidence:'Confirmed',term});continue;}
-                const candidates=eventOptions.get(e.key)||[];
+                const candidates=eventOptions.get(e.key)||[];if(e.saved&&!candidates.length){e.ranked=e.saved.ranked||[];next.set(e.key,e.saved.result);continue;}
                 const hasTypos=e.parsed?.names.some(n=>typos.get(norm(n))?.size);
                 const near=pass&&(candidates.length||hasTypos)?familyContext(state,e,previous,hubs):[];
                 let ranked=rank(e,near,candidates);
@@ -709,6 +709,7 @@
         const scopeWrap=document.createElement('div');scopeWrap.className='map-control';const scopeLabel=document.createElement('label');scopeLabel.htmlFor=scope.id;scopeLabel.textContent='People';scopeWrap.append(scopeLabel,scope);mode.closest('.map-control')?.before(scopeWrap);
         if(!scope.isConnected)locate.before(scopeWrap);
         const display=$('map-display-mode');display.add(new Option('Individual people','individual'));display.add(new Option('3D population columns','columns'));display.add(new Option('Territories','territories'));
+        const saveWrap=document.createElement('div');saveWrap.className='map-control';const savedSelect=document.createElement('select');savedSelect.setAttribute('aria-label','Saved maps');const saveView=document.createElement('button'),openView=document.createElement('button'),deleteView=document.createElement('button');for(const [b,t] of [[saveView,'Save map'],[openView,'Open saved map'],[deleteView,'Delete saved map']]){b.type='button';b.textContent=t;}saveWrap.append(savedSelect,saveView,openView,deleteView);display.closest('.map-control')?.after(saveWrap);if(!saveWrap.isConnected)locate.before(saveWrap);function refreshSavedViews(){const views=options.snapshot().savedMaps||[];savedSelect.replaceChildren(new Option('Saved maps',''),...views.map(v=>new Option(v.name,v.id)));}saveView.onclick=async()=>{if(!state.map)return;const name=prompt('Name this map','Family map');if(!name?.trim())return;const c=state.map.getCenter(),v={id:Date.now().toString(36),name:name.trim(),center:[c.lng,c.lat],zoom:state.map.getZoom(),pitch:state.map.getPitch(),bearing:state.map.getBearing(),display:display.value,scope:scope.value,mode:mode.value,from:from.value,to:to.value,branch:branchSelect.value,territory:territoryToggle.checked,gradient:gradientToggle.checked,style:state.style};await options.saveMapViews?.(state.tree,[...(options.snapshot().savedMaps||[]),v]);refreshSavedViews();savedSelect.value=v.id;};openView.onclick=()=>{const v=(options.snapshot().savedMaps||[]).find(v=>v.id===savedSelect.value);if(!v||!state.map)return;stopTour(false);display.value=v.display;scope.value=v.scope;mode.value=v.mode;from.value=v.from;to.value=v.to;branchSelect.value=v.branch;territoryToggle.checked=v.territory;gradientToggle.checked=v.gradient;gradientLabel.hidden=!v.territory;state.needsFit=false;updateGenControls();if(v.style!==state.style){$('map-style').value=v.style;$('map-style').onchange();}updateMapMode();render();state.map.jumpTo({center:v.center,zoom:v.zoom,pitch:v.pitch,bearing:v.bearing});};deleteView.onclick=async()=>{if(!savedSelect.value||!confirm('Delete this saved map?'))return;await options.saveMapViews?.(state.tree,(options.snapshot().savedMaps||[]).filter(v=>v.id!==savedSelect.value));refreshSavedViews();};
         const branchWrap=document.createElement('div');branchWrap.className='map-control';branchWrap.hidden=true;
         const branchSelect=document.createElement('select');branchSelect.setAttribute('aria-label','Ancestral branches');for(const [v,n] of [['0','Total'],['1','Parents'],['2','Grandparents'],['3','Great-grandparents']])branchSelect.add(new Option(n,v));
         const territoryToggle=document.createElement('input');territoryToggle.type='checkbox';const territoryLabel=document.createElement('label');territoryLabel.style.cssText='display:flex;align-items:center;gap:6px;margin-top:8px';territoryLabel.append(territoryToggle,document.createTextNode(' Show estimated branch territories'));
@@ -850,13 +851,13 @@
                 const event={key:id(p.id)+':'+kind,person:p,kind,raw,date:p[kind]||'',parsed:parsePlace(raw),generation:state.graph.generation.get(id(p.id)),result:null,ranked:[]};
                 const override=p.mapLocations?.[kind];
                 if(override?.raw===raw&&valid(override.candidate)){event.override=override.candidate;event.result={candidate:event.override,confidence:'Confirmed',term:norm(event.parsed?.main)};}
-                state.items.push(event);state.byEvent.set(event.key,event);
+                const saved=p.mapResults?.[kind];if(!event.override&&saved?.raw===raw&&saved.date===event.date&&valid(saved.result?.candidate)){event.saved=saved;event.result=saved.result;event.ranked=saved.ranked||[];}state.items.push(event);state.byEvent.set(event.key,event);
             }
             const gens=[...state.graph.generation.values()],min=Math.min(0,...gens),max=Math.max(0,...gens);
             for(const input of [from,to]){input.min=min;input.max=max;}
             if(!sameTree){mode.value='all';from.value=min;to.value=max;state.selected=null;state.needsFit=true;}
             else if(state.selected&&!state.byEvent.has(state.selected))state.selected=null;
-            updateGenControls();render();infer().then(ok=>{if(ok&&state.visible){render();if(state.needsFit)fit();}});return true;
+            refreshSavedViews();updateGenControls();render();infer().then(ok=>{if(ok&&state.visible){render();if(state.needsFit)fit();}});return true;
         }
         let inferenceWorker=null,inferenceVersion=0,workerDisabled=false;
         const requests=new Map();
@@ -885,15 +886,16 @@
                     }
                     const ok=await new Promise((resolve,reject)=>{
                         requests.set(version,{resolve,reject,items});
-                        try{inferenceWorker.postMessage({version,cache:[...cache],graph:state.graph.graph,items:items.map(e=>({key:e.key,person:{id:e.person.id},kind:e.kind,date:e.date,raw:e.raw,parsed:e.parsed,override:e.override,regional:e.regional}))});}
+                        try{inferenceWorker.postMessage({version,cache:[...cache],graph:state.graph.graph,items:items.map(e=>({key:e.key,person:{id:e.person.id},kind:e.kind,date:e.date,raw:e.raw,parsed:e.parsed,override:e.override,regional:e.regional,saved:e.saved}))});}
                         catch(err){requests.delete(version);reject(err);}
                     });
-                    return ok;
+                    if(ok)persistResults();return ok;
                 }catch{workerDisabled=true;}
             }
             if(version!==inferenceVersion||items!==state.items)return false;
-            calculateInference(state);return true;
+            calculateInference(state);persistResults();return true;
         }
+        function persistResults(){const entries=state.items.filter(e=>!e.override&&e.result&&valid(e.result.candidate)).map(e=>({personId:e.person.id,kind:e.kind,raw:e.raw,date:e.date,result:e.result,ranked:(e.ranked||[]).slice(0,12)}));for(const e of state.items)if(!e.override&&e.result)e.saved={result:e.result,ranked:(e.ranked||[]).slice(0,12)};Promise.resolve(options.saveMapResults?.(state.tree,entries)).catch(console.warn);}
         const contextFor=(event,previous)=>familyContext(state,event,previous);
         const unknown=e=>!e.result;
         const uncertain=e=>!e.override&&(!e.result||e.result.spellingVariant||e.result.confidence==='Low'||(e.result.confidence==='Medium'&&(e.result.alternativeCount??e.ranked.length)>1));
@@ -907,7 +909,7 @@
             for(const e of state.items)if(e.parsed?.names.some(n=>terms.has(norm(n)))){delete e.regional;delete e.manual;}
             scheduleCache();
         }
-        const pending=e=>!e.override&&e.parsed&&e.parsed.names.some(n=>readCache(n)===undefined||readGov(n)===undefined);
+        const pending=e=>!e.override&&!e.saved&&e.parsed&&e.parsed.names.some(n=>readCache(n)===undefined||readGov(n)===undefined);
         function updateGenControls(){
             const all=mode.value==='all',range=mode.value==='range';
             $('map-gen-fields').hidden=all;$('map-gen-to-wrap').hidden=!range;
@@ -1135,7 +1137,7 @@
             if(scope==='all'||scope==='uncertain'){
                 const targets=state.items.filter(e=>!e.override&&e.parsed&&(scope==='all'||uncertain(e)));
                 if(!targets.length)return;
-                clearSearchCache(targets);
+                for(const e of targets)delete e.saved;clearSearchCache(targets);
             }
             const names=lookupNames();
             if(!names.length&&!state.items.some(e=>e.parsed&&uncertain(e)))return;
