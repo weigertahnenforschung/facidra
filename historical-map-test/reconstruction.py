@@ -1,4 +1,4 @@
-"""Stages 4–8: private Kallmünz reconstruction; deterministic GIS and photographic inpainting."""
+"""Stages 4–8: private Kallmünz reconstruction; GIS and local MLX photographic refinement."""
 from pathlib import Path
 import argparse, io, json, math, os, shutil, sys, fcntl, hashlib
 import xml.etree.ElementTree as ET
@@ -15,7 +15,7 @@ from shapely.strtree import STRtree
 from urllib.parse import urlencode
 import pipeline as p
 
-OUT=p.CACHE/p.PLACE/("reconstruction-castle-v4" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v4")
+OUT=p.CACHE/p.PLACE/("reconstruction-castle-v5" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v5")
 SOURCE=p.OUT
 S=p.SIZE_M/p.N
 A=p.BBOX
@@ -136,7 +136,7 @@ def osm_geoms(items):
             if tags.get("natural")=="water" or tags.get("waterway")=="riverbank":waters.append(poly)
     return bld,roads,changed,waters
 
-def building_candidates(img,old,modern):
+def building_candidates(img,old,modern,terrain,water):
     """Independent solid-ink, enclosed-outline and tinted-footprint detectors.
     No rectangle requirement: preserve L-shaped, cross-shaped and angled wings.
     A modern footprint can corroborate an ink feature, never create one alone.
@@ -153,14 +153,21 @@ def building_candidates(img,old,modern):
     # no white interior and must not be forced through the red-outline test.
     black=(L<112)&(bg-L>27)&(C<145)
     modern_near=STRtree([b["poly"] for b in modern]) if modern else None
+    # Terrain and waterways supply negative evidence, not a blanket ban on
+    # historical buildings uphill or beside changed rivers.
+    smooth_height=cv2.GaussianBlur(terrain.astype(np.float32),(0,0),3)
+    gy,gx=np.gradient(smooth_height,S)
+    grade=np.hypot(gx,gy)
+    del smooth_height,gx,gy
     proposals=[]
+    rejected={"water":0,"slope":0,"weak":0}
     def add(cnt, red_support=0., mode="outline"):
         area=cv2.contourArea(cnt)
         if not 42<=area<=16000:return
         rect=cv2.minAreaRect(cnt);rw,rh=rect[1]
         if min(rw,rh)<4.5 or max(rw,rh)>220:return
         compact=area/max(1,rw*rh)
-        if compact<.22 or max(rw,rh)/min(rw,rh)>10:return
+        if compact<.32 or max(rw,rh)/min(rw,rh)>7.5:return
         x,y,w,h=cv2.boundingRect(cnt);sl=np.s_[y:y+h,x:x+w]
         cm=np.zeros((h,w),np.uint8);cv2.drawContours(cm,[cnt-np.array([[[x,y]]])],-1,1,-1)
         inside=cm>0
@@ -174,6 +181,23 @@ def building_candidates(img,old,modern):
         # Douglas–Peucker follows the actual ink edge; no bounding-box replacement.
         simplified=cv2.approxPolyDP(cnt,max(.75,min(1.7,cv2.arcLength(cnt,True)*.006)),True)[:,0,:]
         if len(simplified)<3:return
+        # Prefer identifiable straight segments, not pixel blobs, hachures
+        # or wavy stream lines. Right angles are not mandatory.
+        edge=np.linalg.norm(np.diff(np.vstack([simplified,simplified[0]]),axis=0),axis=1)
+        straight_share=float(edge[edge>=3.5].sum()/max(1,edge.sum()))
+        hull=cv2.convexHull(cnt);solidity=area/max(1,cv2.contourArea(hull))
+        if straight_share<.78 or solidity<.46 or len(simplified)>24:return
+        inner=cv2.erode(np.pad(cm,1),np.ones((5,5),np.uint8))[1:-1,1:-1]>0
+        # Look for discrete ink glyphs IN the outline, not for an OCR number.
+        # The interior is eroded so the perimeter/parcel lines are excluded.
+        glyphs=0
+        if mode!="black" and inner.any():
+            marks=((dark[sl]&~red[sl])&inner).astype(np.uint8)
+            n,ids_g,st_g,_=cv2.connectedComponentsWithStats(marks,8)
+            for k in range(1,n):
+                _,_,gw,gh,ga=st_g[k]
+                if 2<=ga<=100 and 1<=gw<=17 and 3<=gh<=19 and gh/max(1,gw)<6 and gw/max(1,gh)<3:glyphs+=1
+        number_hint=1<=glyphs<=5
         q=poly_from_px(simplified).intersection(BOUNDS)
         if q.area<5 or q.area>2300:return
         support=0.
@@ -182,16 +206,36 @@ def building_candidates(img,old,modern):
                 m=modern[int(j)]["poly"]
                 if m.area>0 and q.distance(m)<4:
                     support=max(support,min(q.area,m.area)/max(q.area,m.area)*(1-min(1,q.centroid.distance(m.centroid)/15)))
+        # A waterfall, weir or river hachure is not a roof. Allow a genuine
+        # mapped building beside or across water only with very strong ink and
+        # independent footprint support. Old river and current river together
+        # are especially strong counterevidence.
+        historical_wet=float((old[sl][inside]==1).mean())
+        modern_wet=float(water[sl][inside].mean())
+        if (modern_wet>.20 or historical_wet>.22) and support<.60:
+            rejected["water"]+=1;return
+        steep=float(np.median(grade[sl][inside]))>.29
         if mode=="black":
-            confidence=.59+.29*black_fill+.07*support
+            # A solid black church is exempt from the number requirement, but
+            # not from the solid shape and slope/water checks.
+            if support<.45 and (black_fill<.73 or thick<3.6 or compact<.45 or solidity<.64 or len(simplified)>16 or area<85):
+                rejected["weak"]+=1;return
+            if steep and support<.48 and (black_fill<.86 or compact<.61 or area<150):
+                rejected["slope"]+=1;return
+            confidence=.56+.29*black_fill+.12*support
         else:
-            # Boundary colour and solid tint matter more than rectangularity.
-            if mode=="tint" and local_red<.44:return
-            if mode=="outline" and red_support<.10 and not (red_support>.04 and support>.35):return
-            if mode=="legacy" and red_support<.08 and support<.35:return
-            confidence=.10+.43*min(1,red_support*2)+.10*compact+.15*support+.20*min(local_red*2,1)
-            if mode=="tint":confidence+=.12
-            if confidence<.28:return
+            # A reddish perimeter with actual geometric straight edges is
+            # independent evidence; a number-like glyph helps weak outlines.
+            strong_outline=red_support>=.24 and compact>=.43 and solidity>=.60 and straight_share>=.88
+            if mode=="tint" and (local_red<.58 or (not number_hint and support<.43 and (compact<.60 or solidity<.73))):return
+            if mode=="outline" and not (strong_outline or (red_support>=.14 and (number_hint or support>=.43))):
+                rejected["weak"]+=1;return
+            if mode=="legacy" and not (red_support>=.18 or (red_support>=.09 and number_hint) or support>=.48):return
+            if steep and support<.48 and not (strong_outline and number_hint and red_support>=.30 and compact>=.50):
+                rejected["slope"]+=1;return
+            confidence=.10+.40*min(1,red_support*2)+.10*compact+.18*support+.14*min(local_red*2,1)+.09*number_hint
+            if mode=="tint":confidence+=.08
+            if confidence<.34:return
         for g in parts(q):
             if g.area>=5:proposals.append((confidence,g))
     # Filled black marks tested at two levels, with small gaps closed. Thicker
@@ -240,6 +284,7 @@ def building_candidates(img,old,modern):
                     chosen[i]=(score,q)
             continue
         chosen.append((score,q))
+    log(f"Konturfilter: {rejected['water']} Wasser-, {rejected['slope']} Hang- und {rejected['weak']} schwache Vorschläge verworfen (vor Deduplizierung).")
     return chosen
 
 def register(candidates,modern):
@@ -337,7 +382,7 @@ def prepare():
     if osm_error:log("OSM nicht erreichbar: Wege und weitere moderne Flächen können fehlen.")
     if not modern:raise RuntimeError("Keine heutigen Gebäude verfügbar; keine belastbare Differenzmaske möglich. Netzwerk/LoD2 prüfen.")
     log(f"2/4 – historische Konturen, {len(modern)} moderne Gebäude")
-    hist=building_candidates(original,old,modern)
+    hist=building_candidates(original,old,modern,terrain,mask_of(waters)>0)
     if not hist:raise RuntimeError("Keine historischen Gebäudeumrisse erkannt.")
     dx,dy,anchors=register(hist,modern)
     hist=[(score,translate(g,dx,dy).intersection(BOUNDS)) for score,g in hist]
@@ -446,9 +491,11 @@ def prepare():
     return info,photo,labels,change
 
 def ai_ground(photo,labels,change,info):
-    from context_eraser import erase
+    from ai_ground_v5 import polish
     def read(name):return np.asarray(Image.open(OUT/name).convert("L"))>0
-    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log)
+    def progress(done,total):
+        info["progress"]=[done,total];write_json(OUT/"manifest.json",info)
+    return polish(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,OUT,log,progress)
 
 def vendor():
     for name,url in [("three.module.js","https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"),("OrbitControls.js","https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js")]:
@@ -461,6 +508,8 @@ def main():
         fcntl.flock(lock,fcntl.LOCK_EX)
         vendor()
         manifest=OUT/"manifest.json"
+        if args.rebuild:
+            (OUT/"preliminary.png").unlink(missing_ok=True)
         info=None
         if manifest.exists() and not args.rebuild:
             info=json.loads(manifest.read_text())
@@ -481,7 +530,7 @@ def main():
         try:
             result=ai_ground(photo,labels,change,info)
             Image.fromarray(result).save(OUT/"ground-tmp.png"); (OUT/"ground-tmp.png").replace(OUT/"ground.png")
-            info["status"]="complete";info["model"]="Context Eraser v4 – adaptive large-area photographic synthesis; castle protection"
+            info["status"]="complete";info["model"]="FLUX.2 Klein 4B Q4 MLX + photograph-guided masked refinement v5"
             log("4/4 – Rekonstruktion gespeichert")
         except Exception as exc:
             info["status"]="ai_error";info["error"]=str(exc)
