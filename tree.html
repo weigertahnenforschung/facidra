@@ -661,6 +661,13 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .selected-person-heading{display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap;min-width:0}
 .selected-person-heading>strong{font:650 17px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.3px;overflow-wrap:anywhere;min-width:0}
 .selected-person-heading .relation-toggle{align-self:baseline;white-space:nowrap}
+.selected-person-panel{position:relative}
+#panel-tree .selected-person-heading{padding-right:35px}
+#panel-tree #sidebar-edit-btn{position:absolute;top:10px;right:10px;width:32px;height:32px;min-height:32px;padding:0;border:1px solid #cbd4df;border-radius:6px;display:grid;place-items:center;background:#fff;color:#293e5b}
+#panel-tree #sidebar-edit-btn:hover{background:#edf3fb;border-color:#293e5b}
+#sidebar-edit-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.selected-detail-row .marriage-partner{font-size:11px;color:var(--text-muted);font-weight:500;line-height:1.3}
+.map-marriage-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#a67b36}
 .selected-person-summary{gap:6px;min-height:100%}
 .selected-person-photo-column{display:flex;align-items:stretch}
 #panel-tree .selected-photo-box,#panel-tree .selected-photo-box.has-image,#panel-tree .selected-photo-box:not(.has-image){height:100%;min-height:118px;aspect-ratio:var(--portrait-ratio, 2 / 3);align-self:stretch}
@@ -978,7 +985,7 @@ window.addEventListener('pageshow',event=>{if(event.persisted)window.facidraFini
                         <div class="selected-person-heading"><strong id="sidebar-selected-name">Starting Person</strong>
                         <button type="button" class="relation-toggle" id="relation-toggle" aria-expanded="false" aria-controls="relation-panel" hidden>Show relation</button></div>
                         <div class="selected-person-details" id="selected-person-details"></div>
-                        <button type="button" class="main selected-edit-button" id="sidebar-edit-btn">Edit</button>
+                        <button type="button" class="secondary selected-edit-button" id="sidebar-edit-btn" title="Edit person" aria-label="Edit person"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1 12-12a2.8 2.8 0 0 0-4-4L5 15z"/></svg></button>
                         </div></div>
                         <section class="relation-panel" id="relation-panel" aria-live="polite" hidden></section>
                         <div class="selected-quick-actions">
@@ -1188,10 +1195,10 @@ window.addEventListener('pageshow',event=>{if(event.persisted)window.facidraFini
                         </div>
                         <small>0 = starting person, positive = earlier generations, negative = descendants.</small>
                     </div>
-                    <div class="map-control"><label for="map-display-mode">Map view</label><select id="map-display-mode"><option value="points">Birth &amp; death places</option><option value="density">Heatmap · family concentration</option></select></div>
-                    <div class="map-legend" id="map-point-legend"><span><i class="map-birth-dot"></i>Birth</span><span><i class="map-death-dot"></i>Death</span><span><i class="map-life-line"></i>Birth to death</span></div>
+                    <div class="map-control"><label for="map-display-mode">Map view</label><select id="map-display-mode"><option value="points">Birth, death &amp; marriage places</option><option value="density">Heatmap · family concentration</option></select></div>
+                    <div class="map-legend" id="map-point-legend"><span><i class="map-birth-dot"></i>Birth</span><span><i class="map-death-dot"></i>Death</span><span><i class="map-marriage-dot"></i>Marriage</span><span><i class="map-life-line"></i>Birth to death</span></div>
                     <div class="map-density-legend" id="map-heat-legend" hidden><div class="map-density-scale"></div><div class="map-density-labels"><span>Fewer people</span><span>More people</span></div><strong id="map-heat-maximum"></strong><small>One person per location, even when born and died there. Uncertain matches are excluded.</small></div>
-                    <div class="map-summary"><p id="map-status" role="status" aria-live="polite">Reading places…</p><button id="map-locate" type="button" class="main">Find places</button><small id="map-search-note"></small><small>Location searches send cleaned place terms to <a href="https://gov.genealogy.net/" target="_blank" rel="noopener noreferrer">GOV (CompGen)</a> and Wikidata; optional refinement uses Photon. GOV data: <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>. Person names, dates and family links are kept in Facidra. Suggestions are estimates, not verified historical facts.</small></div>
+                    <div class="map-summary"><p id="map-status" role="status" aria-live="polite">Reading places…</p><button id="map-locate" type="button" class="main">Search remaining records</button><small id="map-search-note"></small><small>Location searches send cleaned place terms to <a href="https://gov.genealogy.net/" target="_blank" rel="noopener noreferrer">GOV (CompGen)</a> and Wikidata; optional refinement uses Photon. GOV data: <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>. Person names, dates and family links are kept in Facidra. Suggestions are estimates, not verified historical facts.</small></div>
                     <div id="map-detail" class="map-detail" hidden></div>
                     <details class="map-disclosure"><summary>Check uncertain places <span id="map-review-count">0</span></summary><div id="map-review-list" class="map-list"></div></details>
                     <details class="map-disclosure"><summary>Places not on the map <span id="map-unresolved-count">0</span></summary><div id="map-unresolved-list" class="map-list"></div></details>
@@ -1206,7 +1213,7 @@ window.addEventListener('pageshow',event=>{if(event.persisted)window.facidraFini
         <div id="tree-place-viewport" hidden>
             <div id="tree-place-map" aria-label="Map of selected family location"></div>
             <div id="tree-place-history" hidden><iframe id="tree-place-history-frame" title="Historical map of selected locality" loading="lazy" referrerpolicy="no-referrer" hidden></iframe><div id="tree-place-history-message" role="status" hidden></div></div>
-            <h2 id="tree-place-map-heading" hidden><span id="tree-place-map-name"></span><small id="tree-place-map-ancestor-count" title="Direct ancestors with recorded birth or death locations here"></small></h2>
+            <h2 id="tree-place-map-heading" hidden><span id="tree-place-map-name"></span><small id="tree-place-map-ancestor-count" title="Direct ancestors with recorded birth, death or marriage locations here"></small></h2>
             <div id="tree-place-map-tools" role="group" aria-label="Place map styles" hidden><button type="button" data-place-map-style="light" title="Light map" aria-label="Light map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Light</span></button><button type="button" data-place-map-style="dark" title="Dark map" aria-label="Dark map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></svg><span>Dark</span></button><button type="button" data-place-map-style="color" title="Colour map" aria-label="Colour map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z M9 3v16m6-14v16"/></svg><span>Colour</span></button><button type="button" data-place-map-style="satellite" title="Satellite / aerial imagery" aria-label="Satellite / aerial imagery" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 9 6 6m-2-10 6 6-4 4-6-6 4-4ZM6 3l4 4-4 4-4-4 4-4Zm12 10 4 4-4 4-4-4 4-4ZM4 15a5 5 0 0 1 5 5M3 19a2 2 0 0 1 2 2"/></svg><span>Aerial</span></button><button type="button" data-place-map-style="hybrid" title="Satellite + 3D buildings and aerial roof textures where available" aria-label="Satellite + 3D buildings and aerial roof textures where available" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Zm-8 4.5v9L12 21l8-4.5v-9M12 12v9"/></svg><span>Hybrid</span></button><button type="button" data-place-map-style="history" title="Historical maps" aria-label="Historical maps" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h12a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3V5Zm3 14a3 3 0 0 1 0-6h12M8 8h7"/></svg><span>History</span></button><button type="button" id="tree-place-orbit" aria-pressed="false" title="Rotate around place" aria-label="Rotate around place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.4 6M4 4v7h7"/><ellipse cx="12" cy="12" rx="2" ry="2"/></svg></button></div>
             <p id="tree-place-map-status" role="status">Loading map…</p>
         </div>
@@ -2393,7 +2400,7 @@ const Facidra = (() => {
         function loadFamilyMapModule(){
             if(window.FacidraFamilyMap)return Promise.resolve(window.FacidraFamilyMap);
             if(!familyMapModulePromise){familyMapModulePromise=new Promise((resolve,reject)=>{
-                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-mobile-download';script.async=true;
+                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-marriages';script.async=true;
                 const timer=setTimeout(()=>{script.remove();reject(Error('Map module timed out'));},20000);
                 script.onload=()=>{clearTimeout(timer);if(window.FacidraFamilyMap)resolve(window.FacidraFamilyMap);else{script.remove();reject(Error('Map module unavailable'));}};
                 script.onerror=()=>{clearTimeout(timer);script.remove();reject(Error('Map module unavailable'));};document.head.append(script);
@@ -2466,7 +2473,7 @@ const Facidra = (() => {
                         const response=await fetch(window.__facidraSupabaseUrl+'/functions/v1/family-map-calculate',{method:'POST',headers:{Authorization:'Bearer '+supabaseSession.access_token,apikey:window.__facidraSupabaseKey,'Content-Type':'application/json'},body:JSON.stringify({treeId,action,scope}),signal});
                         const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Server map calculation unavailable ('+response.status+').');return data;
                     },
-                    saveMapResults:(treeId,entries)=>{if(treeId!==activeTreeId)return;let changed=false;for(const e of entries){const p=people[e.personId];if(!p||!['birth','death'].includes(e.kind)||String(p[e.kind+'Place']||'').trim()!==e.raw||(p[e.kind]||'')!==e.date||p.mapLocations?.[e.kind]?.raw===e.raw)continue;p.mapResults ||= {};if(!e.result){if(e.replace&&p.mapResults[e.kind]){delete p.mapResults[e.kind];changed=true;}continue;}const value={raw:e.raw,date:e.date,result:e.result,ranked:e.ranked};if(JSON.stringify(p.mapResults[e.kind])!==JSON.stringify(value)){p.mapResults[e.kind]=value;changed=true;}}if(changed)return save();},
+                    saveMapResults:(treeId,entries)=>{if(treeId!==activeTreeId)return;let changed=false;for(const e of entries){const p=people[e.personId];const record=personRecordEvents(p).find(r=>r.kind===e.kind);if(!record||record.raw!==e.raw||record.date!==e.date||p.mapLocations?.[e.kind]?.raw===e.raw)continue;p.mapResults ||= {};if(!e.result){if(e.replace&&p.mapResults[e.kind]){delete p.mapResults[e.kind];changed=true;}continue;}const value={raw:e.raw,date:e.date,result:e.result,ranked:e.ranked};if(JSON.stringify(p.mapResults[e.kind])!==JSON.stringify(value)){p.mapResults[e.kind]=value;changed=true;}}if(changed)return save();},
                     saveMapViews:async(treeId,views,mutation)=>{
                         if(!treeId||treeId!==activeTreeId||!heldTreeLocks.has(treeId))return false;
                         if(GUEST){const previous=viewOpts.familyMapViews;viewOpts.familyMapViews=views;try{const result=await save();if(result===false)throw Error('Map storage unavailable');return true;}catch(error){if(treeId===activeTreeId&&viewOpts.familyMapViews===views)viewOpts.familyMapViews=previous;throw error;}}
@@ -2478,7 +2485,7 @@ const Facidra = (() => {
                     personName:p=>[p.firstName,getPersonSurname(p)].filter(Boolean).join(' ')||getDisplayName(p,'Person'),
                     setLocation:(personId,kind,raw,candidate)=>{
                         const p=people[personId];
-                        if(!p||!['birth','death'].includes(kind)||String(p[kind+'Place']||'').trim()!==raw)return;
+                        if(!personRecordEvents(p).some(r=>r.kind===kind&&r.raw===raw))return;
                         p.mapLocations ||= {};
                         if(candidate?.restore){delete p.mapLocations[kind];if(p.mapResults)delete p.mapResults[kind];}
                         else if(candidate)p.mapLocations[kind]={raw,candidate:{...candidate}};
@@ -6082,25 +6089,36 @@ const Facidra = (() => {
         const treePlaceStyles=new Set(['light','dark','color','satellite','hybrid','history']);
         try{const savedStyle=localStorage.getItem('facidraPlaceMapStyle');if(treePlaceStyles.has(savedStyle))treePlacePreferredStyle=savedStyle;}catch{}
         const treePlacePage=$('tree-place-page');
+function personRecordEvents(person){
+    if(!person)return [];
+    const result=['birth','death'].map(kind=>({kind,type:kind,date:person[kind]||'',raw:String(person[kind+'Place']||'').trim()}));
+    const marriages=Object.entries(person.partnerships||{}).filter(([,r])=>r&&(r.marriage||r.marriagePlace)).map(([partnerId,r])=>({kind:'marriage@'+partnerId,type:'marriage',partnerId,date:r.marriage||'',raw:String(r.marriagePlace||'').trim()}));
+    const legacy={kind:'marriage',type:'marriage',date:person.marriage||'',raw:String(person.marriagePlace||'').trim()};
+    if((legacy.date||legacy.raw)&&!marriages.some(m=>(!legacy.date||m.date===legacy.date)&&(!legacy.raw||m.raw===legacy.raw)))marriages.push(legacy);
+    return result.concat(marriages);
+}
+
         function resolvedTreePlace(person,kind){
             // Only inspect the resolved place already present in the person record.
             // No map module, tile request or geocoding is needed to show the link.
-            if(!person||!['birth','death'].includes(kind))return null;
-            const raw=String(person[kind+'Place']||'').trim();if(!raw)return null;
+            const record=personRecordEvents(person).find(r=>r.kind===kind);if(!record?.raw)return null;
+            const {raw,date}=record;
             const valid=c=>c&&Number.isFinite(c.lon)&&Number.isFinite(c.lat)&&Math.abs(c.lon)<=180&&Math.abs(c.lat)<=85;
             const manual=person.mapLocations?.[kind];
             if(manual?.raw===raw){if(manual.excluded)return null;if(valid(manual.candidate))return {candidate:manual.candidate,confidence:'Confirmed'};}
             const saved=person.mapResults?.[kind];
-            return saved?.raw===raw&&saved.date===(person[kind]||'')&&valid(saved.result?.candidate)?saved.result:null;
+            return saved?.raw===raw&&saved.date===date&&valid(saved.result?.candidate)?saved.result:null;
         }
         function renderSelectedPersonDetails(person){
             const details=$('selected-person-details');details.replaceChildren();if(!person)return;
-            for(const [label,kind] of [['Born','birth'],['Died','death'],['Married','marriage']]){
-                const date=person[kind],place=person[kind+'Place'];if(!date&&!place)continue;
+            const records=personRecordEvents(person);
+            if(!records.some(r=>r.type==='marriage'))records.push({kind:'marriage',type:'marriage',date:'',raw:''});
+            for(const {kind,type,date,raw:place,partnerId} of records){
+                const label=type==='birth'?'Birth':type==='death'?'Death':'Marriage';
                 const row=document.createElement('div');row.className='selected-detail-row';
                 const key=document.createElement('span');key.textContent=label;
                 const val=document.createElement('strong');
-                if(date)val.append(document.createTextNode(date+(place?' · ':'')));
+                if(date)val.append(document.createTextNode(date+(place?' · ':'')));if(!date&&!place)val.textContent='—';
                 if(place){
                     if(resolvedTreePlace(person,kind)){
                         const link=document.createElement('button');link.type='button';link.className='tree-place-link';link.title='Show '+place+' on map';
@@ -6109,7 +6127,7 @@ const Facidra = (() => {
                         link.append(pin,document.createTextNode(place));link.onclick=()=>openTreePlace(person.id,kind);val.append(link);
                     }else val.append(document.createTextNode(place));
                 }
-                row.append(key,val);details.append(row);
+                row.append(key,val);if(partnerId&&people[partnerId]){const partner=document.createElement('small');partner.className='marriage-partner';partner.textContent='with '+getDisplayName(people[partnerId]);row.append(partner);}details.append(row);
             }
         }
         function refreshTreePlaceLinks(){
@@ -6134,7 +6152,7 @@ const Facidra = (() => {
             for(let i=0;i<queue.length;i++){
                 const person=people[queue[i]];if(!person)continue;
                 if(i>0){
-                    const events=['birth','death'].filter(kind=>{const result=resolvedTreePlace(person,kind);return result&&module.sameLocality(result.candidate,candidate);});
+                    const events=personRecordEvents(person).filter(record=>{const result=resolvedTreePlace(person,record.kind);return result&&module.sameLocality(result.candidate,candidate);});
                     if(events.length)matches.push({person,events});
                 }
                 for(const parent of [person.fatherId,person.motherId]){
@@ -6148,11 +6166,11 @@ const Facidra = (() => {
             if(!treePlaceSelection)return;
             const matches=ancestorsAtTreePlace(treePlaceSelection.candidate),list=$('tree-place-ancestor-list');
             list.replaceChildren();$('tree-place-ancestors-title').textContent=matches.length+' '+(matches.length===1?'ancestor':'ancestors')+' with records here';
-            if(!matches.length){const empty=document.createElement('p');empty.className='hint';empty.textContent='No direct ancestors of the tree starting person have a mapped birth or death record here.';list.append(empty);}
+            if(!matches.length){const empty=document.createElement('p');empty.className='hint';empty.textContent='No direct ancestors of the tree starting person have a mapped birth, death or marriage record here.';list.append(empty);}
             for(const {person,events} of matches){
                 const row=document.createElement('button');row.type='button';row.className='tree-place-person';
                 const title=document.createElement('strong');title.textContent=getDisplayName(person,'Person');
-                const sub=document.createElement('small');sub.textContent=events.map(kind=>(kind==='birth'?'Born':'Died')+(person[kind]?' · '+person[kind]:'')+(resolvedTreePlace(person,kind)?.confidence==='Low'?' · Uncertain location':'')).join(' / ');
+                const sub=document.createElement('small');sub.textContent=events.map(record=>(record.type==='birth'?'Born':record.type==='death'?'Died':'Married')+(record.date?' · '+record.date:'')+(resolvedTreePlace(person,record.kind)?.confidence==='Low'?' · Uncertain location':'')).join(' / ');
                 row.append(title,sub);row.onclick=async()=>{closeTreePlace();await selectPersonFromSearch(person.id);};list.append(row);
             }
         }
@@ -6198,16 +6216,16 @@ const Facidra = (() => {
             }finally{clearTimeout(timer);}
         }
         async function openTreePlace(personId,kind){
-            const person=people[personId],result=resolvedTreePlace(person,kind);
+            const person=people[personId],record=personRecordEvents(person).find(r=>r.kind===kind),result=resolvedTreePlace(person,kind);
             if(!result)return;
             if(activeBuilderTab!=='tree')activateBuilderTab('tree');
             closeTreePlace();lastTreePersonClick=null;
             const candidate=result.candidate,token=++treePlaceToken;
             treePlaceSelection={candidate,personId,kind};
-            $('tree-place-title').textContent=candidate.name||person[kind+'Place'];
-            $('tree-place-name').textContent=candidate.name||person[kind+'Place'];
+            $('tree-place-title').textContent=candidate.name||record.raw;
+            $('tree-place-name').textContent=candidate.name||record.raw;
             $('tree-place-region').textContent=[candidate.admin,candidate.region,candidate.country].filter((v,i,a)=>v&&a.indexOf(v)===i&&v!==candidate.name).join(' · ');
-            $('tree-place-event').textContent=(kind==='birth'?'Birth':'Death')+' · '+getDisplayName(person,'Person')+(person[kind]?' · '+person[kind]:'');
+            $('tree-place-event').textContent=(record.type==='birth'?'Birth':record.type==='death'?'Death':'Marriage')+' · '+getDisplayName(person,'Person')+(record.date?' · '+record.date:'');
             $('tree-place-confidence').textContent=result.confidence==='Confirmed'?'Confirmed location':result.confidence?result.confidence+' confidence · mapped location':'Mapped location';
             $('tree-place-ancestors').hidden=true;
             const all=$('tree-place-all');all.textContent='View all ancestors there';all.disabled=true;all.setAttribute('aria-expanded','false');
@@ -6220,7 +6238,7 @@ const Facidra = (() => {
                 const matches=ancestorsAtTreePlace(candidate);all.textContent='View all ancestors there ('+matches.length+')';all.disabled=false;
                 const center=[candidate.lon,candidate.lat],initialZoom=treePlaceInitialZoom(candidate),overviewZoom=initialZoom-1.6;
                 const heading=$('tree-place-map-heading'),tools=$('tree-place-map-tools'),orbit=$('tree-place-orbit'),mapEl=$('tree-place-map'),history=$('tree-place-history'),frame=$('tree-place-history-frame'),historyMessage=$('tree-place-history-message'),historyLinks=$('tree-place-history-links'),historyFull=$('tree-place-history-full');
-                $('tree-place-map-name').textContent=candidate.name||person[kind+'Place'];
+                $('tree-place-map-name').textContent=candidate.name||record.raw;
                 $('tree-place-map-ancestor-count').textContent=matches.length.toLocaleString('en-US')+' '+(matches.length===1?'ancestor':'ancestors')+' there';
                 heading.hidden=false;tools.hidden=false;
                 const buttons=[...tools.querySelectorAll('[data-place-map-style]')],motionAllowed=!matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -6270,7 +6288,7 @@ const Facidra = (() => {
                             const instance=new lib.Map({container:mapEl,style:module.mapStyle(key),center,zoom:initialZoom,pitch:57,bearing:-18,minZoom:1,maxZoom:19,maxPitch:70,renderWorldCopies:false,attributionControl:true,dragRotate:true,pitchWithRotate:true,canvasContextAttributes:{antialias:true}});
                             map=instance;treePlaceMap=instance;instance.addControl(new lib.NavigationControl({showCompass:true,visualizePitch:false}),'top-right');
                             marker=document.createElement('div');marker.className='tree-place-marker';
-                            const dot=document.createElement('div');dot.className='tree-place-marker-dot';const label=document.createElement('div');label.className='tree-place-marker-label';label.textContent=candidate.name||person[kind+'Place'];marker.append(dot,label);
+                            const dot=document.createElement('div');dot.className='tree-place-marker-dot';const label=document.createElement('div');label.className='tree-place-marker-label';label.textContent=candidate.name||record.raw;marker.append(dot,label);
                             treePlaceMarker=new lib.Marker({element:marker,anchor:'center'}).setLngLat(center).addTo(instance);
                             instance.on('dragstart',e=>{if(e.originalEvent)stopRotation();});
                             instance.on('zoom',updatePlaceLabel);
@@ -7272,7 +7290,7 @@ const Facidra = (() => {
                 if (!current) continue;
                 if (level === 1) {
                     event = null; nameRecord = null;
-                    if (tag === 'BIRT' || tag === 'DEAT') { event = tag; continue; }
+                    if (tag === 'BIRT' || tag === 'DEAT' || (tag==='MARR'&&families[current.xref])) { event = tag; continue; }
                     if (tag === 'NAME' && individuals[current.xref]) {
                         const parts = value.match(/^(.*?)\/([^/]*)\/(.*)$/);
                         const words = value.trim().split(/\s+/);
@@ -7291,6 +7309,8 @@ const Facidra = (() => {
                     else if (tag === 'SURN' && nameRecord) nameRecord.lastName = value;
                     else if (tag === 'TYPE' && nameRecord) nameRecord.type = value.toLowerCase();
                     else if (['_MARNM','_MARNAME','_MARRIEDNAME','_MARRIED_NAME'].includes(tag) && individuals[current.xref]) current.marriedName = (value.match(/\/([^/]*)\//)?.[1] || value).trim();
+                    else if (tag==='DATE'&&event==='MARR'&&families[current.xref]) current.marriage=parseGedcomDate(value);
+                    else if (tag==='PLAC'&&event==='MARR'&&families[current.xref]) current.marriagePlace=value;
                     else if (tag === 'DATE' && event && individuals[current.xref]) current[event === 'BIRT' ? 'birth' : 'death'] = parseGedcomDate(value);
                     else if (tag === 'PLAC' && event && individuals[current.xref]) current[event === 'BIRT' ? 'birthPlace' : 'deathPlace'] = value;
                 }
@@ -7320,6 +7340,7 @@ const Facidra = (() => {
                 if (husband && wife) {
                     imported[husband.id].spouseIds.push(wife.id);
                     imported[wife.id].spouseIds.push(husband.id);
+                    if(family.marriage||family.marriagePlace){const record={marriage:family.marriage||'',marriagePlace:family.marriagePlace||''};(imported[husband.id].partnerships||={})[wife.id]={...record};(imported[wife.id].partnerships||={})[husband.id]={...record};}
                 }
                 family.children.forEach(childRef => {
                     const child = individuals[childRef];

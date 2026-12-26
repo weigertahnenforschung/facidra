@@ -12,13 +12,22 @@ async function request(path,token,apikey,method='GET',body,prefer){
   if(!res.ok){const error=new Error('Database request failed ('+res.status+')');error.status=res.status;throw error;}
   return res.status===204?null:await res.json();
 }
+function personRecordEvents(person){
+    if(!person)return [];
+    const result=['birth','death'].map(kind=>({kind,type:kind,date:person[kind]||'',raw:String(person[kind+'Place']||'').trim()}));
+    const marriages=Object.entries(person.partnerships||{}).filter(([,r])=>r&&(r.marriage||r.marriagePlace)).map(([partnerId,r])=>({kind:'marriage@'+partnerId,type:'marriage',partnerId,date:r.marriage||'',raw:String(r.marriagePlace||'').trim()}));
+    const legacy={kind:'marriage',type:'marriage',date:person.marriage||'',raw:String(person.marriagePlace||'').trim()};
+    if((legacy.date||legacy.raw)&&!marriages.some(m=>(!legacy.date||m.date===legacy.date)&&(!legacy.raw||m.raw===legacy.raw)))marriages.push(legacy);
+    return result.concat(marriages);
+}
+
 function build(tree,eng){
   const people=Object.values(tree.data?.people||{});
   if(people.length>10000)throw new Error('This map exceeds the current server calculation limit.');
   const graph=eng.familyGraph(people,tree.data.rootId),items=[];
-  for(const p of people)for(const kind of ['birth','death']){
-    const raw=String(p[kind+'Place']||'').trim();if(!raw)continue;
-    const e={key:String(p.id)+':'+kind,person:{id:p.id},kind,raw,date:p[kind]||'',parsed:eng.parsePlace(raw),result:null,ranked:[]};
+  for(const p of people)for(const {kind,raw,date} of personRecordEvents(p)){
+    if(!raw)continue;
+    const e={key:String(p.id)+':'+kind,person:{id:p.id},kind,raw,date,parsed:eng.parsePlace(raw),result:null,ranked:[]};
     const manual=p.mapLocations?.[kind],saved=p.mapResults?.[kind];
     if(manual?.raw===raw&&manual.excluded){e.excluded=true;e.parsed=null;}
     else if(manual?.raw===raw&&eng.valid(manual.candidate)){e.override=manual.candidate;e.result={candidate:e.override,confidence:'Confirmed'};}
@@ -28,8 +37,8 @@ function build(tree,eng){
   return {people,graph,items};
 }
 async function fingerprint(tree){
-  const source=Object.values(tree.data?.people||{}).map(p=>[String(p.id),p.birth,p.death,p.birthPlace,p.deathPlace,p.fatherId,p.motherId,p.siblingIds,p.spouseIds,p.mapLocations]).sort((a,b)=>a[0].localeCompare(b[0]));
-  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['facidra-server-v1',String(tree.data.rootId),source])));
+  const source=Object.values(tree.data?.people||{}).map(p=>[String(p.id),p.birth,p.death,p.birthPlace,p.deathPlace,p.marriage,p.marriagePlace,p.partnerships,p.fatherId,p.motherId,p.siblingIds,p.spouseIds,p.mapLocations]).sort((a,b)=>a[0].localeCompare(b[0]));
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['facidra-server-v2-marriages',String(tree.data.rootId),source])));
   return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
 const unsure=e=>!e.override&&(!e.result||String(e.raw).includes('?')||e.result.spellingVariant||e.result.confidence==='Low'||e.result.confidence==='Medium'&&(e.result.alternativeCount??e.ranked.length)>1);
@@ -80,7 +89,7 @@ Deno.serve(async req=>{
         return reply(publicJob(updated?.[0]||await latest()));
       }
       if(matches&&scope==='pending'&&row.status==='completed')return reply(publicJob(row));
-      if(row)loadCache(eng,row);
+      if(row){loadCache(eng,row);const previous=new Map((row.results?.entries||[]).map(e=>[String(e.personId)+':'+e.kind,e]));for(const e of state.items){const old=previous.get(e.key);if(!e.override&&!e.excluded&&!e.saved&&old?.raw===e.raw&&old.date===e.date&&eng.valid(old.result?.candidate)){e.saved=old;e.result=old.result;e.ranked=old.ranked||[];}}}
       const {names,targetKeys}=targetNames(state,scope,eng);
       if(scope!=='pending'){
         const terms=new Set(names.map(eng.norm));
