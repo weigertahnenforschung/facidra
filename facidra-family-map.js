@@ -28,6 +28,8 @@
         return /\b(?:landkreis|regierungsbezirk|verwaltungsbezirk|bezirksamt|oberamt|county|administrative district|rural district|government district|administrative region|historischer kreis|historical district)\b/.test(type)||/^(?:kreis|district)(?:$| in | of )/.test(type);
     }
     const exactPlaceName=(c,base)=>[c.name,...(c.aliases||[])].some(n=>norm(n)===base);
+    const nonSettlement=c=>/\b(?:flugplatz|flughafen|airport|airfield|military base|truppenübungsplatz|military training area|bahnhof|railway station)\b/i.test([c.name,c.placeType].join(' '));
+    const sourceAgreement=c=>new Set((c.sources||[]).map(s=>s.name).filter(Boolean)).size>=2;
     function parsePlace(value) {
         const clean = String(value||'').replace(/\?/g,'').replace(/\([^)]*(?:haus|house|nr\.?|nummer|street|straße|\d)[^)]*\)/gi,' ')
             .replace(/[\r\n]+/g,',').trim();
@@ -415,8 +417,10 @@
         }
         return items.map(c=>{
             const cname=norm(c.name),matched=norm(c.matched),place=norm(label(c));
-            const exact=!c.spellingVariant&&(cname===base||matched===base||(c.aliases||[]).some(a=>norm(a)===base));
-            let textual=c.spellingVariant?(base.length>=8?4.8:3.2):exact?6:3;
+            const exact=!c.spellingVariant&&exactPlaceName(c,base);
+            let textual=c.spellingVariant?(base.length>=8?4.8:3.2):exact?6:-5;
+            if(exact&&sourceAgreement(c))textual+=2;
+            if(nonSettlement(c)&&hasNamedSettlement&&!exact)textual-=12;
             if(cname===base)textual+=.7;
             const administrative=isAdministrative(c);
             if(p.administrative)textual+=administrative?9:-9;
@@ -443,7 +447,7 @@
         if(!first||event.parsed?.administrative||first.administrative||!first.actualName||first.candidate.spellingVariant)return ranked;
         // A historic county named after an exact matching town should not
         // make that town uncertain. Keep it in the manual alternatives list.
-        return ranked.filter((r,i)=>i===0||!r.administrative);
+        return ranked.filter((r,i)=>i===0||(!r.administrative&&!nonSettlement(r.candidate)&&(r.actualName||r.candidate.spellingVariant)));
     }
     // A one-character spelling difference is only a suggestion, never a
     // confirmed identification. Index deletion signatures for recorded names
@@ -558,6 +562,7 @@
                 if(margin<1.6)confidence='Low';
                 if(best.candidate.approximate&&confidence==='High')confidence='Medium';
                 if(best.exact&&close&&margin>=4&&(!best.candidate.approximate||best.closest<15))confidence='High';
+                if(best.exact&&best.actualName&&sourceAgreement(best.candidate)&&close&&margin>=2.5&&!best.administrative&&!nonSettlement(best.candidate)&&!best.candidate.approximate)confidence='High';
                 if(best.candidate.spellingVariant)confidence=best.closest<=35&&margin>=2.5?'Medium':'Low';
                 if(best.administrative&&!e.parsed.administrative)confidence='Low';
                 if(String(e.raw||'').includes('?'))confidence='Low';
