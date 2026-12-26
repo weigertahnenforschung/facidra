@@ -13,7 +13,8 @@ window.FacidraSuggestFirstNameSex = (function createNameSexLookup(maleNames,fema
   const female = new Set(femaleNames.split('|'));
   const normalize = value => String(value || '').normalize('NFC').trim().toLowerCase()
     .replace(/[\u2019\u02bc]/g, "'").replace(/[\u2010\u2011]/g, '-').replace(/\s+/g, ' ');
-  const exact = name => male.has(name) ? 'male' : female.has(name) ? 'female' : '';
+  // Maria is predominantly feminine as a first name in the European genealogy context; manual selection remains available.
+  const exact = name => name === 'maria' ? 'female' : male.has(name) ? 'male' : female.has(name) ? 'female' : '';
   return function suggestFirstNameSex(value) {
     const name = normalize(value);
     if (!name) return '';
