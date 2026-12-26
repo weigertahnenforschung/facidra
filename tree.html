@@ -1096,8 +1096,16 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
             <details class="person-disclosure" id="e-marriage-section">
                 <summary><span><strong>Marriage</strong></span><span class="person-disclosure-icon" aria-hidden="true">＋</span></summary>
                 <div class="person-event-grid person-disclosure-body">
+                    <div class="control-group" style="grid-column:1/-1" id="e-marriage-partner-group"><label for="e-marriage-partner">Partner</label><select id="e-marriage-partner"></select></div>
                     <div class="control-group"><label for="e-marriage">Date of marriage</label><input type="text" id="e-marriage" placeholder="DD. MM. YYYY"></div>
                     <div class="control-group"><label for="e-marriage-place">Place of marriage</label><input type="text" id="e-marriage-place" placeholder="Town, country"></div>
+                    <div style="grid-column:1/-1" id="e-divorce-group">
+                        <button type="button" class="person-inline-link" id="e-toggle-divorce" aria-expanded="false">＋ Add divorce</button>
+                        <div class="person-event-grid" id="e-divorce-fields" hidden style="margin-top:10px">
+                            <div class="control-group"><label for="e-divorce">Date of divorce</label><input type="text" id="e-divorce" placeholder="DD. MM. YYYY"></div>
+                            <div class="control-group"><label for="e-divorce-place">Place of divorce</label><input type="text" id="e-divorce-place" placeholder="Town, country"></div>
+                        </div>
+                    </div>
                 </div>
             </details>
             <details class="person-disclosure" id="e-sources-section">
@@ -2757,6 +2765,14 @@ const Facidra = (() => {
                     const thicker = Math.max(originalWidth * strokeScale, originalWidth + (0.8 * strokeScale));
                     element.setAttribute('stroke-width', String(thicker));
                     element.style.setProperty('stroke-width', String(thicker), 'important');
+                });
+                clone.querySelectorAll('.partnership-link').forEach(element => {
+                    element.setAttribute('stroke','#000000');
+                    element.style.setProperty('stroke','#000000','important');
+                });
+                clone.querySelectorAll('.partnership-marker').forEach(element => {
+                    element.setAttribute('fill','#000000');
+                    element.style.setProperty('fill','#000000','important');
                 });
                 // Exact source box geometry is the fallback if the image model repaints markers.
                 const sourceBoxes = Array.from(svgElement.querySelectorAll('.node-box')).map(box => {
@@ -4975,6 +4991,7 @@ const Facidra = (() => {
                 photoUser: '',
                 photoApiBase: PHOTO_API_DEFAULT,
                 spouseIds: [],
+                partnerships: {},
                 ...overrides
             };
             people[id] = p;
@@ -5103,6 +5120,7 @@ const Facidra = (() => {
                         p.siblingIds = Array.isArray(p.siblingIds) ? p.siblingIds : [];
                         p.childrenIds = Array.isArray(p.childrenIds) ? p.childrenIds : [];
                         p.spouseIds = Array.isArray(p.spouseIds) ? p.spouseIds : [];
+                        p.partnerships = p.partnerships && typeof p.partnerships === 'object' && !Array.isArray(p.partnerships) ? p.partnerships : {};
                         p.archivePersonId = p.archivePersonId ?? null;
                         p.photoFaceId = p.photoFaceId ?? '';
                         p.photoUser = p.photoUser ?? '';
@@ -5202,11 +5220,42 @@ const Facidra = (() => {
             const person = people[personId];
             if (!person) return [];
             const ids = new Set(person.spouseIds || []);
+            Object.values(people).forEach(other => { if ((other.spouseIds || []).includes(personId)) ids.add(other.id); });
             Object.values(people).forEach(child => {
                 if (child.fatherId === personId && child.motherId) ids.add(child.motherId);
                 if (child.motherId === personId && child.fatherId) ids.add(child.fatherId);
             });
-            return [...ids].map(id => people[id]).filter(Boolean);
+            return [...new Map([...ids].map(id => people[id]).filter(p => p && p.id !== personId).map(p => [p.id, p])).values()];
+        }
+
+        function comparePersonIds(a, b) {
+            return Number(a.id) - Number(b.id) || String(a.id).localeCompare(String(b.id));
+        }
+        function getPartnership(a, b) {
+            const direct = a.partnerships?.[b.id] || b.partnerships?.[a.id];
+            if (direct) return direct;
+            // Old trees stored marriage on the person. Only infer the partner when unambiguous.
+            const candidates = [a, b].filter(p => getSpouses(p.id).length === 1 && (p.marriage || p.marriagePlace));
+            const legacy = candidates.sort(comparePersonIds)[0];
+            return legacy ? { marriage: legacy.marriage || '', marriagePlace: legacy.marriagePlace || '' } : {};
+        }
+        function setPartnership(a, b, record) {
+            (a.partnerships ||= {})[b.id] = { ...record };
+            (b.partnerships ||= {})[a.id] = { ...record };
+        }
+        function preserveSinglePartnership(p) {
+            const partners = getSpouses(p.id);
+            if (partners.length !== 1) return;
+            const q = partners[0];
+            const record = getPartnership(p, q);
+            if (Object.keys(record).length) setPartnership(p, q, record);
+            // Do not discard conflicting old data.
+            for (const person of [p, q]) {
+                if (person.marriage && person.marriage === record.marriage && (!person.marriagePlace || person.marriagePlace === record.marriagePlace)
+                    || !person.marriage && person.marriagePlace && person.marriagePlace === record.marriagePlace) {
+                    person.marriage = ''; person.marriagePlace = '';
+                }
+            }
         }
 
         function getChildren(personId) {
@@ -5636,12 +5685,14 @@ const Facidra = (() => {
             const up = viewOpts.orientation === 'up';
             const dir = up ? -1 : 1; // Ancestor Y direction
 
-            // 1. Collect Focus Row (focus person + siblings in stable ID order)
+            // 1. Collect stable partner groups and sibling order.
             const siblings = viewOpts.showSiblings !== false ? getSiblings(focusId) : [];
-            const spouse = getSpouses(focusId)[0] || null;
-            // Keep partner order independent of the currently focused person.
-            const partnerRank = person => person.sex === 'male' ? 0 : person.sex === 'female' ? 2 : 1;
-            const couple = spouse ? [focusPerson, spouse].sort((a,b) => partnerRank(a) - partnerRank(b) || String(a.id).localeCompare(String(b.id))) : [focusPerson];
+            const partnerCache = new Map();
+            function partnersOf(p) {
+                if (!partnerCache.has(p.id)) partnerCache.set(p.id, getSpouses(p.id).sort(comparePersonIds));
+                return partnerCache.get(p.id);
+            }
+            const partnerRank = p => p.sex === 'male' ? 0 : p.sex === 'female' ? 2 : 1;
             function siblingBirthKey(person) {
                 const value = String(person.birth || '').trim().toUpperCase();
                 const year = value.match(/\b(\d{3,4})\b/g)?.at(-1);
@@ -5653,35 +5704,69 @@ const Facidra = (() => {
                 const named = value.match(/(?:(\d{1,2})\s+)?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s+(\d{3,4})/);
                 return named ? Number(named[3])*10000+(MONTHS.indexOf(named[2])+1)*100+Number(named[1]||1) : Number(year)*10000+101;
             }
-            const orderedSiblings = [focusPerson, ...siblings.filter(p => !spouse || p.id !== spouse.id)].sort((a,b) => {
+            const byBirth = (a,b) => {
                 const ak = siblingBirthKey(a), bk = siblingBirthKey(b);
-                return (ak === bk ? 0 : ak < bk ? -1 : 1) || Number(a.id)-Number(b.id) || String(a.id).localeCompare(String(b.id));
-            });
-            const focusRowPeople = orderedSiblings.flatMap(p => p.id === focusId ? couple : [p]);
-
-            // 2. Build Descendant Subtrees for Focus Row
-            function buildDescTree(pid, depth, visited) {
-                const person = people[pid];
-                const nextVisited = new Set(visited);
-                nextVisited.add(pid);
-                let childTrees = [];
-                if (depth < viewOpts.descendantGenerations && (!spouse || person.id !== spouse.id)) {
-                    let kids = getChildren(pid);
-                    if (pid === focusId && spouse) {
-                        const partnerKids = getChildren(spouse.id);
-                        kids = [...new Map([...kids, ...partnerKids].map(child => [child.id, child])).values()];
+                return (ak === bk ? 0 : ak < bk ? -1 : 1) || comparePersonIds(a,b);
+            };
+            const reservedPeople = new Set();
+            function makeFamily(seed) {
+                if (reservedPeople.has(seed.id)) return null;
+                const members = new Map([[seed.id, seed]]);
+                const queue = [seed];
+                for (let i=0; i<queue.length; i++) {
+                    for (const partner of partnersOf(queue[i])) {
+                        if (reservedPeople.has(partner.id) || members.has(partner.id)) continue;
+                        members.set(partner.id, partner); queue.push(partner);
                     }
-                    kids = kids.filter(c => !nextVisited.has(c.id));
-                    childTrees = kids.map(k => buildDescTree(k.id, depth + 1, nextVisited));
                 }
-                const width = childTrees.length
-                    ? childTrees.reduce((sum, c) => sum + c.width, 0) + (childTrees.length - 1) * H_GAP
-                    : bw;
-                return { person, children: childTrees, width, x: 0, y: 0 };
+                // Choose a deterministic hub, not the selected person. Additional partners
+                // go on the opposite side of the first partner, without changing order on click.
+                const degree = p => partnersOf(p).filter(q => members.has(q.id)).length;
+                const hub = [...members.values()].sort((a,b) => degree(b)-degree(a) || partnerRank(a)-partnerRank(b) || comparePersonIds(a,b))[0];
+                const direct = partnersOf(hub).filter(p => members.has(p.id));
+                const first = direct.shift();
+                const remaining = [...direct, ...[...members.values()].filter(p => p.id !== hub.id && p.id !== first?.id && !direct.includes(p)).sort(comparePersonIds)];
+                const firstOnLeft = first && (partnerRank(first) < partnerRank(hub) || (partnerRank(first) === partnerRank(hub) && comparePersonIds(first,hub)<0));
+                const order = !first ? [hub] : firstOnLeft ? [first, hub, ...remaining] : [...remaining.reverse(), hub, first];
+                order.forEach(p => reservedPeople.add(p.id));
+                return { seed, members: order.map(person => ({person, x:0, y:0})), children: [], width: 0 };
             }
-
-            const focusRowTrees = focusRowPeople.map(p => buildDescTree(p.id, 0, new Set()));
-            const siblingTrees = focusRowTrees.filter(t => !spouse || t.person.id !== spouse.id);
+            const focusFamily = makeFamily(focusPerson);
+            const focusFamilies = [focusFamily];
+            siblings.slice().sort(byBirth).forEach(p => { const family = makeFamily(p); if (family) focusFamilies.push(family); });
+            focusFamilies.sort((a,b) => byBirth(a.seed,b.seed));
+            const familyLevels = [focusFamilies];
+            // Reserve every member of a generation before expanding children. A child
+            // with two visible parents is represented once, with its own partner group.
+            let level = focusFamilies;
+            for (let depth=0; depth<viewOpts.descendantGenerations && level.length; depth++) {
+                const next = [];
+                for (const family of level) {
+                    const positions = new Map(family.members.map((n,i) => [n.person.id,i]));
+                    const children = [...new Map(family.members.flatMap(n => getChildren(n.person.id)).map(c => [c.id,c])).values()];
+                    const childPosition = child => {
+                        const indices = [child.fatherId,child.motherId].filter(id => positions.has(id)).map(id => positions.get(id));
+                        return indices.length ? indices.reduce((a,b)=>a+b,0)/indices.length : 0;
+                    };
+                    children.sort((a,b) => childPosition(a)-childPosition(b) || byBirth(a,b));
+                    for (const child of children) {
+                        const group = makeFamily(child);
+                        if (!group) continue;
+                        family.children.push(group); next.push(group);
+                    }
+                }
+                if (!next.length) break;
+                familyLevels.push(next); level = next;
+            }
+            function measureFamily(family) {
+                const own = family.members.length*bw + (family.members.length-1)*H_GAP;
+                const descendants = family.children.reduce((sum,c) => sum + measureFamily(c),0) + Math.max(0,family.children.length-1)*H_GAP;
+                return family.width = Math.max(own,descendants);
+            }
+            focusFamilies.forEach(measureFamily);
+            const focusRowTrees = focusFamilies.flatMap(f => f.members);
+            const siblingIds = new Set([focusId,...siblings.map(p=>p.id)]);
+            const siblingTrees = focusRowTrees.filter(t => siblingIds.has(t.person.id));
 
             // 3. Build Ancestor Tree for Focus Person
             function buildAncTree(pid, depth, visited) {
@@ -5703,8 +5788,7 @@ const Facidra = (() => {
 
             // 4. Gather all visible people to determine crisp uniform box height
             const visibleNodes = [];
-            function collectDesc(t) { visibleNodes.push(t); t.children.forEach(collectDesc); }
-            focusRowTrees.forEach(collectDesc);
+            familyLevels.forEach(level => level.forEach(family => visibleNodes.push(...family.members)));
             function collectAnc(t, isRoot) { if (!isRoot) visibleNodes.push(t); t.parents.forEach(p => collectAnc(p, false)); }
             collectAnc(ancRoot, true);
 
@@ -5720,24 +5804,22 @@ const Facidra = (() => {
             const LEVEL_H = bh + V_GAP;
 
             // 5. Assign Coordinates to Focus Row & Descendants
-            const totalFocusW = focusRowTrees.reduce((s, t) => s + t.width, 0) + (focusRowTrees.length - 1) * H_GAP;
+            const totalFocusW = focusFamilies.reduce((s, t) => s + t.width, 0) + (focusFamilies.length - 1) * H_GAP;
             let cursorX = -totalFocusW / 2;
 
-            function layoutDescSubtree(tree, centerX, y) {
-                tree.x = centerX;
-                tree.y = y;
-                if (!tree.children.length) return;
-                let cx = centerX - tree.width / 2;
-                const childY = y - dir * LEVEL_H;
-                tree.children.forEach(ch => {
-                    layoutDescSubtree(ch, cx + ch.width / 2, childY);
-                    cx += ch.width + H_GAP;
+            function layoutFamily(family, centerX, y) {
+                const step = bw + H_GAP;
+                family.members.forEach((node,i) => { node.x = centerX + (i-(family.members.length-1)/2)*step; node.y = y; });
+                const childrenWidth = family.children.reduce((s,c)=>s+c.width,0) + Math.max(0,family.children.length-1)*H_GAP;
+                let cx = centerX - childrenWidth/2;
+                family.children.forEach(child => {
+                    layoutFamily(child, cx+child.width/2, y-dir*LEVEL_H);
+                    cx += child.width+H_GAP;
                 });
             }
-
-            focusRowTrees.forEach(t => {
-                layoutDescSubtree(t, cursorX + t.width / 2, 0);
-                cursorX += t.width + H_GAP;
+            focusFamilies.forEach(family => {
+                layoutFamily(family, cursorX+family.width/2, 0);
+                cursorX += family.width+H_GAP;
             });
 
             const focusTree = focusRowTrees.find(t => t.person.id === focusId) || focusRowTrees[0];
@@ -5821,115 +5903,113 @@ const Facidra = (() => {
                 .attr('stroke', lineStroke)
                 .attr('stroke-width', '2');
 
-            // 8. Draw Ancestor & Sibling Connectors
+            function pairKey(a,b) { return [String(a),String(b)].sort().join(':'); }
+            function drawPartnership(a,b,y,anchorX) {
+                const left = a.x < b.x ? a : b, right = a.x < b.x ? b : a;
+                const record = getPartnership(a.person,b.person);
+                const divorced = Boolean(record.divorced || record.divorce || record.divorcePlace);
+                drawPath(`M ${left.x+bw/2} ${y} L ${right.x-bw/2} ${y}`)
+                    .attr('class','partnership-link').attr('stroke',divorced?'#999999':lineStroke);
+                linksLayer.append('circle').attr('class','partnership-marker')
+                    .attr('cx',anchorX).attr('cy',y).attr('r',3.5).attr('fill',divorced?'#999999':'#914D4D');
+            }
+            function drawChildRail(px, startY, railY, children) {
+                if (!children.length) return;
+                const xs = children.map(c=>c.x);
+                drawPath(`M ${px} ${startY} L ${px} ${railY}`);
+                drawPath(`M ${Math.min(px,...xs)} ${railY} L ${Math.max(px,...xs)} ${railY}`);
+                children.forEach(c => drawPath(`M ${c.x} ${railY} L ${c.x} ${c.y+dir*bh/2}`));
+            }
+
+            // 8. Ancestors: only full siblings share the couple's child rail.
             function drawAncLinks(tree, isRoot) {
                 if (!tree.parents.length) return;
-                const childX = tree.x;
-                const childY = tree.y;
-                const childEdgeY = childY + dir * (bh / 2);
-
+                const children = isRoot ? siblingTrees : [tree];
+                const exact = children.filter(c => tree.parents.every(p => c.person.fatherId === p.person.id || c.person.motherId === p.person.id));
+                const py = tree.parents[0].y;
+                const railY = (py+tree.y)/2;
                 if (tree.parents.length === 2) {
-                    const p1 = tree.parents[0];
-                    const p2 = tree.parents[1];
-                    const parY = p1.y;
-                    const midX = (p1.x + p2.x) / 2;
-                    const midY = (parY + childY) / 2;
-
-                    // Horizontal marriage bar between parents
-                    drawPath(`M ${p1.x + bw / 2} ${parY} L ${p2.x - bw / 2} ${parY}`);
-                    linksLayer.append('circle')
-                        .attr('cx', midX).attr('cy', parY).attr('r', 4)
-                        .attr('fill', '#914D4D');
-
-                    if (isRoot && siblingTrees.length > 1) {
-                        const sibXs = siblingTrees.map(t => t.x);
-                        const railLeft = Math.min(midX, ...sibXs);
-                        const railRight = Math.max(midX, ...sibXs);
-                        drawPath(`M ${midX} ${parY} L ${midX} ${midY}`);
-                        drawPath(`M ${railLeft} ${midY} L ${railRight} ${midY}`);
-                        sibXs.forEach(sx => drawPath(`M ${sx} ${midY} L ${sx} ${childEdgeY}`));
-                    } else {
-                        drawPath(`M ${midX} ${parY} L ${midX} ${midY} L ${childX} ${midY} L ${childX} ${childEdgeY}`);
-                    }
+                    const [a,b] = tree.parents;
+                    const x = (a.x+b.x)/2;
+                    drawPartnership(a,b,py,x);
+                    drawChildRail(x,py,railY,exact);
                 } else {
-                    const p1 = tree.parents[0];
-                    const parEdgeY = p1.y - dir * (bh / 2);
-                    const midY = (p1.y + childY) / 2;
-
-                    if (isRoot && siblingTrees.length > 1) {
-                        const sibXs = siblingTrees.map(t => t.x);
-                        const railLeft = Math.min(p1.x, ...sibXs);
-                        const railRight = Math.max(p1.x, ...sibXs);
-                        drawPath(`M ${p1.x} ${parEdgeY} L ${p1.x} ${midY}`);
-                        drawPath(`M ${railLeft} ${midY} L ${railRight} ${midY}`);
-                        sibXs.forEach(sx => drawPath(`M ${sx} ${midY} L ${sx} ${childEdgeY}`));
-                    } else {
-                        drawPath(`M ${p1.x} ${parEdgeY} L ${p1.x} ${midY} L ${childX} ${midY} L ${childX} ${childEdgeY}`);
-                    }
+                    drawChildRail(tree.parents[0].x,py-dir*bh/2,railY,exact);
                 }
-                tree.parents.forEach(par => drawAncLinks(par, false));
-            }
-            drawAncLinks(ancRoot, true);
-            if (spouse) {
-                const first = focusRowTrees.find(t => t.person.id === focusId);
-                const second = focusRowTrees.find(t => t.person.id === spouse.id);
-                if (first && second) {
-                    const left = first.x < second.x ? first : second;
-                    const right = first.x < second.x ? second : first;
-                    drawPath(`M ${left.x + bw / 2} 0 L ${right.x - bw / 2} 0`);
-                    linksLayer.append('circle').attr('cx', (left.x + right.x) / 2).attr('cy', 0).attr('r', 4).attr('fill', '#914D4D');
-                }
-            }
-
-            // Sibling bracket when no parents are shown
-            if (ancRoot.parents.length === 0 && siblingTrees.length > 1) {
-                const sibXs = siblingTrees.map(t => t.x);
-                const railLeft = Math.min(...sibXs);
-                const railRight = Math.max(...sibXs);
-                const edgeY = dir * (bh / 2);
-                const railY = dir * (bh / 2 + 24);
-                drawPath(`M ${railLeft} ${railY} L ${railRight} ${railY}`);
-                sibXs.forEach(sx => drawPath(`M ${sx} ${railY} L ${sx} ${edgeY}`));
-            }
-
-            // 9. Draw Descendant Connectors
-            function drawDescLinks(tree) {
-                if (!tree.children.length) return;
-                let px = tree.x;
-                const py = tree.y;
-                if (tree.person.id === focusId && spouse) {
-                    const partnerTree = focusRowTrees.find(item => item.person.id === spouse.id);
-                    if (partnerTree) px = (tree.x + partnerTree.x) / 2;
-                }
-                const parentEdgeY = (tree.person.id === focusId && spouse) ? py : py - dir * (bh / 2);
-                const childY = tree.children[0].y;
-                const childEdgeY = childY + dir * (bh / 2);
-                const midY = (py + childY) / 2;
-                const kidXs = tree.children.map(c => c.x);
-                const railLeft = Math.min(px, ...kidXs);
-                const railRight = Math.max(px, ...kidXs);
-
-                drawPath(`M ${px} ${parentEdgeY} L ${px} ${midY}`);
-                drawPath(`M ${railLeft} ${midY} L ${railRight} ${midY}`);
-                kidXs.forEach(kx => drawPath(`M ${kx} ${midY} L ${kx} ${childEdgeY}`));
-                tree.children.forEach(childTree => {
-                    const child = childTree.person;
-                    const father = people[child.fatherId], mother = people[child.motherId];
-                    if (father && mother) {
-                        const fn = visibleNodes.find(node => node.person.id === father.id);
-                        const mn = visibleNodes.find(node => node.person.id === mother.id);
-                        if (fn && mn) {
-                            const left = fn.x < mn.x ? fn : mn, right = fn.x < mn.x ? mn : fn;
-                            const midX = (left.x + right.x) / 2, coupleY = (fn.y + mn.y) / 2;
-                            const startY = coupleY - dir * (bh / 2), endY = childTree.y + dir * (bh / 2), railY = (startY + endY) / 2;
-                            drawPath(`M ${left.x + bw/2} ${coupleY} L ${right.x - bw/2} ${coupleY}`);
-                            drawPath(`M ${midX} ${startY} L ${midX} ${railY} L ${childTree.x} ${railY} L ${childTree.x} ${endY}`);
-                        }
-                    }
-                    drawDescLinks(childTree);
+                tree.parents.forEach((p,i) => {
+                    const half = children.filter(c => !exact.includes(c) && (c.person.fatherId === p.person.id || c.person.motherId === p.person.id));
+                    drawChildRail(p.x,py-dir*bh/2,railY+dir*(i===0?16:-16),half);
+                    drawAncLinks(p,false);
                 });
             }
-            focusRowTrees.forEach(drawDescLinks);
+            drawAncLinks(ancRoot,true);
+            if (!ancRoot.parents.length && siblingTrees.length > 1) {
+                const xs = siblingTrees.map(t=>t.x);
+                const edge = dir*bh/2, rail = dir*(bh/2+24);
+                drawPath(`M ${Math.min(...xs)} ${rail} L ${Math.max(...xs)} ${rail}`);
+                xs.forEach(x => drawPath(`M ${x} ${rail} L ${x} ${edge}`));
+            }
+
+            // 9. Draw actual partner pairs behind the boxes, on separate horizontal
+            // lanes. Child rails originate in a free gap on the correct pair's line.
+            familyLevels.forEach((level, depth) => {
+                const nodes = level.flatMap(f=>f.members);
+                const byId = new Map(nodes.map(n=>[n.person.id,n]));
+                const pairAnchors = new Map();
+                level.forEach(family => {
+                    const members = family.members;
+                    const index = new Map(members.map((n,i)=>[n.person.id,i]));
+                    const edges = [];
+                    members.forEach((a,i) => partnersOf(a.person).forEach(p => {
+                        const j = index.get(p.id);
+                        if (j === undefined || j <= i) return;
+                        const b = members[j];
+                        const leftDegree = partnersOf(a.person).length, rightDegree = partnersOf(b.person).length;
+                        const gap = leftDegree >= rightDegree ? j-1 : i;
+                        edges.push({a,b,i,j,gap,key:pairKey(a.person.id,b.person.id)});
+                    }));
+                    edges.sort((a,b) => (a.j-a.i)-(b.j-b.i) || a.i-b.i || a.j-b.j);
+                    const gapEdges = new Map();
+                    edges.forEach(e => { if (!gapEdges.has(e.gap)) gapEdges.set(e.gap,[]); gapEdges.get(e.gap).push(e); });
+                    edges.forEach((edge,i) => {
+                        const laneStep = Math.min(12,bh*.65/Math.max(1,edges.length-1));
+                        const y = edge.a.y+(i-(edges.length-1)/2)*laneStep;
+                        const inGap = gapEdges.get(edge.gap);
+                        const x = members[edge.gap].x+bw/2+H_GAP*(inGap.indexOf(edge)+1)/(inGap.length+1);
+                        drawPartnership(edge.a,edge.b,y,x);
+                        pairAnchors.set(edge.key,{x,y});
+                    });
+                });
+                const next = familyLevels[depth+1];
+                if (!next) return;
+                const childrenByParents = new Map();
+                next.flatMap(f=>f.members).forEach(child => {
+                    const parents = [...new Set([child.person.fatherId,child.person.motherId])].map(id=>byId.get(id)).filter(Boolean);
+                    if (!parents.length) return;
+                    const key = parents.length===2 ? pairKey(parents[0].person.id,parents[1].person.id) : String(parents[0].person.id);
+                    if (!childrenByParents.has(key)) {
+                        const anchor = pairAnchors.get(key) || {x:parents[0].x,y:parents[0].y-dir*bh/2};
+                        childrenByParents.set(key,{...anchor,children:[]});
+                    }
+                    childrenByParents.get(key).children.push(child);
+                });
+                const groups = [...childrenByParents.values()].sort((a,b)=>a.x-b.x);
+                groups.forEach((group,i) => {
+                    // Independent rails rather than a single shared sibling bar for
+                    // children of different partners. Non-overlapping ranges can reuse lanes.
+                    const left = Math.min(group.x,...group.children.map(c=>c.x));
+                    const right = Math.max(group.x,...group.children.map(c=>c.x));
+                    group.left=left; group.right=right;
+                    const blocked = new Set(groups.slice(0,i).filter(other=>left<=other.right && right>=other.left).map(other=>other.lane));
+                    let lane=0; while(blocked.has(lane)) lane++;
+                    group.lane=lane;
+                });
+                const lanes = Math.max(0,...groups.map(g=>g.lane))+1;
+                groups.forEach(group => {
+                    const y = group.children[0].y+dir*(bh/2+V_GAP*(group.lane+1)/(lanes+1));
+                    drawChildRail(group.x,group.y,y,group.children);
+                });
+            });
 
             // 10. Draw Person Boxes
             visibleNodes.forEach(n => {
@@ -6990,6 +7070,69 @@ const Facidra = (() => {
         });
 
         let editReturnSelectionId = null;
+        let partnershipDrafts = new Map();
+        let currentPartnershipKey = '';
+        let editDivorced = false;
+        function setEditDivorced(value) {
+            editDivorced = Boolean(value);
+            $('e-toggle-divorce').textContent = editDivorced ? '− Remove divorce' : '＋ Add divorce';
+            $('e-toggle-divorce').setAttribute('aria-expanded',String(editDivorced));
+            $('e-divorce-fields').hidden = !editDivorced;
+            $('e-divorce-fields').style.display = editDivorced ? '' : 'none';
+        }
+        function stashPartnershipDraft() {
+            if (!partnershipDrafts.has(currentPartnershipKey)) return;
+            partnershipDrafts.set(currentPartnershipKey,{
+                marriage:$('e-marriage').value.trim(), marriagePlace:$('e-marriage-place').value.trim(),
+                divorced:editDivorced, divorce:editDivorced?$('e-divorce').value.trim():'',
+                divorcePlace:editDivorced?$('e-divorce-place').value.trim():''
+            });
+        }
+        function showPartnershipDraft(key) {
+            currentPartnershipKey = key;
+            const record = partnershipDrafts.get(key) || {};
+            $('e-marriage').value = convertToNumericDate(record.marriage);
+            $('e-marriage-place').value = record.marriagePlace || '';
+            $('e-divorce').value = convertToNumericDate(record.divorce);
+            $('e-divorce-place').value = record.divorcePlace || '';
+            $('e-divorce-group').hidden = key === '';
+            $('e-divorce-group').style.display = key === '' ? 'none' : '';
+            setEditDivorced(record.divorced || record.divorce || record.divorcePlace);
+        }
+        function initPartnershipEditor(p) {
+            partnershipDrafts = new Map();
+            const select = $('e-marriage-partner');
+            const partners = getSpouses(p.id).sort(comparePersonIds);
+            select.replaceChildren();
+            partners.forEach(q => {
+                const key = String(q.id);
+                select.add(new Option(getDisplayName(q),key));
+                partnershipDrafts.set(key,{...getPartnership(p,q)});
+            });
+            // Preserve marriage data from old trees when the original partner is unclear.
+            const soleRecord = partners.length === 1 ? partnershipDrafts.get(String(partners[0].id)) : null;
+            const legacy = Boolean(p.marriage || p.marriagePlace);
+            const legacyMatches = soleRecord && (!p.marriage || p.marriage === soleRecord.marriage) && (!p.marriagePlace || p.marriagePlace === soleRecord.marriagePlace);
+            if (!partners.length || (legacy && !legacyMatches)) {
+                select.add(new Option(partners.length?'Unassigned marriage':'No partner added',''));
+                partnershipDrafts.set('',{marriage:p.marriage || '',marriagePlace:p.marriagePlace || ''});
+            }
+            $('e-marriage-partner-group').hidden = !partners.length;
+            $('e-marriage-partner-group').style.display = partners.length ? '' : 'none';
+            const preferred = editReturnSelectionId && partnershipDrafts.has(String(editReturnSelectionId))
+                ? String(editReturnSelectionId) : [...partnershipDrafts.keys()][0];
+            select.value = preferred;
+            refreshFacidraViewSelect(select);
+            showPartnershipDraft(preferred);
+            $('e-marriage-section').open = [...partnershipDrafts.values()].some(r=>r.marriage || r.marriagePlace || r.divorced || r.divorce || r.divorcePlace);
+        }
+        $('e-marriage-partner').addEventListener('change',()=>{
+            stashPartnershipDraft(); showPartnershipDraft($('e-marriage-partner').value);
+        });
+        $('e-toggle-divorce').addEventListener('click',()=>{
+            if (editDivorced) { $('e-divorce').value=''; $('e-divorce-place').value=''; }
+            setEditDivorced(!editDivorced);
+        });
         function openEdit(id, returnSelectionId = null) {
             const p = people[id];
             if (!p) return;
@@ -7011,9 +7154,7 @@ const Facidra = (() => {
             $('e-death').value = convertToNumericDate(p.death);
             $('e-birth-place').value = p.birthPlace || '';
             $('e-death-place').value = p.deathPlace || '';
-            $('e-marriage').value = convertToNumericDate(p.marriage);
-            $('e-marriage-place').value = p.marriagePlace || '';
-            $('e-marriage-section').open = Boolean(p.marriage || p.marriagePlace);
+            initPartnershipEditor(p);
             $('e-sources-section').open = Boolean((p.sources || []).length);
             renderSources(p.sources || []);
             resetEditPortraitFromPerson(p);
@@ -7048,12 +7189,14 @@ const Facidra = (() => {
 
             const bRaw = $('e-birth').value.trim();
             const dRaw = $('e-death').value.trim();
-            const mRaw = $('e-marriage').value.trim();
             const bFormatted = convertToStandardDate(bRaw);
             const dFormatted = convertToStandardDate(dRaw);
-            const mFormatted = convertToStandardDate(mRaw);
+            stashPartnershipDraft();
+            const records = [...partnershipDrafts].map(([key,r])=>[key,{
+                ...r, marriage:convertToStandardDate(r.marriage || ''), divorce:convertToStandardDate(r.divorce || '')
+            }]);
 
-            if (bFormatted === null || dFormatted === null || mFormatted === null) {
+            if (bFormatted === null || dFormatted === null || records.some(([,r])=>r.marriage===null || r.divorce===null)) {
                 Facidra.toast('Please enter a valid date (Day ≤ 31, Month ≤ 12).');
                 return null;
             }
@@ -7074,8 +7217,18 @@ const Facidra = (() => {
             p.death = dFormatted;
             p.birthPlace = $('e-birth-place').value.trim();
             p.deathPlace = $('e-death-place').value.trim();
-            p.marriage = mFormatted;
-            p.marriagePlace = $('e-marriage-place').value.trim();
+            const partners = getSpouses(p.id);
+            // Copy unambiguous legacy data before replacing either person's old fields.
+            preserveSinglePartnership(p);
+            for (const [key,record] of records) {
+                if (key === '') {
+                    p.marriage = record.marriage || '';
+                    p.marriagePlace = record.marriagePlace || '';
+                } else {
+                    const partner = partners.find(q=>String(q.id)===key);
+                    if (partner) setPartnership(p,partner,record);
+                }
+            }
             p.sources = collectSources();
             syncArchivePersonName(p);
             return p;
@@ -7169,7 +7322,7 @@ const Facidra = (() => {
 
         function addPartner(p) {
             if (!p) return;
-            
+            preserveSinglePartnership(p);
             const spouse = createPerson({
                 sex: p.sex === 'male' ? 'female' : p.sex === 'female' ? 'male' : '',
                 lastName: getPersonBaseLastName(p)
@@ -7213,7 +7366,10 @@ const Facidra = (() => {
             confirm.onclick = () => {
                 if (people[p.id] !== p) { dialog.close(); return; }
                 let other = partners.find(q => String(q.id) === select.value);
-                if (select.value === '__new') other = createPerson({sex:fixedMother?'male':'female'});
+                if (select.value === '__new') {
+                    preserveSinglePartnership(p);
+                    other = createPerson({sex:fixedMother?'male':'female'});
+                }
                 const child = createPerson({lastName:getPersonBaseLastName(p),fatherId:fixedMother?(other?.id||null):p.id,motherId:fixedMother?p.id:(other?.id||null)});
                 p.childrenIds = [...new Set([...(p.childrenIds||[]),child.id])];
                 if(other) other.childrenIds = [...new Set([...(other.childrenIds||[]),child.id])];
@@ -7239,6 +7395,7 @@ const Facidra = (() => {
                 other.siblingIds = (other.siblingIds || []).filter(id => id !== p.id);
                 other.childrenIds = (other.childrenIds || []).filter(id => id !== p.id);
                 other.spouseIds = (other.spouseIds || []).filter(id => id !== p.id);
+                if (other.partnerships) delete other.partnerships[p.id];
             });
             delete people[p.id];
             if (focusId === p.id) focusId = rootId;
