@@ -595,6 +595,30 @@
         };
         return;
     }
+    let libraryPromise;
+    function library(){
+        if(!libraryPromise){
+            const version='5.6.1',base='https://cdn.jsdelivr.net/npm/maplibre-gl@'+version+'/dist/';
+            const css=document.createElement('link');css.rel='stylesheet';css.href=base+'maplibre-gl.css';document.head.append(css);
+            libraryPromise=new Promise((resolve,reject)=>{
+                if(window.maplibregl){resolve(window.maplibregl);return;}
+                const script=document.createElement('script');script.src=base+'maplibre-gl.js';
+                script.onload=()=>window.maplibregl?resolve(window.maplibregl):reject(Error('Map engine unavailable.'));
+                script.onerror=()=>reject(Error('Map engine unavailable.'));document.head.append(script);
+            }).catch(e=>{libraryPromise=null;throw e;});
+        }
+        return libraryPromise;
+    }
+    // The tree editor uses the same resolved place identity as the Map tab.
+    function personLocation(person,kind){
+        if(!person||!['birth','death'].includes(kind))return null;
+        const raw=String(person[kind+'Place']||'').trim();
+        if(!raw)return null;
+        const manual=person.mapLocations?.[kind];
+        if(manual?.raw===raw){if(manual.excluded)return null;if(valid(manual.candidate))return {candidate:manual.candidate,confidence:'Confirmed'};}
+        const saved=person.mapResults?.[kind];
+        return saved?.raw===raw&&saved.date===(person[kind]||'')&&valid(saved.result?.candidate)?saved.result:null;
+    }
     function create(options) {
         const state={map:null,lib:null,visible:false,tree:null,signature:'',items:[],people:[],byEvent:new Map(),graph:null,selected:null,style:'light',busy:false,job:null,pick:null,needsFit:true,manualJob:null};
         const panel=$('panel-map'), mapEl=$('family-map'), viewport=$('family-map-viewport');
@@ -1352,20 +1376,6 @@
                 }
             }
         }
-        let libraryPromise;
-        function library(){
-            if(!libraryPromise){
-                const version='5.6.1',base='https://cdn.jsdelivr.net/npm/maplibre-gl@'+version+'/dist/';
-                const css=document.createElement('link');css.rel='stylesheet';css.href=base+'maplibre-gl.css';document.head.append(css);
-                libraryPromise=new Promise((resolve,reject)=>{
-                    if(window.maplibregl){resolve(window.maplibregl);return;}
-                    const script=document.createElement('script');script.src=base+'maplibre-gl.js';
-                    script.onload=()=>window.maplibregl?resolve(window.maplibregl):reject(Error('Map engine unavailable.'));
-                    script.onerror=()=>reject(Error('Map engine unavailable.'));document.head.append(script);
-                }).catch(e=>{libraryPromise=null;throw e;});
-            }
-            return libraryPromise;
-        }
         function addLayers(){
             const map=state.map;if(!map||map.getLayer('facidra-births'))return;
             for(const [source,data] of [['facidra-lineages',state.lineageLines],['facidra-lineage-nodes',state.lineageNodes],['facidra-center',state.centerFeatures]])if(!map.getSource(source))map.addSource(source,{type:'geojson',data:fc(data||[])});
@@ -1532,5 +1542,5 @@
             refresh(){if(state.visible&&cacheLoaded)refreshData();}
         };
     }
-    window.FacidraFamilyMap={create};
+    window.FacidraFamilyMap={create,personLocation,sameLocality,library,defaultStyle:STYLES.light};
 })();
