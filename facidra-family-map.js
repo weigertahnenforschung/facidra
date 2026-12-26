@@ -718,10 +718,42 @@
             return {branches,members};
         }
         function updateBranchLegend(branches){branchLegend.replaceChildren();for(const b of branches){const row=document.createElement('div'),dot=document.createElement('span');dot.style.cssText='display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:'+b.color;row.append(dot,document.createTextNode(b.name));branchLegend.append(row);}if(branches.length){const note=document.createElement('small');note.textContent='Shared ancestors count in each branch. Grey: outside selected branches.';branchLegend.append(note);}}
-        function branchTerritories(places){if(!territoryToggle.checked||!Number(branchSelect.value)||!places.length)return [];const out=[],cells=new Map(),step=.12;
-            for(const p of places){const x=Math.floor(p.c.lon/step),y=Math.floor(p.c.lat/step);for(let dx=-3;dx<=3;dx++)for(let dy=-3;dy<=3;dy++){const a=x+dx,b=y+dy;if(b*step>=-85&&b*step<=85)cells.set(a+','+b,[a,b]);}}
-            for(const [x,y] of cells.values()){const lon=(x+.5)*step,lat=(y+.5)*step,scores=new Map();for(const p of places){const d=km({lon,lat},p.c);if(d>45)continue;for(const [slot,count] of p.branchCounts||[])scores.set(slot,(scores.get(slot)||0)+count*Math.exp(-d/13));}const ranked=[...scores].sort((a,b)=>b[1]-a[1]);if(!ranked.length||ranked[0][1]<.08)continue;const [slot]=ranked[0],a=x*step,b=y*step;out.push({type:'Feature',geometry:{type:'Polygon',coordinates:[[[a,b],[a+step,b],[a+step,b+step],[a,b+step],[a,b]]]},properties:{color:branchColors[slot]}});}
-            return out;
+        // Sparse local influence raster: scatter each settlement's kernel only
+        // into nearby cells, then merge adjacent same-colour cells into runs.
+        let territoryCacheKey='',territoryCache=[];
+        function branchTerritories(places){
+            if(!territoryToggle.checked||!Number(branchSelect.value)||!places.length)return [];
+            const active=places.filter(p=>p.branchCounts?.size);
+            const signature=JSON.stringify([branchSelect.value,...active.map(p=>[p.c.lon,p.c.lat,[...p.branchCounts].sort((a,b)=>a[0]-b[0])])]);
+            if(signature===territoryCacheKey)return territoryCache;
+            const step=.006,radius=6,decay=1.65,rows=new Map();
+            for(const p of active){
+                const lat=p.c.lat,lon=p.c.lon,cos=Math.max(.08,Math.cos(lat*Math.PI/180)),dy=radius/111.2,dx=dy/cos;
+                const weights=[...p.branchCounts],minY=Math.floor((lat-dy)/step),maxY=Math.floor((lat+dy)/step),minX=Math.floor((lon-dx)/step),maxX=Math.floor((lon+dx)/step);
+                for(let y=minY;y<=maxY;y++){
+                    const north=((y+.5)*step-lat)*111.2;if(Math.abs(north)>radius)continue;
+                    let row=rows.get(y);if(!row)rows.set(y,row=new Map());
+                    for(let x=minX;x<=maxX;x++){
+                        const east=((x+.5)*step-lon)*111.2*cos,d2=east*east+north*north;if(d2>radius*radius)continue;
+                        const w=Math.exp(-d2/(2*decay*decay));if(w<.002)continue;
+                        let scores=row.get(x);if(!scores)row.set(x,scores=new Float32Array(8));
+                        for(const [slot,count] of weights)scores[slot]+=count*w;
+                    }
+                }
+            }
+            const polygons=Array.from({length:8},()=>[]);
+            for(const [y,row] of rows){
+                let start=null,last=null,slot=-1;
+                function flush(){if(start===null)return;const a=start*step,b=y*step,c=(last+1)*step,d=(y+1)*step;polygons[slot].push([[[a,b],[c,b],[c,d],[a,d],[a,b]]]);}
+                for(const [x,scores] of [...row].sort((a,b)=>a[0]-b[0])){
+                    let winner=-1,best=.08;for(let i=0;i<8;i++)if(scores[i]>best){best=scores[i];winner=i;}
+                    if(winner<0){flush();start=null;last=null;slot=-1;continue;}
+                    if(start!==null&&(winner!==slot||x!==last+1)){flush();start=null;}
+                    if(start===null){start=x;slot=winner;}last=x;
+                }flush();
+            }
+            territoryCacheKey=signature;territoryCache=polygons.flatMap((coordinates,slot)=>coordinates.length?[{type:'Feature',geometry:{type:'MultiPolygon',coordinates},properties:{color:branchColors[slot]}}]:[]);
+            return territoryCache;
         }
         branchSelect.onchange=()=>{stopTour(false);render();};territoryToggle.onchange=()=>render();
         const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='secondary';exportButton.textContent='Export map (PNG)';searchActions.after(exportButton);
