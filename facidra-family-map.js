@@ -641,6 +641,9 @@
         const state={map:null,lib:null,visible:false,tree:null,signature:'',items:[],people:[],byEvent:new Map(),graph:null,selected:null,style:'light',busy:false,job:null,pick:null,needsFit:true,manualJob:null};
         const panel=$('panel-map'), mapEl=$('family-map'), viewport=$('family-map-viewport');
         const leaderboard=document.createElement('div'), columnLabels=document.createElement('div');
+        let exportPreview=false;
+        const previewFlag=(key,normal)=>exportPreview?!!exportChecks[key]?.checked:normal;
+        leaderboard.className='map-column-ranking';
         leaderboard.style.cssText='position:absolute;right:12px;bottom:32px;z-index:5;width:min(220px,46%);max-height:42%;overflow:auto;background:rgba(255,255,255,.96);border:1px solid #dce3e9;border-radius:10px;padding:12px;color:#293e5b;font:12px system-ui;box-shadow:0 3px 14px #00000012';
         columnLabels.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4';
         leaderboard.hidden=true;columnLabels.hidden=true;
@@ -652,56 +655,60 @@
         let selectedColumnKey=null,columnPeopleOpen=false,columnPeopleSignature='';
         const selectedColumnTag=document.createElement('div'),columnPeoplePanel=document.createElement('section');
         selectedColumnTag.className='map-column-selection';selectedColumnTag.hidden=true;
-        selectedColumnTag.style.cssText='position:absolute;z-index:9;max-width:calc(100% - 12px);box-sizing:border-box;pointer-events:auto;background:#fff;border:1px solid #dce3e9;border-radius:9px;padding:8px;box-shadow:0 3px 14px #0003;color:#293e5b;font:12px system-ui;display:flex;align-items:center;gap:8px';
-        const selectedColumnText=document.createElement('strong'),columnPeopleButton=document.createElement('button'),columnTagClose=document.createElement('button');
-        selectedColumnText.style.cssText='min-width:0;overflow-wrap:anywhere;font-size:13px';
-        columnPeopleButton.type='button';columnPeopleButton.textContent='View people';columnPeopleButton.style.cssText='white-space:nowrap;border:1px solid #dce3e9;border-radius:6px;padding:6px 8px;background:#edf3f7;color:#293e5b;font:600 12px system-ui;cursor:pointer';columnPeopleButton.setAttribute('aria-expanded','false');
-        columnTagClose.type='button';columnTagClose.textContent='×';columnTagClose.setAttribute('aria-label','Clear selected place');columnTagClose.style.cssText='border:0;background:transparent;color:#657080;font-size:20px;line-height:1;cursor:pointer;padding:4px';
-        selectedColumnTag.append(selectedColumnText,columnPeopleButton,columnTagClose);
+        selectedColumnTag.style.cssText='position:absolute;z-index:9;max-width:min(220px,calc(100% - 12px));box-sizing:border-box;pointer-events:auto;background:#fffffff7;border:1px solid #c9d2dd;border-top:2px solid #344d68;border-radius:3px;padding:6px 9px 5px;box-shadow:0 2px 8px #0002;color:#25394f;font:12px system-ui;display:grid;grid-template-columns:1fr auto;column-gap:9px;row-gap:2px;align-items:start';
+        const selectedColumnText=document.createElement('strong'),selectedColumnCount=document.createElement('span'),columnPeopleButton=document.createElement('button'),columnTagClose=document.createElement('button'),selectedColumnMeta=document.createElement('div');
+        selectedColumnText.style.cssText='min-width:0;overflow-wrap:anywhere;font:600 16px/1.15 Georgia,serif';
+        selectedColumnMeta.style.cssText='grid-column:1/-1;display:flex;align-items:center;gap:10px;justify-content:space-between';
+        selectedColumnCount.style.cssText='font:12px/1.25 system-ui;font-variant-numeric:tabular-nums;color:#4f6173;white-space:nowrap';
+        columnPeopleButton.type='button';columnPeopleButton.textContent='View people';columnPeopleButton.style.cssText='white-space:nowrap;border:0;border-bottom:1px solid #92a5ba;border-radius:0;padding:2px 0;min-height:0;background:transparent;color:#345778;font:600 11px/1.25 system-ui;cursor:pointer';columnPeopleButton.setAttribute('aria-expanded','false');
+        columnTagClose.type='button';columnTagClose.textContent='×';columnTagClose.setAttribute('aria-label','Clear selected place');columnTagClose.style.cssText='border:0;background:transparent;color:#657080;font:17px/1 system-ui;cursor:pointer;padding:0 1px;min-height:18px;min-width:18px;border-radius:0';
+        selectedColumnMeta.append(selectedColumnCount,columnPeopleButton);selectedColumnTag.append(selectedColumnText,columnTagClose,selectedColumnMeta);
         columnPeoplePanel.className='map-column-people';columnPeoplePanel.hidden=true;columnPeoplePanel.setAttribute('aria-label','People associated with selected place');
-        columnPeoplePanel.style.cssText='position:absolute;right:12px;top:50px;z-index:10;width:min(300px,calc(100% - 24px));max-height:calc(100% - 90px);box-sizing:border-box;overflow:auto;overscroll-behavior:contain;background:#fff;border:1px solid #dce3e9;border-radius:10px;padding:12px;color:#293e5b;font:13px system-ui;box-shadow:0 5px 24px #0003';
+        columnPeoplePanel.style.cssText='position:absolute;right:12px;top:12px;z-index:10;width:min(290px,65%);max-height:calc(100% - 48px);box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;background:#fffffff9;border:1px solid #c9d2dd;border-top:2px solid #344d68;border-radius:3px;padding:7px 8px 4px;color:#25394f;font:12px/1.25 system-ui;box-shadow:0 2px 10px #0002';
         const columnPeopleHeader=document.createElement('div'),columnPeopleTitle=document.createElement('strong'),columnPeopleClose=document.createElement('button'),columnPeopleCount=document.createElement('div'),columnPeopleList=document.createElement('div');
-        columnPeopleHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px';
-        columnPeopleTitle.style.cssText='font-size:16px;overflow-wrap:anywhere';
-        columnPeopleClose.type='button';columnPeopleClose.textContent='×';columnPeopleClose.setAttribute('aria-label','Close people list');columnPeopleClose.style.cssText='border:0;background:transparent;color:#657080;font-size:23px;cursor:pointer;padding:4px 8px';
-        columnPeopleCount.style.cssText='color:#657080;font-size:12px;margin:4px 0 10px';
+        columnPeopleHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:5px;flex-shrink:0';
+        columnPeopleTitle.style.cssText='font:600 17px/1.15 Georgia,serif;overflow-wrap:anywhere';
+        columnPeopleClose.type='button';columnPeopleClose.textContent='×';columnPeopleClose.setAttribute('aria-label','Close people list');columnPeopleClose.style.cssText='border:0;background:transparent;color:#657080;font:18px/1 system-ui;cursor:pointer;padding:0 2px;min-width:22px;min-height:22px;border-radius:0';
+        columnPeopleCount.style.cssText='color:#526376;font:10px/1.3 system-ui;margin:1px 0 5px;flex-shrink:0;font-variant-numeric:tabular-nums';
+        columnPeopleList.style.cssText='min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin';
         columnPeopleHeader.append(columnPeopleTitle,columnPeopleClose);columnPeoplePanel.append(columnPeopleHeader,columnPeopleCount,columnPeopleList);
         for(const overlay of [selectedColumnTag,columnPeoplePanel])for(const event of ['click','dblclick','pointerdown','mousedown','touchstart','wheel'])overlay.addEventListener(event,e=>e.stopPropagation());
         mapEl.append(selectedColumnTag,columnPeoplePanel);
         function selectedColumn(){return (state.columnRanking||[]).find(p=>placeKey(p)===selectedColumnKey);}
-        function closeColumnPeople(){columnPeopleOpen=false;columnPeoplePanel.hidden=true;columnPeopleButton.setAttribute('aria-expanded','false');}
-        function clearColumnSelection(){selectedColumnKey=null;selectedColumnTag.hidden=true;closeColumnPeople();columnPeopleSignature='';}
-        function selectColumn(p){if(!p)return;if(selectedColumnKey!==placeKey(p)){closeColumnPeople();columnPeopleSignature='';}selectedColumnKey=placeKey(p);updateColumnLabels();}
+        function closeColumnPeople(){columnPeopleOpen=false;if(exportPreview)exportChecks.people.checked=false;columnPeoplePanel.hidden=true;columnPeopleButton.setAttribute('aria-expanded','false');layoutMapOverlays();}
+        function clearColumnSelection(){selectedColumnKey=null;selectedColumnTag.hidden=true;closeColumnPeople();exportChecks.people.disabled=true;columnPeopleSignature='';}
+        function selectColumn(p){if(!p)return;if(selectedColumnKey!==placeKey(p)){closeColumnPeople();columnPeopleSignature='';}selectedColumnKey=placeKey(p);updateColumnLabels();updateColumnPeople();}
         columnTagClose.onclick=()=>{clearColumnSelection();updateColumnLabels();};
         columnPeopleClose.onclick=closeColumnPeople;
-        columnPeopleButton.onclick=()=>{if(columnPeopleOpen){closeColumnPeople();return;}columnPeopleOpen=true;columnPeopleButton.setAttribute('aria-expanded','true');updateColumnPeople();};
+        columnPeopleButton.onclick=()=>{if(previewFlag('people',columnPeopleOpen)){closeColumnPeople();return;}columnPeopleOpen=true;if(exportPreview)exportChecks.people.checked=true;updateColumnPeople();};
         function updateColumnPeople(){
-            const p=selectedColumn();if(!p||!columnPeopleOpen){columnPeoplePanel.hidden=true;return;}
-            columnPeoplePanel.hidden=false;columnPeopleTitle.textContent=p.c.name;
-            columnPeopleCount.textContent=p.people.size.toLocaleString('en-US')+' '+(p.people.size===1?'person':'people')+' · recorded birth/death places';
+            const p=selectedColumn(),visible=!!p&&previewFlag('people',columnPeopleOpen);exportChecks.people.disabled=!p;columnPeoplePanel.hidden=!visible;columnPeopleButton.setAttribute('aria-expanded',String(visible));layoutMapOverlays();if(!visible)return;
+            columnPeopleTitle.textContent=p.c.name;
+            columnPeopleCount.textContent='n = '+p.people.size.toLocaleString('en-US')+' · Birth/death records';
             const rows=[...p.people].map(key=>({key,person:state.graph?.byId.get(key),kinds:p.eventKinds?.get(key)||new Set()})).filter(r=>r.person).sort((a,b)=>name(a.person).localeCompare(name(b.person))||a.key.localeCompare(b.key));
             const sig=JSON.stringify([selectedColumnKey,!!state.archive,rows.map(r=>[r.key,personCaption(r.person),[...r.kinds]])]);
             if(sig===columnPeopleSignature)return;columnPeopleSignature=sig;
-            const scroll=columnPeoplePanel.scrollTop;columnPeopleList.replaceChildren();
+            const scroll=columnPeopleList.scrollTop;columnPeopleList.replaceChildren();
             for(const r of rows){
                 const row=document.createElement(state.archive?'div':'button');if(!state.archive){row.type='button';row.onclick=()=>options.openPerson(r.person.id);}
-                row.style.cssText='display:grid;gap:3px;text-align:left;width:100%;box-sizing:border-box;padding:9px 2px;border:0;border-top:1px solid #e8edf1;background:transparent;color:inherit;font:inherit;overflow-wrap:anywhere;'+(state.archive?'':'cursor:pointer');
-                const person=document.createElement('strong');person.textContent=personCaption(r.person);person.style.fontWeight='600';
-                const facts=document.createElement('small');facts.textContent=[r.kinds.has('birth')?'Born here':'',r.kinds.has('death')?'Died here':''].filter(Boolean).join(' · ');facts.style.color='#657080';
+                row.style.cssText='display:grid;gap:0;text-align:left;width:100%;box-sizing:border-box;padding:3px 1px;border:0;border-top:1px solid #e0e5eb;border-radius:0;min-height:0;background:transparent;color:inherit;font:12px/1.25 system-ui;overflow-wrap:anywhere;'+(state.archive?'':'cursor:pointer');
+                const relation=state.relationships?.get(r.key)||'',caption=personCaption(r.person);
+                const person=document.createElement('strong');person.textContent=relation&&caption.endsWith(' · '+relation)?caption.slice(0,-relation.length-3):caption;person.style.cssText='font:600 12px/1.25 system-ui;overflow-wrap:anywhere';
+                const facts=document.createElement('small');facts.textContent=[relation,r.kinds.has('birth')?'Birth':'',r.kinds.has('death')?'Death':''].filter(Boolean).join(' · ');facts.style.cssText='font:10px/1.25 system-ui;color:#5a6b7c;overflow-wrap:anywhere';
                 row.append(person);if(facts.textContent)row.append(facts);columnPeopleList.append(row);
             }
-            columnPeoplePanel.scrollTop=scroll;
+            columnPeopleList.scrollTop=scroll;layoutMapOverlays();
         }
         function positionSelectedColumn(){
-            const p=selectedColumn(),map=state.map;if(!p||!map||display.value!=='columns'){selectedColumnTag.hidden=true;if(!p&&selectedColumnKey!==null)clearColumnSelection();return;}
+            const p=selectedColumn(),map=state.map;if(!p||!map||display.value!=='columns'||!previewFlag('labels',true)){selectedColumnTag.hidden=true;if(!p&&selectedColumnKey!==null)clearColumnSelection();return;}
             const w=mapEl.clientWidth,h=mapEl.clientHeight,base=map.project([p.c.lon,p.c.lat]);
-            const height=held.get(placeKey(p))??(150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000),mpp=40075016.686*Math.cos(p.c.lat*Math.PI/180)/(512*Math.pow(2,map.getZoom()));
+            const height=previewFlag('columns',true)?(held.get(placeKey(p))??(150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000)):0,mpp=40075016.686*Math.cos(p.c.lat*Math.PI/180)/(512*Math.pow(2,map.getZoom()));
             const top=base.y-height/Math.max(.01,mpp)*Math.sin(map.getPitch()*Math.PI/180);
             if(base.x<0||base.x>w||(base.y<0&&top<0)||top>h){selectedColumnTag.hidden=true;return;}
-            selectedColumnText.textContent=p.c.name+' · '+p.people.size.toLocaleString('en-US');
+            selectedColumnText.textContent=p.c.name;selectedColumnCount.textContent='n = '+p.people.size.toLocaleString('en-US');
             selectedColumnTag.hidden=false;
             selectedColumnTag.style.left=Math.max(6,Math.min(w-selectedColumnTag.offsetWidth-6,base.x-selectedColumnTag.offsetWidth/2))+'px';
-            selectedColumnTag.style.top=Math.max(6,Math.min(h-selectedColumnTag.offsetHeight-6,top-selectedColumnTag.offsetHeight-9))+'px';
+            selectedColumnTag.style.top=Math.max(6,Math.min(h-selectedColumnTag.offsetHeight-6,top-selectedColumnTag.offsetHeight-16))+'px';
         }
         const arrivals=document.createElement('div');
         arrivals.style.cssText='position:absolute;left:12px;bottom:32px;z-index:6;display:flex;flex-direction:column;gap:6px;max-width:45%;pointer-events:none';
@@ -731,8 +738,8 @@
             const next=new Map(ranking.map(p=>[p.c.key||norm(label(p.c)),p.people.size]));
             if(state.busy||arrivalBaseline){
                 const gains=ranking.map(p=>({p,key:p.c.key||norm(label(p.c)),gain:p.people.size-(arrivalCounts.get(p.c.key||norm(label(p.c)))||0)})).filter(x=>x.gain>0).sort((a,b)=>b.gain-a.gain);
-                if(playing&&$('map-display-mode').value==='columns'){for(const {p,key,gain} of gains){if(!held.has(key))held.set(key,Math.max(0,150+(p.people.size-gain)/Math.max(1,ranking[0].people.size)*9000)*(p.people.size>gain?1:0));queue.set(key,{p,gain:gain+(queue.get(key)?.gain||0)});}if(queue.size)queueMicrotask(runTour);}
-                if(gains.length&&!playing)arrivalChime();
+                if(!exportPreview&&playing&&$('map-display-mode').value==='columns'){for(const {p,key,gain} of gains){if(!held.has(key))held.set(key,Math.max(0,150+(p.people.size-gain)/Math.max(1,ranking[0].people.size)*9000)*(p.people.size>gain?1:0));queue.set(key,{p,gain:gain+(queue.get(key)?.gain||0)});}if(queue.size)queueMicrotask(runTour);}
+                if(gains.length&&!playing&&!exportPreview)arrivalChime();
                 for(const {p,key,gain} of gains.slice(0,5)){
                     const entry={gain,until:Date.now()+6500};recentGains.set(key,entry);
                     const toast=document.createElement('button');toast.type='button';toast.title='Go to '+p.c.name;toast.setAttribute('aria-label','Go to '+p.c.name+' ('+gain+' new people)');toast.style.cssText='appearance:none;pointer-events:auto;cursor:pointer;text-align:left;background:rgba(255,255,255,.97);border:1px solid #dce3e9;border-radius:8px;padding:9px 12px;box-shadow:0 3px 14px #0002;color:#293e5b;font:13px system-ui;transition:opacity .3s,transform .3s;opacity:0;transform:translateY(8px)';
@@ -749,8 +756,8 @@
         mapEl.append(columnLabels,leaderboard);
         function updateColumnLeaderboard(){
             const active=$('map-display-mode').value==='columns';
-            leaderboard.hidden=!active;columnLabels.hidden=!active;columnLabelWrap.hidden=!active;if(!active)clearColumnSelection();branchWrap.hidden=!active&&display.value!=='territories';updateTeamStats();play.hidden=!active;sound.hidden=!active;if(!active&&touring)stopTour(false);
-            if(!active)return;
+            leaderboard.hidden=!previewFlag('ranking',active);columnLabels.hidden=!(active||exportPreview&&exportChecks.labels.checked);columnLabelWrap.hidden=!active;if(!active)clearColumnSelection();branchWrap.hidden=!active&&display.value!=='territories';updateTeamStats();play.hidden=!active||exportPreview;sound.hidden=!active||exportPreview;arrivals.hidden=exportPreview;arrivals.style.display=exportPreview?'none':'flex';if(!active&&touring)stopTour(false);
+            if(!active&&!exportPreview){updateExportInfo();return;}
             leaderboard.replaceChildren();
             const title=document.createElement('strong');title.textContent='Top family places';title.style.cssText='display:block;font-size:14px;margin-bottom:8px';leaderboard.append(title);
             for(const [i,p] of (state.columnRanking||[]).slice(0,10).entries()){
@@ -760,7 +767,7 @@
                 const count=document.createElement('strong');count.textContent=p.people.size.toLocaleString('en-US');const gain=recentGains.get(p.c.key||norm(label(p.c)));if(gain&&gain.until>Date.now()){const delta=document.createElement('span');delta.textContent='+'+gain.gain;delta.style.cssText='color:#28744d;font-weight:600';row.append(rank,name,count,delta);}else row.append(rank,name,count);leaderboard.append(row);
                 row.style.cursor='pointer';row.onclick=()=>{selectColumn(p);state.map?.easeTo({center:[p.c.lon,p.c.lat],zoom:Math.max(9,state.map.getZoom()),duration:500});};
             }
-            updateColumnLabels();updateColumnPeople();
+            updateColumnLabels();updateColumnPeople();updateExportInfo();
         }
         let labelTimer=0;
         function scheduleColumnLabels(){if(columnLabels.hidden||labelTimer)return;labelTimer=setTimeout(()=>{labelTimer=0;updateColumnLabels();},90);}
@@ -769,10 +776,10 @@
             const map=state.map,w=mapEl.clientWidth,h=mapEl.clientHeight,placed=[];
             columnLabels.replaceChildren();
             const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('width','100%');svg.setAttribute('height','100%');svg.style.position='absolute';columnLabels.append(svg);
-            const labels=columnLabelToggle.checked?(state.columnRanking||[]).slice(0,8).filter(p=>placeKey(p)!==selectedColumnKey):[];if(columnLabelToggle.checked&&activeArrival&&activeArrival.key!==selectedColumnKey&&!labels.some(p=>placeKey(p)===activeArrival.key))labels.unshift(activeArrival.p);
+            const labels=previewFlag('labels',columnLabelToggle.checked)?(state.columnRanking||[]).slice(0,8).filter(p=>placeKey(p)!==selectedColumnKey):[];if(!exportPreview&&columnLabelToggle.checked&&activeArrival&&activeArrival.key!==selectedColumnKey&&!labels.some(p=>placeKey(p)===activeArrival.key))labels.unshift(activeArrival.p);
             for(const p of labels){
                 const base=map.project([p.c.lon,p.c.lat]);
-                const height=held.get(placeKey(p))??(150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000);
+                const height=previewFlag('columns',display.value==='columns')?(held.get(placeKey(p))??(150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000)):0;
                 const mpp=40075016.686*Math.cos(p.c.lat*Math.PI/180)/(512*Math.pow(2,map.getZoom()));
                 const anchor={x:base.x,y:base.y-height/Math.max(.01,mpp)*Math.sin(map.getPitch()*Math.PI/180)};
                 if(base.x<0||base.x>w||anchor.y<0||anchor.y>h)continue;
@@ -887,8 +894,8 @@
         const branchSelect=document.createElement('select');branchSelect.setAttribute('aria-label','Ancestral branches');for(const [v,n] of [['0','Total'],['1','Parents'],['2','Grandparents'],['3','Great-grandparents']])branchSelect.add(new Option(n,v));
         const territoryToggle=document.createElement('input');territoryToggle.type='checkbox';const territoryLabel=document.createElement('label');territoryLabel.style.cssText='display:flex;align-items:center;gap:6px;margin-top:8px';territoryLabel.append(territoryToggle,document.createTextNode(' Show estimated branch territories'));
         const gradientToggle=document.createElement('input');gradientToggle.type='checkbox';gradientToggle.checked=false;const gradientLabel=document.createElement('label');gradientLabel.style.cssText='display:flex;align-items:center;gap:6px;margin-top:6px';gradientLabel.append(gradientToggle,document.createTextNode(' Density-based color gradient'));const branchLegend=document.createElement('div');branchLegend.style.cssText='display:grid;gap:5px;margin:8px 0;font:12px system-ui';branchWrap.append(branchSelect,territoryLabel,gradientLabel,branchLegend);display.closest('.map-control')?.after(branchWrap);if(!branchWrap.isConnected)locate.before(branchWrap);
-        const teamStats=document.createElement('div');teamStats.style.cssText='position:absolute;right:12px;top:12px;z-index:7;background:#fffffff2;border:1px solid #dce3e9;border-radius:8px;padding:10px 12px;color:#293e5b;font:12px system-ui;max-width:48%;max-height:42%;overflow:auto;box-shadow:0 2px 8px #0001';teamStats.hidden=true;mapEl.append(teamStats);let teamBranches=[],teamPeople=new Map();
-        function updateTeamStats(){teamStats.hidden=!['columns','territories'].includes(display.value)||!Number(branchSelect.value)||!teamBranches.length;if(teamStats.hidden)return;const areas=new Map();for(const f of state.territories||[]){let area=0;for(const polygon of f.geometry.coordinates){const ring=polygon[0],a=ring[0],b=ring[2];area+=Math.abs((b[0]-a[0])*111.2*Math.cos((a[1]+b[1])*Math.PI/360)*(b[1]-a[1])*111.2);}areas.set(f.properties.color,area);}const rows=teamBranches.map(b=>({...b,people:teamPeople.get(b.slot)?.size||0,area:areas.get(b.color)||0})).sort((a,b)=>b.people-a.people||b.area-a.area||a.slot-b.slot);const areaRanks=new Map([...rows].sort((a,b)=>b.area-a.area).map((b,i)=>[b.slot,i+1]));teamStats.replaceChildren();const title=document.createElement('strong');title.textContent='Ancestral branches';teamStats.append(title);for(const [i,b] of rows.entries()){const row=document.createElement('div');row.style.cssText='margin-top:8px;border-top:1px solid #e5e9ed;padding-top:6px';const heading=document.createElement('div');heading.style.cssText='font-weight:600;overflow-wrap:anywhere';const dot=document.createElement('span');dot.style.cssText='display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:'+b.color;heading.append(dot,document.createTextNode((i+1)+'. '+b.name));const detail=document.createElement('div');detail.style.cssText='font-size:11px;margin-top:3px;font-variant-numeric:tabular-nums';detail.textContent=b.people.toLocaleString('en-US')+' people'+(territoryToggle.checked?' · '+b.area.toLocaleString('en-US',{maximumFractionDigits:1})+' km² (#'+areaRanks.get(b.slot)+')':'');row.append(heading,detail);teamStats.append(row);}if(territoryToggle.checked){const note=document.createElement('small');note.style.cssText='display:block;margin-top:7px;color:#657080';note.textContent='Shared people and overlapping areas count in each branch.';teamStats.append(note);}}
+        const teamStats=document.createElement('div');teamStats.className='map-team-stats';teamStats.style.cssText='position:absolute;right:12px;top:12px;z-index:7;background:#fffffff2;border:1px solid #dce3e9;border-radius:8px;padding:10px 12px;color:#293e5b;font:12px system-ui;max-width:48%;max-height:42%;overflow:auto;box-shadow:0 2px 8px #0001';teamStats.hidden=true;mapEl.append(teamStats);let teamBranches=[],teamPeople=new Map();
+        function updateTeamStats(){teamStats.hidden=!previewFlag('legend',['columns','territories'].includes(display.value))||!Number(branchSelect.value)||!teamBranches.length;if(teamStats.hidden)return;const areas=new Map();for(const f of state.territories||[]){let area=0;for(const polygon of f.geometry.coordinates){const ring=polygon[0],a=ring[0],b=ring[2];area+=Math.abs((b[0]-a[0])*111.2*Math.cos((a[1]+b[1])*Math.PI/360)*(b[1]-a[1])*111.2);}areas.set(f.properties.color,area);}const rows=teamBranches.map(b=>({...b,people:teamPeople.get(b.slot)?.size||0,area:areas.get(b.color)||0})).sort((a,b)=>b.people-a.people||b.area-a.area||a.slot-b.slot);const areaRanks=new Map([...rows].sort((a,b)=>b.area-a.area).map((b,i)=>[b.slot,i+1]));teamStats.replaceChildren();const title=document.createElement('strong');title.textContent='Ancestral branches';teamStats.append(title);for(const [i,b] of rows.entries()){const row=document.createElement('div');row.style.cssText='margin-top:8px;border-top:1px solid #e5e9ed;padding-top:6px';const heading=document.createElement('div');heading.style.cssText='font-weight:600;overflow-wrap:anywhere';const dot=document.createElement('span');dot.style.cssText='display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:'+b.color;heading.append(dot,document.createTextNode((i+1)+'. '+b.name));const detail=document.createElement('div');detail.style.cssText='font-size:11px;margin-top:3px;font-variant-numeric:tabular-nums';detail.textContent=b.people.toLocaleString('en-US')+' people'+(previewFlag('territories',territoryToggle.checked)?' · '+b.area.toLocaleString('en-US',{maximumFractionDigits:1})+' km² (#'+areaRanks.get(b.slot)+')':'');row.append(heading,detail);teamStats.append(row);}if(previewFlag('territories',territoryToggle.checked)){const note=document.createElement('small');note.style.cssText='display:block;margin-top:7px;color:#657080';note.textContent='Shared people and overlapping areas count in each branch.';teamStats.append(note);}}
         const branchColors=['#3569a4','#bc604e','#39917c','#b68b36','#8061a9','#cf7799','#548da0','#81744e'];
         function branchMembership(){
             const depth=Number(branchSelect.value),byId=state.graph?.byId,branches=[],members=new Map();if(!depth||!byId)return {branches,members};
@@ -956,13 +963,108 @@
         function flashTerritoryChanges(before,after){const map=state.map,source=map?.getSource('facidra-territory-flash');if(!source)return;const old=new Set();for(const f of before||[])for(const polygon of f.geometry.coordinates)old.add(f.properties.color+JSON.stringify(polygon));let area=0;for(const f of after)for(const p of f.geometry.coordinates){if(old.has(f.properties.color+JSON.stringify(p)))continue;const a=p[0][0],b=p[0][2];area+=Math.abs((b[0]-a[0])*111.2*Math.cos((a[1]+b[1])*Math.PI/360)*(b[1]-a[1])*111.2);}if(area>=.35)territoryShiftSound();cancelAnimationFrame(territoryFlashFrame);source.setData(fc(smoothTerritories(before)));const start=performance.now();function fade(now){const t=Math.min(1,(now-start)/260);if(!map.getLayer('facidra-territory-flash'))return;map.setPaintProperty('facidra-territory-flash','fill-opacity',.24*(1-t));if(t<1)territoryFlashFrame=requestAnimationFrame(fade);else source.setData(fc([]));}territoryFlashFrame=requestAnimationFrame(fade);}
         function applyTerritories(places,flash=true){const result=branchTerritories(places),source=state.map?.getSource('facidra-branch-territories');if(source&&territoryApplied!==result){if(flash&&territoryApplied)try{flashTerritoryChanges(territoryApplied,result);}catch(e){console.warn('Territory transition skipped',e);}source.setData(fc(territoryDisplay(result)));territoryApplied=result;}state.territories=result;territoryShownPlaces=places;updateTeamStats();const labels=teamBranches.flatMap(b=>{const candidates=places.filter(p=>p.branchCounts?.get(b.slot)).sort((a,c)=>c.branchCounts.get(b.slot)-a.branchCounts.get(b.slot));const p=candidates[0];return p?[{type:'Feature',geometry:{type:'Point',coordinates:[p.c.lon,p.c.lat]},properties:{number:String(teamPeople.get(b.slot)?.size||0),color:b.color}}]:[];});state.map?.getSource('facidra-territory-numbers')?.setData(fc(labels));}
         function arrivalTerritorySteps(key,next){const old=territoryShownPlaces.find(p=>placeKey(p)===key),people=new Set(old?.people||[]),counts=new Map(old?.branchCounts||[]),added=[...next.people].filter(person=>!people.has(person));return {length:added.length,step(i){if(!territoryToggle.checked||!Number(branchSelect.value))return;const person=added[i];if(person===undefined)return;people.add(person);for(const slot of next.personBranches?.get(person)||[])counts.set(slot,(counts.get(slot)||0)+1);const partial={...next,people:new Set(people),branchCounts:new Map(counts)};applyTerritories(territoryShownPlaces.filter(p=>placeKey(p)!==key).concat(partial));}};}
-        function scheduleTerritories(places){territoryPending=places;if(!territoryToggle.checked||!Number(branchSelect.value)){clearTimeout(territoryTimer);territoryTimer=0;state.territories=[];territoryApplied=null;state.map?.getSource('facidra-branch-territories')?.setData(fc([]));return;}if(territoryTimer)return;territoryTimer=setTimeout(()=>{territoryTimer=0;if(playing&&(touring||queue.size))return;try{applyTerritories(territoryPending);}catch(e){console.warn('Territory update failed',e);}},180);}
+        function scheduleTerritories(places){territoryPending=places;if(!(territoryToggle.checked||exportPreview&&(exportChecks.territories.checked||exportChecks.numbers.checked))||!Number(branchSelect.value)){clearTimeout(territoryTimer);territoryTimer=0;state.territories=[];territoryApplied=null;state.map?.getSource('facidra-branch-territories')?.setData(fc([]));return;}if(territoryTimer)return;territoryTimer=setTimeout(()=>{territoryTimer=0;if(playing&&(touring||queue.size))return;try{applyTerritories(territoryPending);}catch(e){console.warn('Territory update failed',e);}},180);}
         branchSelect.onchange=()=>{stopTour(false);render();};territoryToggle.onchange=()=>{gradientLabel.hidden=!territoryToggle.checked;render();};gradientToggle.onchange=()=>{const result=state.territories||[];state.map?.getSource('facidra-branch-territories')?.setData(fc(territoryDisplay(result)));};
         const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='secondary';exportButton.textContent='Export map (PNG)';searchActions.after(exportButton);
-        const exportPanel=document.createElement('div');exportPanel.hidden=true;exportPanel.style.cssText='padding:12px;border:1px solid #dce3e9;border-radius:8px;margin:6px 0;display:grid;gap:8px';exportPanel.style.display='none';exportButton.after(exportPanel);
-        const exportChecks={};for(const [key,title,checked] of [['columns','3D columns',true],['territories','Territories',true],['labels','Place names and counts',true],['numbers','Branch population numbers',false],['legend','Branch legend',true],['ranking','Top places ranking',false],['info','Map title and information',true]]){const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=checked;exportChecks[key]=c;l.append(c,document.createTextNode(' '+title));exportPanel.append(l);}
-        const download=document.createElement('button');download.type='button';download.textContent='Download PNG';exportPanel.append(download);exportButton.onclick=()=>{const open=exportPanel.hidden;exportPanel.hidden=!open;exportPanel.style.display=open?'grid':'none';if(open){exportChecks.columns.checked=display.value==='columns';exportChecks.territories.checked=territoryToggle.checked;exportChecks.labels.checked=display.value==='columns';exportChecks.numbers.checked=display.value==='territories';}};
-        download.onclick=async()=>{const map=state.map;if(!map)return;download.disabled=true;const saved=new Map(),layers={'facidra-population-columns':'columns','facidra-branch-territories':'territories','facidra-territory-numbers':'numbers'};const set=(layer,visible)=>{if(!map.getLayer(layer))return;saved.set(layer,map.getLayoutProperty(layer,'visibility')||'visible');map.setLayoutProperty(layer,'visibility',visible?'visible':'none');};try{for(const [layer,key] of Object.entries(layers))set(layer,exportChecks[key].checked);set('facidra-territory-flash',false);if(exportChecks.territories.checked&&!exportChecks.columns.checked)for(const layer of ['facidra-births','facidra-deaths','facidra-life-lines','facidra-individual-dots','facidra-heatmap'])set(layer,false);await new Promise(resolve=>{map.once('render',resolve);map.triggerRepaint();});const base=map.getCanvas(),out=document.createElement('canvas');out.width=base.width;out.height=base.height;const ctx=out.getContext('2d');ctx.drawImage(base,0,0);const scale=base.width/mapEl.clientWidth;ctx.scale(scale,scale);const w=mapEl.clientWidth,h=mapEl.clientHeight;function exportRanking(){const rows=[...leaderboard.children].slice(1),title=leaderboard.firstElementChild;if(!title||!rows.length)return;const wasHidden=leaderboard.hidden;leaderboard.hidden=false;try{const box=leaderboard.getBoundingClientRect(),mapBox=mapEl.getBoundingClientRect(),x=box.left-mapBox.left,y=box.top-mapBox.top,style=getComputedStyle(leaderboard);ctx.save();ctx.beginPath();ctx.roundRect(x,y,box.width,box.height,parseFloat(style.borderRadius)||10);ctx.fillStyle=style.backgroundColor;ctx.fill();ctx.strokeStyle=style.borderColor;ctx.lineWidth=1;ctx.stroke();ctx.clip();function drawText(el){const rect=el.getBoundingClientRect(),cs=getComputedStyle(el),left=rect.left-mapBox.left,top=rect.top-mapBox.top;ctx.font=cs.fontWeight+' '+cs.fontSize+' '+cs.fontFamily;ctx.fillStyle=cs.color;ctx.textBaseline='middle';let t=el.textContent;if(cs.textOverflow==='ellipsis'&&ctx.measureText(t).width>rect.width){while(t.length&&ctx.measureText(t+'…').width>rect.width)t=t.slice(0,-1);t+='…';}ctx.save();ctx.beginPath();ctx.rect(left,top,rect.width,rect.height);ctx.clip();ctx.fillText(t,left,top+rect.height/2);ctx.restore();}drawText(title);for(const row of rows){const rect=row.getBoundingClientRect();ctx.strokeStyle=getComputedStyle(row).borderTopColor;ctx.beginPath();ctx.moveTo(rect.left-mapBox.left,rect.top-mapBox.top+.5);ctx.lineTo(rect.right-mapBox.left,rect.top-mapBox.top+.5);ctx.stroke();for(const child of row.children)drawText(child);}ctx.restore();}finally{leaderboard.hidden=wasHidden;}}if(exportChecks.labels.checked){ctx.font='600 12px system-ui';for(const p of (state.columnRanking||[]).slice(0,8)){const point=map.project([p.c.lon,p.c.lat]),height=exportChecks.columns.checked?150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000:0,mpp=40075016.686*Math.cos(p.c.lat*Math.PI/180)/(512*Math.pow(2,map.getZoom())),y=point.y-height/Math.max(.01,mpp)*Math.sin(map.getPitch()*Math.PI/180),t=p.c.name+' · '+p.people.size;if(point.x<0||point.x>w||y<0||y>h)continue;ctx.fillStyle='#fffffff2';ctx.fillRect(point.x+8,y-10,ctx.measureText(t).width+10,20);ctx.fillStyle='#293e5b';ctx.fillText(t,point.x+13,y+4);}}if(exportChecks.legend.checked&&teamBranches.length){const rows=teamBranches.map(b=>({ ...b,count:teamPeople.get(b.slot)?.size||0})).sort((a,b)=>b.count-a.count);const width=Math.min(w*.48,240),x=w-width-12;ctx.fillStyle='#fffffff2';ctx.fillRect(x,12,width,30+rows.length*36);ctx.fillStyle='#293e5b';ctx.font='bold 13px system-ui';ctx.fillText('Ancestral branches',x+10,30);rows.forEach((b,i)=>{const y=45+i*36;ctx.fillStyle=b.color;ctx.fillRect(x+10,y,10,10);ctx.fillStyle='#293e5b';ctx.font='600 12px system-ui';ctx.fillText(b.name,x+26,y+10,width-36);ctx.font='11px system-ui';const f=(state.territories||[]).find(f=>f.properties.color===b.color);let area=0;for(const p of f?.geometry.coordinates||[]){const a=p[0][0],z=p[0][2];area+=Math.abs((z[0]-a[0])*111.2*Math.cos((a[1]+z[1])*Math.PI/360)*(z[1]-a[1])*111.2);}ctx.fillText(b.count+' people · '+area.toFixed(1)+' km²',x+26,y+24,width-36);});}if(exportChecks.ranking.checked)exportRanking();ctx.font='10px system-ui';ctx.fillStyle='#fffffff2';ctx.fillRect(0,h-16,w,16);ctx.fillStyle='#293e5b';ctx.fillText(state.style==='satellite'?SATELLITE_ATTRIBUTION:'© OpenStreetMap contributors · OpenFreeMap',5,h-5,w-10);const a=document.createElement('a');const rootPerson=state.graph?.byId.get(state.rootKey),exportName=(rootPerson?options.personName(rootPerson):'Family map').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim()||'Family map',exportBranch=({'0':'Ancestors','1':'Parents','2':'Grandparents','3':'Great Grandparents'})[branchSelect.value]||'Ancestors';const exportMode=({points:'Birth and death places',density:'Heatmap',individual:'Individual people',columns:'3D population columns',territories:'Territories',spider:spiderArrows.checked?'Spider Web - Flow arrows':'Spider Web',surnames:'Surname lines'})[display.value]||'Map';
+        const exportPanel=document.createElement('div');exportPanel.hidden=true;exportPanel.style.cssText='padding:10px;border:1px solid #dce3e9;border-radius:8px;margin:6px 0;display:grid;gap:6px';exportPanel.style.display='none';exportButton.after(exportPanel);
+        const exportChecks={};for(const [key,title,checked] of [['columns','3D columns',true],['territories','Territories',true],['labels','Place names and counts',true],['numbers','Branch population numbers',false],['legend','Branch legend',true],['ranking','Top places ranking',true],['people','Selected place – people list',false],['info','Map title and information',true]]){
+            const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=checked;exportChecks[key]=c;l.style.cssText='display:flex;align-items:center;gap:6px';l.append(c,document.createTextNode(title));exportPanel.append(l);c.onchange=()=>{if(exportPreview)refreshExportPreview();};
+        }
+        const exportPeopleNote=document.createElement('small');exportPeopleNote.textContent='Select a column to include its people list. The visible section of the list is exported.';exportPanel.append(exportPeopleNote);
+        const exportInfo=document.createElement('div'),exportInfoTitle=document.createElement('strong'),exportInfoMeta=document.createElement('small');
+        exportInfo.hidden=true;exportInfo.className='map-export-info';exportInfo.style.cssText='position:absolute;left:12px;top:12px;z-index:6;box-sizing:border-box;max-width:min(320px,47%);background:#fffffff5;border:1px solid #dce3e9;border-top:2px solid #344d68;border-radius:3px;padding:7px 9px;color:#293e5b;pointer-events:none';
+        exportInfoTitle.style.cssText='display:block;font:600 15px/1.2 Georgia,serif';exportInfoMeta.style.cssText='display:block;margin-top:3px;color:#526376;font:10px/1.25 system-ui';
+        exportInfo.append(exportInfoTitle,exportInfoMeta);mapEl.append(exportInfo);
+        const exportTitles={points:'Spatial distribution of vital events',density:'Spatial concentration of family origins',individual:'Geographic distribution of individuals',columns:'Geographic distribution of family population',territories:'Estimated spatial influence of family branches',spider:'Intergenerational geographic connections',surnames:'Geographic distribution of patrilineal descent'};
+        function layoutMapOverlays(){
+            const peopleVisible=!columnPeoplePanel.hidden,rankingVisible=!leaderboard.hidden,infoVisible=!exportInfo.hidden;
+            leaderboard.style.maxHeight=peopleVisible?'29%':'42%';
+            columnPeoplePanel.style.maxHeight=rankingVisible?'calc(66% - 32px)':'calc(100% - 48px)';
+            teamStats.style.right=peopleVisible?'auto':'12px';teamStats.style.left=peopleVisible?'12px':'auto';teamStats.style.maxWidth=peopleVisible?'40%':'48%';
+            teamStats.style.top=peopleVisible&&infoVisible?(24+exportInfo.offsetHeight)+'px':'12px';
+        }
+        function updateExportInfo(){
+            exportInfo.hidden=!exportPreview||!exportChecks.info.checked;if(!exportInfo.hidden){
+                const root=state.graph?.byId.get(state.rootKey),events=state.items.filter(e=>passes(e.person.id)&&e.result&&valid(e.result.candidate));
+                exportInfoTitle.textContent=exportTitles[display.value]||'Family map';
+                exportInfoMeta.textContent=[root?name(root):null,new Set(events.map(e=>id(e.person.id))).size.toLocaleString('en-US')+' geocoded individuals'].filter(Boolean).join(' · ');
+            }
+            layoutMapOverlays();
+        }
+        function applyPreviewLayers(){
+            if(!exportPreview||!state.map)return;
+            const map=state.map,set=(layer,visible)=>{if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',visible?'visible':'none');};
+            for(const [layer,key] of Object.entries({'facidra-population-columns':'columns','facidra-branch-territories':'territories','facidra-territory-numbers':'numbers'}))set(layer,exportChecks[key].checked);
+            set('facidra-territory-flash',false);
+            if(exportChecks.territories.checked&&!exportChecks.columns.checked)for(const layer of ['facidra-births','facidra-deaths','facidra-life-lines','facidra-individual-dots','facidra-heatmap'])set(layer,false);
+        }
+        function refreshExportPreview(){
+            updateMapMode(true);scheduleTerritories(state.columnRanking||[]);applyPreviewLayers();updateColumnLabels();updateColumnPeople();updateExportInfo();state.map?.triggerRepaint();
+        }
+        function setExportPreview(open){
+            if(exportPreview===open)return;
+            if(open){
+                const columns=display.value==='columns',territories=display.value==='territories';
+                exportChecks.columns.checked=columns;exportChecks.territories.checked=!!territoryToggle.checked&&(columns||territories);exportChecks.numbers.checked=territories;
+                exportChecks.labels.checked=columns&&columnLabelToggle.checked;exportChecks.legend.checked=(columns||territories)&&!!Number(branchSelect.value);exportChecks.ranking.checked=columns;
+                exportChecks.people.checked=columnPeopleOpen&&!!selectedColumn();
+                stopTour(false);
+            }
+            exportPreview=open;exportPanel.hidden=!open;exportPanel.style.display=open?'grid':'none';exportButton.textContent=open?'Close export preview':'Export map (PNG)';
+            refreshExportPreview();
+        }
+        const download=document.createElement('button');download.type='button';download.textContent='Download PNG';exportPanel.append(download);exportButton.onclick=()=>setExportPreview(!exportPreview);
+        download.onclick=async()=>{
+            const map=state.map;if(!map||!exportPreview)return;download.disabled=true;
+            try{
+                applyPreviewLayers();updateColumnLabels();updateColumnPeople();updateExportInfo();
+                await new Promise(resolve=>{let settled=false;const finish=()=>{if(settled)return;settled=true;clearTimeout(timer);map.off('render',finish);resolve();};const timer=setTimeout(finish,1500);map.once('render',finish);map.triggerRepaint();});
+                if(!exportPreview||state.map!==map)return;
+                const base=map.getCanvas(),out=document.createElement('canvas');out.width=base.width;out.height=base.height;const ctx=out.getContext('2d');ctx.drawImage(base,0,0);
+                const w=mapEl.clientWidth,h=mapEl.clientHeight,scale=base.width/w,mapBox=mapEl.getBoundingClientRect();ctx.scale(scale,scale);
+                const bounds=el=>{const r=el.getBoundingClientRect();return {x:r.left-mapBox.left,y:r.top-mapBox.top,w:r.width,h:r.height};};
+                function clipRect(r){ctx.beginPath();ctx.rect(r.x,r.y,r.w,r.h);ctx.clip();}
+                function drawBox(el){const b=bounds(el),style=getComputedStyle(el);ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,Math.max(0,parseFloat(style.borderRadius)||0));ctx.fillStyle=style.backgroundColor||'#fff';ctx.fill();ctx.strokeStyle=style.borderTopColor||'#dce3e9';ctx.lineWidth=1;ctx.stroke();ctx.clip();if(parseFloat(style.borderTopWidth)>1){ctx.fillStyle=style.borderTopColor;ctx.fillRect(b.x,b.y,b.w,parseFloat(style.borderTopWidth));}return b;}
+                function drawText(el,pad=0){
+                    if(!el||!el.textContent)return;const b=bounds(el),style=getComputedStyle(el),width=Math.max(0,b.w-pad);if(!width||!b.h)return;
+                    ctx.save();clipRect(b);ctx.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;ctx.fillStyle=style.color;ctx.textBaseline='middle';
+                    const lineHeight=parseFloat(style.lineHeight)||parseFloat(style.fontSize)*1.25,words=el.textContent.trim().split(/\s+/),lines=[];
+                    if(style.whiteSpace==='nowrap'||style.textOverflow==='ellipsis'){let value=el.textContent;if(ctx.measureText(value).width>width){while(value.length&&ctx.measureText(value+'…').width>width)value=value.slice(0,-1);value+='…';}lines.push(value);}
+                    else{let line='';for(const word of words){const next=line?line+' '+word:word;if(line&&ctx.measureText(next).width>width){lines.push(line);line=word;}else line=next;}if(line)lines.push(line);}
+                    const top=b.y+Math.max(0,(b.h-lines.length*lineHeight)/2);
+                    for(let n=0;n<lines.length;n++)ctx.fillText(lines[n],b.x+pad,top+(n+.5)*lineHeight,width);ctx.restore();
+                }
+                function drawRowRule(row){const r=bounds(row);ctx.strokeStyle=getComputedStyle(row).borderTopColor||'#e0e5eb';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(r.x,r.y+.5);ctx.lineTo(r.x+r.w,r.y+.5);ctx.stroke();}
+                function drawLabels(){
+                    if(columnLabels.hidden)return;
+                    const svg=columnLabels.querySelector('svg');if(svg)for(const line of svg.querySelectorAll('line')){ctx.strokeStyle=line.getAttribute('stroke')||'#657080';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(Number(line.getAttribute('x1')),Number(line.getAttribute('y1')));ctx.lineTo(Number(line.getAttribute('x2')),Number(line.getAttribute('y2')));ctx.stroke();}
+                    for(const tag of columnLabels.querySelectorAll(':scope > div')){ctx.save();drawBox(tag);const b=bounds(tag);ctx.font='600 12px system-ui';ctx.fillStyle='#293e5b';ctx.textBaseline='middle';ctx.fillText(tag.textContent,b.x+7,b.y+b.h/2,b.w-14);ctx.restore();}
+                }
+                function drawRanking(){
+                    if(leaderboard.hidden)return;ctx.save();drawBox(leaderboard);drawText(leaderboard.firstElementChild);
+                    for(const row of [...leaderboard.children].slice(1)){drawRowRule(row);for(const child of row.children)drawText(child);}
+                    ctx.restore();
+                }
+                function drawLegend(){
+                    if(teamStats.hidden)return;ctx.save();drawBox(teamStats);drawText(teamStats.firstElementChild);
+                    for(const row of [...teamStats.children].slice(1)){if(row.tagName==='SMALL'){drawText(row);continue;}drawRowRule(row);const heading=row.firstElementChild,dot=heading?.firstElementChild;if(dot){const b=bounds(dot);ctx.fillStyle=getComputedStyle(dot).backgroundColor;ctx.fillRect(b.x,b.y,b.w,b.h);}drawText(heading,dot?14:0);drawText(row.lastElementChild);}
+                    ctx.restore();
+                }
+                function drawSelectedLabel(){
+                    if(selectedColumnTag.hidden)return;ctx.save();drawBox(selectedColumnTag);drawText(selectedColumnText);drawText(selectedColumnCount);ctx.restore();
+                }
+                function drawPeople(){
+                    if(columnPeoplePanel.hidden)return;ctx.save();drawBox(columnPeoplePanel);drawText(columnPeopleTitle);drawText(columnPeopleCount);
+                    ctx.save();clipRect(bounds(columnPeopleList));
+                    for(const row of columnPeopleList.children){drawRowRule(row);for(const child of row.children)drawText(child);}
+                    ctx.restore();ctx.restore();
+                }
+                if(exportChecks.labels.checked)drawLabels();
+                if(exportChecks.ranking.checked)drawRanking();
+                if(exportChecks.legend.checked)drawLegend();
+                if(exportChecks.labels.checked)drawSelectedLabel();
+                if(exportChecks.people.checked)drawPeople();
+                ctx.font='10px system-ui';ctx.fillStyle='#fffffff2';ctx.fillRect(0,h-16,w,16);ctx.fillStyle='#293e5b';ctx.fillText(state.style==='satellite'?SATELLITE_ATTRIBUTION:'© OpenStreetMap contributors · OpenFreeMap',5,h-5,w-10);const a=document.createElement('a');const rootPerson=state.graph?.byId.get(state.rootKey),exportName=(rootPerson?options.personName(rootPerson):'Family map').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim()||'Family map',exportBranch=({'0':'Ancestors','1':'Parents','2':'Grandparents','3':'Great Grandparents'})[branchSelect.value]||'Ancestors';const exportMode=({points:'Birth and death places',density:'Heatmap',individual:'Individual people',columns:'3D population columns',territories:'Territories',spider:spiderArrows.checked?'Spider Web - Flow arrows':'Spider Web',surnames:'Surname lines'})[display.value]||'Map';
             const generationLabel=mode.value==='all'?'All generations':mode.value==='exact'?'Generation '+from.value:'Generations '+Math.min(Number(from.value),Number(to.value))+'–'+Math.max(Number(from.value),Number(to.value));
             const branchLabel=['columns','territories'].includes(display.value)?exportBranch:'';
             const filtered=state.items.filter(e=>passes(e.person.id)&&e.result&&valid(e.result.candidate)),peopleCount=new Set(filtered.map(e=>id(e.person.id))).size,placeCount=new Set(filtered.map(e=>e.result.candidate.lon.toFixed(5)+','+e.result.candidate.lat.toFixed(5))).size;
@@ -981,7 +1083,7 @@
                 for(const b of layout){g.font=b.font;g.fillStyle=b.color;for(const line of b.lines){g.fillText(line,pad,y,maxWidth);y+=b.step;}y+=b.gap;}
                 g.fillStyle='#d5dce3';g.fillRect(pad,header-6,maxWidth,1);g.drawImage(out,0,header,w,h);a.href=output.toDataURL('image/png');
             }else a.href=out.toDataURL('image/png');
-            a.download=[exportName,exportMode,branchLabel,generationLabel].filter(Boolean).join(' - ')+'.png';a.click();}catch{status.textContent='Map export unavailable.';}finally{for(const [layer,visibility] of saved)if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',visibility);download.disabled=false;}};
+            a.download=[exportName,exportMode,branchLabel,generationLabel].filter(Boolean).join(' - ')+'.png';a.click();}catch{status.textContent='Map export unavailable.';}finally{download.disabled=false;}};
         const fc=features=>({type:'FeatureCollection',features});
         function name(p){return options.personName(p)||'Unnamed person';}
         function personCaption(p){
@@ -1609,6 +1711,7 @@
             if(map.getLayer('facidra-life-lines'))map.setLayoutProperty('facidra-life-lines','visibility',view==='points'?'visible':'none');
             for(const [layer,visible] of [['facidra-lineages',surnames],['facidra-lineage-nodes',surnames],['facidra-center',centerToggle.checked],['facidra-spider-routes',spider&&!spiderArrows.checked],['facidra-spider-flows',spider&&spiderArrows.checked],['facidra-spider-heads',spider&&spiderArrows.checked],['facidra-spider-nodes',spider&&spiderPoints.checked],['facidra-individual-dots',individual],['facidra-population-columns',columns],['facidra-branch-territories',columns||territories],['facidra-territory-flash',columns||territories],['facidra-territory-numbers',territories]])if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',visible?'visible':'none');
             for(const layer of ['facidra-births','facidra-deaths'])if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',individual||columns||territories||spider||surnames||(heat&&!heatPoints.checked)?'none':'visible');
+            applyPreviewLayers();
             if(preserveCamera!==true)map.easeTo({pitch:columns?55:0,duration:450});
             for(const layer of ['facidra-births','facidra-deaths'])if(map.getLayer(layer)){
                 map.setPaintProperty(layer,'circle-opacity',heat ? .40 : ['case',['==',['get','confidence'],'Low'],.55,.98]);
@@ -1651,7 +1754,9 @@
             #panel-map .map-ui-body .map-disclosure{margin:0;padding:8px 0;border:0;border-bottom:1px solid #edf0f3;border-radius:0}
             #panel-map .map-ui-body .map-disclosure:last-child{border-bottom:0}
             #panel-map .map-ui-body .map-summary{padding:0;border:0;background:transparent;display:grid;gap:8px}
-            #panel-map [hidden],#family-map .map-column-selection[hidden],#family-map .map-column-people[hidden]{display:none!important}
+            #panel-map [hidden],#family-map .map-column-selection[hidden],#family-map .map-column-people[hidden],#family-map .map-export-info[hidden]{display:none!important}
+            #family-map .map-column-people button:hover{background:#edf2f6!important}
+            #family-map .map-column-selection button:focus-visible,#family-map .map-column-people button:focus-visible{outline:2px solid #56779a;outline-offset:1px}
             #panel-map .map-ui-title{font-size:15px;font-weight:650;color:#293e5b;margin:0 0 10px}
             #panel-map .map-ui-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
             #panel-map .map-ui-actions button{width:100%;font-size:12px}
@@ -1673,7 +1778,7 @@
             const search=make('Location search',true,[liveProgress,status,locate,advanced]);
             const records=make('People & places',false,lists);
             const saved=make('Saved maps',true,[saveWrap]);
-            const exports=make('Export map',true,[exportButton,exportPanel]);
+            const exports=make('Export map',true,[exportButton,exportPanel]);exports.addEventListener('toggle',()=>{if(!exports.open&&exportPreview)setExportPreview(false);});
             const selection=make('Selected location',true,[detail]);selection.hidden=detail.hidden;
             new MutationObserver(()=>{selection.hidden=detail.hidden;if(!detail.hidden)selection.open=true;}).observe(detail,{attributes:true,attributeFilter:['hidden']});
             panel.replaceChildren(heading,view,saved,exports,peopleSection,search,selection,records,appearance);
@@ -1684,7 +1789,7 @@
         organizeMapSidebar();
         return {
             show(){state.visible=true;viewport.hidden=false;cacheReady.then(()=>{if(!state.visible)return;if(!refreshData()){refreshSavedViews();if(state.resumeRender){state.resumeRender=false;render();if(state.needsFit)fit();}if(serverEnabled()&&!state.archive&&!state.busy&&(!state.serverStatusLoaded||state.serverResumeNeeded))infer().then(ok=>{if(ok&&state.visible)render();});}reloadSavedViews();});ensureMap();requestAnimationFrame(()=>state.map?.resize());},
-            hide(){state.visible=false;state.job?.abort();state.manualJob?.abort();state.pick=null;$('map-pick-hint').hidden=true;viewport.hidden=true;},
+            hide(){if(exportPreview)setExportPreview(false);state.visible=false;state.job?.abort();state.manualJob?.abort();state.pick=null;$('map-pick-hint').hidden=true;viewport.hidden=true;},
             refresh(){if(state.visible&&cacheLoaded)refreshData();}
         };
     }
