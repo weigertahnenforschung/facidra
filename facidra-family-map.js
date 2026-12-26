@@ -1110,7 +1110,7 @@
         function lookupNames(){
             return [...new Map(state.items.filter(pending).flatMap(e=>e.parsed.names.filter(n=>readCache(n)===undefined||readGov(n)===undefined)).map(n=>[norm(n),n])).values()];
         }
-        // Public services are queried sequentially, with cached results and
+        // Public services use independent sequential queues, with cached results and
         // cooldowns. A single user action searches all pending localities.
         async function locatePlaces(scope='pending'){
             if(state.busy){state.job?.abort();return;}
@@ -1130,35 +1130,20 @@
                     if(!await infer()||state.job!==job)return;
                     needsInference=false;render();
                 }
-                for(let i=0;i<names.length;i+=4){
-                    if(job.signal.aborted||!state.visible)break;
-                    const batch=names.slice(i,i+4);needsInference=true;
-                    status.textContent='Searching · '+remainingPeople()+' people left';
-                    for(const n of batch){
-                        if(job.signal.aborted||!state.visible)break;
-                        if(readGov(n)===undefined&&!govFailed){
-                            try{await lookupGov(n,job.signal);}
-                            catch(err){if(!job.signal.aborted){failures.add(err.message);govFailed=true;}}
-                        }
-                    }
-                    const modern=batch.filter(n=>readCache(n)===undefined);
-                    if(modern.length&&!job.signal.aborted&&!wikiFailed){
-                        try{
-                            // A successful but expensive query imposes a cooldown
-                            // to respect the provider's shared processing budget.
-                            if(Date.now()<busyUntil){
-                                status.textContent='Waiting for the place database · '+remainingPeople()+' people left';
-                                while(Date.now()<busyUntil&&!job.signal.aborted)await new Promise(resolve=>setTimeout(resolve,Math.min(1000,busyUntil-Date.now())));
-                            }
-                            if(!job.signal.aborted)await gazetteer(modern,job.signal);
-                        }catch(err){if(!job.signal.aborted){failures.add(err.message);wikiFailed=true;}}
-                    }
-                    if(job.signal.aborted)break;
-                    if(!await infer()||state.job!==job||job.signal.aborted)break;needsInference=false;render();
-                    status.textContent='Searching · '+remainingPeople()+' people left';
-                    if(state.needsFit&&state.points?.length)fit();
-                    if(govFailed&&wikiFailed)break;
+                // GOV and Wikidata have independent rate limits. Run their
+                // sequential queues concurrently, while coalescing inference.
+                let revision=0,applied=0,finished=false;
+                const changed=()=>{revision++;needsInference=true;};
+                const govQueue=async()=>{for(const n of names){if(job.signal.aborted||!state.visible||govFailed)break;if(readGov(n)!==undefined)continue;try{await lookupGov(n,job.signal);changed();}catch(err){if(!job.signal.aborted){failures.add(err.message);govFailed=true;}}}};
+                const wikiQueue=async()=>{for(let i=0;i<names.length;i+=4){if(job.signal.aborted||!state.visible||wikiFailed)break;const modern=names.slice(i,i+4).filter(n=>readCache(n)===undefined);if(!modern.length)continue;try{while(Date.now()<busyUntil&&!job.signal.aborted)await new Promise(resolve=>setTimeout(resolve,Math.min(1000,busyUntil-Date.now())));if(!job.signal.aborted){await gazetteer(modern,job.signal);changed();}}catch(err){if(!job.signal.aborted){failures.add(err.message);wikiFailed=true;}}}};
+                const network=Promise.all([govQueue(),wikiQueue()]).finally(()=>{finished=true;});
+                while(!finished&&!job.signal.aborted&&state.job===job){
+                    await new Promise(resolve=>setTimeout(resolve,700));
+                    if(job.signal.aborted||state.job!==job)break;
+                    if(revision!==applied){const target=revision;if(!await infer()||state.job!==job)break;applied=target;needsInference=revision!==applied;render();status.textContent='Searching · '+remainingPeople()+' people left';if(state.needsFit&&state.points?.length)fit();}
                 }
+                await network;
+                if(!job.signal.aborted&&state.job===job&&revision!==applied){if(!await infer()||state.job!==job)return;needsInference=false;render();}
                 // Retry missing or distant homonyms in the actual family's
                 // administrative area using the historical register's hierarchy.
                 // Keep this refinement bounded; no automatic public Photon calls.
