@@ -2216,7 +2216,7 @@ const Facidra = (() => {
                 familyMapController=window.FacidraFamilyMap.create({
                     snapshot:()=>({treeId:activeTreeId,rootId,people,savedMaps:viewOpts.familyMapViews||[]}),
                     saveMapResults:(treeId,entries)=>{if(treeId!==activeTreeId)return;let changed=false;for(const e of entries){const p=people[e.personId];if(!p||String(p[e.kind+'Place']||'').trim()!==e.raw)continue;p.mapResults ||= {};const value={raw:e.raw,date:e.date,result:e.result,ranked:e.ranked};if(JSON.stringify(p.mapResults[e.kind])!==JSON.stringify(value)){p.mapResults[e.kind]=value;changed=true;}}if(changed)return save();},
-                    saveMapViews:(treeId,views)=>{if(treeId!==activeTreeId)return;viewOpts.familyMapViews=views;return save();},
+                    saveMapViews:async(treeId,views)=>{if(!treeId||treeId!==activeTreeId||!heldTreeLocks.has(treeId))return false;const previous=viewOpts.familyMapViews;viewOpts.familyMapViews=views;try{const result=await save();if(result===false)throw Error('Map storage unavailable');return true;}catch(error){if(treeId===activeTreeId&&viewOpts.familyMapViews===views)viewOpts.familyMapViews=previous;throw error;}},
                     personName:p=>[p.firstName,getPersonSurname(p)].filter(Boolean).join(' ')||getDisplayName(p,'Person'),
                     setLocation:(personId,kind,raw,candidate)=>{
                         const p=people[personId];
@@ -5291,7 +5291,7 @@ const Facidra = (() => {
                     rootId = raw.rootId;
                     focusId = people[raw.focusId] ? raw.focusId : rootId;
                     selectedId = people[raw.selectedId] ? raw.selectedId : focusId;
-                    viewOpts = { ...viewOpts, ...(raw.viewOpts || {}), showSiblings: raw.viewOpts?.showSiblings !== false, showTitle: raw.viewOpts?.showTitle !== false };
+                    viewOpts = { ...viewOpts, familyMapViews:[], ...(raw.viewOpts || {}), showSiblings: raw.viewOpts?.showSiblings !== false, showTitle: raw.viewOpts?.showTitle !== false };
                     if (typeof raw.docTitle === 'string' && !activeTreeTitle) activeTreeTitle = raw.docTitle;
                     return;
                 }
@@ -5299,6 +5299,7 @@ const Facidra = (() => {
                 if (legacy && legacy.root) {
                     uid = 1;
                     people = {};
+                    viewOpts.familyMapViews=[];
                     const migratedRoot = migrateLegacyNode(legacy.root);
                     rootId = migratedRoot.id;
                     focusId = rootId;
@@ -5309,6 +5310,7 @@ const Facidra = (() => {
             } catch (e) {}
             uid = 1;
             people = {};
+            viewOpts.familyMapViews=[];
             const start = createPerson();
             rootId = start.id;
             focusId = rootId;
