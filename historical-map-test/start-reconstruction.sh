@@ -18,7 +18,7 @@ ai_pid=""
 cleanup(){ if [ -n "$ai_pid" ]; then kill "$ai_pid" 2>/dev/null || true; fi; }
 trap cleanup EXIT
 if [[ " $* " != *" --geometry-only "* ]]; then
-  # v3 uses measured source-photo patches, not a diffusion model.
+  # v4 uses adaptive measured source-photo patches, not a diffusion model.
   "$PY" reconstruction.py &
   ai_pid=$!
 fi
