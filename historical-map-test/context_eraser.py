@@ -18,57 +18,97 @@ def nearest(mask):
     return d,idx,lookup_y,lookup_x
 
 def fill_patches(photo,target,donors,log,name):
-    """Quilt genuine nearby photo patches, weighted in overlap; use a
-    class-specific local low-frequency tone to avoid harsh patch boundaries."""
+    """Large, irregularly placed photographic patches, with varied donors and
+    context matching. Work in a small set of patch scales and blend only inside
+    the mask. No independently repeated 24px texture tiles.
+    """
     if not target.any():return photo
     if not donors.any():
         log(f"Keine sicheren {name}-Texturspender – unverändert belassen.")
         return photo
     h,w=target.shape
-    d,idx,yy,xx=nearest(donors)
-    # Exact same-material nearest-color baseline; water never samples grass.
-    low=cv2.GaussianBlur(photo.astype(np.float32)*donors[:,:,None],(0,0),4)
-    div=cv2.GaussianBlur(donors.astype(np.float32),(0,0),4)
-    low/=np.maximum(div[:,:,None],.00001)
-    base=low[yy[idx],xx[idx]]
-    # Patches are wholly contained within the donor region wherever possible.
-    pw=24;step=16;half=pw//2
-    eligible=cv2.erode(donors.astype(np.uint8),np.ones((pw+1,pw+1),np.uint8),borderType=cv2.BORDER_CONSTANT,borderValue=0)>0
-    if not eligible.any():
-        pw=12;step=8;half=pw//2
+    # Smooth the low-frequency colour by interpolating actual valid surroundings
+    # at increasing scales. Do not copy the same nearest pixel over long rays.
+    # A half-resolution pyramid keeps the temporary arrays small.
+    sw,sh=max(1,w//4),max(1,h//4)
+    valid=cv2.resize(donors.astype(np.float32),(sw,sh),interpolation=cv2.INTER_AREA)
+    weighted=cv2.resize(photo.astype(np.float32)*donors[:,:,None],(sw,sh),interpolation=cv2.INTER_AREA)
+    small=np.zeros((sh,sw,3),np.float32);unfilled=np.ones((sh,sw),bool)
+    for sigma in (2,5,12,25,55,110):
+        weight=cv2.GaussianBlur(valid,(0,0),sigma)
+        colour=cv2.GaussianBlur(weighted,(0,0),sigma)/np.maximum(weight[:,:,None],1e-6)
+        take=unfilled&(weight>.08)
+        small[take]=colour[take];unfilled[take]=False
+    small[unfilled]=np.median(photo[donors],axis=0)
+    base=cv2.resize(small,(w,h),interpolation=cv2.INTER_LINEAR)
+    # Build maps of fully valid donor centres at three sizes. A 40m wide
+    # continuous piece of field is preferred over many tiny square stamps.
+    maps={}
+    for pw in (112,72,40,20,10):
         eligible=cv2.erode(donors.astype(np.uint8),np.ones((pw+1,pw+1),np.uint8),borderType=cv2.BORDER_CONSTANT,borderValue=0)>0
+        if eligible.any():maps[pw]=nearest(eligible)
     result=photo.copy()
-    if not eligible.any():
-        result[target]=np.clip(base[target],0,255).astype(np.uint8)
-        return result
-    _,di,ey,ex=nearest(eligible)
+    if not maps:
+        result[target]=np.clip(base[target],0,255).astype(np.uint8);return result
     accum=np.zeros_like(photo,dtype=np.float32);weights=np.zeros((h,w),np.float32)
-    ramp=np.maximum(.08,np.hanning(pw).astype(np.float32));win=ramp[:,None]*ramp[None,:]
-    rng=np.random.default_rng(42)
-    # Iterate only the lattice patches actually touching a change.
-    for y in range(0,h,step):
-        for x in range(0,w,step):
-            y1=min(h,y+pw);x1=min(w,x+pw)
-            m=target[y:y1,x:x1]
-            if not m.any():continue
-            cy=min(h-1,y+(y1-y)//2);cx=min(w-1,x+(x1-x)//2)
-            # Vary offsets deterministically within local neighborhood to avoid repeated texture.
-            qy=int(np.clip(cy+rng.integers(-15,16),0,h-1));qx=int(np.clip(cx+rng.integers(-15,16),0,w-1))
-            j=di[qy,qx];dy=int(ey[j]);dx=int(ex[j])
-            patch=photo[dy-half:dy-half+pw,dx-half:dx-half+pw].astype(np.float32)
-            if patch.shape[:2]!=(pw,pw):continue
-            patch=patch[:y1-y,:x1-x]
-            # Blend subtle patch detail into the local measured color, not a fictional palette.
-            patch_color=np.median(patch.reshape(-1,3),axis=0)
-            local=base[y:y1,x:x1]
-            tone=np.median(local[m],axis=0)
-            shift=np.clip(tone-patch_color,-18,18)
-            patch=np.clip(patch+shift*.65,0,255)
-            wt=win[:y1-y,:x1-x]*m
-            accum[y:y1,x:x1]+=patch*wt[:,:,None];weights[y:y1,x:x1]+=wt
+    # Penalize repeated source neighbourhoods, not just identical coordinates.
+    reuse=np.zeros(((h+15)//16,(w+15)//16),np.float32)
+    rng=np.random.default_rng(2027)
+    remaining=target.copy()
+    for pw,(distance,ids,ey,ex) in maps.items():
+        half=pw//2;step=max(5,int(pw*.59))
+        ramp=np.maximum(.035,np.hanning(pw).astype(np.float32));win=ramp[:,None]*ramp[None,:]
+        # Jittered staggered lattice (only placement; never a repeated tile).
+        for row,y0 in enumerate(range(0,h,step)):
+            for x0 in range(-step//2 if row%2 else 0,w,step):
+                cy=int(np.clip(y0+step//2+rng.integers(-step//4,step//4+1),0,h-1))
+                cx=int(np.clip(x0+step//2+rng.integers(-step//4,step//4+1),0,w-1))
+                y,x=max(0,cy-half),max(0,cx-half);y1,x1=min(h,cy+half),min(w,cx+half)
+                if y1<=y or x1<=x:continue
+                sl=np.s_[y:y1,x:x1];m=target[sl]
+                if not (remaining[sl]&m).any():continue
+                # Never borrow large pieces from the opposite end of the village.
+                if distance[cy,cx]>max(65,pw*1.6) and pw!=min(maps):continue
+                oy,ox=y-(cy-half),x-(cx-half)
+                crop=np.s_[oy:oy+y1-y,ox:ox+x1-x]
+                local=base[sl];tone=np.mean(local[m],axis=0)
+                observed=~m&donors[sl]
+                overlap=m&(weights[sl]>.12)
+                expected=photo[sl].astype(np.float32)
+                expected[overlap]=accum[sl][overlap]/weights[sl][overlap,None]
+                support=observed|overlap
+                # A variety of nearby positions, chosen using colour, overlap
+                # and a reuse penalty. Sampling costs are bounded per patch.
+                candidates=set()
+                for n in range(25):
+                    radius=0 if n==0 else max(30,int(pw*(.65+n/18)))
+                    qy=int(np.clip(cy+rng.integers(-radius,radius+1),0,h-1));qx=int(np.clip(cx+rng.integers(-radius,radius+1),0,w-1))
+                    j=ids[qy,qx];candidates.add((int(ey[j]),int(ex[j])))
+                best=None;best_score=float('inf')
+                for dy,dx in sorted(candidates):
+                    patch=photo[dy-half:dy+half,dx-half:dx+half]
+                    if patch.shape[:2]!=(pw,pw):continue
+                    patch=patch[crop].astype(np.float32)
+                    col=patch[m].mean(axis=0)
+                    # Tone match before adjustment. Keep actual local variation.
+                    shift=np.clip(tone-col,-20,20)*.50
+                    score=float(np.mean(np.abs(tone-col)))*.85
+                    if support.any():score+=float(np.mean(np.abs((patch+shift)[support]-expected[support])))*.85
+                    score+=.075*np.hypot(dy-cy,dx-cx)+12*reuse[dy//16,dx//16]
+                    if score<best_score:best_score=score;best=(dy,dx,np.clip(patch+shift,0,255))
+                if best is None:continue
+                dy,dx,patch=best
+                by,bx=dy//16,dx//16
+                reuse[max(0,by-1):by+2,max(0,bx-1):bx+2]+=.7
+                wt=win[crop]*m
+                accum[sl]+=patch*wt[:,:,None];weights[sl]+=wt
+                remaining[sl]&=weights[sl]<.20
+        if not remaining.any():break
     good=target&(weights>0)
     result[target]=np.clip(base[target],0,255).astype(np.uint8)
-    result[good]=np.clip(accum[good]/weights[good][:,None],0,255).astype(np.uint8)
+    # A low-frequency colour field aligns the large samples with the actual
+    # surrounding landscape without making the texture unrealistically smooth.
+    result[good]=np.clip(.87*accum[good]/weights[good,None]+.13*base[good],0,255).astype(np.uint8)
     return result
 
 def erase(photo,labels,change,buildings,roads,modern_water,meters_per_px,log=print):
@@ -101,7 +141,8 @@ def erase(photo,labels,change,buildings,roads,modern_water,meters_per_px,log=pri
     target_water &= near(water_donors,max(r,round(20/meters_per_px)))
     # Protect known modern water and true riverbank edges from land donors.
     blocked=change|buildings|roads|modern_water|historical_water|water_evidence
-    land_donors=~blocked
+    land_donors=~blocked & ~near(buildings|roads, max(1,round(1.0/meters_per_px)))
+    if not land_donors.any():land_donors=~blocked
     # Route surfaces use measured low-chroma dirt/stone only where the historical
     # map actually shows a road; otherwise use nearby real land texture.
     road_target=change&~target_water&(labels==5)
@@ -110,8 +151,13 @@ def erase(photo,labels,change,buildings,roads,modern_water,meters_per_px,log=pri
     if not road_donors.any():road_donors=land_donors
     land_target=change&~target_water&~road_target
     output=photo.copy()
-    log("3/4 – Radierer: echtes umliegendes Land, Wege und Wasser als getrennte Texturspender")
-    for name,target,donors in (("Land",land_target,land_donors),("Weg",road_target,road_donors),("Wasser",target_water,water_donors)):
+    log("3/4 – Radierer v4: großflächige, überlappende Luftbildstücke mit Kontextabgleich")
+    # Historical vegetation is a preference when clear, not a fictional colour.
+    greenish=(hsv[:,:,0]>=24)&(hsv[:,:,0]<=100)&(hsv[:,:,1]>24)
+    veg_target=land_target&((labels==2)|(labels==4))
+    veg_donors=land_donors&greenish
+    if not veg_donors.any():veg_target=np.zeros_like(land_target)
+    for name,target,donors in (("Land",land_target&~veg_target,land_donors),("Vegetation",veg_target,veg_donors),("Weg",road_target,road_donors),("Wasser",target_water,water_donors)):
         if not target.any():continue
         patched=fill_patches(photo,target,donors,log,name)
         output[target]=patched[target]
