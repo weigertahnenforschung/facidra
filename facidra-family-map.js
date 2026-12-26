@@ -726,7 +726,7 @@
             const active=places.filter(p=>p.branchCounts?.size);
             const signature=JSON.stringify([branchSelect.value,...active.map(p=>[p.c.lon,p.c.lat,[...p.branchCounts].sort((a,b)=>a[0]-b[0])])]);
             if(signature===territoryCacheKey)return territoryCache;
-            const step=.003,radius=6,decay=1.65,rows=new Map();
+            const step=.0015,radius=6,decay=1.65,rows=new Map();
             for(const p of active){
                 const lat=p.c.lat,lon=p.c.lon,cos=Math.max(.08,Math.cos(lat*Math.PI/180)),dy=radius/111.2,dx=dy/cos;
                 const weights=[...p.branchCounts],minY=Math.floor((lat-dy)/step),maxY=Math.floor((lat+dy)/step),minX=Math.floor((lon-dx)/step),maxX=Math.floor((lon+dx)/step);
