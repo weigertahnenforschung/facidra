@@ -10,7 +10,7 @@ const query=o=>new URLSearchParams(o).toString();
 async function request(path,token,apikey,method='GET',body,prefer){
   const res=await fetch(URL_BASE+path,{method,headers:{Authorization:token,apikey,'Content-Type':'application/json',...(prefer?{Prefer:prefer}:{})},body:body===undefined?undefined:JSON.stringify(body)});
   if(!res.ok){const error=new Error('Database request failed ('+res.status+') at '+method+' '+path.split('?')[0]);error.status=res.status;throw error;}
-  return res.status===204?null:await res.json();
+  const bodyText=await res.text();return bodyText?JSON.parse(bodyText):null;
 }
 // Lossless gzip, stored as JSONB string so PostgREST no longer parses megabytes of duplicate candidates.
 async function pack(value){
@@ -98,7 +98,7 @@ Deno.serve(async req=>{
     if(!meta||meta.user_id!==user.id)return reply({error:'Tree not found or not permitted'},404);
     const where={tree_id:eq(treeId),user_id:eq(user.id)};
     const jobReq=(filters={},method='GET',body,prefer)=>request('/rest/v1/family_map_jobs?'+query({...where,...filters}),'Bearer '+SERVICE,SERVICE,method,body,prefer);
-    const latest=async()=>decodeRow((await jobReq({select:'*',limit:1}))?.[0]||null);
+    const latest=async()=>decodeRow((await jobReq({select:action==='status'?'job_id,status,fingerprint,input,searched,results,note':'*',limit:1}))?.[0]||null);
     let row=await latest();
     if(action==='status'&&!row)return reply(publicJob(null));
     const graphCached=!!row?.input?.graph&&row.input.treeVersion===meta.updated_at;
