@@ -607,23 +607,27 @@
         let arrivalCounts=new Map(),arrivalTree=null;
         const recentGains=new Map();
         const play=document.createElement('button');play.type='button';play.textContent='▶';play.title='Follow new arrivals';play.setAttribute('aria-label','Follow new arrivals');play.setAttribute('aria-pressed','false');play.style.cssText='position:absolute;bottom:32px;left:50%;transform:translateX(-50%);z-index:7;width:42px;height:42px;border:1px solid #dce3e9;border-radius:50%;background:white;color:#293e5b;box-shadow:0 2px 8px #0002;cursor:pointer;font-size:18px';play.hidden=true;mapEl.append(play);
-        let playing=false,touring=false,tourVersion=0,queue=new Map(),held=new Map(),camera=null;
+        let playing=false,touring=false,tourVersion=0,queue=new Map(),held=new Map(),camera=null,activeArrival=null,audio=null;
+        const arrivalTitle=document.createElement('div');arrivalTitle.style.cssText='position:absolute;top:18%;left:50%;transform:translateX(-50%);z-index:7;pointer-events:none;background:#fffffff5;border:1px solid #dce3e9;border-radius:10px;padding:8px 14px;box-shadow:0 3px 14px #0002;color:#293e5b;font:600 15px system-ui;white-space:nowrap';arrivalTitle.hidden=true;mapEl.append(arrivalTitle);
+        const sound=document.createElement('button');sound.type='button';sound.textContent='♪';sound.title='Enable arrival sounds';sound.setAttribute('aria-pressed','false');sound.style.cssText='position:absolute;bottom:32px;left:calc(50% + 28px);z-index:7;width:34px;height:34px;border:1px solid #dce3e9;border-radius:50%;background:white;color:#293e5b;cursor:pointer';sound.hidden=true;mapEl.append(sound);let soundOn=false;
+        sound.onclick=()=>{soundOn=!soundOn;sound.setAttribute('aria-pressed',String(soundOn));sound.title=soundOn?'Mute arrival sounds':'Enable arrival sounds';sound.style.background=soundOn?'#dcebe3':'white';if(soundOn){try{audio ||= new (window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{});}catch{}}};
+        function arrivalChime(){if(!soundOn||!audio||audio.state!=='running')return;for(const [i,hz] of [523.25,783.99].entries()){const t=audio.currentTime+i*.085,o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.value=hz;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.055,t+.018);g.gain.exponentialRampToValueAtTime(.001,t+.22);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.23);}}
         const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
         const placeKey=p=>p.c.key||norm(label(p.c));
         function paintColumns(){const features=(state.columns||[]).map(f=>held.has(f.properties.key)?{...f,properties:{...f.properties,height:held.get(f.properties.key)}}:f);state.map?.getSource('facidra-columns')?.setData(fc(features));}
-        function stopTour(restore=true){tourVersion++;queue.clear();held.clear();touring=false;const old=camera;camera=null;if(old&&restore)state.map?.easeTo({...old,duration:450});paintColumns();}
+        function stopTour(restore=true){tourVersion++;queue.clear();held.clear();touring=false;activeArrival=null;arrivalTitle.hidden=true;const old=camera;camera=null;if(old&&restore)state.map?.easeTo({...old,duration:450});paintColumns();}
         play.onclick=()=>{playing=!playing;play.textContent=playing?'Ⅱ':'▶';play.setAttribute('aria-pressed',String(playing));if(!playing)stopTour();};
         async function runTour(){if(touring||!playing||!queue.size||!state.map)return;const map=state.map,v=++tourVersion;touring=true;camera={center:map.getCenter(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()};state.userNavigatedDuringSearch=true;state.needsFit=false;
-            while(queue.size&&playing&&v===tourVersion&&state.visible){const [key,p]=queue.entries().next().value;queue.delete(key);map.flyTo({center:[p.c.lon,p.c.lat],zoom:Math.max(7,Math.min(10,camera.zoom+1)),pitch:55,duration:500});await delay(520);if(v!==tourVersion)return;const start=held.get(key)||0,t0=performance.now();await new Promise(resolve=>{function frame(now){if(v!==tourVersion){resolve();return;}const target=state.columns?.find(f=>f.properties.key===key)?.properties.height||0,t=Math.min(1,(now-t0)/320);held.set(key,start+(target-start)*(1-Math.pow(1-t,3)));paintColumns();scheduleColumnLabels();if(t<1)requestAnimationFrame(frame);else resolve();}requestAnimationFrame(frame);});if(v!==tourVersion)return;if(!queue.has(key))held.delete(key);paintColumns();await delay(100);}
+            while(queue.size&&playing&&v===tourVersion&&state.visible){const [key,entry]=queue.entries().next().value;const {p,gain}=entry;queue.delete(key);activeArrival={key,p,gain};arrivalTitle.replaceChildren(document.createTextNode(p.c.name+'  '));const delta=document.createElement('strong');delta.textContent='+'+gain;delta.style.color='#28744d';arrivalTitle.append(delta);arrivalTitle.hidden=false;map.flyTo({center:[p.c.lon,p.c.lat],zoom:Math.max(7,Math.min(10,camera.zoom+1)),pitch:55,duration:500});await delay(520);if(v!==tourVersion)return;arrivalChime();const start=held.get(key)||0,t0=performance.now();await new Promise(resolve=>{function frame(now){if(v!==tourVersion){resolve();return;}const target=state.columns?.find(f=>f.properties.key===key)?.properties.height||0,t=Math.min(1,(now-t0)/320);held.set(key,start+(target-start)*(1-Math.pow(1-t,3)));paintColumns();scheduleColumnLabels();if(t<1)requestAnimationFrame(frame);else resolve();}requestAnimationFrame(frame);});if(v!==tourVersion)return;if(!queue.has(key))held.delete(key);paintColumns();await delay(100);}
             if(v!==tourVersion)return;stopTour();
         }
-        mapEl.addEventListener('pointerdown',ev=>{if(touring&&ev.target!==play){playing=false;play.textContent='▶';play.setAttribute('aria-pressed','false');stopTour(false);state.map?.stop();}});
+        mapEl.addEventListener('pointerdown',ev=>{if(touring&&ev.target!==play&&ev.target!==sound){playing=false;play.textContent='▶';play.setAttribute('aria-pressed','false');stopTour(false);state.map?.stop();}});
         function updateArrivals(ranking){
             if(arrivalTree!==state.tree){stopTour(false);arrivalTree=state.tree;arrivalCounts=new Map();recentGains.clear();arrivals.replaceChildren();}
             const next=new Map(ranking.map(p=>[p.c.key||norm(label(p.c)),p.people.size]));
             if(state.busy){
                 const gains=ranking.map(p=>({p,key:p.c.key||norm(label(p.c)),gain:p.people.size-(arrivalCounts.get(p.c.key||norm(label(p.c)))||0)})).filter(x=>x.gain>0).sort((a,b)=>b.gain-a.gain);
-                if(playing&&$('map-display-mode').value==='columns'){for(const {p,key,gain} of gains){if(!held.has(key))held.set(key,Math.max(0,150+(p.people.size-gain)/Math.max(1,ranking[0].people.size)*9000)*(p.people.size>gain?1:0));queue.set(key,p);}if(queue.size)queueMicrotask(runTour);}
+                if(playing&&$('map-display-mode').value==='columns'){for(const {p,key,gain} of gains){if(!held.has(key))held.set(key,Math.max(0,150+(p.people.size-gain)/Math.max(1,ranking[0].people.size)*9000)*(p.people.size>gain?1:0));queue.set(key,{p,gain:gain+(queue.get(key)?.gain||0)});}if(queue.size)queueMicrotask(runTour);}
                 for(const {p,key,gain} of gains.slice(0,5)){
                     const entry={gain,until:Date.now()+6500};recentGains.set(key,entry);
                     const toast=document.createElement('button');toast.type='button';toast.title='Go to '+p.c.name;toast.setAttribute('aria-label','Go to '+p.c.name+' ('+gain+' new people)');toast.style.cssText='appearance:none;pointer-events:auto;cursor:pointer;text-align:left;background:rgba(255,255,255,.97);border:1px solid #dce3e9;border-radius:8px;padding:9px 12px;box-shadow:0 3px 14px #0002;color:#293e5b;font:13px system-ui;transition:opacity .3s,transform .3s;opacity:0;transform:translateY(8px)';
@@ -640,7 +644,7 @@
         mapEl.append(columnLabels,leaderboard);
         function updateColumnLeaderboard(){
             const active=$('map-display-mode').value==='columns';
-            leaderboard.hidden=!active;columnLabels.hidden=!active;play.hidden=!active;if(!active&&touring)stopTour(false);
+            leaderboard.hidden=!active;columnLabels.hidden=!active;play.hidden=!active;sound.hidden=!active;if(!active&&touring)stopTour(false);
             if(!active)return;
             leaderboard.replaceChildren();
             const title=document.createElement('strong');title.textContent='Top family places';title.style.cssText='display:block;font-size:14px;margin-bottom:8px';leaderboard.append(title);
@@ -660,7 +664,8 @@
             const map=state.map,w=mapEl.clientWidth,h=mapEl.clientHeight,placed=[];
             columnLabels.replaceChildren();
             const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('width','100%');svg.setAttribute('height','100%');svg.style.position='absolute';columnLabels.append(svg);
-            for(const p of (state.columnRanking||[]).slice(0,8)){
+            const labels=(state.columnRanking||[]).slice(0,8);if(activeArrival&&!labels.some(p=>placeKey(p)===activeArrival.key))labels.unshift(activeArrival.p);
+            for(const p of labels){
                 const base=map.project([p.c.lon,p.c.lat]);
                 const height=held.get(placeKey(p))??(150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000);
                 const mpp=40075016.686*Math.cos(p.c.lat*Math.PI/180)/(512*Math.pow(2,map.getZoom()));
