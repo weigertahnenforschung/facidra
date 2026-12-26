@@ -6974,7 +6974,7 @@ const Facidra = (() => {
             $(id).addEventListener('input', () => { editNameTouched = true; updateEditProfileName(); }));
 
         // Only suggest a value in this edit session when no existing or manual choice is present.
-        $('e-sex').addEventListener('change', () => { editSexManuallySet = true; });
+        $('e-sex').addEventListener('change', () => { editSexManuallySet = Boolean($('e-sex').value); });
         $('e-first-name').addEventListener('input', () => {
             if (editId == null || editSexManuallySet || typeof window.FacidraSuggestFirstNameSex !== 'function') return;
             const sex = $('e-sex');
