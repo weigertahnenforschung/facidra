@@ -84,11 +84,98 @@
         try{localStorage.setItem(CACHE_KEY,JSON.stringify(Object.fromEntries(cache)));}catch{}
     }
     const readCache=name=>cache.get(norm(name))?.items;
+    const readGov=name=>cache.get('gov:'+norm(name))?.items;
+    // A documented historical location from the Bavarian regional gazetteer.
+    // Other historical names are searched dynamically via GOV, not hardcoded.
+    const regionalHistoricalPlaces=[{
+        key:'bavaria:y0wv5',name:'Christlmühle',admin:'Hohenfels',region:'Oberpfalz, Neumarkt in der Oberpfalz',country:'Germany',
+        lon:11.85506,lat:49.20025,source:'Historische Ortsnamen – Oberpfalz',sourceUrl:'https://geschichte-bayerns.de/ortsnamen/artikel/y0wv5?lang=de',
+        historical:true,aliases:['Christlmühle','Christlmuhl','Chrislmühl','Kristlmühl']
+    }];
+    const regionalMatches=name=>regionalHistoricalPlaces.filter(c=>c.aliases.some(a=>norm(a)===norm(name))).map(c=>({...c,matched:name}));
+    function historicalYear(value){
+        if(!value)return null;
+        if(Number.isFinite(Number(value.jd)))return new Date((Number(value.jd)-2440588)*86400000).getUTCFullYear();
+        return null;
+    }
+    function govNamePeriod(entry){
+        return {
+            value:entry.value,
+            from:entry.year??entry.beginYear??historicalYear(entry.timespan?.begin),
+            to:entry.year??entry.endYear??historicalYear(entry.timespan?.end)
+        };
+    }
+    // CompGen's historical gazetteer includes mills, hamlets, abandoned villages
+    // and historical names. Keep its attribution and licence with each candidate.
+    const GOV='https://gov.genealogy.net/api/';
+    const GOV_TYPES='8,17,18,21,24,51,54,55,64,65,66,67,68,69,85,87,90,93,95,102';
+    let govLast=0,govRetryAt=0;
+    async function govRequest(endpoint,params,signal){
+        if(Date.now()<govRetryAt)throw Error('Historical gazetteer temporarily unavailable.');
+        const wait=Math.max(0,1100-(Date.now()-govLast));
+        if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+        if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+        govLast=Date.now();
+        const url=new URL(endpoint,GOV);
+        Object.entries(params).forEach(([k,v])=>url.searchParams.set(k,v));
+        const ctl=new AbortController(),abort=()=>ctl.abort();
+        signal?.addEventListener('abort',abort,{once:true});
+        const timer=setTimeout(abort,12000);
+        try{
+            const response=await fetch(url,{signal:ctl.signal,credentials:'omit',headers:{Accept:'application/json'}});
+            if(!response.ok)throw Error('Historical gazetteer temporarily unavailable.');
+            const data=await response.json();
+            if(!Array.isArray(data))throw Error('Unexpected historical gazetteer response.');
+            return data;
+        }catch(error){
+            if(!signal?.aborted){govRetryAt=Date.now()+60000;throw Error('Historical GOV search unavailable. Retry later.');}
+            throw error;
+        }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
+    }
+    function govCandidates(rows,query,relatedTo=''){
+        return rows.filter(o=>o&&!o.deprecated&&o.position&&o.position.lon!=null&&o.position.lat!=null).map(o=>{
+            const names=Array.isArray(o.name)?o.name.filter(n=>n.value):[];
+            const exact=names.find(n=>norm(n.value)===norm(query));
+            const chosen=exact||names.find(n=>n.lang==='deu')||names[0];
+            const refs=[...(o.partOf||[]),...(o.locatedIn||[])].map(v=>v.ref).filter(Boolean);
+            return {
+                key:'gov:'+o.id,govId:o.id,lon:Number(o.position.lon),lat:Number(o.position.lat),
+                name:chosen?.value||query,matched:query,admin:relatedTo,region:'',country:'',
+                parentRefs:refs,aliases:names.map(n=>n.value),namePeriods:names.map(govNamePeriod),
+                source:'Geschichtliches Ortsverzeichnis (GOV)',sourceUrl:'https://gov.genealogy.net/item/show/'+encodeURIComponent(o.id),
+                license:'CC BY-SA 4.0',historical:true,approximate:o.position.type&&o.position.type!=='p'
+            };
+        }).filter(valid);
+    }
+    async function lookupGov(name,signal){
+        const rows=await govRequest('searchByNameAndType',{placename:name,types:GOV_TYPES},signal);
+        if(signal?.aborted)return;
+        cacheSet('gov:'+norm(name),uniqueOptions(govCandidates(rows,name)));
+    }
+    function knownGovParents(candidate){
+        if(!candidate.parentRefs?.length)return [];
+        const refs=new Set(candidate.parentRefs),names=[];
+        for(const [key,value] of cache)if(key.startsWith('gov:')){
+            for(const place of value.items)if(refs.has(place.govId))names.push(place.name);
+        }
+        return [...new Set(names)];
+    }
+    function historicalOptions(names){
+        return names.flatMap(n=>[...regionalMatches(n),...(readGov(n)||[]).map(c=>{
+            const parents=knownGovParents(c);
+            return parents.length?{...c,admin:c.admin||parents.join(', ')}:c;
+        })]);
+    }
     function uniqueOptions(list){
         const arr=[];
         for(const c of list.filter(valid)){
             const same=arr.find(x=>x.key===c.key||(norm(x.name)===norm(c.name)&&km(x,c)<1));
-            if(!same)arr.push(c);
+            if(!same)arr.push({...c});
+            else if(same.historical&&!c.historical){
+                same.admin ||= c.admin; same.region ||= c.region; same.country ||= c.country;
+            }else if(!same.historical&&c.historical){
+                Object.assign(same,{...c,admin:c.admin||same.admin,region:c.region||same.region,country:c.country||same.country});
+            }
         }
         return arr;
     }
@@ -210,7 +297,7 @@
         }
         function rank(event,near) {
             if(!event.parsed)return [];
-            const p=event.parsed,items=uniqueOptions(p.names.flatMap(n=>readCache(n)||[]));
+            const p=event.parsed,items=uniqueOptions([...historicalOptions(p.names),...p.names.flatMap(n=>readCache(n)||[])]);
             const base=norm(p.main), qualifiers=p.qualifiers.map(norm).filter(Boolean);
             return items.map(c=>{
                 const cname=norm(c.name),matched=norm(c.matched),place=norm(label(c));
@@ -220,6 +307,14 @@
                 // Districts, counties and regions are evaluated as evidence rather than discarded.
                 const matchCount=qualifiers.filter(q=>place.includes(q)).length;
                 textual+=matchCount*5-(qualifiers.length-matchCount)*1.5;
+                const eventYear=Number(String(event.date||'').match(/\b\d{3,4}\b/g)?.at(-1));
+                const periods=(c.namePeriods||[]).filter(n=>norm(n.value)===base||p.names.some(x=>norm(x)===norm(n.value)));
+                const bounded=periods.filter(x=>x.from!=null||x.to!=null);
+                if(Number.isFinite(eventYear)&&eventYear>0&&bounded.length){
+                    if(bounded.some(x=>(x.from==null||eventYear>=x.from)&&(x.to==null||eventYear<=x.to)))textual+=1.3;
+                    else if(periods.every(x=>x.from!=null||x.to!=null))textual-=1.1;
+                }
+                if(c.approximate)textual-=1.5;
                 let weighted=0,total=0,closest=Infinity,close=0;
                 for(const {c:anchor,weight} of near){
                     const d=km(c,anchor);closest=Math.min(closest,d);
@@ -259,7 +354,7 @@
             for(const e of state.items)e.result=previous.get(e.key)||null;
         }
         const unknown=e=>!e.result;
-        const pending=e=>!e.override&&e.parsed&&e.parsed.names.some(n=>readCache(n)===undefined);
+        const pending=e=>!e.override&&e.parsed&&e.parsed.names.some(n=>readCache(n)===undefined||readGov(n)===undefined);
         function updateGenControls(){
             const all=mode.value==='all',range=mode.value==='range';
             $('map-gen-fields').hidden=all;$('map-gen-to-wrap').hidden=!range;
@@ -334,6 +429,10 @@
             const title=document.createElement('strong');title.textContent=name(e.person);box.append(title);
             const sub=document.createElement('small');sub.textContent=eventText(e)+(e.date?' · '+e.date:'')+' · '+(e.generation===undefined?'Unknown generation':'Generation '+e.generation);box.append(sub);
             const result=document.createElement('p');result.textContent=e.result?label(e.result.candidate)+' — '+badge(e)+' confidence':'No reliable location selected.';box.append(result);
+            if(e.result?.candidate?.sourceUrl){
+                const source=document.createElement('a');source.href=e.result.candidate.sourceUrl;source.target='_blank';source.rel='noopener noreferrer';
+                source.textContent=e.result.candidate.source+(e.result.candidate.license?' · '+e.result.candidate.license:'');box.append(source);
+            }
             const other=state.byEvent.get(id(e.person.id)+':'+(e.kind==='birth'?'death':'birth'));
             if(other){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Show '+other.kind+' place';b.onclick=()=>selectEvent(other.key,true);box.append(b);}
             const candidates=uniqueOptions([...(e.result?[e.result.candidate]:[]),...(e.manual||[]),...(e.ranked||[]).map(x=>x.candidate)]);
@@ -343,12 +442,25 @@
                 b.onclick=()=>confirmLocation(e,c);box.append(b);
             }
             const search=document.createElement('input');search.type='text';search.placeholder='Refine town / district';search.value=e.parsed?[e.parsed.main,...e.parsed.qualifiers].join(', '):'';search.setAttribute('aria-label','Refine locality search');
-            const searchButton=document.createElement('button');searchButton.type='button';searchButton.className='secondary';searchButton.textContent='Search other places (Photon)';
+            const searchButton=document.createElement('button');searchButton.type='button';searchButton.className='secondary';searchButton.textContent='Search other places (GOV / Photon)';
             searchButton.onclick=async()=>{
                 searchButton.disabled=true;state.manualJob?.abort();const job=new AbortController();state.manualJob=job;
                 try{
                     const near=contextFor(e,new Map(state.items.map(x=>[x.key,x.result]))).sort((a,b)=>b.weight-a.weight);
-                    const choices=await manualSearch(search.value,near[0]?.c,job.signal);
+                    const parsed=parsePlace(search.value);
+                    let historical=[];
+                    if(parsed){
+                        try{
+                            const rows=parsed.qualifiers.length
+                                ? await govRequest('searchRelatedByName',{superordinateName:parsed.qualifiers[0],subordinateName:parsed.names.at(-1)},job.signal)
+                                : await govRequest('searchByNameAndType',{placename:parsed.main,types:GOV_TYPES},job.signal);
+                            historical=govCandidates(rows,parsed.names.at(-1),parsed.qualifiers[0]||'');
+                        }catch(error){if(job.signal.aborted)return;}
+                    }
+                    let modern=[];
+                    try{modern=await manualSearch(search.value,near[0]?.c,job.signal);}
+                    catch(error){if(!historical.length)throw error;}
+                    const choices=uniqueOptions([...historical,...modern]);
                     if(job.signal.aborted||state.byEvent.get(e.key)!==e)return;
                     e.manual=choices;
                     if(!choices.length){result.textContent='No matching localities. Choose a point on the map or refine the name.';return;}
@@ -374,22 +486,36 @@
         }
         async function locatePlaces(){
             if(state.busy||!state.visible)return;
-            const names=[...new Map(state.items.filter(pending).flatMap(e=>e.parsed.names.filter(n=>readCache(n)===undefined)).map(n=>[norm(n),n])).values()];
+            const names=[...new Map(state.items.filter(pending).flatMap(e=>e.parsed.names.filter(n=>readCache(n)===undefined||readGov(n)===undefined)).map(n=>[norm(n),n])).values()];
             if(!names.length)return;
             // Explicit user action; small batches, one query at a time, cache once
             // per unique locality, never send a person record or raw address.
             state.busy=true;const job=new AbortController();state.job=job;render();
             try{
-                const limit=Math.min(names.length,36);
+                const limit=Math.min(names.length,20);
+                const failures=new Set();
                 for(let i=0;i<limit;i+=4){
                     if(job.signal.aborted||!state.visible)break;
-                    status.textContent='Looking up '+Math.min(i+4,limit)+' / '+limit+' localities…';
-                    await gazetteer(names.slice(i,i+4),job.signal);
+                    const batch=names.slice(i,Math.min(i+4,limit));
+                    status.textContent='Looking up '+Math.min(i+4,limit)+' / '+limit+' localities in GOV and Wikidata…';
+                    for(const n of batch){
+                        if(job.signal.aborted||!state.visible)break;
+                        if(readGov(n)===undefined&&Date.now()>=govRetryAt){
+                            try{await lookupGov(n,job.signal);}
+                            catch(err){if(!job.signal.aborted)failures.add(err.message);}
+                        }
+                    }
+                    const modern=batch.filter(n=>readCache(n)===undefined);
+                    if(modern.length&&!job.signal.aborted&&Date.now()>=busyUntil){
+                        try{await gazetteer(modern,job.signal);}
+                        catch(err){if(!job.signal.aborted)failures.add(err.message);}
+                    }
                     if(job.signal.aborted)break;
                     infer();render();
                     if(state.needsFit&&state.points?.length)fit();
-                    if(Date.now()<busyUntil&&i+4<limit)break;
+                    if(Date.now()<busyUntil&&Date.now()<govRetryAt)break;
                 }
+                if(!job.signal.aborted&&failures.size)state.lastError=[...failures].join(' ');
             }catch(err){if(!job.signal.aborted)status.textContent=err.message||'Lookup interrupted.';state.lastError=!job.signal.aborted?(err.message||'Lookup interrupted.'):'';}
             finally{
                 if(state.job===job){state.busy=false;infer();render();if(state.lastError){status.textContent=state.lastError;state.lastError='';}else if(state.points?.length)fit();}
