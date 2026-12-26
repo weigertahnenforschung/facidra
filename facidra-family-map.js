@@ -161,21 +161,35 @@
         return [...new Set(names)];
     }
     function historicalOptions(names){
-        return names.flatMap(n=>[...regionalMatches(n),...(readGov(n)||[]).map(c=>{
+        return names.flatMap(n=>[...regionalMatches(n),...[...cache.entries()].filter(([key])=>key.startsWith('gov-region:'+norm(n)+':')).flatMap(([,v])=>v.items),...(readGov(n)||[]).map(c=>{
             const parents=knownGovParents(c);
             return parents.length?{...c,admin:c.admin||parents.join(', ')}:c;
         })]);
     }
+    function sameLocality(a,b){
+        if(a.key&&a.key===b.key)return true;
+        const names=c=>new Set([c.name,...(c.aliases||[])].map(norm).filter(Boolean));
+        const first=names(a), second=names(b);
+        if(![...first].some(n=>second.has(n)))return false;
+        const dist=km(a,b);
+        const sameAdmin=norm(a.admin)&&norm(a.admin)===norm(b.admin);
+        const differentAdmin=norm(a.admin)&&norm(b.admin)&&norm(a.admin)!==norm(b.admin);
+        // Slightly different survey points or modern municipal centres are not
+        // separate inhabited places. Keep distinct nearby homonyms separate.
+        return dist<.8||dist<2.1&&!differentAdmin||dist<4&&sameAdmin;
+    }
     function uniqueOptions(list){
         const arr=[];
         for(const c of list.filter(valid)){
-            const same=arr.find(x=>x.key===c.key||(norm(x.name)===norm(c.name)&&km(x,c)<1));
-            if(!same)arr.push({...c});
-            else if(same.historical&&!c.historical){
-                same.admin ||= c.admin; same.region ||= c.region; same.country ||= c.country;
-            }else if(!same.historical&&c.historical){
-                Object.assign(same,{...c,admin:c.admin||same.admin,region:c.region||same.region,country:c.country||same.country});
-            }
+            const same=arr.find(x=>sameLocality(x,c));
+            const sources=c.sources||[{name:c.source||'Local record',url:c.sourceUrl,license:c.license}];
+            if(!same){arr.push({...c,sources:[...sources]});continue;}
+            const combined=[...(same.sources||[]),...sources].filter((x,i,a)=>a.findIndex(y=>y.name===x.name&&y.url===x.url)===i);
+            const aliases=[...new Set([same.name,c.name,...(same.aliases||[]),...(c.aliases||[])].filter(Boolean))];
+            const periods=[...(same.namePeriods||[]),...(c.namePeriods||[])];
+            const admin=same.admin||c.admin,region=same.region||c.region,country=same.country||c.country;
+            if((!same.historical&&c.historical&&!c.approximate)||(same.approximate&&!c.approximate))Object.assign(same,c);
+            Object.assign(same,{sources:combined,aliases,namePeriods:periods,admin,region,country});
         }
         return arr;
     }
@@ -269,44 +283,74 @@
             else if(state.selected&&!state.byEvent.has(state.selected))state.selected=null;
             updateGenControls();infer();render();return true;
         }
-        function contextFor(event,previous){
-            const near=[],p=id(event.person.id);
+        function regionalHubs(previous){
+            const clusters=[];
+            for(const [key,r] of previous){
+                if(!r?.candidate||r.confidence==='Low')continue;
+                const person=key.slice(0,key.lastIndexOf(':'));
+                const term=r.term||norm(r.candidate.name);
+                let hub=clusters.find(h=>km(h.c,r.candidate)<95);
+                if(!hub){hub={c:r.candidate,people:new Set(),terms:new Set(),weight:0};clusters.push(hub);}
+                hub.terms.add(term);
+                if(hub.people.has(person))continue;
+                hub.people.add(person);
+                hub.weight+=r.confidence==='Confirmed'?2:r.confidence==='High'?1.5:.65;
+            }
+            return clusters.sort((a,b)=>b.weight-a.weight).slice(0,8);
+        }
+        function contextFor(event,previous,hubs=regionalHubs(previous)){
+            const near=[],p=id(event.person.id),term=norm(event.parsed?.main);
+            const useful=r=>r?.candidate&&r.confidence!=='Low'&&(r.confidence==='Confirmed'||r.term!==term);
             const other=previous.get(p+':'+(event.kind==='birth'?'death':'birth'));
-            if(other?.candidate&&other.confidence!=='Low')near.push({c:other.candidate,weight:3});
-            const seen=new Set([p]),queue=[{person:p,depth:0,weight:1}];
-            for(let i=0;i<queue.length&&queue.length<100;i++){
-                const v=queue[i];if(v.depth>=4)continue;
+            if(useful(other))near.push({c:other.candidate,weight:2.5});
+            const seen=new Set([p]),queue=[{person:p,depth:0}];
+            for(let i=0;i<queue.length&&queue.length<180;i++){
+                const v=queue[i];if(v.depth>=6)continue;
                 for(const edge of state.graph.graph.get(v.person)||[]){
                     if(seen.has(edge.to))continue;seen.add(edge.to);
-                    const dep=v.depth+1;queue.push({person:edge.to,depth:dep,weight:v.weight*edge.weight});
-                    for(const k of ['birth','death']){
-                        const result=previous.get(edge.to+':'+k);
-                        if(result?.candidate&&['High','Confirmed'].includes(result.confidence)){
-                            near.push({c:result.candidate,weight:(3/(dep**1.5))/edge.weight});
-                        }else if(result?.candidate&&result.confidence==='Medium'){
-                            near.push({c:result.candidate,weight:(.7/(dep**1.5))/edge.weight});
-                        }
+                    const dep=v.depth+1;queue.push({person:edge.to,depth:dep});
+                    const results=['birth','death'].map(k=>previous.get(edge.to+':'+k)).filter(useful);
+                    for(const result of results){
+                        const certainty=result.confidence==='Confirmed'?1.5:result.confidence==='High'?1:.45;
+                        near.push({c:result.candidate,weight:certainty*4/(dep**1.25)/Math.max(1,results.length)/edge.weight});
                     }
                 }
             }
-            if(near.length)return near;
-            // A weak tree-wide fallback never outranks explicit qualifiers or close kin.
-            const anchors=[...previous.entries()].filter(([key,r])=>!key.startsWith(p+':')&&r?.candidate&&['High','Confirmed'].includes(r.confidence)).map(([,r])=>r);
-            if(anchors.length){const step=Math.max(1,Math.ceil(anchors.length/24));for(let i=0;i<anchors.length;i+=step)near.push({c:anchors[i].candidate,weight:.12,global:true});}
+            // The dominant region of the family is useful even if this particular
+            // branch has few other recorded events. Do not let one homonym create
+            // its own evidence by repeating it in a number of people.
+            const eligible=hubs.filter(h=>h.people.size>=2&&(h.terms.size>1||!h.terms.has(term)));
+            const peak=eligible[0]?.weight||0;
+            for(const h of eligible.filter(h=>h.weight>=peak*.28).slice(0,4))
+                near.push({c:h.c,weight:h.weight/peak,global:true});
             return near;
         }
         function rank(event,near) {
             if(!event.parsed)return [];
-            const p=event.parsed,items=uniqueOptions([...historicalOptions(p.names),...p.names.flatMap(n=>readCache(n)||[])]);
+            const p=event.parsed,items=uniqueOptions([...historicalOptions(p.names),...p.names.flatMap(n=>readCache(n)||[]),...(event.regional||[])]);
             const base=norm(p.main), qualifiers=p.qualifiers.map(norm).filter(Boolean);
+            const local=near.filter(x=>!x.global),regional=near.filter(x=>x.global);
+            function proximity(candidate,anchors,amplitude){
+                if(!anchors.length)return {score:0,closest:Infinity,total:0};
+                let weighted=0,total=0,closest=Infinity,support=0;
+                for(const a of anchors){
+                    const d=km(candidate,a.c);
+                    closest=Math.min(closest,d);total+=a.weight;
+                    weighted+=a.weight*(Math.exp(-d/38)*.7+Math.exp(-d/150)*.3-Math.min(1.15,Math.log1p(d/150)*.48));
+                    if(d<75)support+=a.weight;
+                }
+                // A plausible nearby match should beat a distant same-name result,
+                // even if its database label or historical date is less complete.
+                const best=Math.exp(-closest/55)-Math.min(1,Math.log1p(closest/150)*.5);
+                return {score:amplitude*(.55*best+.45*weighted/total)+3*support/total,closest,total};
+            }
             return items.map(c=>{
                 const cname=norm(c.name),matched=norm(c.matched),place=norm(label(c));
-                const exact=cname===base||matched===base;
-                let textual=exact?5:3;
-                if(cname===base)textual+=1;
-                // Districts, counties and regions are evaluated as evidence rather than discarded.
+                const exact=cname===base||matched===base||(c.aliases||[]).some(a=>norm(a)===base);
+                let textual=exact?6:3;
+                if(cname===base)textual+=.7;
                 const matchCount=qualifiers.filter(q=>place.includes(q)).length;
-                textual+=matchCount*5-(qualifiers.length-matchCount)*1.5;
+                textual+=matchCount*24-(qualifiers.length-matchCount)*2.5;
                 const eventYear=Number(String(event.date||'').match(/\b\d{3,4}\b/g)?.at(-1));
                 const periods=(c.namePeriods||[]).filter(n=>norm(n.value)===base||p.names.some(x=>norm(x)===norm(n.value)));
                 const bounded=periods.filter(x=>x.from!=null||x.to!=null);
@@ -315,39 +359,34 @@
                     else if(periods.every(x=>x.from!=null||x.to!=null))textual-=1.1;
                 }
                 if(c.approximate)textual-=1.5;
-                let weighted=0,total=0,closest=Infinity,close=0;
-                for(const {c:anchor,weight} of near){
-                    const d=km(c,anchor);closest=Math.min(closest,d);
-                    weighted+=weight*(4*Math.exp(-d/28)+2*Math.exp(-d/130)-Math.min(3,Math.log1p(d/180)));
-                    total+=weight;if(d<80)close+=weight;
-                }
-                const context=total?weighted/total:0;
-                const localClosest=Math.min(Infinity,...near.filter(x=>!x.global).map(x=>km(c,x.c)));
-                return {candidate:c,score:textual+context*(near.every(x=>x.global) ? .35 : 1),closest,localClosest,close,total,matchCount,exact};
+                const family=proximity(c,local,19),region=proximity(c,regional,local.length?7:17);
+                const closest=Math.min(family.closest,region.closest);
+                return {candidate:c,score:textual+family.score+region.score,closest,localClosest:family.closest,regionalClosest:region.closest,total:family.total+region.total,matchCount,exact};
             }).sort((a,b)=>b.score-a.score||a.closest-b.closest||label(a.candidate).localeCompare(label(b.candidate)));
         }
         function infer(){
             let previous=new Map();
-            // Start with exact, unambiguous or manually verified places. Then
-            // progressively incorporate close family and multi-generation evidence.
-            for(let pass=0;pass<4;pass++){
-                const next=new Map();
+            for(let pass=0;pass<5;pass++){
+                const next=new Map(),hubs=regionalHubs(previous);
                 for(const e of state.items){
-                    if(e.override){e.ranked=[];next.set(e.key,{candidate:e.override,confidence:'Confirmed'});continue;}
-                    const near=pass?contextFor(e,previous):[], ranked=rank(e,near);
+                    const term=norm(e.parsed?.main);
+                    if(e.override){e.ranked=[];next.set(e.key,{candidate:e.override,confidence:'Confirmed',term});continue;}
+                    const near=pass?contextFor(e,previous,hubs):[],ranked=rank(e,near);
                     e.ranked=ranked;
                     if(!ranked.length){next.set(e.key,null);continue;}
                     const best=ranked[0],margin=ranked.length>1?best.score-ranked[1].score:Infinity;
-                    const explicit=best.matchCount>0,close=best.localClosest<65;
+                    const explicit=best.matchCount>0,close=best.closest<65;
                     let confidence='Low';
-                    if(explicit&&margin>=2||best.exact&&close&&margin>=2)confidence='High';
+                    if(explicit&&margin>=2||best.exact&&close&&margin>=2.5)confidence='High';
                     else if(best.exact&&(margin>=1.15||ranked.length===1)&&(!best.total||best.closest<230))confidence='Medium';
-                    // Seed only exact, distinctive or explicitly qualified names;
-                    // a lone distant homonym is never treated as certainly correct.
-                    if(ranked.length===1&&best.exact&&(e.parsed.main.trim().includes(' ')||explicit)&&(!Number.isFinite(best.localClosest)||best.localClosest<230))confidence='High';
-                    if(pass>0&&best.total&&best.closest>250&&!explicit)confidence='Low';
-                    if(margin<.85)confidence='Low';
-                    next.set(e.key,{candidate:best.candidate,confidence,margin});
+                    if(ranked.length===1&&best.exact&&(e.parsed.main.trim().includes(' ')||explicit)&&(!Number.isFinite(best.closest)||best.closest<230))confidence='High';
+                    if(margin<1.6||best.candidate.approximate)confidence='Low';
+                    const far=pass>0&&best.total&&best.closest>180&&!explicit;
+                    // If the only plausible-name match is a distant outlier, keep
+                    // the alternatives in the review list instead of drawing a
+                    // potentially fictitious migration line across countries.
+                    if(far){next.set(e.key,null);continue;}
+                    next.set(e.key,{candidate:best.candidate,confidence,margin,term});
                 }
                 previous=next;
             }
@@ -367,7 +406,7 @@
             const a=Number(from.value),b=mode.value==='exact'?a:Number(to.value);
             return g>=Math.min(a,b)&&g<=Math.max(a,b);
         }
-        const badge=(e)=>e.result?.confidence||(pending(e)?'Not located':'Unresolved');
+        const badge=(e)=>e.result?.confidence||(pending(e)?'Waiting for search':e.ranked?.length?'Check possible matches':'No matching place');
         function eventText(e){return (e.kind==='birth'?'Birth':'Death')+' · '+e.raw;}
         function renderList(el,items,description){
             el.replaceChildren();
@@ -385,37 +424,58 @@
             const visible=state.items.filter(e=>passes(e.person.id));
             const located=visible.filter(e=>e.result);
             const missing=state.people.filter(p=>passes(p.id)&&!String(p.birthPlace||'').trim()&&!String(p.deathPlace||'').trim());
-            const unresolved=visible.filter(unknown),review=visible.filter(e=>e.result?.confidence==='Low'||e.result?.confidence==='Medium');
-            const totalPending=state.items.filter(pending).length;
-            locate.disabled=state.busy||!totalPending;
-            locate.textContent=state.busy?'Locating places…':totalPending?'Locate places ('+totalPending+' events)':'Places up to date';
-            if(!state.busy)status.textContent=located.length+' of '+visible.length+' place entries located · '+new Set(located.map(e=>id(e.person.id))).size+' people';
+            const unresolved=visible.filter(unknown),review=visible.filter(e=>e.result?.confidence==='Low'||(e.result?.confidence==='Medium'&&e.ranked.length>1));
+            const remaining=lookupNames().length;
+            const canRefine=state.items.some(e=>!e.override&&e.parsed&&(!e.result||e.result.confidence==='Low'));
+            locate.disabled=!state.busy&&!remaining&&!canRefine;
+            locate.textContent=state.busy?'Stop searching':remaining?'Find places ('+remaining+' names left)':canRefine?'Refine uncertain places':'All names searched';
+            if(!state.busy){
+                status.textContent=new Set(located.map(e=>id(e.person.id))).size+' people on the map · '+located.length+' of '+visible.length+' birth/death places';
+                $('map-search-note').textContent=remaining?'Press Find places once. The search continues automatically until finished; you can stop at any time.':'Search finished. Check uncertain places or add locations manually if necessary.';
+            }
             $('map-review-count').textContent=review.length;$('map-unresolved-count').textContent=unresolved.length;$('map-missing-count').textContent=missing.length;
             renderList($('map-review-list'),review,e=>eventText(e)+' · '+badge(e));
             renderList($('map-unresolved-list'),unresolved,e=>eventText(e)+' · '+badge(e));
             renderList($('map-missing-list'),missing,p=>[p.birth,p.death].filter(Boolean).join(' – ')||'No birth or death place');
             renderList($('map-all-list'),located,e=>eventText(e));
             $('map-all-count').textContent=located.length;
+            $('map-review-list').parentElement.hidden=!review.length;
+            $('map-unresolved-list').parentElement.hidden=!unresolved.length;
+            $('map-missing-list').parentElement.hidden=!missing.length;
+            $('map-all-list').parentElement.hidden=!located.length;
             drawFeatures(visible);
             if(state.selected)renderDetail(state.byEvent.get(state.selected));
         }
         function drawFeatures(events){
-            const points=[],lines=[],groups=new Map();
+            const points=[],lines=[],groups=new Map(),densityPlaces=[];
             for(const e of events){
                 const c=e.result?.candidate;if(!c)continue;
                 const coords=[c.lon,c.lat], props={event:e.key,kind:e.kind,confidence:e.result.confidence};
                 points.push({type:'Feature',geometry:{type:'Point',coordinates:coords},properties:props});
                 const k=id(e.person.id);if(!groups.has(k))groups.set(k,{});groups.get(k)[e.kind]={coords,confidence:e.result.confidence};
+                // Count a person once per actual locality, even when both life
+                // events took place there. Only reasonably supported assignments
+                // contribute to the density overlay.
+                if(e.result.confidence!=='Low'){
+                    let place=densityPlaces.find(d=>sameLocality(d.c,c));
+                    if(!place){place={c,people:new Set()};densityPlaces.push(place);}
+                    place.people.add(k);
+                }
             }
             for(const [person,g] of groups){
                 if(g.birth&&g.death&&(g.birth.coords[0]!==g.death.coords[0]||g.birth.coords[1]!==g.death.coords[1])){
                     lines.push({type:'Feature',geometry:{type:'LineString',coordinates:[g.birth.coords,g.death.coords]},properties:{person,confidence:[g.birth.confidence,g.death.confidence].includes('Low')?'Low':'Other'}});
                 }
             }
-            state.points=points;state.lines=lines;
-            if(!state.map?.isStyleLoaded())return;
+            const peak=Math.max(1,...densityPlaces.map(p=>p.people.size));
+            const heat=densityPlaces.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.c.lon,p.c.lat]},
+                properties:{count:p.people.size,weight:Math.max(.06,Math.pow(p.people.size/peak,.72))}}));
+            state.points=points;state.lines=lines;state.heat=heat;
+            $('map-heat-maximum').textContent=!heat.length?'No reliable locations yet':peak>1?peak+' people at the busiest place':'1 person per place';
+            if(!state.map)return;
             state.map.getSource('facidra-events')?.setData(fc(points));
             state.map.getSource('facidra-lives')?.setData(fc(lines));
+            state.map.getSource('facidra-density')?.setData(fc(heat));
         }
         function fit(){
             if(!state.map||!state.points?.length)return;
@@ -429,16 +489,19 @@
             const title=document.createElement('strong');title.textContent=name(e.person);box.append(title);
             const sub=document.createElement('small');sub.textContent=eventText(e)+(e.date?' · '+e.date:'')+' · '+(e.generation===undefined?'Unknown generation':'Generation '+e.generation);box.append(sub);
             const result=document.createElement('p');result.textContent=e.result?label(e.result.candidate)+' — '+badge(e)+' confidence':'No reliable location selected.';box.append(result);
-            if(e.result?.candidate?.sourceUrl){
-                const source=document.createElement('a');source.href=e.result.candidate.sourceUrl;source.target='_blank';source.rel='noopener noreferrer';
-                source.textContent=e.result.candidate.source+(e.result.candidate.license?' · '+e.result.candidate.license:'');box.append(source);
+            const current=e.result?.candidate;
+            if(current)for(const record of current.sources||[{name:current.source,url:current.sourceUrl,license:current.license}]){
+                const source=document.createElement(record.url?'a':'small');
+                if(record.url){source.href=record.url;source.target='_blank';source.rel='noopener noreferrer';}
+                source.textContent=(record.name||'Source')+(record.license?' · '+record.license:'');box.append(source);
             }
             const other=state.byEvent.get(id(e.person.id)+':'+(e.kind==='birth'?'death':'birth'));
             if(other){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Show '+other.kind+' place';b.onclick=()=>selectEvent(other.key,true);box.append(b);}
             const candidates=uniqueOptions([...(e.result?[e.result.candidate]:[]),...(e.manual||[]),...(e.ranked||[]).map(x=>x.candidate)]);
+            if(candidates.length){const heading=document.createElement('strong');heading.textContent='Possible locations — select to confirm';box.append(heading);}
             for(const c of candidates.slice(0,12)){
                 const b=document.createElement('button');b.type='button';b.className='map-list-item';const text=document.createElement('strong');text.textContent=label(c);
-                const hint=document.createElement('small');hint.textContent=(e.override&&km(c,e.override)<.01?'Confirmed · ':e.result&&km(c,e.result.candidate)<.01?'Current suggestion · ':'Use this place · ')+(c.source||'Manual');b.append(text,hint);
+                const hint=document.createElement('small');hint.textContent=(e.override&&km(c,e.override)<.01?'Confirmed · ':e.result&&km(c,e.result.candidate)<.01?'Current suggestion · ':'Use this place · ')+(c.sources?.length>1?c.sources.length+' matching sources':c.source||'Manual');b.append(text,hint);
                 b.onclick=()=>confirmLocation(e,c);box.append(b);
             }
             const search=document.createElement('input');search.type='text';search.placeholder='Refine town / district';search.value=e.parsed?[e.parsed.main,...e.parsed.qualifiers].join(', '):'';search.setAttribute('aria-label','Refine locality search');
@@ -484,41 +547,77 @@
             if(move&&e.result&&state.map)state.map.easeTo({center:[e.result.candidate.lon,e.result.candidate.lat],zoom:Math.max(state.map.getZoom(),10),duration:600});
             if(move)$('map-detail').scrollIntoView({block:'nearest',behavior:'smooth'});
         }
+        function lookupNames(){
+            return [...new Map(state.items.filter(pending).flatMap(e=>e.parsed.names.filter(n=>readCache(n)===undefined||readGov(n)===undefined)).map(n=>[norm(n),n])).values()];
+        }
+        // Public services are queried sequentially, with cached results and
+        // cooldowns. A single user action searches all pending localities.
         async function locatePlaces(){
-            if(state.busy||!state.visible)return;
-            const names=[...new Map(state.items.filter(pending).flatMap(e=>e.parsed.names.filter(n=>readCache(n)===undefined||readGov(n)===undefined)).map(n=>[norm(n),n])).values()];
-            if(!names.length)return;
-            // Explicit user action; small batches, one query at a time, cache once
-            // per unique locality, never send a person record or raw address.
+            if(state.busy){state.job?.abort();return;}
+            if(!state.visible)return;
+            const names=lookupNames();
+            if(!names.length&&!state.items.some(e=>!e.override&&e.parsed&&(!e.result||e.result.confidence==='Low')))return;
             state.busy=true;const job=new AbortController();state.job=job;render();
+            const failures=new Set();let govFailed=false,wikiFailed=false;
             try{
-                const limit=Math.min(names.length,20);
-                const failures=new Set();
-                for(let i=0;i<limit;i+=4){
+                for(let i=0;i<names.length;i+=4){
                     if(job.signal.aborted||!state.visible)break;
-                    const batch=names.slice(i,Math.min(i+4,limit));
-                    status.textContent='Looking up '+Math.min(i+4,limit)+' / '+limit+' localities in GOV and Wikidata…';
+                    const batch=names.slice(i,i+4);
+                    status.textContent='Searching place names '+(i+1)+'–'+Math.min(i+4,names.length)+' of '+names.length+'…';
                     for(const n of batch){
                         if(job.signal.aborted||!state.visible)break;
-                        if(readGov(n)===undefined&&Date.now()>=govRetryAt){
+                        if(readGov(n)===undefined&&!govFailed){
                             try{await lookupGov(n,job.signal);}
-                            catch(err){if(!job.signal.aborted)failures.add(err.message);}
+                            catch(err){if(!job.signal.aborted){failures.add(err.message);govFailed=true;}}
                         }
                     }
                     const modern=batch.filter(n=>readCache(n)===undefined);
-                    if(modern.length&&!job.signal.aborted&&Date.now()>=busyUntil){
-                        try{await gazetteer(modern,job.signal);}
-                        catch(err){if(!job.signal.aborted)failures.add(err.message);}
+                    if(modern.length&&!job.signal.aborted&&!wikiFailed){
+                        try{
+                            // A successful but expensive query imposes a cooldown
+                            // to respect the provider's shared processing budget.
+                            if(Date.now()<busyUntil){
+                                status.textContent='Waiting for the place database · '+(i+1)+' of '+names.length;
+                                while(Date.now()<busyUntil&&!job.signal.aborted)await new Promise(resolve=>setTimeout(resolve,Math.min(1000,busyUntil-Date.now())));
+                            }
+                            if(!job.signal.aborted)await gazetteer(modern,job.signal);
+                        }catch(err){if(!job.signal.aborted){failures.add(err.message);wikiFailed=true;}}
                     }
                     if(job.signal.aborted)break;
-                    infer();render();
+                    infer();state.busy=true;render();
                     if(state.needsFit&&state.points?.length)fit();
-                    if(Date.now()<busyUntil&&Date.now()<govRetryAt)break;
+                    if(govFailed&&wikiFailed)break;
                 }
-                if(!job.signal.aborted&&failures.size)state.lastError=[...failures].join(' ');
-            }catch(err){if(!job.signal.aborted)status.textContent=err.message||'Lookup interrupted.';state.lastError=!job.signal.aborted?(err.message||'Lookup interrupted.'):'';}
-            finally{
-                if(state.job===job){state.busy=false;infer();render();if(state.lastError){status.textContent=state.lastError;state.lastError='';}else if(state.points?.length)fit();}
+                // Retry missing or distant homonyms in the actual family's
+                // administrative area using the historical register's hierarchy.
+                // Keep this refinement bounded; no automatic public Photon calls.
+                if(!job.signal.aborted&&!govFailed){
+                    const attempted=new Set();
+                    for(const e of state.items.filter(e=>!e.override&&e.parsed&&(!e.result||e.result.confidence==='Low'))){
+                        if(job.signal.aborted||attempted.size>=12)break;
+                        const near=contextFor(e,new Map(state.items.map(x=>[x.key,x.result]))).filter(x=>!x.global).sort((a,b)=>b.weight-a.weight);
+                        const area=e.parsed.qualifiers[0]||near.flatMap(a=>[a.c.admin,a.c.region]).find(s=>s&&norm(s)!==norm(e.parsed.main));
+                        if(!area)continue;
+                        const q=e.parsed.names.at(-1),key='gov-region:'+norm(q)+':'+norm(area);
+                        if(attempted.has(key))continue;attempted.add(key);
+                        try{
+                            let matches=cache.get(key)?.items;
+                            if(!matches){
+                                status.textContent='Checking nearby historical places…';
+                                const rows=await govRequest('searchRelatedByName',{superordinateName:area,subordinateName:q},job.signal);
+                                matches=govCandidates(rows,q,area);cacheSet(key,matches);
+                            }
+                            for(const candidate of state.items)if(candidate.parsed?.names.some(n=>norm(n)===norm(q)))candidate.regional=uniqueOptions([...(candidate.regional||[]),...matches]);
+                        }catch(err){if(!job.signal.aborted)failures.add(err.message);break;}
+                    }
+                }
+            }finally{
+                if(state.job===job){
+                    state.busy=false;infer();render();
+                    if(failures.size)$('map-search-note').textContent='Some searches could not finish. You can use the mapped results now and retry the remaining names later. '+[...failures].join(' ');
+                    else if(job.signal.aborted)$('map-search-note').textContent='Search paused. Press Find places to continue.';
+                    if(state.points?.length)fit();
+                }
             }
         }
         let libraryPromise;
@@ -539,11 +638,20 @@
             const map=state.map;if(!map||map.getSource('facidra-events'))return;
             map.addSource('facidra-lives',{type:'geojson',data:fc(state.lines||[])});
             map.addSource('facidra-events',{type:'geojson',data:fc(state.points||[]),cluster:false});
+            map.addSource('facidra-density',{type:'geojson',data:fc(state.heat||[]),cluster:false});
             const line=state.style==='dark'?'#d9d3c8':'#536a7b';
+            map.addLayer({id:'facidra-heatmap',type:'heatmap',source:'facidra-density',layout:{visibility:'none'},paint:{
+                'heatmap-weight':['get','weight'],
+                'heatmap-intensity':['interpolate',['linear'],['zoom'],2,1.35,8,2,14,2.25],
+                'heatmap-radius':['interpolate',['linear'],['zoom'],2,16,6,26,10,40,14,54,18,77],
+                'heatmap-opacity':.88,
+                'heatmap-color':['interpolate',['linear'],['heatmap-density'],0,'rgba(250,229,179,0)',.1,'rgba(245,221,166,.25)',.28,'#edc576',.48,'#d98d51',.7,'#b25443',.9,'#7f3546',1,'#52253b']
+            }});
             map.addLayer({id:'facidra-life-lines',type:'line',source:'facidra-lives',paint:{'line-color':line,'line-width':1.5,'line-opacity':.58}});
             map.addLayer({id:'facidra-deaths',type:'circle',source:'facidra-events',filter:['==',['get','kind'],'death'],paint:{'circle-radius':['interpolate',['linear'],['zoom'],2,4,12,8,18,10],'circle-color':'#914d4d','circle-stroke-width':1.6,'circle-stroke-color':'#fff','circle-opacity':['case',['==',['get','confidence'],'Low'],.55,.95]}});
             map.addLayer({id:'facidra-births',type:'circle',source:'facidra-events',filter:['==',['get','kind'],'birth'],paint:{'circle-radius':['interpolate',['linear'],['zoom'],2,3,12,5,18,7],'circle-color':'#407eaa','circle-stroke-width':1.4,'circle-stroke-color':'#fff','circle-opacity':['case',['==',['get','confidence'],'Low'],.55,.98]}});
             drawFeatures(state.items.filter(e=>passes(e.person.id)));
+            updateMapMode();
             if(state.needsFit)fit();
         }
         async function ensureMap(){
@@ -568,6 +676,8 @@
                     const keys=[...new Set(features.map(f=>f.properties.event))];
                     if(!keys.length)return;
                     const content=document.createElement('div');content.className='map-popover';
+                    const count=new Set(keys.map(k=>state.byEvent.get(k)?.person.id).filter(v=>v!=null)).size;
+                    const heading=document.createElement('strong');heading.textContent=count+' '+(count===1?'person':'people')+' · '+keys.length+' '+(keys.length===1?'event':'events');content.append(heading);
                     for(const key of keys){
                         const e=state.byEvent.get(key);if(!e)continue;
                         const b=document.createElement('button');b.type='button';b.textContent=name(e.person)+' · '+(e.kind==='birth'?'Born':'Died');
@@ -583,6 +693,17 @@
                 });
             }catch(err){$('map-load-message').hidden=false;$('map-load-message').textContent='Map could not load. Reopen the tab to retry.';}
         }
+        function updateMapMode(){
+            const heat=$('map-display-mode').value==='density';
+            $('map-point-legend').hidden=heat;$('map-heat-legend').hidden=!heat;
+            const map=state.map;if(!map)return;
+            if(map.getLayer('facidra-heatmap'))map.setLayoutProperty('facidra-heatmap','visibility',heat?'visible':'none');
+            if(map.getLayer('facidra-life-lines'))map.setLayoutProperty('facidra-life-lines','visibility',heat?'none':'visible');
+            for(const layer of ['facidra-births','facidra-deaths'])if(map.getLayer(layer)){
+                map.setPaintProperty(layer,'circle-opacity',heat ? .40 : ['case',['==',['get','confidence'],'Low'],.55,.98]);
+            }
+        }
+        $('map-display-mode').onchange=updateMapMode;
         locate.onclick=locatePlaces;
         mode.onchange=()=>{updateGenControls();render();fit();};
         for(const el of [from,to])el.onchange=()=>{render();fit();};
