@@ -768,7 +768,7 @@
         async function writeSavedViews(views,message){
             if(savingView)return false;const tree=state.tree;savingView=true;setSaveStatus('Saving…');refreshSavedViews();
             try{if(!options.saveMapViews||!tree||options.snapshot().treeId!==tree)throw Error('Tree not ready');const result=await options.saveMapViews(tree,views);if(result===false)throw Error('Save failed');if(options.snapshot().treeId===tree)setSaveStatus(message);return true;}
-            catch(err){console.warn('Map save failed',err);setSaveStatus('Could not save your maps. Please try again.',true);return false;}
+            catch(err){console.warn('Map save failed',err);setSaveStatus(err.message||'Could not save your maps. Please try again.',true);return false;}
             finally{savingView=false;refreshSavedViews();}
         }
         function captureMapData(){
@@ -955,7 +955,7 @@
             if(state.tree===snapshot.treeId&&state.signature===signature)return false;
             const sameTree=state.tree===snapshot.treeId;
             state.job?.abort();state.job=null;stopInference();state.manualJob?.abort();state.manualJob=null;state.busy=false;state.pick=null;$('map-pick-hint').hidden=true;
-            state.tree=snapshot.treeId;state.signature=signature;state.people=all;
+            state.tree=snapshot.treeId;state.signature=signature;state.people=all;state.serverRemainingKeys=null;state.serverResumeNeeded=false;
             const chosen=sameTree&&all.some(p=>id(p.id)===state.rootKey)?state.rootKey:id(snapshot.rootId);mapRoot.replaceChildren(...all.slice().sort((a,b)=>options.personName(a).localeCompare(options.personName(b))).map(p=>new Option(options.personName(p)+(id(p.id)===id(snapshot.rootId)?' (Tree starting person)':''),id(p.id))));mapRoot.value=chosen;state.rootKey=chosen;state.graph=familyGraph(all,chosen);state.items=[];state.byEvent=new Map();
             state.ancestors=new Set();const queue=[chosen];
             for(let i=0;i<queue.length;i++){const p=state.graph.byId.get(queue[i]);if(!p)continue;for(const parent of [p.fatherId,p.motherId])if(parent!=null&&!state.ancestors.has(id(parent))&&id(parent)!==chosen){state.ancestors.add(id(parent));queue.push(id(parent));}}
@@ -976,6 +976,52 @@
             else if(state.selected&&!state.byEvent.has(state.selected))state.selected=null;
             if(!state.selected)renderDetail(null);refreshSavedViews();updateGenControls();render();if(!state.archive)infer().then(ok=>{if(ok&&state.visible){render();if(state.needsFit)fit();}});return true;
         }
+        const serverEnabled=()=>!!options.serverEnabled?.();
+        function applyServerJob(data,items=state.items){
+            if(items!==state.items||state.archive)return false;
+            state.serverRemainingKeys=Array.isArray(data.remainingKeys)?new Set(data.remainingKeys):null;
+            state.serverResumeNeeded=!!data.exists&&!data.done;
+            const changes=[];
+            for(const incoming of data.entries||[]){
+                const e=state.byEvent.get(id(incoming.personId)+':'+incoming.kind);
+                if(!e||e.override||e.excluded||e.raw!==incoming.raw||e.date!==incoming.date)continue;
+                if(!incoming.result&&!data.done)continue;
+                e.result=incoming.result||null;e.ranked=incoming.ranked||[];
+                e.saved=e.result?{result:e.result,ranked:e.ranked}:null;
+                changes.push({...incoming,replace:true});
+            }
+            if(changes.length)Promise.resolve(options.saveMapResults?.(state.tree,changes)).catch(console.warn);
+            return true;
+        }
+        async function locateOnServer(searchScope){
+            if(state.archive)return;
+            if(state.busy){state.job?.abort();return;}
+            if(!state.visible||!state.tree)return;
+            stopInference();const job=new AbortController(),tree=state.tree,items=state.items;
+            const active=()=>state.job===job&&state.tree===tree&&items===state.items&&!job.signal.aborted&&!state.archive;
+            state.job=job;state.busy=true;state.userNavigatedDuringSearch=false;render();
+            let note='';
+            try{
+                let data=await options.serverMap(tree,'start',searchScope,job.signal);
+                while(active()){
+                    applyServerJob(data,items);render();
+                    status.textContent='Server search · '+remainingPeople()+' people left · '+(data.completed||0)+' / '+(data.total||0)+' locality names';
+                    if(state.needsFit&&state.points?.length)fit();
+                    if(data.done){note='Server calculation finished. Results saved to your account.';break;}
+                    if(data.paused){note=data.note||'Search paused on the server. Press Find places to retry.';break;}
+                    if(data.waiting)await new Promise(resolve=>setTimeout(resolve,1500));
+                    if(!active())break;
+                    data=await options.serverMap(tree,'step',searchScope,job.signal);
+                }
+            }catch(error){if(!job.signal.aborted)note=error.message||'Server map search unavailable.';}
+            finally{
+                if(state.job===job){state.job=null;state.busy=false;render();
+                    if(note)$('map-search-note').textContent=note;
+                    else if(job.signal.aborted)$('map-search-note').textContent='Search paused. Completed server batches are saved; press Find places to resume.';
+                    if(state.points?.length&&!state.userNavigatedDuringSearch)fit();
+                }
+            }
+        }
         let inferenceWorker=null,inferenceVersion=0,workerDisabled=false;
         const requests=new Map();
         function stopInference(){
@@ -985,6 +1031,11 @@
         }
         async function infer(){
             const version=++inferenceVersion,items=state.items;
+            if(serverEnabled()){
+                const tree=state.tree;
+                try{const data=await options.serverMap(tree,'status','pending');if(version!==inferenceVersion||items!==state.items||tree!==state.tree)return false;return applyServerJob(data,items);}
+                catch(error){if(version===inferenceVersion){$('map-search-note').textContent=error.message||'Server map status unavailable.';}return false;}
+            }
             if(!workerDisabled&&scriptUrl&&typeof Worker!=='undefined'){
                 try{
                     if(!inferenceWorker){
@@ -1026,7 +1077,7 @@
             for(const e of state.items)if(e.parsed?.names.some(n=>terms.has(norm(n)))){delete e.regional;delete e.manual;}
             scheduleCache();
         }
-        const pending=e=>!e.override&&!e.saved&&e.parsed&&e.parsed.names.some(n=>readCache(n)===undefined||readGov(n)===undefined);
+        const pending=e=>!e.override&&!e.excluded&&e.parsed&&(serverEnabled()?(state.serverRemainingKeys?state.serverRemainingKeys.has(e.key):!e.saved):!e.saved&&e.parsed.names.some(n=>readCache(n)===undefined||readGov(n)===undefined));
         function updateGenControls(){
             const all=mode.value==='all',range=mode.value==='range';
             $('map-gen-fields').hidden=all;$('map-gen-to-wrap').hidden=!range;
@@ -1074,12 +1125,12 @@
             const located=visible.filter(e=>e.result);
             const missing=state.people.filter(p=>passes(p.id)&&!String(p.birthPlace||'').trim()&&!String(p.deathPlace||'').trim());
             const unresolved=visible.filter(unknown),review=visible.filter(e=>!e.override&&String(e.raw||'').includes('?')||e.result?.spellingVariant||e.result?.confidence==='Low'||(e.result?.confidence==='Medium'&&(e.result.alternativeCount??e.ranked.length)>1));
-            const remaining=lookupNames().length;
+            const remaining=lookupNames().length||(serverEnabled()&&state.serverResumeNeeded?1:0);
             const canRefine=state.items.some(e=>e.parsed&&uncertain(e));
             searchAll.disabled=state.busy||!state.items.some(e=>!e.override&&e.parsed);
             searchUncertain.disabled=state.busy||!canRefine;
             locate.disabled=!state.busy&&!remaining&&!canRefine;
-            locate.textContent=state.busy?'Stop searching':remaining?'Find places ('+remainingPeople()+' people left)':'All names searched';
+            locate.textContent=state.busy?'Stop searching':remaining?(remainingPeople()?'Find places ('+remainingPeople()+' people left)':'Resume server search'):'All names searched';
             locate.disabled=!state.busy&&!remaining;
             if(!state.busy){
                 status.textContent=new Set(located.map(e=>id(e.person.id))).size+' people on the map · '+located.length+' of '+visible.length+' birth/death places';
@@ -1282,12 +1333,14 @@
             if(move)$('map-detail').scrollIntoView({block:'nearest',behavior:'smooth'});
         }
         function lookupNames(){
+            if(serverEnabled())return [...new Set(state.items.filter(pending).flatMap(e=>e.parsed.names))];
             return [...new Map(state.items.filter(pending).flatMap(e=>e.parsed.names.filter(n=>readCache(n)===undefined||readGov(n)===undefined)).map(n=>[norm(n),n])).values()];
         }
         // Public services use independent sequential queues, with cached results and
         // cooldowns. A single user action searches all pending localities.
         async function locatePlaces(scope='pending'){
             if(state.archive)return;
+            if(serverEnabled())return locateOnServer(scope);
             if(state.busy){state.job?.abort();return;}
             if(!state.visible)return;
             await cacheReady;if(!state.visible||state.busy||state.archive)return;
@@ -1537,7 +1590,7 @@
         }
         organizeMapSidebar();
         return {
-            show(){state.visible=true;viewport.hidden=false;cacheReady.then(()=>{if(state.visible&&!refreshData()){refreshSavedViews();render();}});ensureMap();requestAnimationFrame(()=>state.map?.resize());},
+            show(){state.visible=true;viewport.hidden=false;cacheReady.then(()=>{if(state.visible&&!refreshData()){refreshSavedViews();render();if(serverEnabled()&&!state.archive&&!state.busy)infer().then(ok=>{if(ok&&state.visible)render();});}});ensureMap();requestAnimationFrame(()=>state.map?.resize());},
             hide(){state.visible=false;state.job?.abort();state.manualJob?.abort();state.pick=null;$('map-pick-hint').hidden=true;viewport.hidden=true;},
             refresh(){if(state.visible&&cacheLoaded)refreshData();}
         };
