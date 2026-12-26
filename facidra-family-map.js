@@ -1075,8 +1075,20 @@
             state.map.getSource('facidra-lives')?.setData(fc(lines));
             state.map.getSource('facidra-density')?.setData(fc(heat));
         }
-        function fit(){
+        function fit(allPlaces=false){
             if(touring||!state.map||!state.points?.length)return;
+            if(allPlaces!==true&&state.needsFit){
+                const people=new Map();for(const e of state.items){const k=id(e.person.id),c=e.result?.candidate;if(!state.ancestors?.has(k)||!valid(c)||e.result.confidence==='Low')continue;if(!people.has(k)||e.kind==='birth')people.set(k,c);}
+                const points=[...people.values()];if(points.length){
+                    let x=0,y=0,z=0;for(const c of points){const a=c.lat*Math.PI/180,b=c.lon*Math.PI/180;x+=Math.cos(a)*Math.cos(b);y+=Math.cos(a)*Math.sin(b);z+=Math.sin(a);}
+                    const center=[Math.atan2(y,x)*180/Math.PI,Math.atan2(z,Math.hypot(x,y))*180/Math.PI],map=state.map;
+                    const merc=lat=>Math.log(Math.tan(Math.PI/4+Math.max(-85,Math.min(85,lat))*Math.PI/360))/(2*Math.PI);
+                    const width=Math.max(40,mapEl.clientWidth-96),height=Math.max(40,mapEl.clientHeight-96);
+                    const required=points.map(c=>Math.max(Math.abs(((c.lon-center[0]+540)%360)-180)/360*1024/width,Math.abs(merc(c.lat)-merc(center[1]))*1024/height)).sort((a,b)=>a-b);
+                    const ratio=required[Math.ceil(points.length*.8)-1],zoom=Math.max(1,Math.min(12,ratio>0?-Math.log2(ratio):12));
+                    map.easeTo({center,zoom,bearing:0,pitch:0,duration:650});state.needsFit=false;return;
+                }
+            }
             const bounds=new state.lib.LngLatBounds();
             for(const p of state.points)bounds.extend(p.geometry.coordinates);
             state.map.fitBounds(bounds,{padding:48,maxZoom:12,duration:650});
@@ -1373,7 +1385,7 @@
         searchUncertain.onclick=()=>locatePlaces('uncertain');
         mode.onchange=()=>{updateGenControls();render();fit();};
         for(const el of [from,to])el.onchange=()=>{render();fit();};
-        $('map-fit').onclick=fit;
+        $('map-fit').onclick=()=>fit(true);
         $('map-style').onchange=()=>{
             state.style=$('map-style').value;
             if(state.map){state.map.setStyle(STYLES[state.style]);}
