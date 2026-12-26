@@ -2105,13 +2105,67 @@ const Facidra = (() => {
             return fetch(target.href, { ...options, headers });
         }
         const protectedImageCache = new Map();
+        const assetLinkPending=new Map();let assetLinkTimer=0,assetBatchUnsupported=false;
+        function parseAssetRequest(url){
+            try{
+                const target=new URL(url,location.href),match=target.pathname.match(/^\/api\/(crop|photo|photo-preview)\/([^/]+)$/);
+                if(target.origin!==new URL(PHOTO_API_DEFAULT).origin||!match||target.searchParams.get('viewer_id')!==supabaseUser?.id)return null;
+                return {kind:match[1]==='photo-preview'?'preview':match[1],id:decodeURIComponent(match[2])};
+            }catch{return null;}
+        }
+        function requestAssetLink(asset){
+            if(!asset||assetBatchUnsupported||!supabaseUser)return Promise.resolve(null);
+            const key=asset.kind+':'+asset.id,owner=supabaseUser.id;
+            return new Promise(resolve=>{
+                const existing=assetLinkPending.get(key);
+                if(existing&&existing.owner===owner)existing.resolve.push(resolve);
+                else{if(existing)existing.resolve.forEach(f=>f(null));assetLinkPending.set(key,{asset,owner,resolve:[resolve]});}
+                if(!assetLinkTimer)assetLinkTimer=setTimeout(flushAssetLinks,12);
+            });
+        }
+        async function flushAssetLinks(){
+            assetLinkTimer=0;const owner=supabaseUser?.id,batch=[...assetLinkPending.entries()].slice(0,64);
+            for(const [key] of batch)assetLinkPending.delete(key);
+            if(assetLinkPending.size)assetLinkTimer=setTimeout(flushAssetLinks,12);
+            const body={crops:[],photos:[],previews:[]};
+            for(const [,item] of batch)if(item.owner===owner)body[item.asset.kind==='crop'?'crops':item.asset.kind==='photo'?'photos':'previews'].push(item.asset.id);
+            let links={};
+            if(owner)try{
+                const response=await apiFetch(photoApiUrl('/api/assets/links'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+                if(response.ok)links=(await response.json()).links||{};
+                else if(response.status===404||response.status===405)assetBatchUnsupported=true;
+            }catch{}
+            for(const [key,item] of batch){
+                let link=owner===supabaseUser?.id&&item.owner===owner?links[key]:null;
+                try{const u=new URL(link?.url||'');if(u.origin!==new URL(window.__facidraSupabaseUrl).origin||!u.pathname.startsWith('/storage/v1/object/sign/'))link=null;}catch{link=null;}
+                item.resolve.forEach(f=>f(link));
+            }
+        }
+        async function fetchProtectedImage(url){
+            const asset=parseAssetRequest(url),owner=supabaseUser?.id;
+            const link=await requestAssetLink(asset);
+            if(owner!==supabaseUser?.id)throw Error('Account changed.');
+            if(link)try{
+                const response=await fetch(link.url,{credentials:'omit',referrerPolicy:'no-referrer'});
+                if(response.ok)return {blob:await response.blob(),original:!!link.original};
+            }catch{}
+            // Compatible with old backend deployments and local storage.
+            const fallback=asset?.kind==='preview'?url.replace('/api/photo-preview/','/api/photo/'):url;
+            const response=await apiFetch(fallback);
+            if(!response.ok)throw Error('Image request failed ('+response.status+')');
+            return {blob:await response.blob(),original:asset?.kind==='preview'};
+        }
         function getProtectedImageUrl(url){
             let promise=protectedImageCache.get(url);
             if(!promise){
                 promise=(async()=>{
-                    const response=await apiFetch(url);
-                    if(!response.ok)throw Error('Image request failed ('+response.status+')');
-                    return URL.createObjectURL(await response.blob());
+                    const owner=supabaseUser?.id,{blob,original}=await fetchProtectedImage(url);
+                    if(owner!==supabaseUser?.id)throw Error('Account changed.');
+                    const objectUrl=URL.createObjectURL(blob);
+                    // Older photos do not have a dedicated thumbnail. Reuse
+                    // the very same downloaded original when opening the viewer.
+                    if(original){const originalUrl=url.replace('/api/photo-preview/','/api/photo/');if(!protectedImageCache.has(originalUrl))protectedImageCache.set(originalUrl,Promise.resolve(objectUrl));}
+                    return objectUrl;
                 })();
                 protectedImageCache.set(url,promise);
                 promise.catch(()=>{if(protectedImageCache.get(url)===promise)protectedImageCache.delete(url);});
@@ -2122,7 +2176,7 @@ const Facidra = (() => {
         let treePortraitActive=0;
         const treePortraitQueue=[];
         function pumpTreePortraits(){
-            while(treePortraitActive<4&&treePortraitQueue.length){
+            while(treePortraitActive<12&&treePortraitQueue.length){
                 const element=treePortraitQueue.shift();
                 if(!element.isConnected)continue;
                 const url=element.dataset.treePortraitUrl;if(!url)continue;
@@ -2157,7 +2211,8 @@ const Facidra = (() => {
         async function loadProtectedImage(img, url, force = false) {
             if (!img || !url) return;
             img.dataset.requestedProtectedUrl = url;
-            if (img.loading === 'lazy' && !force && protectedImageObserver) {
+            img.decoding='async';
+            if (img.loading === 'lazy'&&!protectedImageCache.has(url) && !force && protectedImageObserver) {
                 img.dataset.pendingProtectedUrl = url;
                 protectedImageObserver.observe(img);
                 return;
@@ -4482,6 +4537,7 @@ const Facidra = (() => {
         }
         function photoOriginalUrl(photoId, viewerId = photoArchive.user) { return photoApiUrl('/api/photo/' + encodeURIComponent(photoId) + '?viewer_id=' + encodeURIComponent(viewerId || '')); }
 
+        function photoPreviewUrl(photoId, viewerId = photoArchive.user) { return photoApiUrl('/api/photo-preview/' + encodeURIComponent(photoId) + '?viewer_id=' + encodeURIComponent(viewerId || '')); }
         function photoCropUrl(faceId, viewerId = photoArchive.user) {
             return photoApiUrl('/api/crop/' + encodeURIComponent(faceId) + '?viewer_id=' + encodeURIComponent(viewerId || ''));
         }
@@ -4830,7 +4886,10 @@ const Facidra = (() => {
                 linkWrap.append(select, menu);
 
                 meta.append(name, count, linkWrap);
-                card.append(image, meta);
+                const openPortrait=document.createElement('button');openPortrait.type='button';openPortrait.setAttribute('aria-label','View photographs of '+name.textContent);openPortrait.style.cssText='padding:0;border:0;background:transparent;display:block;width:48px;height:48px;min-height:0;cursor:pointer';openPortrait.append(image);
+                openPortrait.onclick=()=>openPhotoPersonModal(archivePerson.person_id);
+                card.style.cursor='pointer';card.addEventListener('click',event=>{if(!event.target.closest('button,input,.photo-link-wrap'))openPhotoPersonModal(archivePerson.person_id);});
+                card.append(openPortrait, meta);
                 list.appendChild(card);
             });
         }
@@ -4846,12 +4905,18 @@ const Facidra = (() => {
         let activePhotoPersonId = null;
         let lightboxPhotoIds = [];
         let lightboxPhotoIndex = 0;
-        let lightboxActiveMeta = null;
+        let lightboxActiveMeta = null,lightboxRequest=0;
 
         async function openPhotoPersonModal(personId) {
-            if (!photoArchive.persons.length) await loadArchivePersons();
+            const modal=$('photo-person-modal');
+            activePhotoPersonId=personId;
+            if(!photoArchive.persons.some(item=>item.person_id===personId)){
+                $('photo-person-title').textContent='Loading photographs…';$('photo-face-strip').replaceChildren();$('photo-original-grid').replaceChildren();modal.classList.add('open');
+                await loadArchivePersons();
+                if(activePhotoPersonId!==personId||!modal.classList.contains('open'))return;
+            }
             const person = photoArchive.persons.find(item => item.person_id === personId);
-            if (!person) return;
+            if (!person){$('photo-person-title').textContent='No photographs found';return;}
             activePhotoPersonId = personId;
             $('photo-person-title').textContent = person.name + ' · ' + person.face_count + ' detected face(s)';
             const strip = $('photo-face-strip');
@@ -4898,7 +4963,7 @@ const Facidra = (() => {
                 const img = document.createElement('img');
                 img.alt = '';
                 img.loading = 'lazy';
-                loadProtectedImage(img, photoOriginalUrl(photo.id));
+                loadProtectedImage(img, photoPreviewUrl(photo.id));
                 const title = document.createElement('span');
                 title.textContent = photo.filename || 'Archive photograph';
                 card.append(img, title);
@@ -4923,7 +4988,9 @@ const Facidra = (() => {
         }
 
         function closePhotoLightbox() {
+            ++lightboxRequest;
             $('photo-lightbox').classList.remove('open');
+            $('photo-lightbox-image').dataset.requestedProtectedUrl='';
             $('photo-lightbox-boxes').innerHTML = '';
             document.body.style.overflow = '';
         }
@@ -4954,19 +5021,27 @@ const Facidra = (() => {
         });
 
         async function loadPhotoLightbox() {
-            const photoId = lightboxPhotoIds[lightboxPhotoIndex];
-            if (!photoId) return;
-            const response = await apiFetch(photoApiUrl('/api/photo-meta/' + encodeURIComponent(photoId) + '?viewer_id=' + encodeURIComponent(photoArchive.user)));
-            if (!response.ok) {
-                setPhotoStatus('Could not open this photograph.', true);
-                return;
-            }
-            lightboxActiveMeta = await response.json();
-            $('photo-lightbox-title').textContent = lightboxActiveMeta.filename || 'Archive photograph';
-            loadProtectedImage($('photo-lightbox-image'), photoOriginalUrl(photoId));
-            $('photo-lightbox-prev').disabled = lightboxPhotoIndex <= 0;
-            $('photo-lightbox-next').disabled = lightboxPhotoIndex >= lightboxPhotoIds.length - 1;
-            renderPhotoLightboxBoxes();
+            const photoId=lightboxPhotoIds[lightboxPhotoIndex],request=++lightboxRequest;
+            if(!photoId)return;
+            const image=$('photo-lightbox-image'),originalUrl=photoOriginalUrl(photoId),previewUrl=photoPreviewUrl(photoId);
+            lightboxActiveMeta=null;$('photo-lightbox-boxes').replaceChildren();image.removeAttribute('src');image.dataset.requestedProtectedUrl=originalUrl;
+            image.onload=renderPhotoLightboxBoxes;
+            $('photo-lightbox-prev').disabled=lightboxPhotoIndex<=0;
+            $('photo-lightbox-next').disabled=lightboxPhotoIndex>=lightboxPhotoIds.length-1;
+            const cached=photoArchive.photos.find(photo=>photo.id===photoId);
+            $('photo-lightbox-title').textContent=cached?.filename||'Loading photograph…';
+            if(cached){lightboxActiveMeta=cached;}
+            else apiFetch(photoApiUrl('/api/photo-meta/'+encodeURIComponent(photoId)+'?viewer_id='+encodeURIComponent(photoArchive.user))).then(async response=>{
+                if(!response.ok)return;const data=await response.json();if(request!==lightboxRequest)return;
+                lightboxActiveMeta=data;$('photo-lightbox-title').textContent=data.filename||'Archive photograph';renderPhotoLightboxBoxes();
+            }).catch(()=>{});
+            // Show a previously downloaded preview immediately while fetching
+            // the archived image at its full available resolution in parallel.
+            const preview=protectedImageCache.get(previewUrl);
+            let originalReady=false;
+            if(preview)preview.then(url=>{if(request===lightboxRequest&&!originalReady&&image.dataset.requestedProtectedUrl===originalUrl)image.src=url;}).catch(()=>{});
+            try{const url=await getProtectedImageUrl(originalUrl);if(request!==lightboxRequest)return;originalReady=true;image.src=url;}
+            catch{if(request===lightboxRequest&&!preview)setPhotoStatus('Could not open this photograph.',true);}
         }
 
         function renderPhotoLightboxBoxes() {
@@ -5025,8 +5100,8 @@ const Facidra = (() => {
                     URL.revokeObjectURL(objectUrl);
                     const width = image.naturalWidth;
                     const height = image.naturalHeight;
-                    if (Math.max(width, height) <= 1600 && file.size < 550 * 1024) return resolve(file);
-                    const scale = Math.min(1, 1600 / Math.max(width, height));
+                    if (Math.max(width, height) <= 2000 && file.size < 550 * 1024) return resolve(file);
+                    const scale = Math.min(1, 2000 / Math.max(width, height));
                     const canvas = document.createElement('canvas');
                     canvas.width = Math.round(width * scale);
                     canvas.height = Math.round(height * scale);
@@ -5034,9 +5109,9 @@ const Facidra = (() => {
                     context.drawImage(image, 0, 0, canvas.width, canvas.height);
                     canvas.toBlob(blob => {
                         if (!blob) return resolve(file);
-                        const filename = file.name.replace(/\.[^.]+$/, '') + '.jpg';
-                        resolve(new File([blob], filename, { type: 'image/jpeg' }));
-                    }, 'image/jpeg', 0.86);
+                        const finish=encoded=>{if(!encoded)return resolve(file);const type=encoded.type==='image/webp'?'image/webp':'image/jpeg';if(scale===1&&encoded.size>=file.size&&file.size<=10*1024*1024)return resolve(file);const filename=file.name.replace(/\.[^.]+$/,'')+(type==='image/webp'?'.webp':'.jpg');resolve(new File([encoded],filename,{type}));};
+                        if(blob.type==='image/webp')finish(blob);else canvas.toBlob(finish,'image/jpeg',0.9);
+                    }, 'image/webp', 0.89);
                 };
                 image.onerror = () => {
                     URL.revokeObjectURL(objectUrl);
@@ -6816,8 +6891,7 @@ const Facidra = (() => {
                         .style('cursor', 'pointer')
                         .on('click', (event) => {
                             event.stopPropagation();
-                            const archivePerson = photoArchive.persons.find(item => item.person_id === p.archivePersonId);
-                            if (archivePerson) openPhotoPersonModal(archivePerson.person_id);
+                            if(p.archivePersonId)openPhotoPersonModal(p.archivePersonId);
                         });
                     observeTreePortrait(svgPhoto.node(),personPhotoUrl);
                     ng.append('rect')
