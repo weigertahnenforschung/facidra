@@ -2222,7 +2222,8 @@ const Facidra = (() => {
                         const p=people[personId];
                         if(!p||!['birth','death'].includes(kind)||String(p[kind+'Place']||'').trim()!==raw)return;
                         p.mapLocations ||= {};
-                        if(candidate)p.mapLocations[kind]={raw,candidate:{...candidate}};
+                        if(candidate?.restore){delete p.mapLocations[kind];if(p.mapResults)delete p.mapResults[kind];}
+                        else if(candidate)p.mapLocations[kind]={raw,candidate:{...candidate}};
                         else {p.mapLocations[kind]={raw,excluded:true};if(p.mapResults)delete p.mapResults[kind];}
                         save();
                     },
