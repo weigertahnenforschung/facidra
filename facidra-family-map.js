@@ -2,6 +2,8 @@
 (() => {
     'use strict';
     const $ = id => document.getElementById(id);
+    const workerMode=typeof document==='undefined';
+    const scriptUrl=workerMode?'':document.currentScript?.src;
     const STYLES = {light:'https://tiles.openfreemap.org/styles/positron',dark:'https://tiles.openfreemap.org/styles/dark',color:'https://tiles.openfreemap.org/styles/liberty'};
     const CACHE_KEY = 'facidra-place-candidates-v1';
     const norm = s => String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/ß/g,'ss').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -78,12 +80,61 @@
     function loadCache(){
         try{const c=JSON.parse(localStorage.getItem(CACHE_KEY)||'{}');return new Map(Object.entries(c).filter(([,v])=>v?.time>Date.now()-30*864e5&&Array.isArray(v.items)));}catch{return new Map();}
     }
-    const cache=loadCache();
-    function cacheSet(key,items){
-        cache.delete(key);cache.set(key,{time:Date.now(),items});
-        while(cache.size>1200)cache.delete(cache.keys().next().value);
-        try{localStorage.setItem(CACHE_KEY,JSON.stringify(Object.fromEntries(cache)));}catch{}
+    const cache=workerMode?new Map():loadCache();
+    let cacheDb=null,cacheTimer=0,cacheLoaded=workerMode;
+    const dirtyCache=new Map();
+    function flushCache(){
+        clearTimeout(cacheTimer);cacheTimer=0;
+        if(!dirtyCache.size)return;
+        if(cacheDb){
+            try{
+                const changes=new Map(dirtyCache);
+                const tx=cacheDb.transaction('places','readwrite'),store=tx.objectStore('places');
+                for(const [key,value] of changes)value?store.put({key,...value}):store.delete(key);
+                dirtyCache.clear();
+                tx.oncomplete=()=>{try{localStorage.removeItem(CACHE_KEY);}catch{}};
+                tx.onabort=()=>{for(const [k,v] of changes)if(!dirtyCache.has(k))dirtyCache.set(k,v);cacheDb=null;scheduleCache();};
+                return;
+            }catch{cacheDb=null;}
+        }
+        try{
+            const entries=[...cache].reverse(),saved={};let size=0;
+            for(const [key,value] of entries){const n=JSON.stringify(value).length+key.length;if(size+n>1800000)continue;size+=n;saved[key]=value;}
+            localStorage.setItem(CACHE_KEY,JSON.stringify(saved));
+            dirtyCache.clear();
+        }catch{}
     }
+    function scheduleCache(){
+        if(!workerMode&&!cacheTimer)cacheTimer=setTimeout(flushCache,2000);
+    }
+    const cacheReady=workerMode?Promise.resolve():new Promise(resolve=>{
+        const finish=()=>{cacheLoaded=true;resolve();};
+        try{
+            const request=indexedDB.open('facidra-map-cache',1);
+            request.onupgradeneeded=()=>request.result.createObjectStore('places',{keyPath:'key'});
+            request.onerror=request.onblocked=finish;
+            request.onsuccess=()=>{
+                if(cacheLoaded){request.result.close();return;}
+                cacheDb=request.result;
+                const read=cacheDb.transaction('places','readonly').objectStore('places').getAll();
+                read.onerror=()=>{cacheDb=null;finish();};
+                read.onsuccess=()=>{
+                    const cutoff=Date.now()-30*864e5;
+                    const legacy=new Map(cache);
+                    for(const {key,time,items} of read.result){if(time>cutoff&&Array.isArray(items)){cache.set(key,{time,items});legacy.delete(key);}else dirtyCache.set(key,null);}
+                    for(const [k,v] of legacy)dirtyCache.set(k,v);
+                    if(dirtyCache.size)scheduleCache();
+                    finish();
+                };
+            };
+        }catch{finish();}
+    });
+    if(!workerMode)window.addEventListener('pagehide',flushCache);
+    function cacheSet(key,items){
+        cache.delete(key);const value={time:Date.now(),items};cache.set(key,value);
+        dirtyCache.set(key,value);scheduleCache();
+    }
+    function cacheDelete(key){cache.delete(key);dirtyCache.set(key,null);scheduleCache();}
     const readCache=name=>cache.get(norm(name))?.items;
     const readGov=name=>cache.get('gov:'+norm(name))?.items;
     const MEYERS='https://www.meyersgaz.org/place/';
@@ -184,9 +235,9 @@
         }
         return [...new Set(names)];
     }
-    function historicalOptions(names){
-        return names.flatMap(n=>[...regionalMatches(n),...[...cache.entries()].filter(([key])=>key.startsWith('gov-region:'+norm(n)+':')).flatMap(([,v])=>v.items),...(readGov(n)||[]).map(c=>{
-            const parents=knownGovParents(c);
+    function historicalOptions(names,index){
+        return names.flatMap(n=>[...regionalMatches(n),...(index?index.regions.get(norm(n))||[]:[...cache.entries()].filter(([key])=>key.startsWith('gov-region:'+norm(n)+':')).flatMap(([,v])=>v.items)),...(readGov(n)||[]).map(c=>{
+            const parents=index?[...new Set((c.parentRefs||[]).flatMap(ref=>index.parents.get(ref)||[]))]:knownGovParents(c);
             return parents.length?{...c,admin:c.admin||parents.join(', ')}:c;
         })]);
     }
@@ -279,6 +330,153 @@
             return {key:'osm:'+p.osm_type+':'+p.osm_id,lon,lat,name:p.name||p.city||parsed.main,admin:p.city||p.county,region:p.state,country:p.country,matched:parsed.main,placeType:p.type||p.osm_value||'',source:'OpenStreetMap / Photon'};
         })||[]);
     }
+    function regionalHubs(previous){
+        const clusters=[];
+        for(const [key,r] of previous){
+            if(!r?.candidate||r.confidence==='Low')continue;
+            const person=key.slice(0,key.lastIndexOf(':'));
+            const term=r.term||norm(r.candidate.name);
+            let hub=clusters.find(h=>km(h.c,r.candidate)<95);
+            if(!hub){hub={c:r.candidate,people:new Set(),terms:new Set(),weight:0};clusters.push(hub);}
+            hub.terms.add(term);
+            if(hub.people.has(person))continue;
+            hub.people.add(person);
+            hub.weight+=r.confidence==='Confirmed'?2:r.confidence==='High'?1.5:.65;
+        }
+        return clusters.sort((a,b)=>b.weight-a.weight).slice(0,8);
+    }
+    function familyContext(state,event,previous,hubs=regionalHubs(previous)){
+        const near=[],p=id(event.person.id),term=norm(event.parsed?.main);
+        const useful=r=>r?.candidate&&r.confidence!=='Low'&&(r.confidence==='Confirmed'||r.term!==term);
+        const other=previous.get(p+':'+(event.kind==='birth'?'death':'birth'));
+        if(useful(other))near.push({c:other.candidate,weight:2.5});
+        const seen=new Set([p]),queue=[{person:p,depth:0}];
+        for(let i=0;i<queue.length&&queue.length<180;i++){
+            const v=queue[i];if(v.depth>=6)continue;
+            for(const edge of state.graph.graph.get(v.person)||[]){
+                if(seen.has(edge.to))continue;seen.add(edge.to);
+                const dep=v.depth+1;queue.push({person:edge.to,depth:dep});
+                const results=['birth','death'].map(k=>previous.get(edge.to+':'+k)).filter(useful);
+                for(const result of results){
+                    const certainty=result.confidence==='Confirmed'?1.5:result.confidence==='High'?1:.45;
+                    near.push({c:result.candidate,weight:certainty*4/(dep**1.25)/Math.max(1,results.length)/edge.weight});
+                }
+            }
+        }
+        // The dominant region of the family is useful even if this particular
+        // branch has few other recorded events. Do not let one homonym create
+        // its own evidence by repeating it in a number of people.
+        const eligible=hubs.filter(h=>h.people.size>=2&&(h.terms.size>1||!h.terms.has(term)));
+        const peak=eligible[0]?.weight||0;
+        for(const h of eligible.filter(h=>h.weight>=peak*.28).slice(0,4))
+            near.push({c:h.c,weight:h.weight/peak,global:true});
+        return near;
+    }
+    function rank(event,near,items) {
+        if(!event.parsed)return [];
+        const p=event.parsed;
+        const base=norm(p.main), qualifiers=p.qualifiers.map(norm).filter(Boolean);
+        const combine=anchors=>{
+            const map=new Map();
+            for(const a of anchors){
+                const key=a.c.lat+','+a.c.lon;
+                const old=map.get(key);if(old)old.weight+=a.weight;else map.set(key,{c:a.c,weight:a.weight});
+            }
+            return [...map.values()];
+        };
+        const local=combine(near.filter(x=>!x.global)),regional=combine(near.filter(x=>x.global));
+        function proximity(candidate,anchors,amplitude){
+            if(!anchors.length)return {score:0,closest:Infinity,total:0};
+            let weighted=0,total=0,closest=Infinity,support=0;
+            for(const a of anchors){
+                const d=km(candidate,a.c);
+                closest=Math.min(closest,d);total+=a.weight;
+                weighted+=a.weight*(Math.exp(-d/38)*.7+Math.exp(-d/150)*.3-Math.min(1.15,Math.log1p(d/150)*.48));
+                if(d<75)support+=a.weight;
+            }
+            // A plausible nearby match should beat a distant same-name result,
+            // even if its database label or historical date is less complete.
+            const best=Math.exp(-closest/55)-Math.min(1,Math.log1p(closest/150)*.5);
+            return {score:amplitude*(.55*best+.45*weighted/total)+3*support/total,closest,total};
+        }
+        return items.map(c=>{
+            const cname=norm(c.name),matched=norm(c.matched),place=norm(label(c));
+            const exact=cname===base||matched===base||(c.aliases||[]).some(a=>norm(a)===base);
+            let textual=exact?6:3;
+            if(cname===base)textual+=.7;
+            const matchCount=qualifiers.filter(q=>(' '+place+' ').includes(' '+q+' ')).length;
+            textual+=matchCount*24-(qualifiers.length-matchCount)*2.5;
+            const eventYear=Number(String(event.date||'').match(/\b\d{3,4}\b/g)?.at(-1));
+            const periods=(c.namePeriods||[]).filter(n=>norm(n.value)===base||p.names.some(x=>norm(x)===norm(n.value)));
+            const bounded=periods.filter(x=>x.from!=null||x.to!=null);
+            if(Number.isFinite(eventYear)&&eventYear>0&&bounded.length){
+                if(bounded.some(x=>(x.from==null||eventYear>=x.from)&&(x.to==null||eventYear<=x.to)))textual+=1.3;
+                else if(periods.every(x=>x.from!=null||x.to!=null))textual-=1.1;
+            }
+            // A linked 1912 gazetteer entry supports the historical identity, but never overrides written district or family-distance evidence.
+            if(c.meyersIds?.length)textual+=.6;
+            if(c.approximate)textual-=1.5;
+            const family=proximity(c,local,19),region=proximity(c,regional,local.length?7:17);
+            const closest=Math.min(family.closest,region.closest);
+            return {candidate:c,score:textual+family.score+region.score,closest,localClosest:family.closest,regionalClosest:region.closest,total:family.total+region.total,matchCount,exact};
+        }).sort((a,b)=>b.matchCount-a.matchCount||b.score-a.score||a.closest-b.closest||label(a.candidate).localeCompare(label(b.candidate)));
+    }
+    function calculateInference(state){
+        const groups=new Map(),eventOptions=new Map(),index={regions:new Map(),parents:new Map()};
+        for(const [key,value] of cache){
+            if(key.startsWith('gov-region:')){const term=key.split(':')[1];if(!index.regions.has(term))index.regions.set(term,[]);index.regions.get(term).push(...value.items);}
+            else if(key.startsWith('gov:'))for(const c of value.items){if(!c.govId)continue;if(!index.parents.has(c.govId))index.parents.set(c.govId,[]);index.parents.get(c.govId).push(c.name);}
+        }
+        for(const e of state.items){
+            if(!e.parsed||e.override)continue;
+            const key=JSON.stringify(e.parsed.names);
+            if(!groups.has(key))groups.set(key,uniqueOptions([...historicalOptions(e.parsed.names,index),...e.parsed.names.flatMap(n=>readCache(n)||[])]));
+            const candidates=groups.get(key);
+            eventOptions.set(e.key,e.regional?.length?uniqueOptions([...candidates,...e.regional]):candidates);
+        }
+        let previous=new Map();
+        for(let pass=0;pass<5;pass++){
+            const next=new Map(),hubs=regionalHubs(previous);
+            for(const e of state.items){
+                const term=norm(e.parsed?.main);
+                if(e.override){e.ranked=[];next.set(e.key,{candidate:e.override,confidence:'Confirmed',term});continue;}
+                const candidates=eventOptions.get(e.key)||[];
+                const near=pass&&candidates.length?familyContext(state,e,previous,hubs):[],ranked=rank(e,near,candidates);
+                e.ranked=ranked;
+                if(!ranked.length){next.set(e.key,null);continue;}
+                const best=ranked[0],margin=ranked.length>1?best.score-ranked[1].score:Infinity;
+                const explicit=best.matchCount>0,close=best.closest<65;
+                // Explicit administrative qualifiers are constraints, not just scoring bonuses.
+                if(e.parsed.qualifiers.length&&!explicit){next.set(e.key,null);continue;}
+                let confidence='Low';
+                if(explicit&&margin>=2||best.exact&&close&&margin>=2.5)confidence='High';
+                else if(best.exact&&(margin>=1.15||ranked.length===1)&&(!best.total||best.closest<230))confidence='Medium';
+                if(ranked.length===1&&best.exact&&(e.parsed.main.trim().includes(' ')||explicit)&&(!Number.isFinite(best.closest)||best.closest<230))confidence='High';
+                if(margin<1.6)confidence='Low';
+                if(best.candidate.approximate&&confidence==='High')confidence='Medium';
+                if(best.exact&&close&&margin>=4&&(!best.candidate.approximate||best.closest<15))confidence='High';
+                const far=pass>0&&best.total&&best.closest>180&&!explicit;
+                // If the only plausible-name match is a distant outlier, keep
+                // the alternatives in the review list instead of drawing a
+                // potentially fictitious migration line across countries.
+                if(far){next.set(e.key,null);continue;}
+                next.set(e.key,{candidate:best.candidate,confidence,margin,term});
+            }
+            previous=next;
+        }
+        for(const e of state.items)e.result=previous.get(e.key)||null;
+    }
+    if(workerMode){
+        self.onmessage=({data})=>{
+            try{
+                cache.clear();for(const [k,v] of data.cache)cache.set(k,v);
+                const state={items:data.items,graph:{graph:data.graph}};
+                calculateInference(state);
+                self.postMessage({version:data.version,results:state.items.map(e=>({result:e.result,ranked:e.ranked}))});
+            }catch(err){self.postMessage({version:data.version,error:err.message});}
+        };
+        return;
+    }
     function create(options) {
         const state={map:null,lib:null,visible:false,tree:null,signature:'',items:[],people:[],byEvent:new Map(),graph:null,selected:null,style:'light',busy:false,job:null,pick:null,needsFit:true,manualJob:null};
         const panel=$('panel-map'), mapEl=$('family-map'), viewport=$('family-map-viewport');
@@ -295,9 +493,8 @@
             if(arrivalTree!==state.tree){arrivalTree=state.tree;arrivalCounts=new Map();recentGains.clear();arrivals.replaceChildren();}
             const next=new Map(ranking.map(p=>[p.c.key||norm(label(p.c)),p.people.size]));
             if(state.busy){
-                for(const p of ranking){
-                    const key=p.c.key||norm(label(p.c)),gain=p.people.size-(arrivalCounts.get(key)||0);
-                    if(gain<=0)continue;
+                const gains=ranking.map(p=>({p,key:p.c.key||norm(label(p.c)),gain:p.people.size-(arrivalCounts.get(p.c.key||norm(label(p.c)))||0)})).filter(x=>x.gain>0).sort((a,b)=>b.gain-a.gain);
+                for(const {p,key,gain} of gains.slice(0,5)){
                     const entry={gain,until:Date.now()+6500};recentGains.set(key,entry);
                     const toast=document.createElement('div');toast.style.cssText='background:rgba(255,255,255,.97);border:1px solid #dce3e9;border-radius:8px;padding:9px 12px;box-shadow:0 3px 14px #0002;color:#293e5b;font:13px system-ui;transition:opacity .3s,transform .3s;opacity:0;transform:translateY(8px)';
                     const plus=document.createElement('strong');plus.textContent='+'+gain+' ';plus.style.color='#28744d';toast.append(plus,document.createTextNode(p.c.name));
@@ -308,7 +505,7 @@
             }
             arrivalCounts=next;
         }
-        mapEl.style.position='relative';mapEl.append(columnLabels,leaderboard);
+        mapEl.append(columnLabels,leaderboard);
         function updateColumnLeaderboard(){
             const active=$('map-display-mode').value==='columns';
             leaderboard.hidden=!active;columnLabels.hidden=!active;
@@ -324,6 +521,8 @@
             }
             updateColumnLabels();
         }
+        let labelTimer=0;
+        function scheduleColumnLabels(){if(columnLabels.hidden||labelTimer)return;labelTimer=setTimeout(()=>{labelTimer=0;updateColumnLabels();},90);}
         function updateColumnLabels(){
             if(columnLabels.hidden||!state.map)return;
             const map=state.map,w=mapEl.clientWidth,h=mapEl.clientHeight,placed=[];
@@ -380,7 +579,7 @@
             const signature=JSON.stringify([snapshot.rootId,...all.map(p=>[p.id,p.firstName,p.lastName,p.maidenName,p.marriedName,p.birth,p.death,p.birthPlace,p.deathPlace,p.fatherId,p.motherId,p.spouseIds,p.siblingIds,p.mapLocations])]);
             if(state.tree===snapshot.treeId&&state.signature===signature)return false;
             const sameTree=state.tree===snapshot.treeId;
-            state.job?.abort();state.manualJob?.abort();state.busy=false;state.pick=null;$('map-pick-hint').hidden=true;
+            state.job?.abort();state.job=null;stopInference();state.manualJob?.abort();state.manualJob=null;state.busy=false;state.pick=null;$('map-pick-hint').hidden=true;
             state.tree=snapshot.treeId;state.signature=signature;state.people=all;
             state.graph=familyGraph(all,snapshot.rootId);state.items=[];state.byEvent=new Map();
             state.ancestors=new Set();const queue=[id(snapshot.rootId)];
@@ -390,130 +589,52 @@
                 if(!raw)continue;
                 const event={key:id(p.id)+':'+kind,person:p,kind,raw,date:p[kind]||'',parsed:parsePlace(raw),generation:state.graph.generation.get(id(p.id)),result:null,ranked:[]};
                 const override=p.mapLocations?.[kind];
-                if(override?.raw===raw&&valid(override.candidate))event.override=override.candidate;
+                if(override?.raw===raw&&valid(override.candidate)){event.override=override.candidate;event.result={candidate:event.override,confidence:'Confirmed',term:norm(event.parsed?.main)};}
                 state.items.push(event);state.byEvent.set(event.key,event);
             }
             const gens=[...state.graph.generation.values()],min=Math.min(0,...gens),max=Math.max(0,...gens);
             for(const input of [from,to]){input.min=min;input.max=max;}
             if(!sameTree){mode.value='all';from.value=min;to.value=max;state.selected=null;state.needsFit=true;}
             else if(state.selected&&!state.byEvent.has(state.selected))state.selected=null;
-            updateGenControls();infer();render();return true;
+            updateGenControls();render();infer().then(ok=>{if(ok&&state.visible){render();if(state.needsFit)fit();}});return true;
         }
-        function regionalHubs(previous){
-            const clusters=[];
-            for(const [key,r] of previous){
-                if(!r?.candidate||r.confidence==='Low')continue;
-                const person=key.slice(0,key.lastIndexOf(':'));
-                const term=r.term||norm(r.candidate.name);
-                let hub=clusters.find(h=>km(h.c,r.candidate)<95);
-                if(!hub){hub={c:r.candidate,people:new Set(),terms:new Set(),weight:0};clusters.push(hub);}
-                hub.terms.add(term);
-                if(hub.people.has(person))continue;
-                hub.people.add(person);
-                hub.weight+=r.confidence==='Confirmed'?2:r.confidence==='High'?1.5:.65;
-            }
-            return clusters.sort((a,b)=>b.weight-a.weight).slice(0,8);
+        let inferenceWorker=null,inferenceVersion=0,workerDisabled=false;
+        const requests=new Map();
+        function stopInference(){
+            inferenceVersion++;
+            inferenceWorker?.terminate();inferenceWorker=null;
+            for(const {resolve} of requests.values())resolve(false);requests.clear();
         }
-        function contextFor(event,previous,hubs=regionalHubs(previous)){
-            const near=[],p=id(event.person.id),term=norm(event.parsed?.main);
-            const useful=r=>r?.candidate&&r.confidence!=='Low'&&(r.confidence==='Confirmed'||r.term!==term);
-            const other=previous.get(p+':'+(event.kind==='birth'?'death':'birth'));
-            if(useful(other))near.push({c:other.candidate,weight:2.5});
-            const seen=new Set([p]),queue=[{person:p,depth:0}];
-            for(let i=0;i<queue.length&&queue.length<180;i++){
-                const v=queue[i];if(v.depth>=6)continue;
-                for(const edge of state.graph.graph.get(v.person)||[]){
-                    if(seen.has(edge.to))continue;seen.add(edge.to);
-                    const dep=v.depth+1;queue.push({person:edge.to,depth:dep});
-                    const results=['birth','death'].map(k=>previous.get(edge.to+':'+k)).filter(useful);
-                    for(const result of results){
-                        const certainty=result.confidence==='Confirmed'?1.5:result.confidence==='High'?1:.45;
-                        near.push({c:result.candidate,weight:certainty*4/(dep**1.25)/Math.max(1,results.length)/edge.weight});
+        async function infer(){
+            const version=++inferenceVersion,items=state.items;
+            if(!workerDisabled&&scriptUrl&&typeof Worker!=='undefined'){
+                try{
+                    if(!inferenceWorker){
+                        inferenceWorker=new Worker(scriptUrl);
+                        inferenceWorker.onmessage=({data})=>{
+                            const req=requests.get(data.version);if(!req)return;requests.delete(data.version);
+                            if(data.error){req.reject(Error(data.error));return;}
+                            if(data.version!==inferenceVersion||req.items!==state.items){req.resolve(false);return;}
+                            for(let i=0;i<req.items.length;i++){req.items[i].result=data.results[i].result;req.items[i].ranked=data.results[i].ranked;}
+                            req.resolve(true);
+                        };
+                        inferenceWorker.onerror=()=>{
+                            workerDisabled=true;inferenceWorker?.terminate();inferenceWorker=null;
+                            for(const req of requests.values())req.reject(Error('Map calculation worker unavailable'));requests.clear();
+                        };
                     }
-                }
+                    const ok=await new Promise((resolve,reject)=>{
+                        requests.set(version,{resolve,reject,items});
+                        try{inferenceWorker.postMessage({version,cache:[...cache],graph:state.graph.graph,items:items.map(e=>({key:e.key,person:{id:e.person.id},kind:e.kind,date:e.date,parsed:e.parsed,override:e.override,regional:e.regional}))});}
+                        catch(err){requests.delete(version);reject(err);}
+                    });
+                    return ok;
+                }catch{workerDisabled=true;}
             }
-            // The dominant region of the family is useful even if this particular
-            // branch has few other recorded events. Do not let one homonym create
-            // its own evidence by repeating it in a number of people.
-            const eligible=hubs.filter(h=>h.people.size>=2&&(h.terms.size>1||!h.terms.has(term)));
-            const peak=eligible[0]?.weight||0;
-            for(const h of eligible.filter(h=>h.weight>=peak*.28).slice(0,4))
-                near.push({c:h.c,weight:h.weight/peak,global:true});
-            return near;
+            if(version!==inferenceVersion||items!==state.items)return false;
+            calculateInference(state);return true;
         }
-        function rank(event,near) {
-            if(!event.parsed)return [];
-            const p=event.parsed,items=uniqueOptions([...historicalOptions(p.names),...p.names.flatMap(n=>readCache(n)||[]),...(event.regional||[])]);
-            const base=norm(p.main), qualifiers=p.qualifiers.map(norm).filter(Boolean);
-            const local=near.filter(x=>!x.global),regional=near.filter(x=>x.global);
-            function proximity(candidate,anchors,amplitude){
-                if(!anchors.length)return {score:0,closest:Infinity,total:0};
-                let weighted=0,total=0,closest=Infinity,support=0;
-                for(const a of anchors){
-                    const d=km(candidate,a.c);
-                    closest=Math.min(closest,d);total+=a.weight;
-                    weighted+=a.weight*(Math.exp(-d/38)*.7+Math.exp(-d/150)*.3-Math.min(1.15,Math.log1p(d/150)*.48));
-                    if(d<75)support+=a.weight;
-                }
-                // A plausible nearby match should beat a distant same-name result,
-                // even if its database label or historical date is less complete.
-                const best=Math.exp(-closest/55)-Math.min(1,Math.log1p(closest/150)*.5);
-                return {score:amplitude*(.55*best+.45*weighted/total)+3*support/total,closest,total};
-            }
-            return items.map(c=>{
-                const cname=norm(c.name),matched=norm(c.matched),place=norm(label(c));
-                const exact=cname===base||matched===base||(c.aliases||[]).some(a=>norm(a)===base);
-                let textual=exact?6:3;
-                if(cname===base)textual+=.7;
-                const matchCount=qualifiers.filter(q=>(' '+place+' ').includes(' '+q+' ')).length;
-                textual+=matchCount*24-(qualifiers.length-matchCount)*2.5;
-                const eventYear=Number(String(event.date||'').match(/\b\d{3,4}\b/g)?.at(-1));
-                const periods=(c.namePeriods||[]).filter(n=>norm(n.value)===base||p.names.some(x=>norm(x)===norm(n.value)));
-                const bounded=periods.filter(x=>x.from!=null||x.to!=null);
-                if(Number.isFinite(eventYear)&&eventYear>0&&bounded.length){
-                    if(bounded.some(x=>(x.from==null||eventYear>=x.from)&&(x.to==null||eventYear<=x.to)))textual+=1.3;
-                    else if(periods.every(x=>x.from!=null||x.to!=null))textual-=1.1;
-                }
-                // A linked 1912 gazetteer entry supports the historical identity, but never overrides written district or family-distance evidence.
-                if(c.meyersIds?.length)textual+=.6;
-                if(c.approximate)textual-=1.5;
-                const family=proximity(c,local,19),region=proximity(c,regional,local.length?7:17);
-                const closest=Math.min(family.closest,region.closest);
-                return {candidate:c,score:textual+family.score+region.score,closest,localClosest:family.closest,regionalClosest:region.closest,total:family.total+region.total,matchCount,exact};
-            }).sort((a,b)=>b.matchCount-a.matchCount||b.score-a.score||a.closest-b.closest||label(a.candidate).localeCompare(label(b.candidate)));
-        }
-        function infer(){
-            let previous=new Map();
-            for(let pass=0;pass<5;pass++){
-                const next=new Map(),hubs=regionalHubs(previous);
-                for(const e of state.items){
-                    const term=norm(e.parsed?.main);
-                    if(e.override){e.ranked=[];next.set(e.key,{candidate:e.override,confidence:'Confirmed',term});continue;}
-                    const near=pass?contextFor(e,previous,hubs):[],ranked=rank(e,near);
-                    e.ranked=ranked;
-                    if(!ranked.length){next.set(e.key,null);continue;}
-                    const best=ranked[0],margin=ranked.length>1?best.score-ranked[1].score:Infinity;
-                    const explicit=best.matchCount>0,close=best.closest<65;
-                    // Explicit administrative qualifiers are constraints, not just scoring bonuses.
-                    if(e.parsed.qualifiers.length&&!explicit){next.set(e.key,null);continue;}
-                    let confidence='Low';
-                    if(explicit&&margin>=2||best.exact&&close&&margin>=2.5)confidence='High';
-                    else if(best.exact&&(margin>=1.15||ranked.length===1)&&(!best.total||best.closest<230))confidence='Medium';
-                    if(ranked.length===1&&best.exact&&(e.parsed.main.trim().includes(' ')||explicit)&&(!Number.isFinite(best.closest)||best.closest<230))confidence='High';
-                    if(margin<1.6)confidence='Low';
-                    if(best.candidate.approximate&&confidence==='High')confidence='Medium';
-                    if(best.exact&&close&&margin>=4&&(!best.candidate.approximate||best.closest<15))confidence='High';
-                    const far=pass>0&&best.total&&best.closest>180&&!explicit;
-                    // If the only plausible-name match is a distant outlier, keep
-                    // the alternatives in the review list instead of drawing a
-                    // potentially fictitious migration line across countries.
-                    if(far){next.set(e.key,null);continue;}
-                    next.set(e.key,{candidate:best.candidate,confidence,margin,term});
-                }
-                previous=next;
-            }
-            for(const e of state.items)e.result=previous.get(e.key)||null;
-        }
+        const contextFor=(event,previous)=>familyContext(state,event,previous);
         const unknown=e=>!e.result;
         const uncertain=e=>!e.override&&(!e.result||e.result.confidence==='Low'||(e.result.confidence==='Medium'&&e.ranked.length>1));
         const personCount=events=>new Set(events.map(e=>id(e.person.id))).size;
@@ -521,10 +642,10 @@
         function clearSearchCache(events){
             const terms=new Set(events.filter(e=>e.parsed).flatMap(e=>e.parsed.names.map(norm)));
             for(const key of [...cache.keys()]){
-                if(terms.has(key)||terms.has(key.replace(/^gov:/,''))||[...terms].some(term=>key.startsWith('gov-region:'+term+':')))cache.delete(key);
+                if(terms.has(key)||terms.has(key.replace(/^gov:/,''))||(key.startsWith('gov-region:')&&terms.has(key.split(':')[1])))cacheDelete(key);
             }
             for(const e of state.items)if(e.parsed?.names.some(n=>terms.has(norm(n)))){delete e.regional;delete e.manual;}
-            try{localStorage.setItem(CACHE_KEY,JSON.stringify(Object.fromEntries(cache)));}catch{}
+            scheduleCache();
         }
         const pending=e=>!e.override&&e.parsed&&e.parsed.names.some(n=>readCache(n)===undefined||readGov(n)===undefined);
         function updateGenControls(){
@@ -542,15 +663,29 @@
         }
         const badge=(e)=>e.result?.confidence||(pending(e)?'Waiting for search':e.ranked?.length?'Check possible matches':'No matching place');
         function eventText(e){return (e.kind==='birth'?'Birth':'Death')+' · '+e.raw;}
+        const listViews=new Map();
         function renderList(el,items,description){
+            let view=listViews.get(el);
+            if(!view){
+                view={limit:100,items,description};listViews.set(el,view);
+                el.parentElement.addEventListener('toggle',()=>{if(el.parentElement.open)paintList(el,view);else el.replaceChildren();});
+            }
+            view.items=items;view.description=description;
+            if(el.parentElement.open)paintList(el,view);
+        }
+        function paintList(el,view){
             el.replaceChildren();
             const frag=document.createDocumentFragment();
-            for(const item of items){
+            for(const item of view.items.slice(0,view.limit)){
                 const b=document.createElement('button');b.type='button';b.className='map-list-item';
                 const title=document.createElement('strong');title.textContent=name(item.person||item);
-                const extra=document.createElement('small');extra.textContent=description(item);b.append(title,extra);
+                const extra=document.createElement('small');extra.textContent=view.description(item);b.append(title,extra);
                 b.onclick=()=>item.key?selectEvent(item.key,true):options.openPerson(item.id);
                 frag.append(b);
+            }
+            if(view.items.length>view.limit){
+                const more=document.createElement('button');more.type='button';more.className='secondary';more.textContent='Show 100 more ('+(view.items.length-view.limit)+' remaining)';
+                more.onclick=()=>{view.limit+=100;paintList(el,view);};frag.append(more);
             }
             el.append(frag);
         }
@@ -582,10 +717,11 @@
             $('map-missing-list').parentElement.hidden=!missing.length;
             $('map-all-list').parentElement.hidden=!located.length;
             drawFeatures(visible);
-            if(state.selected)renderDetail(state.byEvent.get(state.selected));
+            if(state.selected&&!$('map-detail').contains(document.activeElement)&&!state.manualJob)renderDetail(state.byEvent.get(state.selected));
         }
         function drawFeatures(events){
-            const points=[],lines=[],groups=new Map(),densityPlaces=[];
+            const points=[],lines=[],groups=new Map(),densityPlaces=[],placeIndex=new Map();
+            const keysFor=c=>[...new Set([...(c.key?['id:'+c.key]:[]),...[c.name,...(c.aliases||[])].map(norm).filter(Boolean).map(n=>'name:'+n)])];
             for(const e of events){
                 const c=e.result?.candidate;if(!c)continue;
                 const coords=[c.lon,c.lat], props={event:e.key,kind:e.kind,confidence:e.result.confidence};
@@ -595,9 +731,13 @@
                 // events took place there. Only reasonably supported assignments
                 // contribute to the density overlay.
                 if(e.result.confidence!=='Low'){
-                    let place=densityPlaces.find(d=>sameLocality(d.c,c));
-                    if(!place){place={c,people:new Set()};densityPlaces.push(place);}
-                    place.people.add(k);
+                    const keys=keysFor(c),possible=new Set(keys.flatMap(key=>placeIndex.get(key)||[]));
+                    let place=[...possible].sort((a,b)=>a.index-b.index).find(d=>sameLocality(d.c,c));
+                    if(!place){
+                        place={c,people:new Set(),events:new Map(),index:densityPlaces.length};densityPlaces.push(place);
+                        for(const key of keys){if(!placeIndex.has(key))placeIndex.set(key,[]);placeIndex.get(key).push(place);}
+                    }
+                    place.people.add(k);if(!place.events.has(k))place.events.set(k,e.key);
                 }
             }
             for(const [person,g] of groups){
@@ -613,8 +753,8 @@
                 const c=place.c, count=place.people.size;
                 let i=0;for(const person of place.people){
                     const angle=i*2.39996323, radius= i===0?0: .00022*Math.sqrt(i);
-                    const event=events.find(e=>id(e.person.id)===person&&e.result&&sameLocality(e.result.candidate,c));
-                    individuals.push({type:'Feature',geometry:{type:'Point',coordinates:[c.lon+Math.cos(angle)*radius/Math.max(.2,Math.cos(c.lat*Math.PI/180)),c.lat+Math.sin(angle)*radius]},properties:{event:event?.key||'',count}});i++;
+                    const eventKey=place.events.get(person);
+                    individuals.push({type:'Feature',geometry:{type:'Point',coordinates:[c.lon+Math.cos(angle)*radius/Math.max(.2,Math.cos(c.lat*Math.PI/180)),c.lat+Math.sin(angle)*radius]},properties:{event:eventKey||'',count}});i++;
                 }
                 const ring=[],radius=.0012;
                 for(let j=0;j<=16;j++){const a=j*Math.PI/8;ring.push([c.lon+Math.cos(a)*radius/Math.max(.2,Math.cos(c.lat*Math.PI/180)),c.lat+Math.sin(a)*radius]);}
@@ -694,7 +834,7 @@
                     if(!choices.length){result.textContent='No matching localities. Choose a point on the map or refine the name.';return;}
                     renderDetail(e);
                 }catch(err){if(!job.signal.aborted)result.textContent=err.message||'Search failed.';}
-                finally{searchButton.disabled=false;}
+                finally{searchButton.disabled=false;if(state.manualJob===job)state.manualJob=null;}
             };
             const pick=document.createElement('button');pick.type='button';pick.className='secondary';pick.textContent='Choose location on map';pick.onclick=()=>{state.pick=e.key;$('map-pick-hint').hidden=false;};
             const open=document.createElement('button');open.type='button';open.className='secondary';open.textContent='Open person in family tree';open.onclick=()=>options.openPerson(e.person.id);
@@ -722,25 +862,29 @@
         async function locatePlaces(scope='pending'){
             if(state.busy){state.job?.abort();return;}
             if(!state.visible)return;
+            await cacheReady;if(!state.visible||state.busy)return;
             if(scope==='all'||scope==='uncertain'){
                 const targets=state.items.filter(e=>!e.override&&e.parsed&&(scope==='all'||uncertain(e)));
                 if(!targets.length)return;
                 clearSearchCache(targets);
-                infer();
             }
             const names=lookupNames();
             if(!names.length&&!state.items.some(e=>e.parsed&&uncertain(e)))return;
             state.busy=true;const job=new AbortController();state.job=job;render();
-            const failures=new Set();let govFailed=false,wikiFailed=false;
+            const failures=new Set();let govFailed=false,wikiFailed=false,needsInference=true;
             try{
+                if(scope!=='pending'){
+                    if(!await infer()||state.job!==job)return;
+                    needsInference=false;render();
+                }
                 for(let i=0;i<names.length;i+=4){
                     if(job.signal.aborted||!state.visible)break;
-                    const batch=names.slice(i,i+4);
+                    const batch=names.slice(i,i+4);needsInference=true;
                     status.textContent='Searching · '+remainingPeople()+' people left';
                     for(const n of batch){
                         if(job.signal.aborted||!state.visible)break;
                         if(readGov(n)===undefined&&!govFailed){
-                            try{await lookupGov(n,job.signal);if(!job.signal.aborted){infer();render();}}
+                            try{await lookupGov(n,job.signal);}
                             catch(err){if(!job.signal.aborted){failures.add(err.message);govFailed=true;}}
                         }
                     }
@@ -757,7 +901,7 @@
                         }catch(err){if(!job.signal.aborted){failures.add(err.message);wikiFailed=true;}}
                     }
                     if(job.signal.aborted)break;
-                    infer();state.busy=true;render();
+                    if(!await infer()||state.job!==job||job.signal.aborted)break;needsInference=false;render();
                     status.textContent='Searching · '+remainingPeople()+' people left';
                     if(state.needsFit&&state.points?.length)fit();
                     if(govFailed&&wikiFailed)break;
@@ -769,11 +913,11 @@
                     const attempted=new Set();
                     const candidates=state.items.filter(e=>e.parsed&&!e.override&&(uncertain(e)||e.parsed.qualifiers.length&&!(e.ranked?.[0]?.matchCount)));
                     candidates.sort((a,b)=>Number(!!b.parsed.qualifiers.length)-Number(!!a.parsed.qualifiers.length));
-                    let inferredAttempts=0;
+                    let inferredAttempts=0,previousResults=new Map(state.items.map(x=>[x.key,x.result])),hubs=regionalHubs(previousResults);
                     for(const e of candidates){
                         if(job.signal.aborted)break;
                         if(!e.parsed.qualifiers.length&&inferredAttempts>=12)continue;
-                        const near=contextFor(e,new Map(state.items.map(x=>[x.key,x.result]))).sort((a,b)=>Number(!!a.global)-Number(!!b.global)||b.weight-a.weight);
+                        const near=familyContext(state,e,previousResults,hubs).sort((a,b)=>Number(!!a.global)-Number(!!b.global)||b.weight-a.weight);
                         const area=e.parsed.qualifiers[0]||near.flatMap(a=>[a.c.admin,a.c.region]).find(s=>s&&norm(s)!==norm(e.parsed.main));
                         if(!area)continue;
                         const q=e.parsed.names.at(-1),key='gov-region:'+norm(q)+':'+norm(area);
@@ -786,14 +930,17 @@
                                 const rows=await govRequest('searchRelatedByName',{superordinateName:area,subordinateName:q},job.signal);
                                 matches=govCandidates(rows,q,area);cacheSet(key,matches);
                             }
+                            needsInference=true;
                             for(const candidate of state.items)if(candidate.parsed?.names.some(n=>norm(n)===norm(q)))candidate.regional=uniqueOptions([...(candidate.regional||[]),...matches]);
-                            infer();render();
+                            if(!await infer()||state.job!==job||job.signal.aborted)break;needsInference=false;render();
+                            previousResults=new Map(state.items.map(x=>[x.key,x.result]));hubs=regionalHubs(previousResults);
                         }catch(err){if(!job.signal.aborted)failures.add(err.message);break;}
                     }
                 }
             }finally{
                 if(state.job===job){
-                    state.busy=false;infer();render();
+                    if(needsInference&&(!await infer()||state.job!==job))return;
+                    state.busy=false;render();
                     if(failures.size)$('map-search-note').textContent='Some searches could not finish. You can use the mapped results now and retry the remaining names later. '+[...failures].join(' ');
                     else if(job.signal.aborted)$('map-search-note').textContent='Search paused. Press Find places to continue.';
                     if(state.points?.length)fit();
@@ -846,7 +993,8 @@
                 const map=state.map;
                 map.addControl(new state.lib.NavigationControl({showCompass:false}),'top-right');
                 map.on('style.load',addLayers);
-                map.on('move',updateColumnLabels);
+                map.on('move',scheduleColumnLabels);
+                map.on('moveend',updateColumnLabels);
                 map.on('error',()=>{if(!map.isStyleLoaded())$('map-load-message').textContent='Map tiles are temporarily unavailable.';});
                 map.on('load',()=>{$('map-load-message').hidden=true;addLayers();});
                 map.on('click',ev=>{
@@ -911,9 +1059,9 @@
         };
         $('map-pick-cancel').onclick=()=>{state.pick=null;$('map-pick-hint').hidden=true;};
         return {
-            show(){state.visible=true;viewport.hidden=false;refreshData();ensureMap();requestAnimationFrame(()=>state.map?.resize());},
+            show(){state.visible=true;viewport.hidden=false;cacheReady.then(()=>{if(state.visible&&!refreshData())render();});ensureMap();requestAnimationFrame(()=>state.map?.resize());},
             hide(){state.visible=false;state.job?.abort();state.manualJob?.abort();state.pick=null;$('map-pick-hint').hidden=true;viewport.hidden=true;},
-            refresh(){if(state.visible)refreshData();}
+            refresh(){if(state.visible&&cacheLoaded)refreshData();}
         };
     }
     window.FacidraFamilyMap={create};
