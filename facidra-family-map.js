@@ -27,7 +27,13 @@
         if(/\b(?:county seat|kreisstadt|kreisfreie stadt|city district|urban district|ortsteil)\b/.test(type))return false;
         return /\b(?:landkreis|regierungsbezirk|verwaltungsbezirk|bezirksamt|oberamt|county|administrative district|rural district|government district|administrative region|historischer kreis|historical district)\b/.test(type)||/^(?:kreis|district)(?:$| in | of )/.test(type);
     }
-    const exactPlaceName=(c,base)=>[c.name,...(c.aliases||[])].some(n=>norm(n)===base);
+    // Expand dotted geographical connectors without dropping the distinguishing suffix.
+    function expandPlaceAbbreviations(value){
+        return String(value||'').replace(/\ba\s*\.\s*d\s*\.\s*/gi,'an der ').replace(/\bi\s*\.\s*d\s*\.\s*/gi,'in der ').replace(/\ba\s*\.\s*(?=\p{L})/giu,'am ').replace(/\bb\s*\.\s*(?=\p{L})/giu,'bei ').replace(/\bi\s*\.\s*(?=\p{L})/giu,'in ');
+    }
+    const placeForms=value=>{const full=expandPlaceAbbreviations(value);return [...new Set([value,full,full.replace(/\b(an der|in der|am|bei|in)\s+/gi,(_,w)=>({'an der':'a.d.','in der':'i.d.',am:'a.',bei:'b.',in:'i.'}[w.toLowerCase()])),full.replace(/\b(an der|in der|am|bei|in)\s+/gi,(_,w)=>({'an der':'a. d. ','in der':'i. d. ',am:'a. ',bei:'b. ',in:'i. '}[w.toLowerCase()]))])];};
+    const canonicalPlace=value=>norm(expandPlaceAbbreviations(value)).replace(/\b(a d|i d|a|b|i)\s+(?=\p{L})/gu,(_,w)=>({'a d':'an der','i d':'in der',a:'am',b:'bei',i:'in'}[w])+' ');
+    const exactPlaceName=(c,base)=>[c.name,...(c.aliases||[])].some(n=>canonicalPlace(n)===canonicalPlace(base));
     const nonSettlement=c=>/\b(?:flugplatz|flughafen|airport|airfield|military base|truppenübungsplatz|military training area|bahnhof|railway station)\b/i.test([c.name,c.placeType].join(' '));
     const sourceAgreement=c=>new Set((c.sources||[]).map(s=>s.name).filter(Boolean)).size>=2;
     function parsePlace(value) {
@@ -53,7 +59,7 @@
         const main=stripped[0].replace(/[().]+$/g,'').trim();
         if(!main||main.length>100)return null;
         const suffix=main.match(/^(.+?)\s+(?:bei|near|b\.)\s+(.+)$/i);
-        const names=[main,...(suffix?[suffix[1]]:[]),...(administrative&&segments[0]!==main?[segments[0]]:[])];
+        const names=[...placeForms(main),...(suffix?[suffix[1]]:[]),...(administrative&&segments[0]!==main?[segments[0]]:[])];
         return {main,administrative,names:[...new Set(names)],qualifiers:[...stripped.slice(1),...(suffix?[suffix[2]]:[])],query:main};
     }
     function familyGraph(people,root) {
