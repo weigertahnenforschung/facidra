@@ -626,6 +626,65 @@
         leaderboard.style.cssText='position:absolute;right:12px;bottom:32px;z-index:5;width:min(220px,46%);max-height:42%;overflow:auto;background:rgba(255,255,255,.96);border:1px solid #dce3e9;border-radius:10px;padding:12px;color:#293e5b;font:12px system-ui;box-shadow:0 3px 14px #00000012';
         columnLabels.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4';
         leaderboard.hidden=true;columnLabels.hidden=true;
+        const columnLabelWrap=document.createElement('label'),columnLabelToggle=document.createElement('input');
+        columnLabelToggle.type='checkbox';columnLabelToggle.checked=true;columnLabelWrap.hidden=true;
+        columnLabelWrap.style.cssText='display:flex;align-items:center;gap:6px';
+        columnLabelWrap.append(columnLabelToggle,document.createTextNode(' Show place names and counts'));
+        columnLabelToggle.onchange=()=>updateColumnLabels();
+        let selectedColumnKey=null,columnPeopleOpen=false,columnPeopleSignature='';
+        const selectedColumnTag=document.createElement('div'),columnPeoplePanel=document.createElement('section');
+        selectedColumnTag.className='map-column-selection';selectedColumnTag.hidden=true;
+        selectedColumnTag.style.cssText='position:absolute;z-index:9;max-width:calc(100% - 12px);box-sizing:border-box;pointer-events:auto;background:#fff;border:1px solid #dce3e9;border-radius:9px;padding:8px;box-shadow:0 3px 14px #0003;color:#293e5b;font:12px system-ui;display:flex;align-items:center;gap:8px';
+        const selectedColumnText=document.createElement('strong'),columnPeopleButton=document.createElement('button'),columnTagClose=document.createElement('button');
+        selectedColumnText.style.cssText='min-width:0;overflow-wrap:anywhere;font-size:13px';
+        columnPeopleButton.type='button';columnPeopleButton.textContent='View people';columnPeopleButton.style.cssText='white-space:nowrap;border:1px solid #dce3e9;border-radius:6px;padding:6px 8px;background:#edf3f7;color:#293e5b;font:600 12px system-ui;cursor:pointer';columnPeopleButton.setAttribute('aria-expanded','false');
+        columnTagClose.type='button';columnTagClose.textContent='×';columnTagClose.setAttribute('aria-label','Clear selected place');columnTagClose.style.cssText='border:0;background:transparent;color:#657080;font-size:20px;line-height:1;cursor:pointer;padding:4px';
+        selectedColumnTag.append(selectedColumnText,columnPeopleButton,columnTagClose);
+        columnPeoplePanel.className='map-column-people';columnPeoplePanel.hidden=true;columnPeoplePanel.setAttribute('aria-label','People associated with selected place');
+        columnPeoplePanel.style.cssText='position:absolute;right:12px;top:50px;z-index:10;width:min(300px,calc(100% - 24px));max-height:calc(100% - 90px);box-sizing:border-box;overflow:auto;overscroll-behavior:contain;background:#fff;border:1px solid #dce3e9;border-radius:10px;padding:12px;color:#293e5b;font:13px system-ui;box-shadow:0 5px 24px #0003';
+        const columnPeopleHeader=document.createElement('div'),columnPeopleTitle=document.createElement('strong'),columnPeopleClose=document.createElement('button'),columnPeopleCount=document.createElement('div'),columnPeopleList=document.createElement('div');
+        columnPeopleHeader.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px';
+        columnPeopleTitle.style.cssText='font-size:16px;overflow-wrap:anywhere';
+        columnPeopleClose.type='button';columnPeopleClose.textContent='×';columnPeopleClose.setAttribute('aria-label','Close people list');columnPeopleClose.style.cssText='border:0;background:transparent;color:#657080;font-size:23px;cursor:pointer;padding:4px 8px';
+        columnPeopleCount.style.cssText='color:#657080;font-size:12px;margin:4px 0 10px';
+        columnPeopleHeader.append(columnPeopleTitle,columnPeopleClose);columnPeoplePanel.append(columnPeopleHeader,columnPeopleCount,columnPeopleList);
+        for(const overlay of [selectedColumnTag,columnPeoplePanel])for(const event of ['click','dblclick','pointerdown','mousedown','touchstart','wheel'])overlay.addEventListener(event,e=>e.stopPropagation());
+        mapEl.append(selectedColumnTag,columnPeoplePanel);
+        function selectedColumn(){return (state.columnRanking||[]).find(p=>placeKey(p)===selectedColumnKey);}
+        function closeColumnPeople(){columnPeopleOpen=false;columnPeoplePanel.hidden=true;columnPeopleButton.setAttribute('aria-expanded','false');}
+        function clearColumnSelection(){selectedColumnKey=null;selectedColumnTag.hidden=true;closeColumnPeople();columnPeopleSignature='';}
+        function selectColumn(p){if(!p)return;if(selectedColumnKey!==placeKey(p)){closeColumnPeople();columnPeopleSignature='';}selectedColumnKey=placeKey(p);updateColumnLabels();}
+        columnTagClose.onclick=()=>{clearColumnSelection();updateColumnLabels();};
+        columnPeopleClose.onclick=closeColumnPeople;
+        columnPeopleButton.onclick=()=>{if(columnPeopleOpen){closeColumnPeople();return;}columnPeopleOpen=true;columnPeopleButton.setAttribute('aria-expanded','true');updateColumnPeople();};
+        function updateColumnPeople(){
+            const p=selectedColumn();if(!p||!columnPeopleOpen){columnPeoplePanel.hidden=true;return;}
+            columnPeoplePanel.hidden=false;columnPeopleTitle.textContent=p.c.name;
+            columnPeopleCount.textContent=p.people.size.toLocaleString('en-US')+' '+(p.people.size===1?'person':'people')+' · recorded birth/death places';
+            const rows=[...p.people].map(key=>({key,person:state.graph?.byId.get(key),kinds:p.eventKinds?.get(key)||new Set()})).filter(r=>r.person).sort((a,b)=>name(a.person).localeCompare(name(b.person))||a.key.localeCompare(b.key));
+            const sig=JSON.stringify([selectedColumnKey,!!state.archive,rows.map(r=>[r.key,personCaption(r.person),[...r.kinds]])]);
+            if(sig===columnPeopleSignature)return;columnPeopleSignature=sig;
+            const scroll=columnPeoplePanel.scrollTop;columnPeopleList.replaceChildren();
+            for(const r of rows){
+                const row=document.createElement(state.archive?'div':'button');if(!state.archive){row.type='button';row.onclick=()=>options.openPerson(r.person.id);}
+                row.style.cssText='display:grid;gap:3px;text-align:left;width:100%;box-sizing:border-box;padding:9px 2px;border:0;border-top:1px solid #e8edf1;background:transparent;color:inherit;font:inherit;overflow-wrap:anywhere;'+(state.archive?'':'cursor:pointer');
+                const person=document.createElement('strong');person.textContent=personCaption(r.person);person.style.fontWeight='600';
+                const facts=document.createElement('small');facts.textContent=[r.kinds.has('birth')?'Born here':'',r.kinds.has('death')?'Died here':''].filter(Boolean).join(' · ');facts.style.color='#657080';
+                row.append(person);if(facts.textContent)row.append(facts);columnPeopleList.append(row);
+            }
+            columnPeoplePanel.scrollTop=scroll;
+        }
+        function positionSelectedColumn(){
+            const p=selectedColumn(),map=state.map;if(!p||!map||display.value!=='columns'){selectedColumnTag.hidden=true;if(!p&&selectedColumnKey!==null)clearColumnSelection();return;}
+            const w=mapEl.clientWidth,h=mapEl.clientHeight,base=map.project([p.c.lon,p.c.lat]);
+            const height=held.get(placeKey(p))??(150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000),mpp=40075016.686*Math.cos(p.c.lat*Math.PI/180)/(512*Math.pow(2,map.getZoom()));
+            const top=base.y-height/Math.max(.01,mpp)*Math.sin(map.getPitch()*Math.PI/180);
+            if(base.x<0||base.x>w||(base.y<0&&top<0)||top>h){selectedColumnTag.hidden=true;return;}
+            selectedColumnText.textContent=p.c.name+' · '+p.people.size.toLocaleString('en-US');
+            selectedColumnTag.hidden=false;
+            selectedColumnTag.style.left=Math.max(6,Math.min(w-selectedColumnTag.offsetWidth-6,base.x-selectedColumnTag.offsetWidth/2))+'px';
+            selectedColumnTag.style.top=Math.max(6,Math.min(h-selectedColumnTag.offsetHeight-6,top-selectedColumnTag.offsetHeight-9))+'px';
+        }
         const arrivals=document.createElement('div');
         arrivals.style.cssText='position:absolute;left:12px;bottom:32px;z-index:6;display:flex;flex-direction:column;gap:6px;max-width:45%;pointer-events:none';
         mapEl.append(arrivals);
@@ -672,7 +731,7 @@
         mapEl.append(columnLabels,leaderboard);
         function updateColumnLeaderboard(){
             const active=$('map-display-mode').value==='columns';
-            leaderboard.hidden=!active;columnLabels.hidden=!active;branchWrap.hidden=!active&&display.value!=='territories';updateTeamStats();play.hidden=!active;sound.hidden=!active;if(!active&&touring)stopTour(false);
+            leaderboard.hidden=!active;columnLabels.hidden=!active;columnLabelWrap.hidden=!active;if(!active)clearColumnSelection();branchWrap.hidden=!active&&display.value!=='territories';updateTeamStats();play.hidden=!active;sound.hidden=!active;if(!active&&touring)stopTour(false);
             if(!active)return;
             leaderboard.replaceChildren();
             const title=document.createElement('strong');title.textContent='Top family places';title.style.cssText='display:block;font-size:14px;margin-bottom:8px';leaderboard.append(title);
@@ -681,9 +740,9 @@
                 const rank=document.createElement('span');rank.textContent=i+1;rank.style.cssText='color:#84909c;width:16px;flex:none';
                 const name=document.createElement('span');name.textContent=p.c.name;name.title=label(p.c);name.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
                 const count=document.createElement('strong');count.textContent=p.people.size.toLocaleString('en-US');const gain=recentGains.get(p.c.key||norm(label(p.c)));if(gain&&gain.until>Date.now()){const delta=document.createElement('span');delta.textContent='+'+gain.gain;delta.style.cssText='color:#28744d;font-weight:600';row.append(rank,name,count,delta);}else row.append(rank,name,count);leaderboard.append(row);
-                row.style.cursor='pointer';row.onclick=()=>state.map?.easeTo({center:[p.c.lon,p.c.lat],zoom:Math.max(9,state.map.getZoom()),duration:500});
+                row.style.cursor='pointer';row.onclick=()=>{selectColumn(p);state.map?.easeTo({center:[p.c.lon,p.c.lat],zoom:Math.max(9,state.map.getZoom()),duration:500});};
             }
-            updateColumnLabels();
+            updateColumnLabels();updateColumnPeople();
         }
         let labelTimer=0;
         function scheduleColumnLabels(){if(columnLabels.hidden||labelTimer)return;labelTimer=setTimeout(()=>{labelTimer=0;updateColumnLabels();},90);}
@@ -692,7 +751,7 @@
             const map=state.map,w=mapEl.clientWidth,h=mapEl.clientHeight,placed=[];
             columnLabels.replaceChildren();
             const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('width','100%');svg.setAttribute('height','100%');svg.style.position='absolute';columnLabels.append(svg);
-            const labels=(state.columnRanking||[]).slice(0,8);if(activeArrival&&!labels.some(p=>placeKey(p)===activeArrival.key))labels.unshift(activeArrival.p);
+            const labels=columnLabelToggle.checked?(state.columnRanking||[]).slice(0,8).filter(p=>placeKey(p)!==selectedColumnKey):[];if(columnLabelToggle.checked&&activeArrival&&activeArrival.key!==selectedColumnKey&&!labels.some(p=>placeKey(p)===activeArrival.key))labels.unshift(activeArrival.p);
             for(const p of labels){
                 const base=map.project([p.c.lon,p.c.lat]);
                 const height=held.get(placeKey(p))??(150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000);
@@ -707,6 +766,7 @@
                 tag.style.left=x+'px';tag.style.top=y+'px';placed.push({x,y,w:tw,h:th});
                 const line=document.createElementNS('http://www.w3.org/2000/svg','line');line.setAttribute('x1',anchor.x);line.setAttribute('y1',anchor.y);line.setAttribute('x2',right?x:x+tw);line.setAttribute('y2',y+th/2);line.setAttribute('stroke','#657080');line.setAttribute('stroke-width','1');svg.append(line);
             }
+            positionSelectedColumn();
         }
         const status=$('map-status'), locate=$('map-locate'), from=$('map-gen-from'),to=$('map-gen-to'),mode=$('map-gen-mode');
         const searchActions=document.createElement('div');
@@ -778,7 +838,7 @@
         saveView.onclick=async()=>{
             if(!state.map||!state.graph){setSaveStatus('Wait until the map is ready.',true);return;}
             const name=saveName.value.trim()||'Family map '+new Date().toLocaleDateString();
-            const c=state.map.getCenter(),v=pendingSnapshot?.tree===state.tree&&pendingSnapshot.view.name===name?pendingSnapshot.view:{id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),name,savedAt:new Date().toISOString(),data:captureMapData(),root:state.rootKey,center:[c.lng,c.lat],zoom:state.map.getZoom(),pitch:state.map.getPitch(),bearing:state.map.getBearing(),display:display.value,scope:scope.value,mode:mode.value,from:from.value,to:to.value,branch:branchSelect.value,territory:territoryToggle.checked,gradient:gradientToggle.checked,heatBalance:Number(heatBalance.value),heatPoints:heatPoints.checked,spiderPoints:spiderPoints.checked,spiderTrend:spiderTrend.value,spiderArrows:spiderArrows.checked,centerVisible:centerToggle.checked,lineageDepth:lineageDepth.value,hiddenLineages:[...hiddenLineages],style:state.style};
+            const c=state.map.getCenter(),v=pendingSnapshot?.tree===state.tree&&pendingSnapshot.view.name===name?pendingSnapshot.view:{id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),name,savedAt:new Date().toISOString(),data:captureMapData(),root:state.rootKey,center:[c.lng,c.lat],zoom:state.map.getZoom(),pitch:state.map.getPitch(),bearing:state.map.getBearing(),display:display.value,columnLabels:columnLabelToggle.checked,scope:scope.value,mode:mode.value,from:from.value,to:to.value,branch:branchSelect.value,territory:territoryToggle.checked,gradient:gradientToggle.checked,heatBalance:Number(heatBalance.value),heatPoints:heatPoints.checked,spiderPoints:spiderPoints.checked,spiderTrend:spiderTrend.value,spiderArrows:spiderArrows.checked,centerVisible:centerToggle.checked,lineageDepth:lineageDepth.value,hiddenLineages:[...hiddenLineages],style:state.style};
             pendingSnapshot={tree:state.tree,view:v};if(await writeSavedViews([...savedViews().filter(x=>x.id!==v.id),v],'Map saved.',{action:'save',view:v})){saveName.value='';pendingSnapshot=null;}
         };
         saveName.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveView.click();}};
@@ -788,9 +848,9 @@
             try{
                 if(options.snapshot().treeId!==state.tree)throw Error('Tree not ready');
                 if(v.remote){const tree=state.tree;loadingOpen=true;setSaveStatus('Opening map…');refreshSavedViews();v=await options.loadSavedMap(tree,v.id);if(tree!==state.tree||!state.visible)return;}
-                stopTour(false);state.map.stop();openedView=v;state.archive=v.data&&Array.isArray(v.data.people)&&Array.isArray(v.data.events)?v.data:null;state.signature='';state.selected=null;refreshData();
+                stopTour(false);clearColumnSelection();state.map.stop();openedView=v;state.archive=v.data&&Array.isArray(v.data.people)&&Array.isArray(v.data.events)?v.data:null;state.signature='';state.selected=null;refreshData();
                 setMapRoot(v.root||options.snapshot().rootId);
-                setSelect(display,v.display,'points');setSelect(scope,v.scope,'ancestors');setSelect(mode,v.mode,'all');from.value=v.from??from.min;to.value=v.to??to.max;setSelect(branchSelect,v.branch,'0');
+                setSelect(display,v.display,'points');columnLabelToggle.checked=v.columnLabels!==false;setSelect(scope,v.scope,'ancestors');setSelect(mode,v.mode,'all');from.value=v.from??from.min;to.value=v.to??to.max;setSelect(branchSelect,v.branch,'0');
                 territoryToggle.checked=!!v.territory;gradientToggle.checked=!!v.gradient;heatBalance.value=v.heatBalance??0;heatPoints.checked=v.heatPoints!==false;spiderPoints.checked=v.spiderPoints!==false;setSelect(spiderTrend,v.spiderTrend,'0');spiderArrows.checked=!!v.spiderArrows;centerToggle.checked=!!(v.centerVisible??v.centerToggle??(typeof v.center==='boolean'&&v.center));setSelect(lineageDepth,v.lineageDepth,'3');hiddenLineages=new Set(v.hiddenLineages||[]);
                 gradientLabel.hidden=!territoryToggle.checked;state.needsFit=false;updateGenControls();updateMapMode(true);render();
                 const style=Object.hasOwn(STYLES,v.style)?v.style:'light';
@@ -803,7 +863,7 @@
             finally{loadingOpen=false;refreshSavedViews();}
         }
         async function reloadSavedViews(){if(loadingSavedViews||!options.loadSavedMaps||!state.tree||loadedSavedViewsTree===state.tree)return;const tree=state.tree;loadingSavedViews=true;refreshSavedViews();try{await options.loadSavedMaps(tree);loadedSavedViewsTree=tree;}catch(error){if(tree===state.tree&&!savingView)setSaveStatus(error.message||'Could not load saved maps.',true);}finally{loadingSavedViews=false;if(tree===state.tree)refreshSavedViews();}}
-        returnLive.onclick=()=>{state.archive=null;openedView=null;state.signature='';state.needsFit=true;refreshData();updateMapMode();fit(true);refreshSavedViews();setSaveStatus('Current tree data restored.');};
+        returnLive.onclick=()=>{clearColumnSelection();state.archive=null;openedView=null;state.signature='';state.needsFit=true;refreshData();updateMapMode();fit(true);refreshSavedViews();setSaveStatus('Current tree data restored.');};
         const heatWrap=document.createElement('div');heatWrap.className='map-control';heatWrap.hidden=display.value!=='density';const heatLabel=document.createElement('label');heatLabel.textContent='Reduce dominant places';const heatBalance=document.createElement('input');heatBalance.type='range';heatBalance.min='0';heatBalance.max='100';heatBalance.value='0';heatBalance.setAttribute('aria-label','Reduce dominant places');const heatValue=document.createElement('small');heatValue.textContent='Off';const heatPoints=document.createElement('input');heatPoints.type='checkbox';heatPoints.checked=true;const heatPointsLabel=document.createElement('label');heatPointsLabel.append(heatPoints,document.createTextNode(' Show location points'));heatWrap.append(heatLabel,heatBalance,heatValue,heatPointsLabel);function updateHeatPoints(){if(display.value!=='density')return;for(const layer of ['facidra-births','facidra-deaths'])if(state.map?.getLayer(layer))state.map.setLayoutProperty(layer,'visibility',heatPoints.checked?'visible':'none');}heatPoints.onchange=updateHeatPoints;display.closest('.map-control')?.after(heatWrap);if(!heatWrap.isConnected)locate.before(heatWrap);function updateHeatBalance(){const strength=Number(heatBalance.value)/100;heatValue.textContent=strength?heatBalance.value+'% · balanced density':'Off · original density';for(const f of state.heat||[]){const ratio=f.properties.count/Math.max(1,state.heatPeak||1);f.properties.weight=Math.max(.06,Math.pow(ratio,.72-.52*strength));}state.map?.getSource('facidra-density')?.setData(fc(state.heat||[]));}heatBalance.oninput=updateHeatBalance;
         const branchWrap=document.createElement('div');branchWrap.className='map-control';branchWrap.hidden=true;
         const branchSelect=document.createElement('select');branchSelect.setAttribute('aria-label','Ancestral branches');for(const [v,n] of [['0','Total'],['1','Parents'],['2','Grandparents'],['3','Great-grandparents']])branchSelect.add(new Option(n,v));
@@ -950,7 +1010,7 @@
         function setMapRoot(key){if(!state.people.some(p=>id(p.id)===id(key)))return;stopTour(false);state.rootKey=id(key);mapRoot.value=state.rootKey;state.graph=familyGraph(state.people,key);state.ancestors=new Set();const queue=[state.rootKey];for(let i=0;i<queue.length;i++){const p=state.graph.byId.get(queue[i]);for(const parent of [p?.fatherId,p?.motherId])if(parent!=null&&id(parent)!==state.rootKey&&!state.ancestors.has(id(parent))){state.ancestors.add(id(parent));queue.push(id(parent));}}state.relationships=buildRelationships(key);for(const e of state.items)e.generation=state.graph.generation.get(id(e.person.id));const gens=[...state.graph.generation.values()],min=Math.min(0,...gens),max=Math.max(0,...gens);for(const input of [from,to]){input.min=min;input.max=max;}from.value=min;to.value=max;arrivalBaseline=false;arrivalCounts.clear();}
         function refreshData(){
             const live=options.snapshot();
-            if(state.tree!==live.treeId){state.archive=null;openedView=null;deletePending=null;pendingSnapshot=null;setSaveStatus('');}
+            if(state.tree!==live.treeId){clearColumnSelection();state.archive=null;openedView=null;deletePending=null;pendingSnapshot=null;setSaveStatus('');}
             const snapshot=state.archive?{...live,rootId:openedView?.root||live.rootId,people:state.archive.people}:live;
             const all=Object.values(snapshot.people||{});
             const archiveEvents=state.archive?new Map(state.archive.events.map(e=>[e.key,e])):null;
@@ -1192,10 +1252,10 @@
                     const keys=keysFor(c),possible=new Set(keys.flatMap(key=>placeIndex.get(key)||[]));
                     let place=[...possible].sort((a,b)=>a.index-b.index).find(d=>sameLocality(d.c,c));
                     if(!place){
-                        place={c,people:new Set(),events:new Map(),index:densityPlaces.length};densityPlaces.push(place);
+                        place={c,people:new Set(),events:new Map(),eventKinds:new Map(),index:densityPlaces.length};densityPlaces.push(place);
                         for(const key of keys){if(!placeIndex.has(key))placeIndex.set(key,[]);placeIndex.get(key).push(place);}
                     }
-                    place.people.add(k);if(!place.events.has(k))place.events.set(k,e.key);
+                    place.people.add(k);if(!place.events.has(k))place.events.set(k,e.key);if(!place.eventKinds.has(k))place.eventKinds.set(k,new Set());place.eventKinds.get(k).add(e.kind);
                 }
             }
             for(const [person,g] of groups){
@@ -1487,6 +1547,13 @@
                         if(e)confirmLocation(e,{key:'manual:'+ev.lngLat.lng+','+ev.lngLat.lat,lon:ev.lngLat.lng,lat:ev.lngLat.lat,name:e.parsed?.main||e.raw,source:'Manual map location'});
                         return;
                     }
+                    if(display.value==='columns'){
+                        if(!map.getLayer('facidra-population-columns'))return;
+                        const layers=['facidra-population-columns'];let hits=map.queryRenderedFeatures(ev.point,{layers});
+                        if(!hits.length)hits=map.queryRenderedFeatures([[ev.point.x-6,ev.point.y-6],[ev.point.x+6,ev.point.y+6]],{layers});
+                        const p=(state.columnRanking||[]).find(p=>placeKey(p)===hits[0]?.properties?.key);
+                        if(p)selectColumn(p);else{clearColumnSelection();updateColumnLabels();}return;
+                    }
                     const hitLayers=['facidra-births','facidra-deaths','facidra-individual-dots'].filter(layer=>map.getLayer(layer));
                     if(!hitLayers.length)return;
                     const features=map.queryRenderedFeatures([[ev.point.x-8,ev.point.y-8],[ev.point.x+8,ev.point.y+8]],{layers:hitLayers});
@@ -1510,7 +1577,7 @@
                 });
                 map.on('mousemove',ev=>{
                     if(state.pick){map.getCanvas().style.cursor='crosshair';return;}
-                    const layers=['facidra-births','facidra-deaths'].filter(l=>map.getLayer(l));
+                    const layers=(display.value==='columns'?['facidra-population-columns']:['facidra-births','facidra-deaths','facidra-individual-dots']).filter(l=>map.getLayer(l));
                     map.getCanvas().style.cursor=layers.length&&map.queryRenderedFeatures(ev.point,{layers}).length?'pointer':'';
                 });
             }catch(err){$('map-load-message').hidden=false;$('map-load-message').textContent='Map could not load. Reopen the tab to retry.';}
@@ -1561,7 +1628,7 @@
             #panel-map .map-ui-body .map-disclosure{margin:0;padding:8px 0;border:0;border-bottom:1px solid #edf0f3;border-radius:0}
             #panel-map .map-ui-body .map-disclosure:last-child{border-bottom:0}
             #panel-map .map-ui-body .map-summary{padding:0;border:0;background:transparent;display:grid;gap:8px}
-            #panel-map [hidden]{display:none!important}
+            #panel-map [hidden],#family-map .map-column-selection[hidden],#family-map .map-column-people[hidden]{display:none!important}
             #panel-map .map-ui-title{font-size:15px;font-weight:650;color:#293e5b;margin:0 0 10px}
             #panel-map .map-ui-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
             #panel-map .map-ui-actions button{width:100%;font-size:12px}
@@ -1576,7 +1643,7 @@
             const privacy=[...summary.querySelectorAll('small')].find(el=>el.id!=='map-search-note');
             const make=(name,open,items)=>{const section=document.createElement('details'),head=document.createElement('summary'),body=document.createElement('div');section.className='map-ui-section';section.open=open;head.textContent=name;body.className='map-ui-body';for(const el of items)if(el)body.append(el);section.append(head,body);return section;};
             const heading=document.createElement('div');heading.className='map-ui-title';heading.textContent='Family geography';
-            const view=make('Map view',true,[displayControl,heatWrap,spiderWrap,lineageWrap,branchWrap,centerWrap,pointLegend,heatLegend]);
+            const view=make('Map view',true,[displayControl,columnLabelWrap,heatWrap,spiderWrap,lineageWrap,branchWrap,centerWrap,pointLegend,heatLegend]);
             const peopleSection=make('People & generations',false,[rootWrap,scopeWrap,generation]);
             const appearance=make('Map appearance',false,[styleControl]);
             const advanced=make('Search settings',false,[searchActions,$('map-search-note'),privacy]);
