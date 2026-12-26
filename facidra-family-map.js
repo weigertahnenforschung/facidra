@@ -1206,6 +1206,59 @@
             refreshExportPreview();
         }
         const download=document.createElement('button');download.type='button';download.textContent='Download PNG · 2880 × 1800';exportPanel.append(download);exportButton.onclick=()=>setExportPreview(!exportPreview);
+        const exportStatus=document.createElement('div');exportStatus.hidden=true;exportStatus.setAttribute('role','status');exportStatus.setAttribute('aria-live','polite');exportStatus.style.cssText='font:12px/1.35 system-ui;color:#526376;overflow-wrap:anywhere;padding:2px 0';exportPanel.append(exportStatus);
+        const exportRecovery=document.createElement('div');exportRecovery.hidden=true;exportRecovery.style.cssText='display:flex;gap:12px;flex-wrap:wrap;font:600 12px system-ui';exportPanel.append(exportRecovery);
+        let lastExportUrl=null,lastExportDialog=null;
+        function setExportStatus(message,error=false){exportStatus.hidden=!message;exportStatus.textContent=message;exportStatus.style.color=error?'#a43333':'#526376';}
+        function pngBlob(canvas){
+            return new Promise((resolve,reject)=>{
+                try{
+                    if(!canvas.toBlob)throw Error('PNG creation is not supported by this browser.');
+                    const timeout=setTimeout(()=>reject(Error('PNG creation timed out. Please close other tabs and retry.')),20000);
+                    canvas.toBlob(blob=>{clearTimeout(timeout);if(blob&&blob.size>0)resolve(blob);else reject(Error('PNG creation failed. Please retry the export.'));},'image/png');
+                }catch(error){reject(error);}
+            });
+        }
+        // File creation can take longer than a browser's user-activation
+        // window. Keep actual visible links for a fresh tap, including iOS.
+        function presentExport(blob,filename){
+            if(lastExportDialog){try{lastExportDialog.close();}catch{}lastExportDialog.remove();}
+            if(lastExportUrl)URL.revokeObjectURL(lastExportUrl);
+            const url=URL.createObjectURL(blob);lastExportUrl=url;
+            exportRecovery.replaceChildren();exportRecovery.hidden=false;
+            const recoverySave=document.createElement('a');recoverySave.href=url;recoverySave.download=filename;recoverySave.textContent='Download last export';recoverySave.style.color='#293e5b';
+            const recoveryOpen=document.createElement('a');recoveryOpen.href=url;recoveryOpen.target='_blank';recoveryOpen.rel='noopener';recoveryOpen.textContent='Open image';recoveryOpen.style.color='#293e5b';exportRecovery.append(recoverySave,recoveryOpen);
+            const dialog=document.createElement('dialog');lastExportDialog=dialog;
+            dialog.setAttribute('aria-label','Map export ready');
+            dialog.style.cssText='box-sizing:border-box;width:min(760px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100vh - 28px);max-height:calc(100dvh - 28px);overflow:auto;padding:16px;border:1px solid #dce3e9;border-radius:8px;color:#293e5b;background:#fff;box-shadow:0 12px 48px #17263b42;font:13px/1.4 system-ui;z-index:100001';
+            const top=document.createElement('div');top.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px';
+            const title=document.createElement('strong');title.textContent='Map export ready';title.style.cssText='font:600 16px system-ui';
+            const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Close export');close.style.cssText='border:0;background:transparent;color:#293e5b;font:24px/1 system-ui;min-width:32px;min-height:32px;cursor:pointer;padding:0';top.append(title,close);
+            const details=document.createElement('div');details.textContent='2880 × 1800 px · PNG · '+(blob.size/1048576).toFixed(2)+' MB';details.style.cssText='font:12px system-ui;color:#647383;margin-bottom:10px';
+            const img=document.createElement('img');img.src=url;img.alt='Exported family map';img.draggable=false;img.style.cssText='display:block;width:100%;height:auto;max-height:48vh;max-height:48dvh;object-fit:contain;background:#eef0f2;border:1px solid #dce3e9;border-radius:3px;box-sizing:border-box;-webkit-touch-callout:default;user-select:auto';
+            const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:12px';
+            const buttonStyle='box-sizing:border-box;padding:10px 12px;min-height:40px;border:1px solid #cbd4df;border-radius:6px;color:#293e5b;background:white;font:600 13px/1.2 system-ui;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;flex:1 1 125px';
+            const save=document.createElement('a');save.href=url;save.download=filename;save.textContent='Download PNG';save.style.cssText=buttonStyle+';color:white;background:#293e5b;border-color:#293e5b';actions.append(save);
+            const open=document.createElement('a');open.href=url;open.target='_blank';open.rel='noopener';open.textContent='Open image';open.style.cssText=buttonStyle;actions.append(open);
+            const note=document.createElement('div');note.style.cssText='margin-top:8px;color:#647383;font:12px/1.4 system-ui';
+            note.textContent='If a download is blocked, open the image or press and hold it to save it.';
+            try{
+                const file=new File([blob],filename,{type:'image/png'});
+                if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){
+                    const share=document.createElement('button');share.type='button';share.textContent='Share / Save';share.style.cssText=buttonStyle;actions.append(share);
+                    share.onclick=()=>{try{navigator.share({files:[file]}).catch(error=>{if(error?.name!=='AbortError')note.textContent='Sharing was blocked. Use Download PNG or Open image instead.';});}catch{note.textContent='Sharing is unavailable. Use Download PNG or Open image instead.';}};
+                }
+            }catch{}
+            dialog.append(top,details,img,actions,note);document.body.append(dialog);
+            const dismiss=()=>{if(dialog.open&&dialog.close)dialog.close();else dialog.remove();if(lastExportDialog===dialog)lastExportDialog=null;};
+            close.onclick=dismiss;dialog.addEventListener('close',()=>{dialog.remove();if(lastExportDialog===dialog)lastExportDialog=null;},{once:true});
+            try{dialog.showModal();}catch{dialog.setAttribute('open','');dialog.style.cssText+=';position:fixed;inset:0;margin:auto';}
+            // Desktop keeps its original one-click behavior. The result remains
+            // available even if the automatic save is blocked.
+            const touchDevice=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+            if(!touchDevice){try{save.click();}catch{}}
+        }
+        window.addEventListener('pagehide',event=>{if(!event.persisted&&lastExportUrl){URL.revokeObjectURL(lastExportUrl);lastExportUrl=null;}});
         // Export at fixed logical dimensions, not the responsive viewer size.
         // Reuse the existing WebGL renderer rather than creating a second context.
         const exportCss=document.createElement('style');exportCss.textContent=`
@@ -1243,15 +1296,16 @@
             return camera;
         }
         download.onclick=async()=>{
-            const map=state.map;if(!map||!exportPreview)return;download.disabled=true;
+            const map=state.map;if(!exportPreview||download.disabled)return;if(!map){setExportStatus('The map is not ready yet. Please wait for it to load.',true);return;}download.disabled=true;setExportStatus('Preparing map…');
             const originalStyle=mapEl.getAttribute('style'),originalRatio=map.getPixelRatio?.()||window.devicePixelRatio||1;
             const originalScroll=columnPeopleList.scrollTop,rankingScroll=leaderboard.scrollTop,legendScroll=teamStats.scrollTop;
             map.stop();const camera={center:map.getCenter(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing(),padding:map.getPadding?.()};
-            const w=EXPORT_WIDTH,h=EXPORT_HEIGHT-(exportChecks.info.checked?EXPORT_HEADER:0),scale=EXPORT_SCALE;
-            const shield=document.createElement('div');shield.setAttribute('role','status');shield.textContent='Preparing high-resolution export…';shield.style.cssText='position:fixed;inset:0;z-index:99999;background:#ffffffd9;display:grid;place-items:center;color:#293e5b;font:600 14px system-ui;cursor:wait';document.body.append(shield);
+            const withHeader=exportChecks.info.checked,headerOffset=withHeader?EXPORT_HEADER:0,w=EXPORT_WIDTH,h=EXPORT_HEIGHT-headerOffset,scale=EXPORT_SCALE;
+            let out=null,blob=null,filename='',failure=null;
+            const shield=document.createElement('div');shield.setAttribute('role','status');shield.textContent='Preparing high-resolution export…';shield.style.cssText='position:fixed;inset:0;z-index:99999;background:#fff;display:grid;place-items:center;color:#293e5b;font:600 14px system-ui;cursor:wait';document.body.append(shield);
             try{
                 mapEl.dataset.exportCapture='true';
-                Object.assign(mapEl.style,{position:'fixed',left:'-20000px',top:'0',right:'auto',bottom:'auto',width:w+'px',height:h+'px',minWidth:w+'px',minHeight:h+'px',maxWidth:'none',maxHeight:'none',transform:'none'});
+                Object.assign(mapEl.style,{position:'fixed',left:'0',top:'0',right:'auto',bottom:'auto',width:w+'px',height:h+'px',minWidth:w+'px',minHeight:h+'px',maxWidth:'none',maxHeight:'none',transform:'none'});
                 map.resize();map.setPixelRatio?.(scale);
                 map.jumpTo({...exportAutoCamera(map,w,h,camera),padding:{top:0,bottom:0,left:0,right:0}});
                 applyPreviewLayers();
@@ -1265,13 +1319,15 @@
                     const idle=()=>finish();const timer=setTimeout(()=>map.areTilesLoaded?.()?finish():finish(Error('Map tiles are still loading. Please retry export.')),12000);
                     map.once('idle',idle);map.triggerRepaint();
                 });
-                if(!exportPreview||state.map!==map)return;
+                if(!exportPreview||state.map!==map)throw Error('Export was cancelled. Open the export panel and retry.');
                 updateColumnLabels();updateColumnPeople();updateExportInfo();
-                const base=map.getCanvas(),out=document.createElement('canvas');out.width=w*scale;out.height=h*scale;const ctx=out.getContext('2d');ctx.drawImage(base,0,0,out.width,out.height);
-                const mapBox=mapEl.getBoundingClientRect();ctx.scale(scale,scale);
+                const base=map.getCanvas();if(!base.width||!base.height)throw Error('Map canvas is not ready. Retry after the map loads.');
+                out=document.createElement('canvas');out.width=w*scale;out.height=EXPORT_HEIGHT*scale;const ctx=out.getContext('2d');if(!ctx)throw Error('Not enough graphics memory to export the map. Close other browser tabs and retry.');
+                ctx.drawImage(base,0,headerOffset*scale,w*scale,h*scale);
+                const mapBox=mapEl.getBoundingClientRect();ctx.scale(scale,scale);ctx.translate(0,headerOffset);
                 const bounds=el=>{const r=el.getBoundingClientRect();return {x:r.left-mapBox.left,y:r.top-mapBox.top,w:r.width,h:r.height};};
                 function clipRect(r){ctx.beginPath();ctx.rect(r.x,r.y,r.w,r.h);ctx.clip();}
-                function drawBox(el){const b=bounds(el),style=getComputedStyle(el);ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,Math.max(0,parseFloat(style.borderRadius)||0));ctx.fillStyle=style.backgroundColor||'#fff';ctx.fill();ctx.strokeStyle=style.borderTopColor||'#dce3e9';ctx.lineWidth=1;ctx.stroke();ctx.clip();if(parseFloat(style.borderTopWidth)>1){ctx.fillStyle=style.borderTopColor;ctx.fillRect(b.x,b.y,b.w,parseFloat(style.borderTopWidth));}return b;}
+                function drawBox(el){const b=bounds(el),style=getComputedStyle(el);ctx.beginPath();if(ctx.roundRect)ctx.roundRect(b.x,b.y,b.w,b.h,Math.max(0,parseFloat(style.borderRadius)||0));else ctx.rect(b.x,b.y,b.w,b.h);ctx.fillStyle=style.backgroundColor||'#fff';ctx.fill();ctx.strokeStyle=style.borderTopColor||'#dce3e9';ctx.lineWidth=1;ctx.stroke();ctx.clip();if(parseFloat(style.borderTopWidth)>1){ctx.fillStyle=style.borderTopColor;ctx.fillRect(b.x,b.y,b.w,parseFloat(style.borderTopWidth));}return b;}
                 function drawText(el,pad=0){
                     if(!el||!el.textContent)return;const b=bounds(el),style=getComputedStyle(el),width=Math.max(0,b.w-pad);if(!width||!b.h)return;
                     ctx.save();clipRect(b);ctx.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;ctx.fillStyle=style.color;ctx.textBaseline='middle';
@@ -1311,17 +1367,16 @@
                 if(exportChecks.legend.checked)drawLegend();
                 if(exportChecks.labels.checked)drawSelectedLabel();
                 if(exportChecks.people.checked)drawPeople();
-                ctx.font='10px system-ui';ctx.fillStyle='#fffffff2';ctx.fillRect(0,h-16,w,16);ctx.fillStyle='#293e5b';ctx.fillText(state.style==='satellite'?SATELLITE_ATTRIBUTION:'© OpenStreetMap contributors · OpenFreeMap',5,h-5,w-10);const a=document.createElement('a');const rootPerson=state.graph?.byId.get(state.rootKey),exportName=(rootPerson?options.personName(rootPerson):'Family map').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim()||'Family map',exportBranch=({'0':'Ancestors','1':'Parents','2':'Grandparents','3':'Great Grandparents'})[branchSelect.value]||'Ancestors';const exportMode=({points:'Birth and death places',density:'Heatmap',individual:'Individual people',columns:'3D population columns',territories:'Territories',spider:spiderArrows.checked?'Spider Web - Flow arrows':'Spider Web',surnames:'Surname lines'})[display.value]||'Map';
+                ctx.font='10px system-ui';ctx.fillStyle='#fffffff2';ctx.fillRect(0,h-16,w,16);ctx.fillStyle='#293e5b';ctx.fillText(state.style==='satellite'?SATELLITE_ATTRIBUTION:'© OpenStreetMap contributors · OpenFreeMap',5,h-5,w-10);const rootPerson=state.graph?.byId.get(state.rootKey),exportName=(rootPerson?options.personName(rootPerson):'Family map').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim()||'Family map',exportBranch=({'0':'Ancestors','1':'Parents','2':'Grandparents','3':'Great Grandparents'})[branchSelect.value]||'Ancestors';const exportMode=({points:'Birth and death places',density:'Heatmap',individual:'Individual people',columns:'3D population columns',territories:'Territories',spider:spiderArrows.checked?'Spider Web - Flow arrows':'Spider Web',surnames:'Surname lines'})[display.value]||'Map';
             const generationLabel=mode.value==='all'?'All generations':mode.value==='exact'?'Generation '+from.value:'Generations '+Math.min(Number(from.value),Number(to.value))+'–'+Math.max(Number(from.value),Number(to.value));
             const branchLabel=['columns','territories'].includes(display.value)?exportBranch:'';
             const filtered=state.items.filter(e=>passes(e.person.id)&&e.result&&valid(e.result.candidate)),peopleCount=new Set(filtered.map(e=>id(e.person.id))).size,placeCount=new Set(filtered.map(e=>e.result.candidate.lon.toFixed(5)+','+e.result.candidate.lat.toFixed(5))).size;
             const scopeLabel=scope.value==='ancestors'?'Direct ancestors':'Everyone';
             const extra=[generationLabel,scopeLabel,branchLabel].filter(Boolean).join(' · ');
-            if(exportChecks.info.checked){
+            if(withHeader){
                 const titles={points:'Spatial distribution of vital events',density:'Spatial concentration of family origins',individual:'Geographic distribution of individuals',columns:'Geographic distribution of family population',territories:'Estimated spatial influence of family branches',spider:'Intergenerational geographic connections',surnames:'Geographic distribution of patrilineal descent'};
                 const methods={points:'Mapped birth and death locations; connecting lines indicate recorded endpoints, not documented travel routes.',density:'Relative spatial concentration of geocoded individuals; intensity depends on the selected weighting settings.',individual:'Individual markers represent geocoded genealogical records.',columns:'Column height represents the number of distinct individuals associated with each locality through recorded birth or death events.',territories:'Coloured areas represent distance-weighted clusters of recorded family locations, not historical territorial boundaries.',spider:'Connections represent inferred geographic links between successive generations, not documented migration routes.',surnames:'Colour-coded lines trace recorded father–child relationships within selected patrilineal branches.'};
-                const kind=display.value,pad=14,header=EXPORT_HEADER,output=document.createElement('canvas');
-                output.width=w*scale;output.height=EXPORT_HEIGHT*scale;const g=output.getContext('2d');g.scale(scale,scale);
+                const kind=display.value,pad=14,header=EXPORT_HEADER,g=ctx;g.setTransform(scale,0,0,scale,0,0);
                 g.fillStyle='#fff';g.fillRect(0,0,w,header);g.textBaseline='top';
                 const maxWidth=w-2*pad;
                 function line(value,font,color,y){g.font=font;g.fillStyle=color;let text=String(value);if(g.measureText(text).width>maxWidth){while(text.length&&g.measureText(text+'…').width>maxWidth)text=text.slice(0,-1);text+='…';}g.fillText(text,pad,y,maxWidth);}
@@ -1330,13 +1385,26 @@
                 line('Reference individual: '+exportName+'  |  '+extra,'10px system-ui','#34465a',37);
                 line((methods[kind]||'')+(kind==='columns'&&exportChecks.territories.checked?' Shaded areas indicate estimated branch concentrations.':''),'10px system-ui','#34465a',51);
                 line('Dataset: '+peopleCount+' geocoded individuals · '+placeCount+' distinct coordinate locations · '+new Date().toISOString().slice(0,10)+'  |  Source: family tree records; geocoding may be approximate. Counts refer to filtered data.','9px system-ui','#647383',65);
-                g.fillStyle='#d5dce3';g.fillRect(pad,header-5,maxWidth,1);g.drawImage(out,0,header,w,h);a.href=output.toDataURL('image/png');
-            }else a.href=out.toDataURL('image/png');
-            a.download=[exportName,exportMode,branchLabel,generationLabel].filter(Boolean).join(' - ')+'.png';a.click();}catch(error){status.textContent=error?.message||'Map export unavailable.';}finally{
+                g.fillStyle='#d5dce3';g.fillRect(pad,header-5,maxWidth,1);
+            }
+            filename=[exportName,exportMode,branchLabel,generationLabel].filter(Boolean).join(' - ')+'.png';
+            }catch(error){failure=error;}finally{
                 delete mapEl.dataset.exportCapture;if(originalStyle===null)mapEl.removeAttribute('style');else mapEl.setAttribute('style',originalStyle);
                 try{if(state.map===map){map.setPixelRatio?.(originalRatio);map.resize();map.jumpTo(camera);updateColumnLabels();updateColumnPeople();updateExportInfo();columnPeopleList.scrollTop=originalScroll;leaderboard.scrollTop=rankingScroll;teamStats.scrollTop=legendScroll;}}catch(error){console.warn('Could not restore map viewport',error);}
+            }
+            try{
+                if(failure)throw failure;
+                if(!out||!filename){setExportStatus('Export cancelled.');return;}
+                shield.textContent='Creating PNG…';blob=await pngBlob(out);
+                setExportStatus('Image ready. Download, open or share it.');
+            }catch(error){
+                console.warn('Map export failed:',error);setExportStatus(error?.message||'Map export unavailable. Please try again.',true);
+            }finally{
+                if(out){out.width=1;out.height=1;}
                 shield.remove();download.disabled=false;
-            }};
+            }
+            if(blob)try{presentExport(blob,filename);}catch(error){setExportStatus(error?.message||'Could not open the exported image.',true);}
+            };
         const fc=features=>({type:'FeatureCollection',features});
         function name(p){return options.personName(p)||'Unnamed person';}
         function personCaption(p){
