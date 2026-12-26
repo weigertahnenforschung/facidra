@@ -1,12 +1,12 @@
 """Private loopback web server for reconstruction and prior diagnostic page."""
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-import mimetypes,webbrowser
+import mimetypes,webbrowser,os
 from urllib.parse import urlparse
 ROOT=Path(__file__).resolve().parent
 BASE=ROOT/".local"
-OLD=BASE/"kallmuenz"/"phase1-3-v1"
-OUT=BASE/"kallmuenz"/"reconstruction-v2"
+OLD=BASE/"kallmuenz"/("phase1-3-castle-v3" if os.getenv("FACIDRA_EXTENT")=="castle" else "phase1-3-v1")
+OUT=BASE/"kallmuenz"/("reconstruction-castle-v3" if os.getenv("FACIDRA_EXTENT")=="castle" else "reconstruction-eraser-v3")
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlparse(self.path).path
