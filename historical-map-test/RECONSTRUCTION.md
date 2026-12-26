@@ -58,3 +58,24 @@ guessing. The larger terrain is rendered at 257 × 257 elevation samples.
 ### V4 – solid black buildings, irregular outlines, castle protection
 
 The existing source raster and terrain cache are reused. The new reconstruction is saved separately as `reconstruction-castle-v4`. There are independent black-ink, red-outline and filled-tint passes; footprints retain their actual simplified corners. Fine marks can still be false positives. OSM is refreshed for castle and wall features; the summit (100 m around the castle) is excluded from ground removal, with explicitly mapped surviving walls shown at estimated height. This is a conservative preservation zone, not a reconstruction of the complete historic castle. Because large uncertain historic road polygons caused excessive replacement, the generator no longer creates new roads from those labels alone. Adaptive large photographic patches use local brightness, overlap and donor reuse penalties. No diffusion model, no CUDA, no model download. Pixel values outside the difference mask remain unchanged.
+
+### V5 – terrain-aware footprints and AI photographic refinement
+
+The new reconstruction cache is `reconstruction-castle-v5`; existing source imagery,
+old reconstructions, the Python environment and MFLUX weights are retained. The
+building detector uses stroke shape, continuous polygon edges, isolated interior
+ink glyphs (not OCR), DGM slope and water overlap to reject false candidates.
+Solid black church symbols have a separate rule; modern buildings are supporting
+evidence only. The new thresholds are heuristic and can omit historical uphill
+buildings or uncertain small footprints.
+
+Ground: V4 measured photographic erasure first, then FLUX.2 Klein 4B (Apache-2.0)
+via MFLUX 0.25.0, 4-bit MLX, small decoder and text encoder as in V2. The model sees
+a real photo instead of painted colour codes, and edits 512px overlapping crops.
+It is an image-conditioned editor, not native masked inference: the GIS mask
+strictly limits the accepted output, with original pixels copied beyond it. Known
+river surfaces stay in the photographic pass; the castle remains protected.
+Local exposure and chroma correction, a blue-on-land check and soft tile blending
+limit visual drift. Individual tiles are cached; there is no cloud inference.
+If AI fails the existing geometry remains available, the UI reports the error,
+and a rerun resumes cached AI tiles. No runtime tests on the Mac were performed.
