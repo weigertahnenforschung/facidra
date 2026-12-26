@@ -18,7 +18,7 @@
     };
     const street = /(?:\b(?:street|road|avenue|lane|rue|strasse|straße|str\.?|housenumber|hausnummer|house|apartment)\b|[\p{L}]+(?:straße|strasse|str\.|gasse|weg|allee)\b)/iu;
     function parsePlace(value) {
-        const clean = String(value||'').replace(/\([^)]*(?:haus|house|nr\.?|nummer|street|straße|\d)[^)]*\)/gi,' ')
+        const clean = String(value||'').replace(/\?/g,'').replace(/\([^)]*(?:haus|house|nr\.?|nummer|street|straße|\d)[^)]*\)/gi,' ')
             .replace(/[\r\n]+/g,',').trim();
         if (!clean || /^(?:unknown|unbekannt|n\/a|not specified|[-?]+)$/i.test(clean)) return null;
         const segments=clean.split(/[,;|]/).map(s=>s.trim()).filter(Boolean);
@@ -535,6 +535,7 @@
                 if(best.candidate.approximate&&confidence==='High')confidence='Medium';
                 if(best.exact&&close&&margin>=4&&(!best.candidate.approximate||best.closest<15))confidence='High';
                 if(best.candidate.spellingVariant)confidence=best.localClosest<=35&&margin>=2.5?'Medium':'Low';
+                if(String(e.raw||'').includes('?'))confidence='Low';
                 const far=pass>0&&best.total&&best.closest>180&&!explicit;
                 // If the only plausible-name match is a distant outlier, keep
                 // the alternatives in the review list instead of drawing a
@@ -749,7 +750,7 @@
                     }
                     const ok=await new Promise((resolve,reject)=>{
                         requests.set(version,{resolve,reject,items});
-                        try{inferenceWorker.postMessage({version,cache:[...cache],graph:state.graph.graph,items:items.map(e=>({key:e.key,person:{id:e.person.id},kind:e.kind,date:e.date,parsed:e.parsed,override:e.override,regional:e.regional}))});}
+                        try{inferenceWorker.postMessage({version,cache:[...cache],graph:state.graph.graph,items:items.map(e=>({key:e.key,person:{id:e.person.id},kind:e.kind,date:e.date,raw:e.raw,parsed:e.parsed,override:e.override,regional:e.regional}))});}
                         catch(err){requests.delete(version);reject(err);}
                     });
                     return ok;
@@ -818,7 +819,7 @@
             const visible=state.items.filter(e=>passes(e.person.id));
             const located=visible.filter(e=>e.result);
             const missing=state.people.filter(p=>passes(p.id)&&!String(p.birthPlace||'').trim()&&!String(p.deathPlace||'').trim());
-            const unresolved=visible.filter(unknown),review=visible.filter(e=>e.result?.spellingVariant||e.result?.confidence==='Low'||(e.result?.confidence==='Medium'&&e.ranked.length>1));
+            const unresolved=visible.filter(unknown),review=visible.filter(e=>!e.override&&String(e.raw||'').includes('?')||e.result?.spellingVariant||e.result?.confidence==='Low'||(e.result?.confidence==='Medium'&&e.ranked.length>1));
             const remaining=lookupNames().length;
             const canRefine=state.items.some(e=>e.parsed&&uncertain(e));
             searchAll.disabled=state.busy||!state.items.some(e=>!e.override&&e.parsed);
@@ -831,7 +832,7 @@
                 $('map-search-note').textContent=remaining?'Press Find places once. The search continues automatically until finished; you can stop at any time.':'Search finished. Recalculate uncertain places to fetch fresh matches, or Search all again to start over. Confirmed locations are kept.';
             }
             $('map-review-count').textContent=review.length;$('map-unresolved-count').textContent=unresolved.length;$('map-missing-count').textContent=missing.length;
-            renderList($('map-review-list'),review,e=>eventText(e)+' · '+badge(e)+(e.result?.spellingVariant?' · Possible spelling error':''));
+            renderList($('map-review-list'),review,e=>eventText(e)+' · '+badge(e)+(e.result?.spellingVariant?' · Possible spelling error':'')+(!e.override&&String(e.raw||'').includes('?')?' · Uncertain original entry (?)':''));
             renderList($('map-unresolved-list'),unresolved,e=>eventText(e)+' · '+badge(e));
             renderList($('map-missing-list'),missing,p=>[p.birth,p.death].filter(Boolean).join(' – ')||'No birth or death place');
             renderList($('map-all-list'),located,e=>eventText(e));
