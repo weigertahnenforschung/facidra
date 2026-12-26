@@ -365,7 +365,7 @@
                 const exact=cname===base||matched===base||(c.aliases||[]).some(a=>norm(a)===base);
                 let textual=exact?6:3;
                 if(cname===base)textual+=.7;
-                const matchCount=qualifiers.filter(q=>place.includes(q)).length;
+                const matchCount=qualifiers.filter(q=>(' '+place+' ').includes(' '+q+' ')).length;
                 textual+=matchCount*24-(qualifiers.length-matchCount)*2.5;
                 const eventYear=Number(String(event.date||'').match(/\b\d{3,4}\b/g)?.at(-1));
                 const periods=(c.namePeriods||[]).filter(n=>norm(n.value)===base||p.names.some(x=>norm(x)===norm(n.value)));
@@ -378,7 +378,7 @@
                 const family=proximity(c,local,19),region=proximity(c,regional,local.length?7:17);
                 const closest=Math.min(family.closest,region.closest);
                 return {candidate:c,score:textual+family.score+region.score,closest,localClosest:family.closest,regionalClosest:region.closest,total:family.total+region.total,matchCount,exact};
-            }).sort((a,b)=>b.score-a.score||a.closest-b.closest||label(a.candidate).localeCompare(label(b.candidate)));
+            }).sort((a,b)=>b.matchCount-a.matchCount||b.score-a.score||a.closest-b.closest||label(a.candidate).localeCompare(label(b.candidate)));
         }
         function infer(){
             let previous=new Map();
@@ -392,6 +392,8 @@
                     if(!ranked.length){next.set(e.key,null);continue;}
                     const best=ranked[0],margin=ranked.length>1?best.score-ranked[1].score:Infinity;
                     const explicit=best.matchCount>0,close=best.closest<65;
+                    // Explicit administrative qualifiers are constraints, not just scoring bonuses.
+                    if(e.parsed.qualifiers.length&&!explicit){next.set(e.key,null);continue;}
                     let confidence='Low';
                     if(explicit&&margin>=2||best.exact&&close&&margin>=2.5)confidence='High';
                     else if(best.exact&&(margin>=1.15||ranked.length===1)&&(!best.total||best.closest<230))confidence='Medium';
