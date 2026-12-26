@@ -11,7 +11,29 @@
         'facidra-satellite':{type:'raster',tiles:['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg'],tileSize:256,maxzoom:8,attribution:'Imagery: <a href="https://earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs">NASA GIBS / Blue Marble</a>'},
         'facidra-bavaria-aerial':{type:'raster',tiles:['https://geoservices.bayern.de/od/wms/dop/v1/dop20?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=by_dop20c&STYLES=&FORMAT=image/png&TRANSPARENT=TRUE&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256'],tileSize:256,minzoom:9,maxzoom:19,bounds:[8.9,47.2,13.9,50.6],attribution:'© <a href="https://geodatenonline.bayern.de/geodatenonline/seiten/wms_dop20cm">Bayerische Vermessungsverwaltung</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>'}
     },layers:[{id:'satellite-background',type:'background',paint:{'background-color':'#263a43'}},{id:'satellite-imagery',type:'raster',source:'facidra-satellite'},{id:'bavaria-aerial',type:'raster',source:'facidra-bavaria-aerial',minzoom:9}]};
-    function mapStyle(key){if(key==='hybrid'){const style=structuredClone(STYLES.satellite);style.name='Satellite and 3D buildings';style.sources.openfreemap={type:'vector',url:'https://tiles.openfreemap.org/planet',attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · OpenFreeMap'};return style;}const style=STYLES[key]||STYLES.light;return typeof style==='string'?style:structuredClone(style);}
+    const PLACE_TERRAIN_SOURCE='facidra-place-terrain';
+    const PLACE_TERRAIN_EXAGGERATION=1.8;
+    function mapStyle(key){
+        if(key==='hybrid'){
+            const style=structuredClone(STYLES.satellite);style.name='Satellite, 3D terrain and buildings';
+            style.sources.openfreemap={type:'vector',url:'https://tiles.openfreemap.org/planet',attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · OpenFreeMap'};
+            style.sources[PLACE_TERRAIN_SOURCE]={type:'raster-dem',tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],encoding:'terrarium',tileSize:256,maxzoom:14,attribution:'Elevation: <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen Terrain Tiles / AWS Open Data</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Data sources</a>'};
+            style.terrain={source:PLACE_TERRAIN_SOURCE,exaggeration:PLACE_TERRAIN_EXAGGERATION};
+            return style;
+        }
+        const style=STYLES[key]||STYLES.light;return typeof style==='string'?style:structuredClone(style);
+    }
+    const hybridFacadeColors=['#c7beb0','#c1c2bb','#d8cdbb','#a9aca5','#c6b7a4','#b9aaa1','#d1d0c8','#afb6b7'];
+    const placeBuildingHeight=['max',3,['to-number',['coalesce',['get','render_height'],6],6]];
+    const placeBuildingBase=['min',placeBuildingHeight,['max',0,['to-number',['coalesce',['get','render_min_height'],0],0]]];
+    const visibleBuildingPart=['!', ['in',['to-string',['get','hide_3d']],['literal',['true','1']]]];
+    function facadeColorExpression(){
+        // Native vector feature IDs are stable across tile boundaries. No second extrusion
+        // or per-camera geometry rebuild is needed, so walls share a single depth surface.
+        const fallback=['+',['*',37,placeBuildingHeight],['*',13,placeBuildingBase]];
+        const seed=['abs',['floor',['to-number',['coalesce',['id'],['get','osm_id'],fallback],0]]];
+        return ['match',['%',seed,hybridFacadeColors.length],...hybridFacadeColors.flatMap((color,index)=>[index,color]),hybridFacadeColors[0]];
+    }
     function addPlaceBuildings(map){
         if(map.getLayer('facidra-place-buildings'))return;
         const style=map.getStyle(),layers=style.layers||[];
@@ -20,60 +42,13 @@
         if(!source)return;
         const before=layers.find(l=>l.type==='symbol'&&l.layout?.['text-field'])?.id;
         const hybrid=!!map.getSource('facidra-satellite');
-
-        map.addLayer({id:'facidra-place-buildings',source,'source-layer':'building',type:'fill-extrusion',minzoom:14.5,paint:{
-            'fill-extrusion-color':hybrid?'#bdb3a3':'#c6c1b6','fill-extrusion-vertical-gradient':!hybrid,'fill-extrusion-height':['max',3,['to-number',['get','render_height'],6]],'fill-extrusion-base':['max',0,['to-number',['get','render_min_height'],0]],'fill-extrusion-opacity':map.getSource('facidra-satellite')?1:0.92
+        map.addLayer({id:'facidra-place-buildings',source,'source-layer':'building',type:'fill-extrusion',minzoom:14.5,
+            ...(hybrid?{filter:visibleBuildingPart}:{}),paint:{
+            'fill-extrusion-color':hybrid?facadeColorExpression():'#c6c1b6',
+            'fill-extrusion-vertical-gradient':!hybrid,
+            'fill-extrusion-height':placeBuildingHeight,'fill-extrusion-base':placeBuildingBase,
+            'fill-extrusion-opacity':hybrid?1:0.92
         }},before);
-        if(hybrid)addHybridFacades(map,source,before);
-    }
-    const hybridFacadeColors=['#c8b7a5','#b6b9b3','#e0d4bd','#a4a8a2','#c0ae98','#b6a49c','#d2d1c9','#a4acb0'];
-    // Tile features do not always have an OSM ID. Derive a stable color from
-    // the footprint instead of assigning the same color to equal-height houses.
-    function addHybridFacades(map,source,before){
-        const id='facidra-hybrid-facades',fallback='facidra-place-buildings';
-        const empty={type:'FeatureCollection',features:[]};
-        if(map.getSource(id))return;
-        map.addSource(id,{type:'geojson',data:empty,maxzoom:19});
-        map.addLayer({id,source:id,type:'fill-extrusion',minzoom:14.5,paint:{
-            'fill-extrusion-color':['get','facade'],'fill-extrusion-vertical-gradient':false,
-            'fill-extrusion-height':['get','height'],'fill-extrusion-base':['get','base'],'fill-extrusion-opacity':1
-        }},before);
-        let timer=0,disposed=false,lastKey='',lastCamera=null,ready=false;
-        function rebuild(){
-            timer=0;if(disposed||!map.getSource(id)||!map.getLayer(fallback))return;
-            if(map.getZoom()<14.5)return;
-            try{
-                const features=[],seen=new Set();
-                for(const feature of map.querySourceFeatures(source,{sourceLayer:'building'})){
-                    if(features.length>=12000)break;
-                    const g=feature.geometry;
-                    if(!g||!['Polygon','MultiPolygon'].includes(g.type))continue;
-                    const polygons=g.type==='Polygon'?[g.coordinates]:g.coordinates;
-                    const p=feature.properties||{},height=Math.max(3,Number(p.render_height)||6),base=Math.min(height,Math.max(0,Number(p.render_min_height)||0));
-                    for(const polygon of polygons){
-                        const ring=polygon[0];if(!ring||ring.length<4)continue;
-                        const signature=JSON.stringify(polygon);if(seen.has(signature))continue;seen.add(signature);
-                        let minLon=Infinity,minLat=Infinity,maxLon=-Infinity,maxLat=-Infinity;
-                        for(const [lon,lat] of ring){minLon=Math.min(minLon,lon);minLat=Math.min(minLat,lat);maxLon=Math.max(maxLon,lon);maxLat=Math.max(maxLat,lat);}
-                        let hash=2166136261;
-                        const key=String(feature.id||p.osm_id||'')+':'+Math.round((minLon+maxLon)*50000)+':'+Math.round((minLat+maxLat)*50000);
-                        for(let i=0;i<key.length;i++)hash=Math.imul(hash^key.charCodeAt(i),16777619);
-                        features.push({type:'Feature',geometry:{type:'Polygon',coordinates:polygon},properties:{height,base,facade:hybridFacadeColors[(hash>>>0)%hybridFacadeColors.length]}});
-                    }
-                }
-                let digest=0;for(const signature of seen){let h=2166136261;for(let i=0;i<signature.length;i++)h=Math.imul(h^signature.charCodeAt(i),16777619);digest=(digest+h)|0;}
-                const key=features.length+':'+digest;if(key===lastKey)return;lastKey=key;
-                map.getSource(id).setData({type:'FeatureCollection',features});
-                if(features.length&&!ready){ready=true;map.setPaintProperty(fallback,'fill-extrusion-opacity',0.001);}
-                else if(!features.length&&ready){ready=false;map.setPaintProperty(fallback,'fill-extrusion-opacity',1);}
-            }catch(error){console.warn('Hybrid facade colors unavailable',error);}
-        }
-        function queue(){if(!disposed&&!timer)timer=setTimeout(rebuild,100);}
-        const onSource=e=>{if(e.sourceId===source)queue();};
-        const onMove=()=>{const c=map.getCenter(),z=map.getZoom();if(!lastCamera||Math.abs(c.lng-lastCamera.lng)>.0005||Math.abs(c.lat-lastCamera.lat)>.0005||Math.abs(z-lastCamera.z)>.15){lastCamera={lng:c.lng,lat:c.lat,z};queue();}};
-        function dispose(){disposed=true;clearTimeout(timer);map.off('sourcedata',onSource);map.off('moveend',onMove);map.off('styledata',onStyle);map.off('remove',dispose);}
-        function onStyle(){if(!map.getSource(id))dispose();}
-        map.on('sourcedata',onSource);map.on('moveend',onMove);map.on('styledata',onStyle);map.on('remove',dispose);onMove();queue();
     }
     // Roofs use the same georeferenced orthophoto as the base map. The vector
     // building layer supplies footprint and height; only the roof gets imagery.
@@ -118,30 +93,43 @@
                 const features=map.querySourceFeatures(source,{sourceLayer:'building'}),data=[],seen=new Set();
                 for(const feature of features){
                     if(data.length>900000)break;
+                    const props=feature.properties||{};
+                    if(['true','1'].includes(String(props.hide_3d)))continue;
                     const geometry=feature.geometry,polygons=geometry?.type==='Polygon'?[geometry.coordinates]:geometry?.type==='MultiPolygon'?geometry.coordinates:[];
-                    const h=Number(feature.properties?.render_height),height=Math.max(3,Number.isFinite(h)?h:6);
+                    const h=Number(props.render_height??6),height=Math.max(3,Number.isFinite(h)?h:6);
                     for(const polygon of polygons){
                         const flat=[],holes=[],points=[];let validPolygon=true;
                         for(const ring of polygon){
                             if(ring.length<4)continue;
                             if(points.length)holes.push(points.length);
                             for(const ll of ring.slice(0,-1)){
-                                const p=MC.fromLngLat(ll,height);
+                                const p=MC.fromLngLat(ll);
                                 if(p.x<minX||p.x>maxX||p.y<minY||p.y>maxY){validPolygon=false;break;}
-                                flat.push(p.x-origin.x,p.y-origin.y);points.push([p.x-origin.x,p.y-origin.y,p.z,(p.x-minX)/(maxX-minX),(p.y-minY)/(maxY-minY)]);
+                                flat.push(p.x-origin.x,p.y-origin.y);points.push([p.x-origin.x,p.y-origin.y,0,(p.x-minX)/(maxX-minX),(p.y-minY)/(maxY-minY)]);
                             }
                             if(!validPolygon)break;
                         }
                         if(!validPolygon||points.length<3)continue;
                         const signature=JSON.stringify([height,flat]);if(seen.has(signature))continue;seen.add(signature);
+                        // MapLibre 5.6 places the native extrusion ceiling above the mean of
+                        // its polygon vertices. Use the same centroid and exaggerated DEM height.
+                        let cx=0,cy=0;for(const p of points){cx+=p[0]+origin.x;cy+=p[1]+origin.y;}cx/=points.length;cy/=points.length;
+                        const centroid=new MC(cx,cy,0).toLngLat();
+                        const terrainEnabled=!!map.getTerrain?.();
+                        const ground=terrainEnabled?(typeof map.queryTerrainElevation==='function'?map.queryTerrainElevation(centroid):map.terrain?.getElevationForLngLatZoom?.(centroid,map.transform?.tileZoom??Math.floor(map.getZoom()))):0;
+                        if(terrainEnabled&&!Number.isFinite(ground))continue;
+                        // A small vertical bias keeps the textured roof above the native cap,
+                        // without drawing another wall or a visible outline.
+                        const z=MC.fromLngLat(centroid,height+(ground||0)+0.35).z;
+                        for(const p of points)p[2]=z;
                         const triangles=triangulate(flat,holes,2);for(const index of triangles)data.push(...points[index]);
                     }
                 }
                 const gl=glRef;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);gl.bindBuffer(gl.ARRAY_BUFFER,null);const old=vertices;vertices=data.length/5;if(vertices||old)map.triggerRepaint();
             }catch(error){console.warn('Hybrid roof mesh unavailable',error);}
         }
-        const onSource=e=>{if(e.sourceId===source)queueBuild();};
-        const onIdle=()=>{if(!vertices)queueBuild();};
+        const onSource=e=>{if(e.sourceId===source||e.sourceId===PLACE_TERRAIN_SOURCE)queueBuild();};
+        const onIdle=()=>{if(!vertices&&imageReady)queueBuild();};
         function requestPatch(entry){
             if(!entry||entry===requested||disposed)return;
             requested=entry;const version=++requestVersion;
