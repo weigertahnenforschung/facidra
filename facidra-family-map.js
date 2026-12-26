@@ -717,7 +717,7 @@
             for(const {key,slot} of roots){if(key==null||!byId.has(key))continue;const color=branchColors[slot],branch={slot,color,name:options.personName(byId.get(key))};branches.push(branch);const seen=new Set(),q=[key];for(let i=0;i<q.length;i++){const k=q[i];if(seen.has(k)||k===state.rootKey)continue;seen.add(k);if(!members.has(k))members.set(k,new Set());members.get(k).add(slot);const p=byId.get(k);for(const parent of [p?.fatherId,p?.motherId])if(parent!=null&&!seen.has(id(parent)))q.push(id(parent));}}
             return {branches,members};
         }
-        function updateBranchLegend(branches){branchLegend.replaceChildren();for(const b of branches){const row=document.createElement('div'),dot=document.createElement('span');dot.style.cssText='display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:'+b.color;row.append(dot,document.createTextNode(b.name));branchLegend.append(row);}if(branches.length){const note=document.createElement('small');note.textContent='Shared ancestors count in each branch. Grey: outside selected branches.';branchLegend.append(note);}}
+        function updateBranchLegend(branches){branchLegend.replaceChildren();for(const b of branches){const row=document.createElement('div'),dot=document.createElement('span');dot.style.cssText='display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:'+b.color;row.append(dot,document.createTextNode(b.name));branchLegend.append(row);}if(branches.length){const note=document.createElement('small');note.textContent='Shared ancestors count in each branch. Overlapping colours indicate similarly strong regional influence. Grey: outside selected branches.';branchLegend.append(note);}}
         // Sparse local influence raster: scatter each settlement's kernel only
         // into nearby cells, then merge adjacent same-colour cells into runs.
         let territoryCacheKey='',territoryCache=[];
@@ -726,7 +726,7 @@
             const active=places.filter(p=>p.branchCounts?.size);
             const signature=JSON.stringify([branchSelect.value,...active.map(p=>[p.c.lon,p.c.lat,[...p.branchCounts].sort((a,b)=>a[0]-b[0])])]);
             if(signature===territoryCacheKey)return territoryCache;
-            const step=.006,radius=6,decay=1.65,rows=new Map();
+            const step=.003,radius=6,decay=1.65,rows=new Map();
             for(const p of active){
                 const lat=p.c.lat,lon=p.c.lon,cos=Math.max(.08,Math.cos(lat*Math.PI/180)),dy=radius/111.2,dx=dy/cos;
                 const weights=[...p.branchCounts],minY=Math.floor((lat-dy)/step),maxY=Math.floor((lat+dy)/step),minX=Math.floor((lon-dx)/step),maxX=Math.floor((lon+dx)/step);
@@ -741,16 +741,22 @@
                     }
                 }
             }
+            // Each branch receives its own boundary. Near-ties belong to
+            // multiple branches, rather than forcing an arbitrary winner.
             const polygons=Array.from({length:8},()=>[]);
             for(const [y,row] of rows){
-                let start=null,last=null,slot=-1;
-                function flush(){if(start===null)return;const a=start*step,b=y*step,c=(last+1)*step,d=(y+1)*step;polygons[slot].push([[[a,b],[c,b],[c,d],[a,d],[a,b]]]);}
+                const starts=Array(8).fill(null),ends=Array(8).fill(null);
+                function flush(slot){if(starts[slot]===null)return;const a=starts[slot]*step,b=y*step,c=(ends[slot]+1)*step,d=(y+1)*step;polygons[slot].push([[[a,b],[c,b],[c,d],[a,d],[a,b]]]);starts[slot]=null;ends[slot]=null;}
                 for(const [x,scores] of [...row].sort((a,b)=>a[0]-b[0])){
-                    let winner=-1,best=.08;for(let i=0;i<8;i++)if(scores[i]>best){best=scores[i];winner=i;}
-                    if(winner<0){flush();start=null;last=null;slot=-1;continue;}
-                    if(start!==null&&(winner!==slot||x!==last+1)){flush();start=null;}
-                    if(start===null){start=x;slot=winner;}last=x;
-                }flush();
+                    const best=Math.max(...scores);
+                    for(let slot=0;slot<8;slot++){
+                        const included=best>=.08&&scores[slot]>=.08&&scores[slot]>=best*.8;
+                        if(!included){flush(slot);continue;}
+                        if(starts[slot]!==null&&x!==ends[slot]+1)flush(slot);
+                        if(starts[slot]===null)starts[slot]=x;ends[slot]=x;
+                    }
+                }
+                for(let slot=0;slot<8;slot++)flush(slot);
             }
             territoryCacheKey=signature;territoryCache=polygons.flatMap((coordinates,slot)=>coordinates.length?[{type:'Feature',geometry:{type:'MultiPolygon',coordinates},properties:{color:branchColors[slot]}}]:[]);
             return territoryCache;
@@ -1221,7 +1227,7 @@
             map.addSource('facidra-events',{type:'geojson',data:fc(state.points||[]),cluster:false});
             map.addSource('facidra-density',{type:'geojson',data:fc(state.heat||[]),cluster:false});
             map.addSource('facidra-individuals',{type:'geojson',data:fc(state.individuals||[]),cluster:false});
-            map.addSource('facidra-columns',{type:'geojson',data:fc(state.columns||[])});map.addSource('facidra-branch-territories',{type:'geojson',data:fc(state.territories||[])});map.addLayer({id:'facidra-branch-territories',type:'fill',source:'facidra-branch-territories',layout:{visibility:'none'},paint:{'fill-color':['get','color'],'fill-opacity':.18,'fill-antialias':false}});
+            map.addSource('facidra-columns',{type:'geojson',data:fc(state.columns||[])});map.addSource('facidra-branch-territories',{type:'geojson',data:fc(state.territories||[])});map.addLayer({id:'facidra-branch-territories',type:'fill',source:'facidra-branch-territories',layout:{visibility:'none'},paint:{'fill-color':['get','color'],'fill-opacity':.24,'fill-antialias':false}});
             map.addLayer({id:'facidra-individual-dots',type:'circle',source:'facidra-individuals',layout:{visibility:'none'},paint:{'circle-radius':3,'circle-color':'#914d4d','circle-stroke-width':.7,'circle-stroke-color':'#fff'}});
             map.addLayer({id:'facidra-population-columns',type:'fill-extrusion',source:'facidra-columns',layout:{visibility:'none'},paint:{'fill-extrusion-height':['get','height'],'fill-extrusion-color':['coalesce',['get','color'],'#914d4d'],'fill-extrusion-opacity':.85}});
             const line=state.style==='dark'?'#d9d3c8':'#536a7b';
