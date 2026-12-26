@@ -976,61 +976,157 @@
             for(const {key,slot} of roots){if(key==null||!byId.has(key))continue;const color=branchColors[slot],branch={slot,color,name:options.personName(byId.get(key))};branches.push(branch);const seen=new Set(),q=[key];for(let i=0;i<q.length;i++){const k=q[i];if(seen.has(k)||k===state.rootKey)continue;seen.add(k);if(!members.has(k))members.set(k,new Set());members.get(k).add(slot);const p=byId.get(k);for(const parent of [p?.fatherId,p?.motherId])if(parent!=null&&!seen.has(id(parent)))q.push(id(parent));}}
             return {branches,members};
         }
-        function updateBranchLegend(branches){branchLegend.replaceChildren();for(const b of branches){const row=document.createElement('div'),dot=document.createElement('span');dot.style.cssText='display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:'+b.color;row.append(dot,document.createTextNode(b.name));branchLegend.append(row);}if(branches.length){const note=document.createElement('small');note.textContent='Shared ancestors count in each branch. Overlapping colours indicate similarly strong regional influence. Grey: outside selected branches.';branchLegend.append(note);}}
+        function updateBranchLegend(branches){branchLegend.replaceChildren();for(const b of branches){const row=document.createElement('div'),dot=document.createElement('span');dot.style.cssText='display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:'+b.color;row.append(dot,document.createTextNode(b.name));branchLegend.append(row);}if(branches.length){const note=document.createElement('small');note.textContent='Shared ancestors count in each branch. Overlapping colours indicate comparable local or regional evidence. Grey: outside selected branches.';branchLegend.append(note);}}
         // Sparse local influence raster: scatter each settlement's kernel only
         // into nearby cells, then merge adjacent same-colour cells into runs.
         let territoryCacheKey='',territoryCache=[],territoryRows=new Map(),territoryInputs=new Map(),territoryDepth='',territoryDirty=new Set(),territoryRuns=new Map();
         function branchTerritories(places){
-            if(!territoryToggle.checked||!Number(branchSelect.value)||!places.length)return [];
-            const active=places.filter(p=>p.branchCounts?.size);
+            if(!(territoryToggle.checked||exportPreview&&(exportChecks.territories.checked||exportChecks.numbers.checked))||!Number(branchSelect.value)||!places.length)return [];
+            const active=places.filter(p=>p.branchCounts?.size&&valid(p.c));
             const signature=JSON.stringify([branchSelect.value,...active.map(p=>[p.c.lon,p.c.lat,[...p.branchCounts].sort((a,b)=>a[0]-b[0])])]);
             if(signature===territoryCacheKey)return territoryCache;
-            const step=.00075,radius=6,decay=1.65,rows=territoryRows,localAnchors=new Map(),nearAnchors=new Map(),dirty=territoryDirty;
+            // Two scales: local evidence strongly follows settlements; broad
+            // influence is weaker and must still have nearby spatial support.
+            const step=.00075,rows=territoryRows,localAnchors=new Map(),nearAnchors=new Map(),dirty=territoryDirty;
             if(territoryDepth!==branchSelect.value){rows.clear();territoryInputs.clear();territoryRuns.clear();gradientRows.clear();dirty.clear();territoryDepth=branchSelect.value;}
-            const next=new Map();
-            for(const p of active){const weights=[...p.branchCounts].sort((a,b)=>a[0]-b[0]),lat=p.c.lat,lon=p.c.lon,key=placeKey(p);next.set(key,{lat,lon,weights,signature:JSON.stringify([lat,lon,weights])});const ax=Math.floor(lon/step),ay=Math.floor(lat/step),anchorKey=ax+','+ay;let anchor=localAnchors.get(anchorKey);if(!anchor)localAnchors.set(anchorKey,anchor=new Float32Array(8));for(const [slot,count] of weights)anchor[slot]+=count;}
+            const next=new Map(),settlements=[],buckets=new Map(),linkCore=new Map(),bucketSize=.04,linkDistance=3.2;
+            function addInput(key,lat,lon,weights,bridge=false){
+                next.set(key,{lat,lon,weights,bridge,signature:JSON.stringify([lat,lon,weights,bridge])});
+            }
+            for(const p of active){
+                const counts=[...p.branchCounts].filter(([,n])=>n>0).sort((a,b)=>a[0]-b[0]);if(!counts.length)continue;
+                const lat=p.c.lat,lon=p.c.lon,key=String(placeKey(p)),total=counts.reduce((sum,[,n])=>sum+n,0);
+                const weights=counts.map(([slot,count])=>[slot,Math.pow(count,.78),Math.sqrt(count)]);
+                addInput('place:'+key,lat,lon,weights);
+                const point={key,lat,lon,counts:new Map(counts),total};settlements.push(point);
+                const bx=Math.floor(lon/bucketSize),by=Math.floor(lat/bucketSize),bucket=bx+','+by;
+                if(!buckets.has(bucket))buckets.set(bucket,[]);buckets.get(bucket).push(point);
+                // At a documented locality the smaller branch must not
+                // vanish entirely. This is additive, not an exclusive override.
+                const ax=Math.floor(lon/step),ay=Math.floor(lat/step),anchorKey=ax+','+ay;
+                let anchor=localAnchors.get(anchorKey);if(!anchor)localAnchors.set(anchorKey,anchor=new Float32Array(8));
+                for(const [slot,count] of counts)anchor[slot]+=count;
+            }
+            // Short corridors connect nearby documented settlements of the
+            // same branch. They are weighted by the weaker end, not treated
+            // as additional people, and never extend past the evidence.
+            const linked=new Set();
+            for(const p of settlements){
+                const cos=Math.max(.08,Math.cos(p.lat*Math.PI/180)),bx=Math.floor(p.lon/bucketSize),by=Math.floor(p.lat/bucketSize),rangeX=Math.ceil(linkDistance/(111.2*cos*bucketSize))+1,rangeY=Math.ceil(linkDistance/(111.2*bucketSize))+1;
+                const neighbours=[];
+                for(let dy=-rangeY;dy<=rangeY;dy++)for(let dx=-rangeX;dx<=rangeX;dx++)for(const q of buckets.get((bx+dx)+','+(by+dy))||[]){
+                    if(q===p)continue;const distance=km(p,q);if(distance>=.22&&distance<=linkDistance)neighbours.push({q,distance});
+                }
+                neighbours.sort((a,b)=>a.distance-b.distance||a.q.key.localeCompare(b.q.key));
+                for(const [slot,count] of p.counts){
+                    if(count/p.total<.35)continue;
+                    let connected=0;
+                    for(const {q,distance} of neighbours){
+                        const other=q.counts.get(slot)||0;
+                        if(!other||other/q.total<.35)continue;
+                        // Do not lay a connection through an intervening
+                        // settlement clearly belonging to a different branch.
+                        const vx=(q.lon-p.lon)*cos,vy=q.lat-p.lat,len=vx*vx+vy*vy;
+                        const blocked=neighbours.some(({q:r})=>{
+                            if(r===q||r===p||(r.counts.get(slot)||0)>=r.total*.3)return false;
+                            const rx=(r.lon-p.lon)*cos,ry=r.lat-p.lat,t=(rx*vx+ry*vy)/len;
+                            return t>.12&&t<.88&&Math.hypot(rx-t*vx,ry-t*vy)*111.2<.38&&r.total>=Math.max(3,Math.min(count,other)*1.5);
+                        });
+                        if(blocked)continue;
+                        const key=slot+':'+JSON.stringify([p.key,q.key].sort());connected++;
+                        if(!linked.has(key)){
+                            linked.add(key);const segments=Math.ceil(distance/.48),weight=.34*Math.pow(Math.min(count,other),.60),support=.30*Math.sqrt(Math.min(count,other));
+                            // A narrow local continuity zone can overlap a large
+                            // surrounding branch, but only where evidence is
+                            // still competitive and the link avoids rival cores.
+                            const samples=Math.ceil(distance/.14),width=Math.min(.32,.20+.035*Math.log1p(Math.min(count,other))),ry=Math.ceil(width/(111.2*step)),rx=Math.ceil(width/(111.2*cos*step));
+                            for(let n=0;n<=samples;n++){
+                                const t=n/samples,lx=p.lon+(q.lon-p.lon)*t,ly=p.lat+(q.lat-p.lat)*t,ax=Math.floor(lx/step),ay=Math.floor(ly/step);
+                                for(let dy=-ry;dy<=ry;dy++)for(let dx=-rx;dx<=rx;dx++){
+                                    if(Math.hypot(((ax+dx+.5)*step-lx)*111.2*cos,((ay+dy+.5)*step-ly)*111.2)>width)continue;
+                                    const cell=(ax+dx)+','+(ay+dy);linkCore.set(cell,(linkCore.get(cell)||0)|(1<<slot));
+                                }
+                            }
+                            for(let n=1;n<segments;n++){
+                                const t=n/segments;
+                                addInput('link:'+key+':'+n,p.lat+(q.lat-p.lat)*t,p.lon+(q.lon-p.lon)*t,[[slot,weight,support]],true);
+                            }
+                        }
+                        if(connected>=2)break;
+                    }
+                }
+            }
             function scatter(p,sign){
-                const {lat,lon,weights}=p,cos=Math.max(.08,Math.cos(lat*Math.PI/180)),dy=radius/111.2,dx=dy/cos,minY=Math.floor((lat-dy)/step),maxY=Math.floor((lat+dy)/step),minX=Math.floor((lon-dx)/step),maxX=Math.floor((lon+dx)/step);
-                const eastWeights=[];for(let x=minX;x<=maxX;x++){const east=((x+.5)*step-lon)*111.2*cos;eastWeights.push(Math.exp(-east*east/(2*decay*decay)));}
-                for(let y=minY;y<=maxY;y++){const north=((y+.5)*step-lat)*111.2;if(Math.abs(north)>radius)continue;const nw=Math.exp(-north*north/(2*decay*decay));let row=rows.get(y);if(!row)rows.set(y,row=new Map());dirty.add(y);
-                    for(let x=minX;x<=maxX;x++){const w=nw*eastWeights[x-minX];if(w<.002)continue;let scores=row.get(x);if(!scores){if(sign<0)continue;row.set(x,scores=new Float64Array(8));}let remaining=0;for(const [slot,count] of weights)scores[slot]=Math.max(0,scores[slot]+sign*count*w);for(let i=0;i<8;i++)remaining+=scores[i];if(remaining<1e-8)row.delete(x);}
+                const {lat,lon,weights,bridge}=p,cos=Math.max(.08,Math.cos(lat*Math.PI/180)),radius=bridge?1.25:4.5,dy=radius/111.2,dx=dy/cos;
+                const minY=Math.floor((lat-dy)/step),maxY=Math.floor((lat+dy)/step),minX=Math.floor((lon-dx)/step),maxX=Math.floor((lon+dx)/step);
+                const east2=[];for(let x=minX;x<=maxX;x++){const east=((x+.5)*step-lon)*111.2*cos;east2.push(east*east);}
+                for(let y=minY;y<=maxY;y++){
+                    const north=((y+.5)*step-lat)*111.2,north2=north*north;
+                    if(north2>radius*radius)continue;
+                    let row=rows.get(y);if(!row){if(sign<0)continue;rows.set(y,row=new Map());}dirty.add(y);
+                    for(let x=minX;x<=maxX;x++){
+                        const d2=north2+east2[x-minX];if(d2>radius*radius)continue;
+                        const influence=bridge?Math.exp(-d2/(2*.48*.48)):1.1*Math.exp(-d2/(2*.65*.65))+.24*Math.exp(-d2/(2*1.55*1.55));
+                        const support=bridge?Math.exp(-d2/(2*.50*.50)):Math.exp(-d2/(2*.92*.92));
+                        if(influence<.002&&support<.002)continue;
+                        let scores=row.get(x);if(!scores){if(sign<0)continue;row.set(x,scores=new Float64Array(16));}
+                        for(const [slot,weight,localWeight] of weights){
+                            scores[slot]=Math.max(0,scores[slot]+sign*weight*influence);
+                            scores[slot+8]=Math.max(0,scores[slot+8]+sign*localWeight*support);
+                        }
+                        if(sign<0){let remaining=0;for(let k=0;k<16;k++)remaining+=scores[k];if(remaining<1e-8)row.delete(x);}
+                    }
                 }
             }
             for(const [key,p] of territoryInputs)if(next.get(key)?.signature!==p.signature)scatter(p,-1);
             for(const [key,p] of next)if(territoryInputs.get(key)?.signature!==p.signature)scatter(p,1);
             territoryInputs=next;
-            for(const [key,anchor] of localAnchors){const [x,y]=key.split(',').map(Number);for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const d=dx*dx+dy*dy;if(d>16)continue;const k=(x+dx)+','+(y+dy),old=nearAnchors.get(k);if(!old||d<old.d)nearAnchors.set(k,{d,anchor});}}
-            // Each branch receives its own boundary. Near-ties belong to
-            // multiple branches, rather than forcing an arbitrary winner.
-            for(const y of dirty){const row=rows.get(y);if(!row?.size){territoryRuns.delete(y);gradientRows.delete(y);rows.delete(y);continue;}const polygons=Array.from({length:8},()=>[]);
-                const starts=Array(8).fill(null),ends=Array(8).fill(null),bands=Array(8).fill(0),gradient=Array.from({length:8},()=>Array.from({length:8},()=>[]));
+            for(const [key,anchor] of localAnchors){const [x,y]=key.split(',').map(Number);for(let dy=-3;dy<=3;dy++)for(let dx=-3;dx<=3;dx++){
+                const d=dx*dx+dy*dy;if(d>9)continue;const k=(x+dx)+','+(y+dy),old=nearAnchors.get(k);if(!old||d<old.d)nearAnchors.set(k,{d,anchor});
+            }}
+            for(const y of dirty){
+                const row=rows.get(y);if(!row?.size){territoryRuns.delete(y);gradientRows.delete(y);rows.delete(y);continue;}
+                const polygons=Array.from({length:8},()=>[]),starts=Array(8).fill(null),ends=Array(8).fill(null),bands=Array(8).fill(0),gradient=Array.from({length:8},()=>Array.from({length:8},()=>[]));
                 function flush(slot){if(starts[slot]===null)return;const a=starts[slot]*step,b=y*step,c=(ends[slot]+1)*step,d=(y+1)*step;polygons[slot].push([[[a,b],[c,b],[c,d],[a,d],[a,b]]]);starts[slot]=null;ends[slot]=null;}
-                const gs=Array(8).fill(null),ge=Array(8).fill(null);function flushGradient(slot){if(gs[slot]===null)return;const a=gs[slot]*step,b=y*step,c=(ge[slot]+1)*step,d=(y+1)*step;gradient[slot][bands[slot]].push([[[a,b],[c,b],[c,d],[a,d],[a,b]]]);gs[slot]=null;}
+                const gs=Array(8).fill(null),ge=Array(8).fill(null);
+                function flushGradient(slot){if(gs[slot]===null)return;const a=gs[slot]*step,b=y*step,c=(ge[slot]+1)*step,d=(y+1)*step;gradient[slot][bands[slot]].push([[[a,b],[c,b],[c,d],[a,d],[a,b]]]);gs[slot]=null;}
                 for(const [x,scores] of [...row].sort((a,b)=>a[0]-b[0])){
-                    const local=nearAnchors.get(x+','+y)?.anchor;const localBest=local?Math.max(...local):0,best=Math.max(...scores);
+                    const cell=x+','+y,local=nearAnchors.get(cell)?.anchor,localBest=local?Math.max(...local):0,linkMask=linkCore.get(cell)||0;
+                    let best=0,bestSupport=0;
+                    for(let slot=0;slot<8;slot++){best=Math.max(best,scores[slot]+.45*scores[slot+8]);bestSupport=Math.max(bestSupport,scores[slot+8]);}
                     for(let slot=0;slot<8;slot++){
-                        const included=localBest>0?local[slot]>=localBest*.8:best>=.08&&scores[slot]>=.08&&scores[slot]>=best*.8;
-                        if(!included){flush(slot);flushGradient(slot);continue;}const strength=scores[slot],opacity=Math.min(1,Math.log1p(strength)/Math.log(16)),band=Math.min(7,Math.floor(opacity*8));if(gs[slot]!==null&&(band!==bands[slot]||x!==ge[slot]+1))flushGradient(slot);if(gs[slot]===null){gs[slot]=x;bands[slot]=band;}ge[slot]=x;
-                        if(starts[slot]!==null&&x!==ends[slot]+1)flush(slot);
-                        if(starts[slot]===null)starts[slot]=x;ends[slot]=x;
+                        const support=scores[slot+8],strength=scores[slot]+.45*support;
+                        // Reject extrapolated empty regions even if a branch
+                        // happens to win there. Comparable evidence may overlap.
+                        const supported=support>=.14&&strength>=.23;
+                        const competitive=strength>=best*.68;
+                        const localCluster=support>=.65&&support>=bestSupport*.82&&strength>=best*.48;
+                        const documentedCore=localBest>0&&local[slot]>=localBest*.78&&support>=.25;
+                        const connectedEvidence=!!(linkMask&(1<<slot))&&(strength>=best*.30||support>=bestSupport*.43)&&(!localBest||local[slot]>=localBest*.22);
+                        const included=supported&&(competitive||localCluster||documentedCore||connectedEvidence);
+                        if(!included){flush(slot);flushGradient(slot);continue;}
+                        const opacity=Math.min(1,Math.log1p(strength)/Math.log(16)),band=Math.min(7,Math.floor(opacity*8));
+                        if(gs[slot]!==null&&(band!==bands[slot]||x!==ge[slot]+1))flushGradient(slot);if(gs[slot]===null){gs[slot]=x;bands[slot]=band;}ge[slot]=x;
+                        if(starts[slot]!==null&&x!==ends[slot]+1)flush(slot);if(starts[slot]===null)starts[slot]=x;ends[slot]=x;
                     }
                 }
                 for(let slot=0;slot<8;slot++){flush(slot);flushGradient(slot);}territoryRuns.set(y,polygons);gradientRows.set(y,gradient);
             }
             dirty.clear();const polygons=Array.from({length:8},()=>[]);for(const runs of territoryRuns.values())for(let slot=0;slot<8;slot++)for(const polygon of runs[slot])polygons[slot].push(polygon);
             territoryCacheKey=signature;territoryCache=polygons.flatMap((coordinates,slot)=>coordinates.length?[{type:'Feature',geometry:{type:'MultiPolygon',coordinates},properties:{color:branchColors[slot]}}]:[]);
-            const combined=Array.from({length:8},()=>Array.from({length:8},()=>[]));for(const row of gradientRows.values())for(let slot=0;slot<8;slot++)for(let band=0;band<8;band++)for(const p of row[slot][band])combined[slot][band].push(p);gradientCache.set(territoryCache,combined.flatMap((bands,slot)=>bands.flatMap((coordinates,band)=>coordinates.length?[{type:'Feature',geometry:{type:'MultiPolygon',coordinates},properties:{color:branchColors[slot],opacity:[.018,.045,.085,.13,.19,.25,.32,.4][band]}}]:[])));return territoryCache;
+            const combined=Array.from({length:8},()=>Array.from({length:8},()=>[]));for(const row of gradientRows.values())for(let slot=0;slot<8;slot++)for(let band=0;band<8;band++)for(const p of row[slot][band])combined[slot][band].push(p);
+            gradientCache.set(territoryCache,combined.flatMap((bands,slot)=>bands.flatMap((coordinates,band)=>coordinates.length?[{type:'Feature',geometry:{type:'MultiPolygon',coordinates},properties:{color:branchColors[slot],opacity:[.018,.045,.085,.13,.19,.25,.32,.4][band]}}]:[])));return territoryCache;
         }
         let territoryPending=[],territoryTimer=0,territoryApplied=null,territoryFlashFrame=0,territoryShownPlaces=[];
         // Merge raster runs into continuous contours for display only.
         const exactContourCache=new WeakMap(), smoothCache=new WeakMap(), gradientCache=new WeakMap(), gradientRows=new Map();
-        function territoryDisplay(features){const input=gradientToggle.checked?(gradientCache.get(features)||features):features;let result;try{result=smoothTerritories(input,true);}catch(e){console.warn('Territory contour fallback',e);result=input;}return result.map(f=>{const hex=f.properties.color,n=parseInt(hex.slice(1),16),alpha=f.properties.opacity??.24;return {...f,properties:{...f.properties,color:'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+alpha+')'}};});}
+        function territoryDisplay(features){const input=gradientToggle.checked?(gradientCache.get(features)||features):features;let result;try{result=smoothTerritories(input,gradientToggle.checked);}catch(e){console.warn('Territory contour fallback',e);result=input;}return result.map(f=>{const hex=f.properties.color,n=parseInt(hex.slice(1),16),alpha=f.properties.opacity??.24;return {...f,properties:{...f.properties,color:'rgba('+((n>>16)&255)+','+((n>>8)&255)+','+(n&255)+','+alpha+')'}};});}
         function smoothTerritories(features,exact=false){const cache=exact?exactContourCache:smoothCache;if(cache.has(features))return cache.get(features);const step=.00075;const output=features.map(f=>{const edges=new Map(),key=(x,y)=>x+','+y;function edge(x,y,u,v){const a=key(x,y),b=key(u,v),rev=b+'|'+a;if(edges.has(rev))edges.delete(rev);else edges.set(a+'|'+b,{a,b,x,y,u,v});}
             for(const p of f.geometry.coordinates){const a=p[0][0],b=p[0][2],x=Math.round(a[0]/step),y=Math.round(a[1]/step),z=Math.round(b[0]/step);for(let i=x;i<z;i++){edge(i,y,i+1,y);edge(i+1,y+1,i,y+1);}edge(z,y,z,y+1);edge(x,y+1,x,y);}
             const outgoing=new Map();for(const e of edges.values()){if(!outgoing.has(e.a))outgoing.set(e.a,[]);outgoing.get(e.a).push(e);}const used=new Set(),outer=[],holes=[];
             for(const first of edges.values()){if(used.has(first))continue;let e=first,ring=[],closed=false;while(e&&!used.has(e)){used.add(e);ring.push([e.x,e.y]);if(e.b===first.a){closed=true;break;}const dx=e.u-e.x,dy=e.v-e.y;e=(outgoing.get(e.b)||[]).filter(n=>!used.has(n)).sort((a,b)=>{const turn=n=>Math.atan2(dx*(n.v-n.y)-dy*(n.u-n.x),dx*(n.u-n.x)+dy*(n.v-n.y));return turn(b)-turn(a);})[0];}if(!closed||ring.length<4)continue;let area=0;for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length];area+=a[0]*b[1]-b[0]*a[1];}const simplified=ring.filter((p,i)=>{const a=ring[(i+ring.length-1)%ring.length],b=ring[(i+1)%ring.length];return (p[0]-a[0])*(b[1]-p[1])!==(p[1]-a[1])*(b[0]-p[0]);});if(simplified.length<3)continue;if(exact){const contour=simplified.map(p=>[p[0]*step,p[1]*step]);contour.push(contour[0]);(area>0?outer:holes).push(contour);continue;}// Simplify at a larger visual scale before rounding, without changing the calculation grid.
             function simplifyLine(points,tolerance){if(points.length<=2)return points;const a=points[0],b=points.at(-1),dx=b[0]-a[0],dy=b[1]-a[1],den=dx*dx+dy*dy;let best=0,index=0;for(let i=1;i<points.length-1;i++){const p=points[i],t=den?Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/den)):0,d=(p[0]-a[0]-t*dx)**2+(p[1]-a[1]-t*dy)**2;if(d>best){best=d;index=i;}}if(best<=tolerance*tolerance)return [a,b];return simplifyLine(points.slice(0,index+1),tolerance).slice(0,-1).concat(simplifyLine(points.slice(index),tolerance));}
-            const origin=simplified[0];let split=1;for(let i=2;i<simplified.length;i++)if((simplified[i][0]-origin[0])**2+(simplified[i][1]-origin[1])**2>(simplified[split][0]-origin[0])**2+(simplified[split][1]-origin[1])**2)split=i;const reduced=simplifyLine(simplified.slice(0,split+1),3).slice(0,-1).concat(simplifyLine(simplified.slice(split).concat([origin]),3).slice(0,-1));const contour=reduced.length>=4?reduced:simplified;
+            const origin=simplified[0];let split=1;for(let i=2;i<simplified.length;i++)if((simplified[i][0]-origin[0])**2+(simplified[i][1]-origin[1])**2>(simplified[split][0]-origin[0])**2+(simplified[split][1]-origin[1])**2)split=i;const reduced=simplifyLine(simplified.slice(0,split+1),1.25).slice(0,-1).concat(simplifyLine(simplified.slice(split).concat([origin]),1.25).slice(0,-1));const contour=reduced.length>=4?reduced:simplified;
             const rounded=[];for(let i=0;i<contour.length;i++){const a=contour[i],b=contour[(i+1)%contour.length];rounded.push([(a[0]*.75+b[0]*.25)*step,(a[1]*.75+b[1]*.25)*step],[(a[0]*.25+b[0]*.75)*step,(a[1]*.25+b[1]*.75)*step]);}rounded.push(rounded[0]);(area>0?outer:holes).push(rounded);}
             function contains(r,p){let inside=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])inside=!inside;}return inside;}const polygons=outer.map(r=>[r]);for(const h of holes){const p=polygons.find(p=>contains(p[0],h[0]));if(p)p.push(h);}return {...f,geometry:{type:'MultiPolygon',coordinates:polygons.length?polygons:f.geometry.coordinates}};});cache.set(features,output);return output;}
         function flashTerritoryChanges(before,after){const map=state.map,source=map?.getSource('facidra-territory-flash');if(!source)return;const old=new Set();for(const f of before||[])for(const polygon of f.geometry.coordinates)old.add(f.properties.color+JSON.stringify(polygon));let area=0;for(const f of after)for(const p of f.geometry.coordinates){if(old.has(f.properties.color+JSON.stringify(p)))continue;const a=p[0][0],b=p[0][2];area+=Math.abs((b[0]-a[0])*111.2*Math.cos((a[1]+b[1])*Math.PI/360)*(b[1]-a[1])*111.2);}if(area>=.35)territoryShiftSound();cancelAnimationFrame(territoryFlashFrame);source.setData(fc(smoothTerritories(before)));const start=performance.now();function fade(now){const t=Math.min(1,(now-start)/260);if(!map.getLayer('facidra-territory-flash'))return;map.setPaintProperty('facidra-territory-flash','fill-opacity',.24*(1-t));if(t<1)territoryFlashFrame=requestAnimationFrame(fade);else source.setData(fc([]));}territoryFlashFrame=requestAnimationFrame(fade);}
@@ -1145,7 +1241,7 @@
             const extra=[generationLabel,scopeLabel,branchLabel].filter(Boolean).join(' · ');
             if(exportChecks.info.checked){
                 const titles={points:'Spatial distribution of vital events',density:'Spatial concentration of family origins',individual:'Geographic distribution of individuals',columns:'Geographic distribution of family population',territories:'Estimated spatial influence of family branches',spider:'Intergenerational geographic connections',surnames:'Geographic distribution of patrilineal descent'};
-                const methods={points:'Mapped birth and death locations; connecting lines indicate recorded endpoints, not documented travel routes.',density:'Relative spatial concentration of geocoded individuals; intensity depends on the selected weighting settings.',individual:'Individual markers represent geocoded genealogical records.',columns:'Column height represents the number of distinct individuals associated with each locality through recorded birth or death events.',territories:'Coloured areas represent modelled spatial concentrations of family branches, not historical territorial boundaries.',spider:'Connections represent inferred geographic links between successive generations, not documented migration routes.',surnames:'Colour-coded lines trace recorded father–child relationships within selected patrilineal branches.'};
+                const methods={points:'Mapped birth and death locations; connecting lines indicate recorded endpoints, not documented travel routes.',density:'Relative spatial concentration of geocoded individuals; intensity depends on the selected weighting settings.',individual:'Individual markers represent geocoded genealogical records.',columns:'Column height represents the number of distinct individuals associated with each locality through recorded birth or death events.',territories:'Coloured areas represent distance-weighted clusters of recorded family locations, not historical territorial boundaries.',spider:'Connections represent inferred geographic links between successive generations, not documented migration routes.',surnames:'Colour-coded lines trace recorded father–child relationships within selected patrilineal branches.'};
                 const kind=display.value, pad=20, output=document.createElement('canvas'),g=output.getContext('2d'),maxWidth=Math.max(40,w-2*pad);
                 function wrap(t,font){g.font=font;const lines=[];let line='';for(const word of t.split(/\s+/)){const next=line?line+' '+word:word;if(line&&g.measureText(next).width>maxWidth){lines.push(line);line=word;}else line=next;}if(line)lines.push(line);return lines;}
                 const titleFont='600 21px Georgia, serif',bodyFont='12px system-ui',metaFont='11px system-ui';
