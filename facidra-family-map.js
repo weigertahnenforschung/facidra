@@ -282,6 +282,46 @@
     function create(options) {
         const state={map:null,lib:null,visible:false,tree:null,signature:'',items:[],people:[],byEvent:new Map(),graph:null,selected:null,style:'light',busy:false,job:null,pick:null,needsFit:true,manualJob:null};
         const panel=$('panel-map'), mapEl=$('family-map'), viewport=$('family-map-viewport');
+        const leaderboard=document.createElement('div'), columnLabels=document.createElement('div');
+        leaderboard.style.cssText='position:absolute;right:12px;bottom:32px;z-index:5;width:min(220px,46%);max-height:42%;overflow:auto;background:rgba(255,255,255,.96);border:1px solid #dce3e9;border-radius:10px;padding:12px;color:#293e5b;font:12px system-ui;box-shadow:0 3px 14px #00000012';
+        columnLabels.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4';
+        leaderboard.hidden=true;columnLabels.hidden=true;
+        mapEl.style.position='relative';mapEl.append(columnLabels,leaderboard);
+        function updateColumnLeaderboard(){
+            const active=$('map-display-mode').value==='columns';
+            leaderboard.hidden=!active;columnLabels.hidden=!active;
+            if(!active)return;
+            leaderboard.replaceChildren();
+            const title=document.createElement('strong');title.textContent='Top family places';title.style.cssText='display:block;font-size:14px;margin-bottom:8px';leaderboard.append(title);
+            for(const [i,p] of (state.columnRanking||[]).slice(0,10).entries()){
+                const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:7px;padding:6px 0;border-top:1px solid #edf0f3;font-variant-numeric:tabular-nums';
+                const rank=document.createElement('span');rank.textContent=i+1;rank.style.cssText='color:#84909c;width:16px;flex:none';
+                const name=document.createElement('span');name.textContent=p.c.name;name.title=label(p.c);name.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+                const count=document.createElement('strong');count.textContent=p.people.size.toLocaleString('en-US');row.append(rank,name,count);leaderboard.append(row);
+                row.style.cursor='pointer';row.onclick=()=>state.map?.easeTo({center:[p.c.lon,p.c.lat],zoom:Math.max(9,state.map.getZoom()),duration:500});
+            }
+            updateColumnLabels();
+        }
+        function updateColumnLabels(){
+            if(columnLabels.hidden||!state.map)return;
+            const map=state.map,w=mapEl.clientWidth,h=mapEl.clientHeight,placed=[];
+            columnLabels.replaceChildren();
+            const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('width','100%');svg.setAttribute('height','100%');svg.style.position='absolute';columnLabels.append(svg);
+            for(const p of (state.columnRanking||[]).slice(0,8)){
+                const base=map.project([p.c.lon,p.c.lat]);
+                const height=150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000;
+                const mpp=40075016.686*Math.cos(p.c.lat*Math.PI/180)/(512*Math.pow(2,map.getZoom()));
+                const anchor={x:base.x,y:base.y-height/Math.max(.01,mpp)*Math.sin(map.getPitch()*Math.PI/180)};
+                if(base.x<0||base.x>w||anchor.y<0||anchor.y>h)continue;
+                const tag=document.createElement('div');tag.textContent=p.c.name;tag.style.cssText='position:absolute;white-space:nowrap;background:rgba(255,255,255,.94);border:1px solid #dce3e9;border-radius:5px;padding:3px 7px;font:600 12px system-ui;color:#293e5b';columnLabels.append(tag);
+                const tw=tag.offsetWidth,th=tag.offsetHeight;
+                let x=Math.max(3,Math.min(w-tw-3,anchor.x-tw/2)),y=Math.max(3,anchor.y-th-10);
+                for(let n=0;n<12&&placed.some(b=>x<b.x+b.w+4&&x+tw+4>b.x&&y<b.y+b.h+4&&y+th+4>b.y);n++)y-=th+5;
+                if(y<3){tag.remove();continue;}
+                tag.style.left=x+'px';tag.style.top=y+'px';placed.push({x,y,w:tw,h:th});
+                const line=document.createElementNS('http://www.w3.org/2000/svg','line');line.setAttribute('x1',anchor.x);line.setAttribute('y1',anchor.y);line.setAttribute('x2',x+tw/2);line.setAttribute('y2',y+th);line.setAttribute('stroke','#657080');line.setAttribute('stroke-width','1');svg.append(line);
+            }
+        }
         const status=$('map-status'), locate=$('map-locate'), from=$('map-gen-from'),to=$('map-gen-to'),mode=$('map-gen-mode');
         const searchActions=document.createElement('div');
         searchActions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:6px 0';
@@ -559,6 +599,8 @@
                 columns.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{count,height:150+count/peak*9000}});
             }
             state.individuals=individuals;state.columns=columns;
+            state.columnRanking=densityPlaces.slice().sort((a,b)=>b.people.size-a.people.size||a.c.name.localeCompare(b.c.name));
+            updateColumnLeaderboard();
             state.points=points;state.lines=lines;state.heat=heat;
             state.map?.getSource('facidra-individuals')?.setData(fc(individuals));
             state.map?.getSource('facidra-columns')?.setData(fc(columns));
@@ -781,6 +823,7 @@
                 const map=state.map;
                 map.addControl(new state.lib.NavigationControl({showCompass:false}),'top-right');
                 map.on('style.load',addLayers);
+                map.on('move',updateColumnLabels);
                 map.on('error',()=>{if(!map.isStyleLoaded())$('map-load-message').textContent='Map tiles are temporarily unavailable.';});
                 map.on('load',()=>{$('map-load-message').hidden=true;addLayers();});
                 map.on('click',ev=>{
@@ -819,6 +862,7 @@
         }
         function updateMapMode(){
             const view=display.value,heat=view==='density',individual=view==='individual',columns=view==='columns';
+            updateColumnLeaderboard();
             $('map-point-legend').hidden=heat;$('map-heat-legend').hidden=!heat;
             const map=state.map;if(!map)return;
             if(map.getLayer('facidra-heatmap'))map.setLayoutProperty('facidra-heatmap','visibility',heat?'visible':'none');
