@@ -290,6 +290,20 @@
             button.type='button';button.className='secondary';button.textContent=title;button.style.flex='1 1 140px';searchActions.append(button);
         }
         locate.after(searchActions);
+        const liveProgress=document.createElement('div');
+        liveProgress.style.cssText='padding:14px 0 12px;margin:4px 0 8px;border-bottom:1px solid #dce3e9;color:#293e5b;font-variant-numeric:tabular-nums';
+        const liveCount=document.createElement('div'),liveLabel=document.createElement('div'),liveTrack=document.createElement('div'),liveFill=document.createElement('div');
+        liveCount.style.cssText='font-size:27px;font-weight:650;letter-spacing:-.04em;line-height:1.2';
+        liveLabel.style.cssText='font-size:12px;color:#687584;margin:4px 0 10px';
+        liveTrack.style.cssText='height:5px;background:#e4e9ee;border-radius:4px;overflow:hidden';
+        liveFill.style.cssText='height:100%;width:0;background:#293e5b;border-radius:4px;transition:width .25s ease';
+        liveTrack.append(liveFill);liveProgress.append(liveCount,liveLabel,liveTrack);searchActions.after(liveProgress);
+        function updateLiveProgress(){
+            const total=state.people.length, count=new Set(state.items.filter(e=>e.result).map(e=>id(e.person.id))).size;
+            liveCount.textContent=count.toLocaleString('en-US')+' / '+total.toLocaleString('en-US');
+            liveLabel.textContent='People on the map'+(state.busy?' · Searching…':'');
+            liveFill.style.width=(total?100*count/total:0)+'%';
+        }
         const scope=document.createElement('select');scope.id='map-person-scope';scope.innerHTML='<option value="all">Everyone</option><option value="ancestors">Direct ancestors only</option>';
         const scopeWrap=document.createElement('div');scopeWrap.className='map-control';const scopeLabel=document.createElement('label');scopeLabel.htmlFor=scope.id;scopeLabel.textContent='People';scopeWrap.append(scopeLabel,scope);mode.closest('.map-control')?.before(scopeWrap);
         if(!scope.isConnected)locate.before(scopeWrap);
@@ -479,6 +493,7 @@
             el.append(frag);
         }
         function render(){
+            updateLiveProgress();
             const visible=state.items.filter(e=>passes(e.person.id));
             const located=visible.filter(e=>e.result);
             const missing=state.people.filter(p=>passes(p.id)&&!String(p.birthPlace||'').trim()&&!String(p.deathPlace||'').trim());
@@ -660,7 +675,7 @@
                     for(const n of batch){
                         if(job.signal.aborted||!state.visible)break;
                         if(readGov(n)===undefined&&!govFailed){
-                            try{await lookupGov(n,job.signal);}
+                            try{await lookupGov(n,job.signal);if(!job.signal.aborted){infer();render();}}
                             catch(err){if(!job.signal.aborted){failures.add(err.message);govFailed=true;}}
                         }
                     }
@@ -707,6 +722,7 @@
                                 matches=govCandidates(rows,q,area);cacheSet(key,matches);
                             }
                             for(const candidate of state.items)if(candidate.parsed?.names.some(n=>norm(n)===norm(q)))candidate.regional=uniqueOptions([...(candidate.regional||[]),...matches]);
+                            infer();render();
                         }catch(err){if(!job.signal.aborted)failures.add(err.message);break;}
                     }
                 }
