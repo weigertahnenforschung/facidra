@@ -36,9 +36,9 @@ function build(tree,eng){
   }
   return {people,graph,items};
 }
-async function fingerprint(tree){
+async function fingerprint(tree,canonical=false){
   const source=Object.values(tree.data?.people||{}).map(p=>[String(p.id),p.birth,p.death,p.birthPlace,p.deathPlace,p.marriage,p.marriagePlace,p.partnerships,p.fatherId,p.motherId,p.siblingIds,p.spouseIds,p.mapLocations]).sort((a,b)=>a[0].localeCompare(b[0]));
-  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['facidra-server-v2-marriages',String(tree.data.rootId),source])));
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['facidra-server-v2-marriages',String(tree.data.rootId),source],canonical?((key,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value):undefined)));
   return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
 const unsure=e=>!e.override&&(!e.result||String(e.raw).includes('?')||e.result.spellingVariant||e.result.confidence==='Low'||e.result.confidence==='Medium'&&(e.result.alternativeCount??e.ranked.length)>1);
@@ -65,23 +65,25 @@ Deno.serve(async req=>{
   if(req.method!=='POST')return reply({error:'Method not allowed'},405);
   const authorization=req.headers.get('Authorization')||'';
   if(!authorization.startsWith('Bearer '))return reply({error:'Sign in required'},401);
+  let releaseLease=null;
   try{
     // Verify the actual user, then obtain the tree through the user's own RLS-scoped API.
     const user=await request('/auth/v1/user',authorization,ANON);
     if(!user?.id)return reply({error:'Sign in required'},401);
-    const {action,treeId,scope='pending'}=await req.json();
+    const {action,treeId,scope='pending',localFingerprint,summary=false}=await req.json();
     if(typeof treeId!=='string'||treeId.length>200||!['status','start','step'].includes(action)||!['pending','all','uncertain'].includes(scope))return reply({error:'Invalid map request'},400);
-    const trees=await request('/rest/v1/family_trees?'+query({select:'id,user_id,data',id:eq(treeId),user_id:eq(user.id),limit:1}),authorization,ANON);
-    const tree=trees?.[0];if(!tree)return reply({error:'Tree not found or not permitted'},404);
+    const tree=await request('/rest/v1/rpc/get_facidra_map_input',authorization,ANON,'POST',{p_id:treeId});
+    if(!tree||tree.user_id!==user.id)return reply({error:'Tree not found or not permitted'},404);
+    if(action==='start'&&localFingerprint&&localFingerprint!==await fingerprint(tree,true))return reply({error:'Map input has unsaved changes.',needsSync:true},409);
     const fingerprintValue=await fingerprint(tree);
     // Jobs are private (no grants to anon/authenticated). Every service-role operation
     // is constrained to both the verified user ID and the already authorized tree.
     const where={tree_id:eq(treeId),user_id:eq(user.id)};
     const jobReq=(filters={},method='GET',body,prefer)=>request('/rest/v1/family_map_jobs?'+query({...where,...filters}),'Bearer '+SERVICE,SERVICE,method,body,prefer);
-    const latest=async()=> (await jobReq({select:'*',limit:1}))?.[0]||null;
+    const latest=async()=> (await jobReq({select:action==='status'?'job_id,status,fingerprint,input,searched,results,note':'*',limit:1}))?.[0]||null;
     let row=await latest();const matches=row?.fingerprint===fingerprintValue;
     if(action==='status'){
-      if(matches||!row)return reply(publicJob(matches?row:null));
+      if(matches||!row)return reply(publicJob(matches?row:null,summary?(row?.results?.entries||[]).filter(e=>e.result).map(({ranked,...e})=>e):undefined));
       // A tree can change after a completed search. Recover still-matching
       // records from its authorized job without re-running geocoding.
       const current=new Map(Object.values(tree.data?.people||{}).flatMap(p=>personRecordEvents(p).filter(r=>r.raw).map(r=>[String(p.id)+':'+r.kind,{person:p,...r}])));
@@ -89,7 +91,7 @@ Deno.serve(async req=>{
         const r=current.get(String(e.personId)+':'+e.kind),c=e.result?.candidate;
         return r&&r.raw===e.raw&&r.date===e.date&&r.person.mapLocations?.[e.kind]?.raw!==r.raw&&c&&Number.isFinite(c.lon)&&Number.isFinite(c.lat)&&Math.abs(c.lon)<=180&&Math.abs(c.lat)<=85;
       });
-      return reply({...publicJob(null),recovered:true,entries});
+      return reply({...publicJob(null),recovered:true,entries:summary?entries.map(({ranked,...e})=>e):entries});
     }
     if(action==='step'&&matches&&row.status==='completed')return reply(publicJob(row));
     if(action==='step'&&matches&&row.lease_until&&Date.parse(row.lease_until)>Date.now())return reply(publicJob(row,[],{waiting:true,retryAfterMs:1000}));
@@ -133,6 +135,7 @@ Deno.serve(async req=>{
     const claim=await jobReq({revision:eq(row.revision),select:'revision'},'PATCH',{lease,lease_until:leaseUntil,revision:row.revision+1,status:'running',updated_at:new Date().toISOString()},'return=representation');
     if(!claim?.length)return reply(publicJob(await latest()));
     row={...row,revision:claim[0].revision,lease,lease_until:leaseUntil,status:'running'};
+    releaseLease=()=>jobReq({revision:eq(row.revision),lease:eq(lease),job_id:eq(row.job_id)},'PATCH',{lease:null,lease_until:null,status:'queued',revision:row.revision+1},'return=minimal');
     const signal=new AbortController().signal;
     const previous=new Map((row.results?.entries||[]).map(e=>[String(e.personId)+':'+e.kind,e]));
     for(const e of state.items){
@@ -150,7 +153,7 @@ Deno.serve(async req=>{
       else if(wikiBatch.length){input.wikiRetryAt=cooldowns.wiki;input.wikiBatchSize=Math.min(6,(input.wikiBatchSize||6)+1);}
     }
     for(const n of pending)if(eng.readGov(n)!==undefined&&eng.readCache(n)!==undefined)searched.add(eng.norm(n));
-    eng.calculateInference(state);
+    eng.calculateInference(state,pending.length?2:5);
     let moreRefinement=false;
     if(!pending.length&&!warnings.length&&(input.refineCount||0)<24){
       const attempted=new Set(input.refined||[]),old=new Map(state.items.map(e=>[e.key,e.result])),hubs=eng.regionalHubs(old);
@@ -173,10 +176,11 @@ Deno.serve(async req=>{
     const complete=!warnings.length&&searched.size===names.length&&!pending.length&&!moreRefinement;
     const record={status:complete?'completed':'queued',lease:null,lease_until:null,revision:row.revision+1,input,candidates:Object.fromEntries(eng.cache),searched:[...searched],results:{entries,remainingKeys},note:warnings.length?[...new Set(warnings)].join(' '):null,updated_at:new Date().toISOString()};
     const updated=await jobReq({revision:eq(row.revision),lease:eq(lease),job_id:eq(row.job_id),select:'revision'},'PATCH',record,'return=representation');
+    releaseLease=null;
     if(!updated?.length)return reply(publicJob(await latest()));
     // A start/status/final response remains a full snapshot for recovery.
     // Intermediate responses only include changed entries, not the entire map.
     const changes=complete?entries:entries.filter(e=>JSON.stringify(e)!==JSON.stringify(previous.get(String(e.personId)+':'+e.kind)));
     return reply(publicJob({...row,...record},changes));
-  }catch(e){if(e.status===401||e.status===403)return reply({error:'Sign in or permission required'},401);console.error('Map job error',e.message);return reply({error:'Server map calculation unavailable. Saved data is retained; try again.'},500);}
+  }catch(e){if(releaseLease)try{await releaseLease();}catch{}if(e.status===401||e.status===403)return reply({error:'Sign in or permission required'},401);console.error('Map job error',e.message);return reply({error:'Server map calculation unavailable. Saved data is retained; try again.'},500);}
 });

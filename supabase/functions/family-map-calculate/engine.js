@@ -371,17 +371,25 @@ export function createEngine(){
         const useful=r=>r?.candidate&&r.confidence!=='Low'&&!r.spellingVariant&&(r.confidence==='Confirmed'||r.term!==term);
         const other=previous.get(p+':'+(event.kind==='birth'?'death':'birth'));
         if(useful(other))near.push({c:other.candidate,weight:2.5,confidence:other.confidence,person:p});
-        const seen=new Set([p]),queue=[{person:p,depth:0}];
-        for(let i=0;i<queue.length&&queue.length<180;i++){
-            const v=queue[i];if(v.depth>=6)continue;
-            for(const edge of state.graph.graph.get(v.person)||[]){
-                if(seen.has(edge.to))continue;seen.add(edge.to);
-                const dep=v.depth+1;queue.push({person:edge.to,depth:dep});
-                const results=['birth','death'].map(k=>previous.get(edge.to+':'+k)).filter(useful);
-                for(const result of results){
-                    const certainty=result.confidence==='Confirmed'?1.5:result.confidence==='High'?1:.45;
-                    near.push({c:result.candidate,weight:certainty*4/(dep**1.25)/Math.max(1,results.length)/edge.weight,confidence:result.confidence,person:edge.to});
+        const graphCache=state.contextPaths||(state.contextPaths=new Map());
+        let paths=graphCache.get(p);
+        if(!paths){
+            paths=[];const seen=new Set([p]),queue=[{person:p,depth:0}];
+            for(let i=0;i<queue.length&&queue.length<180;i++){
+                const v=queue[i];if(v.depth>=6)continue;
+                for(const edge of state.graph.graph.get(v.person)||[]){
+                    if(seen.has(edge.to))continue;seen.add(edge.to);
+                    const dep=v.depth+1;queue.push({person:edge.to,depth:dep});
+                    paths.push({person:edge.to,weight:4/(dep**1.25)/edge.weight});
                 }
+            }
+            graphCache.set(p,paths);
+        }
+        for(const path of paths){
+            const results=['birth','death'].map(k=>previous.get(path.person+':'+k)).filter(useful);
+            for(const result of results){
+                const certainty=result.confidence==='Confirmed'?1.5:result.confidence==='High'?1:.45;
+                near.push({c:result.candidate,weight:certainty*path.weight/Math.max(1,results.length),confidence:result.confidence,person:path.person});
             }
         }
         // The dominant region of the family is useful even if this particular
@@ -524,7 +532,7 @@ export function createEngine(){
         }
         return [...found.values()];
     }
-    function calculateInference(state){
+    function calculateInference(state,maxPasses=5){
         const groups=new Map(),eventOptions=new Map(),index={regions:new Map(),parents:new Map()};
         for(const [key,value] of cache){
             if(key.startsWith('gov-region:')){const term=key.split(':')[1];if(!index.regions.has(term))index.regions.set(term,[]);index.regions.get(term).push(...value.items);}
@@ -539,7 +547,7 @@ export function createEngine(){
         }
         const typos=buildTypoOptions(state,eventOptions);
         let previous=new Map();
-        for(let pass=0;pass<5;pass++){
+        for(let pass=0;pass<maxPasses;pass++){
             const next=new Map(),hubs=regionalHubs(previous);
             for(const e of state.items){
                 const term=norm(e.parsed?.main);
