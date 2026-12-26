@@ -1562,18 +1562,33 @@ function personRecordEvents(person){
             stopInference();const job=new AbortController(),tree=state.tree,items=state.items;
             const active=()=>state.job===job&&state.tree===tree&&items===state.items&&!job.signal.aborted;
             state.job=job;state.searchScope=searchScope;state.busy=true;state.userNavigatedDuringSearch=false;render();
-            let note='';
+            let note='', failures=0, lastProgress='', action='start';
+            const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
             try{
-                let data=await options.serverMap(tree,'start',searchScope,job.signal);
                 while(active()){
-                    applyServerJob(data,items);render();
-                    status.textContent='Server search · '+remainingPeople()+' people left · '+(data.completed||0)+' / '+(data.total||0)+' locality names';
-                    if(state.needsFit&&state.points?.length)fit();
-                    if(data.done){note='Server calculation finished. Results saved to your account.';break;}
-                    if(data.paused){note=data.note||'Search paused on the server. Press Search remaining records to retry.';break;}
-                    if(data.waiting)await new Promise(resolve=>setTimeout(resolve,1500));
-                    if(!active())break;
-                    data=await options.serverMap(tree,'step',searchScope,job.signal);
+                    try{
+                        const data=await options.serverMap(tree,action,searchScope,job.signal);
+                        if(!active())break;
+                        applyServerJob(data,items);render();
+                        status.textContent='Server search · '+remainingPeople()+' people left · '+(data.completed||0)+' / '+(data.total||0)+' locality names';
+                        if(state.needsFit&&state.points?.length)fit();
+                        if(data.done){note='Server calculation finished. Results saved to your account.';break;}
+                        const progress=String(data.completed||0)+':'+String(data.total||0);
+                        if(progress!==lastProgress){lastProgress=progress;failures=0;}
+                        action='step';
+                        if(data.paused)throw Error(data.note||'Server temporarily paused');
+                        failures=0;
+                        if(data.waiting)await wait(1000);
+                    }catch(error){
+                        if(!active())break;
+                        failures++;
+                        if(failures>8){note='Search could not continue after automatic retries. Completed results are saved. '+(error.message||'');break;}
+                        const delay=Math.min(30000,2000*Math.pow(2,failures-1));
+                        status.textContent='Search temporarily interrupted · retrying automatically in '+Math.ceil(delay/1000)+' s';
+                        $('map-search-note').textContent='Completed results are saved. The search will resume automatically.';
+                        action='start';searchScope='pending';
+                        await wait(delay);
+                    }
                 }
             }catch(error){if(!job.signal.aborted)note=error.message||'Server map search unavailable.';}
             finally{
