@@ -2223,7 +2223,7 @@ const Facidra = (() => {
                         if(!p||!['birth','death'].includes(kind)||String(p[kind+'Place']||'').trim()!==raw)return;
                         p.mapLocations ||= {};
                         if(candidate)p.mapLocations[kind]={raw,candidate:{...candidate}};
-                        else delete p.mapLocations[kind];
+                        else {p.mapLocations[kind]={raw,excluded:true};if(p.mapResults)delete p.mapResults[kind];}
                         save();
                     },
                     openPerson:async personId=>{
