@@ -4,7 +4,7 @@
 *{box-sizing:border-box}body{margin:0;color:#242b28;background:#f4f4f0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}header{background:#fff;border-bottom:1px solid #dcded8;padding:16px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:23px;margin:0;letter-spacing:-.6px}header p{margin:3px 0 0;color:#657067}button{font:inherit;background:#fff;color:#263029;border:1px solid #dddeda;border-radius:7px;padding:8px 13px;cursor:pointer}button.active{background:#344b3b;color:white;border-color:#344b3b}button:hover:not(.active){background:#e8ede7}button:disabled{opacity:.5}.controls{display:flex;gap:6px;flex-wrap:wrap}main{max-width:1700px;margin:auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px}.card{background:white;border:1px solid #deded8;border-radius:10px;overflow:hidden}.tabs{display:flex;flex-wrap:wrap;gap:6px;padding:10px;border-bottom:1px solid #deded8}#scene{position:relative;height:min(75vh,850px);min-height:450px;background:#aebcbb;overflow:hidden}canvas{display:block;width:100%;height:100%}.overlay{position:absolute;left:12px;bottom:12px;z-index:2;background:#fffe;border:1px solid #ddd;padding:8px 12px;border-radius:6px;pointer-events:none;color:#3a443c}.pics{display:flex;gap:8px;padding:10px;background:#f0f1ec;overflow:hidden}.pic{flex:1;min-width:0;position:relative;overflow:hidden;aspect-ratio:1;touch-action:none;cursor:grab}.pic img{width:100%;height:100%;object-fit:contain;display:block;transform-origin:center;pointer-events:none}.tag{position:absolute;top:8px;left:8px;background:#fff;padding:5px 8px;border-radius:5px;pointer-events:none}.sbar{padding:10px 12px;border-top:1px solid #ddd;color:#69736c}.side{padding:15px}.side h2{font-size:15px;margin:0 0 10px}.stat{display:flex;justify-content:space-between;align-items:center;padding:5px 0;gap:8px}.stat b{font-variant-numeric:tabular-nums}.divider{border-top:1px solid #ddd;margin:12px 0}.legend{display:grid;gap:8px}.dot{display:inline-block;width:13px;height:13px;border-radius:3px;margin-right:8px;vertical-align:-2px;border:1px solid #0002}.muted{color:#69736c;font-size:12px}.bad{color:#9e3e28}.links{display:grid;gap:5px}.links a,footer a{color:#385644}footer{max-width:1700px;margin:auto;padding:0 16px 20px;font-size:12px;color:#657067}[hidden]{display:none!important}@media(max-width:850px){main{grid-template-columns:1fr;padding:9px}#scene{height:63vh;min-height:350px}.pics{flex-direction:column}header{padding:12px}}
 </style>
 <script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/controls/OrbitControls.js":"/vendor/OrbitControls.js"}}</script></head>
-<body><header><div><h1>Kallmünz · historische Rekonstruktion</h1><p>Uraufnahme 1808–1864 · 500 × 500 m</p></div><div class="controls"><button id="now">Heute</button><button id="historic" class="active">Historisch</button></div></header>
+<body><header><div><h1>Kallmünz · historische Rekonstruktion</h1><p>Uraufnahme 1808–1864 · <span id="extent">840 × 840 m</span> · Schlossberg</p></div><div class="controls"><button id="now">Heute</button><button id="historic" class="active">Historisch</button></div></header>
 <main><section class="card"><div class="tabs"><button class="active" data-v="3d">3D-Karte</button><button data-v="compare">Original / Umrisse</button><button data-v="difference">Differenzmaske</button><button data-v="ground">Boden</button><button data-v="registered">Ausrichtung</button><button id="reset">Ansicht zurücksetzen</button></div>
 <div id="scene"><div class="overlay" id="scenehint">Ziehen: drehen · Scrollen: zoomen · Rechtsklick: verschieben</div></div><div class="pics" id="pics" hidden></div><div class="sbar" id="status">Lade lokale Rekonstruktion …</div></section>
 <aside class="card side"><h2>Gebäude</h2><div class="stat"><span>Historisch erkannt</span><b id="numH">–</b></div><div class="stat"><span>Heute / historisch passend</span><b id="numM">–</b></div><div class="stat"><span>Heutige Gebäude</span><b id="numT">–</b></div><div class="stat"><span>LoD2</span><b id="numL">–</b></div><div class="divider"></div><h2>Flächenklassen</h2><div class="legend" id="legend"></div><div class="divider"></div><div id="method" class="muted"></div><div class="divider"></div><div class="links"><a href="/reconstruction/vectors.geojson" download>GeoJSON herunterladen</a><a href="/reconstruction/ground.png" download>Bodenbild herunterladen</a><a href="/reconstruction/scene.json" download>3D-Szenendaten herunterladen</a><a href="/reconstruction/manifest.json" download>Quellen / Koordinaten</a><a href="/historical-map-test.html">Alte Testversion</a></div></aside></main>
@@ -21,7 +21,7 @@ function material(color,map=null){return new THREE.MeshStandardMaterial({color,m
 function terrain(data,texture){
  const h=data.elevation,n=h.length,s=data.size;const geom=new THREE.PlaneGeometry(s,s,n-1,n-1);geom.rotateX(-Math.PI/2);
  const pos=geom.attributes.position;for(let i=0;i<pos.count;i++)pos.setY(i,h[Math.floor(i/n)][i%n]-data.minElevation);
- geom.computeVertexNormals();return new THREE.Mesh(geom,material(0xffffff,texture));
+ geom.computeVertexNormals();return new THREE.Mesh(geom,new THREE.MeshBasicMaterial({map:texture}));
 }
 function faceGeometry(face,datum,size){
  const rings=face.rings.map(r=>r.map(v=>new THREE.Vector3(v[0],v[1]-datum,v[2])));let r=rings[0];if(!r||r.length<3)return null;
@@ -37,20 +37,42 @@ function faceGeometry(face,datum,size){
 }
 function makeBuildings(items,texture){
  const group=new THREE.Group(),walls=[0xd6c9b8,0xc3b7a5,0xe2d7bd,0xbeb9ac].map(c=>material(c)),roof=material(0xffffff,texture),estimated=[0x865241,0x70483b,0x97644c,0x674c44].map(c=>material(c));
- // Merge triangles by material, avoiding thousands of independent draw calls.
- const buckets=new Map();
- items.forEach((b,i)=>{for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;
- const mat=f.kind==='roof'?roof:f.kind==='estimated-roof'?estimated[i%4]:walls[i%4];let bucket=buckets.get(mat);if(!bucket){bucket={p:[],uv:[],n:[]};buckets.set(mat,bucket)}bucket.p.push(...g.attributes.position.array);bucket.uv.push(...g.attributes.uv.array);bucket.n.push(...g.attributes.normal.array);g.dispose();
- }});
+ const frameMat=material(0x9a8d7a),glassMat=material(0x474a44),buckets=new Map();
+ function append(g,mat){let b=buckets.get(mat);if(!b){b={p:[],uv:[],n:[]};buckets.set(mat,b)}for(const v of g.attributes.position.array)b.p.push(v);for(const v of g.attributes.uv.array)b.uv.push(v);for(const v of g.attributes.normal.array)b.n.push(v);g.dispose()}
+ function inside(poly,x,y){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
+ function windows(f,center){
+  if(f.kind!=='wall'||!f.rings?.[0]||f.rings[0].length<4)return;
+  // Do not embellish the castle ruin with guessed residential windows.
+  if(data.castle&&Math.hypot(center[0]-data.castle[0],center[1]-data.castle[1])<95)return;
+  const r=f.rings[0],yMin=Math.min(...r.map(x=>x[1])),yMax=Math.max(...r.map(x=>x[1]));
+  if(yMax-yMin<2.6||yMax-yMin>17)return;
+  let a=r[0],b=r[1],width=0;
+  for(let i=0;i<r.length;i++)for(let j=i+1;j<r.length;j++){let d=Math.hypot(r[j][0]-r[i][0],r[j][2]-r[i][2]);if(d>width){width=d;a=r[i];b=r[j]}}
+  if(width<2.7||width>34)return;
+  let ux=(b[0]-a[0])/width,uz=(b[2]-a[2])/width,nx=-uz,nz=ux;
+  // A true vertical wall projects to a narrow strip in plan, not a roof.
+  if(r.some(v=>Math.abs((v[0]-a[0])*nx+(v[2]-a[2])*nz)>.35))return;
+  if((a[0]+b[0])*.5*nx+(a[2]+b[2])*.5*nz-center[0]*nx-center[1]*nz<0){nx=-nx;nz=-nz}
+  const poly=r.map(v=>[(v[0]-a[0])*ux+(v[2]-a[2])*uz,v[1]-yMin]);
+  function quad(u,v,w,h,off,mat){const rr=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>[a[0]+ux*(u+i*w/2)+nx*off,yMin+v+j*h/2,a[2]+uz*(u+i*w/2)+nz*off]);const g=faceGeometry({rings:[rr]},data.minElevation,data.size);if(g)append(g,mat)}
+  const cols=Math.floor((width-1.0)/2.3);if(cols<1)return;
+  const floors=Math.min(5,Math.floor((yMax-yMin-.5)/2.5));
+  for(let j=0;j<floors;j++)for(let i=0;i<cols;i++){
+   let u=(i+1)*width/(cols+1),v=1.5+j*2.6;
+   if(![[-.46,-.65],[.46,-.65],[.46,.65],[-.46,.65]].every(([dx,dy])=>inside(poly,u+dx,v+dy)))continue;
+   quad(u,v,.91,1.26,.045,frameMat);quad(u,v,.69,1.04,.057,glassMat);
+  }
+ }
+ items.forEach((b,i)=>{const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;append(g,f.kind==='roof'?roof:f.kind==='estimated-roof'?estimated[i%4]:walls[i%4]);windows(f,center)}});
  for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));group.add(new THREE.Mesh(g,mat))}
  return group;
 }
-function resetCamera(){if(!camera)return;camera.position.set(380,310,410);controls.target.set(0,0,0);controls.update()}
+function resetCamera(){if(!camera)return;const s=data?.size||840;camera.position.set(s*.78,s*.71,s*.82);controls.target.set(0,20,0);controls.update()}
 function resize(){if(!renderer||$('scene').hidden)return;let w=$('scene').clientWidth,h=$('scene').clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
 async function init3D(){
  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;$('scene').prepend(renderer.domElement);
  scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);scene.add(new THREE.HemisphereLight(0xfff9e9,0x9ca99e,2.0));let sun=new THREE.DirectionalLight(0xfff7e8,2.3);sun.position.set(-250,450,-180);scene.add(sun);
- camera=new THREE.PerspectiveCamera(43,1,1,3000);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=40;controls.maxDistance=1400;controls.maxPolarAngle=Math.PI/2-.025;resetCamera();
+ camera=new THREE.PerspectiveCamera(43,1,1,3000);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=40;controls.maxDistance=2400;controls.maxPolarAngle=Math.PI/2-.025;resetCamera();
  maps.today=await mapTexture('/data/dop.png');maps.historical=await mapTexture('/reconstruction/ground.png');
  terrainMesh=terrain(data,maps.historical);scene.add(terrainMesh);
  groups.today=makeBuildings(data.today,maps.today);groups.historical=makeBuildings(data.historical,maps.today);scene.add(groups.today,groups.historical);selectMode(mode);
@@ -60,18 +82,18 @@ async function init3D(){
 function selectMode(m){mode=m;$('now').classList.toggle('active',m==='today');$('historic').classList.toggle('active',m==='historical');if(terrainMesh){terrainMesh.material.map=maps[m];terrainMesh.material.needsUpdate=true;groups.today.visible=m==='today';groups.historical.visible=m==='historical'}if(view==='ground')show('ground')}
 const sources={compare:[['/data/historic.png','Uraufnahme'],['/reconstruction/mask.png','Historische Klassen']],difference:[['/reconstruction/difference.png','Weiß = zu ersetzen']],registered:[['/reconstruction/registered.png','Korrigierte Uraufnahme'],['/data/dop.png','Heute']]};
 function paint(){for(const i of document.querySelectorAll('.pic img'))i.style.transform='translate('+tx*100+'%,'+ty*100+'%) scale('+zoom+')'}
-function show(v){view=v;document.querySelectorAll('[data-v]').forEach(x=>x.classList.toggle('active',x.dataset.v===v));$('scene').hidden=v!=='3d';$('pics').hidden=v==='3d';if(v==='3d'){resize();return}let rows=v==='ground'?[[mode==='today'?'/data/dop.png':'/reconstruction/ground.png',mode==='today'?'Heute':info?.status==='complete'?'KI-Boden':'Original – KI noch nicht fertig']]:sources[v];$('pics').replaceChildren();for(const [url,label] of rows){let el=document.createElement('div');el.className='pic';let im=document.createElement('img');im.src=url;im.alt=label;let tag=document.createElement('div');tag.className='tag';tag.textContent=label;el.append(im,tag);$('pics').append(el);el.onwheel=e=>{e.preventDefault();zoom=Math.max(1,Math.min(8,zoom*Math.exp(-e.deltaY*.0015)));if(zoom===1)tx=ty=0;paint()};let drag;el.onpointerdown=e=>{drag=[e.clientX,e.clientY,tx,ty];el.setPointerCapture(e.pointerId)};el.onpointermove=e=>{if(!drag)return;let l=(zoom-1)/2;tx=Math.max(-l,Math.min(l,drag[2]+(e.clientX-drag[0])/el.clientWidth));ty=Math.max(-l,Math.min(l,drag[3]+(e.clientY-drag[1])/el.clientHeight));paint()};el.onpointerup=el.onpointercancel=()=>drag=null;}paint()}
+function show(v){view=v;document.querySelectorAll('[data-v]').forEach(x=>x.classList.toggle('active',x.dataset.v===v));$('scene').hidden=v!=='3d';$('pics').hidden=v==='3d';if(v==='3d'){resize();return}let rows=v==='ground'?[[mode==='today'?'/data/dop.png':'/reconstruction/ground.png',mode==='today'?'Heute':info?.status==='complete'?'Rekonstruierter Boden':'Original – Bodenbearbeitung läuft']]:sources[v];$('pics').replaceChildren();for(const [url,label] of rows){let el=document.createElement('div');el.className='pic';let im=document.createElement('img');im.src=url;im.alt=label;let tag=document.createElement('div');tag.className='tag';tag.textContent=label;el.append(im,tag);$('pics').append(el);el.onwheel=e=>{e.preventDefault();zoom=Math.max(1,Math.min(8,zoom*Math.exp(-e.deltaY*.0015)));if(zoom===1)tx=ty=0;paint()};let drag;el.onpointerdown=e=>{drag=[e.clientX,e.clientY,tx,ty];el.setPointerCapture(e.pointerId)};el.onpointermove=e=>{if(!drag)return;let l=(zoom-1)/2;tx=Math.max(-l,Math.min(l,drag[2]+(e.clientX-drag[0])/el.clientWidth));ty=Math.max(-l,Math.min(l,drag[3]+(e.clientY-drag[1])/el.clientHeight));paint()};el.onpointerup=el.onpointercancel=()=>drag=null;}paint()}
 $('now').onclick=()=>selectMode('today');$('historic').onclick=()=>selectMode('historical');$('reset').onclick=()=>{resetCamera();zoom=1;tx=ty=0;paint()};document.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>show(x.dataset.v));
 try {
  let r=await fetch('/reconstruction/manifest.json',noCache);if(!r.ok)throw Error('Keine Rekonstruktion vorhanden. Startskript ausführen.');info=await r.json();data=await (await fetch('/reconstruction/scene.json',noCache)).json();
  $('numH').textContent=info.buildings;$('numM').textContent=info.matched;$('numT').textContent=info.modern;$('numL').textContent=info.lod2_count;
  info.classes.forEach(c=>{let el=document.createElement('div');let sw=document.createElement('span');sw.className='dot';sw.style.background=c.color;el.append(sw,document.createTextNode(c.label));$('legend').appendChild(el)});
  let shifted=info.shift_m.map(x=>x.toFixed(1)).join(' / ');$('method').textContent='Automatische Verschiebung: '+shifted+' m · '+info.anchors+' Anker. '+(100*info.changed_pixels/info.total_pixels).toFixed(1)+' % Boden zur Bearbeitung. '+(info.modern_source_errors?.length?'Einige heutige Daten fehlen. ':'')+'Historische Grundrisse, Höhen nicht erhaltener Häuser und Dächer sind Schätzungen.';
- $('status').textContent=info.status==='complete'?'Lokale Rekonstruktion berechnet · historische Näherung':info.status==='ai_error'?'KI-Bearbeitung fehlgeschlagen: '+info.error:'Geometrie fertig · KI-Boden noch nicht berechnet';
+ $('status').textContent=info.status==='complete'?'Lokale Rekonstruktion berechnet · historische Näherung':info.status==='ai_error'?'Bodenbearbeitung fehlgeschlagen: '+info.error:'Geometrie fertig · Boden noch nicht berechnet';
  if(info.status!=='complete')$('status').classList.add('bad');
  try{await init3D()}catch(err){$('status').textContent+=' · WebGL: '+err.message;show('compare')}
  if(info.status!=='complete'){
-  const poll=setInterval(async()=>{try{let fresh=await (await fetch('/reconstruction/manifest.json',noCache)).json();if(fresh.status==='complete'){clearInterval(poll);info=fresh;if(renderer){let next=await mapTexture('/reconstruction/ground.png?finished=1');maps.historical.dispose();maps.historical=next;selectMode(mode)}if(view==='ground')show('ground');$('status').classList.remove('bad');$('status').textContent='Lokale Rekonstruktion berechnet · historische Näherung'}else if(fresh.status==='ai_error'){$('status').textContent='KI fehlgeschlagen: '+fresh.error;$('status').classList.add('bad')}else{$('status').textContent=fresh.progress?'Lokale MLX-Bearbeitung: Kachel '+fresh.progress[0]+' / '+fresh.progress[1]:'Geometrie fertig · MFLUX wird installiert / gestartet'}}catch(e){}},3500)
+  const poll=setInterval(async()=>{try{let fresh=await (await fetch('/reconstruction/manifest.json',noCache)).json();if(fresh.status==='complete'){clearInterval(poll);info=fresh;if(renderer){let next=await mapTexture('/reconstruction/ground.png?finished=1');maps.historical.dispose();maps.historical=next;selectMode(mode)}if(view==='ground')show('ground');$('status').classList.remove('bad');$('status').textContent='Lokale Rekonstruktion berechnet · historische Näherung'}else if(fresh.status==='ai_error'){$('status').textContent='Bodenbearbeitung fehlgeschlagen: '+fresh.error;$('status').classList.add('bad')}else{$('status').textContent=fresh.progress?'Lokale Bodenbearbeitung: Kachel '+fresh.progress[0]+' / '+fresh.progress[1]:'Geometrie fertig · kontextbasierte Bodenbearbeitung läuft'}}catch(e){}},3500)
  }
 } catch(err){$('status').textContent=err.message;$('status').classList.add('bad')}
 </script></body></html>
