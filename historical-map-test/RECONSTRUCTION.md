@@ -54,3 +54,7 @@ a source mask or shoreline is wrong. The modelled roofs are unchanged; simple
 windows are procedurally placed on eligible vertical wall faces and are not
 evidence of actual historic facades. The castle zone is excluded from window
 guessing. The larger terrain is rendered at 257 × 257 elevation samples.
+
+### V4 – solid black buildings, irregular outlines, castle protection
+
+The existing source raster and terrain cache are reused. The new reconstruction is saved separately as `reconstruction-castle-v4`. There are independent black-ink, red-outline and filled-tint passes; footprints retain their actual simplified corners. Fine marks can still be false positives. OSM is refreshed for castle and wall features; the summit (100 m around the castle) is excluded from ground removal, with explicitly mapped surviving walls shown at estimated height. This is a conservative preservation zone, not a reconstruction of the complete historic castle. Because large uncertain historic road polygons caused excessive replacement, the generator no longer creates new roads from those labels alone. Adaptive large photographic patches use local brightness, overlap and donor reuse penalties. No diffusion model, no CUDA, no model download. Pixel values outside the difference mask remain unchanged.
