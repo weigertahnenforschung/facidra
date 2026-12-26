@@ -7,6 +7,7 @@
     const norm = s => String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/ß/g,'ss').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
     const id = v => String(v);
     const valid = c => c && Number.isFinite(c.lon) && Number.isFinite(c.lat) && Math.abs(c.lon)<=180 && Math.abs(c.lat)<=85;
+    const placeType=c=>c?.placeType||'';
     const label = c => [c.name,c.admin,c.region,c.country].filter((v,i,a)=>v&&a.indexOf(v)===i).join(', ');
     const km = (a,b) => {
         const rad = Math.PI/180, dLat=(a.lat-b.lat)*rad, dLon=(a.lon-b.lon)*rad;
@@ -90,7 +91,7 @@
     const regionalHistoricalPlaces=[{
         key:'bavaria:y0wv5',name:'Christlmühle',admin:'Hohenfels',region:'Oberpfalz, Neumarkt in der Oberpfalz',country:'Germany',
         lon:11.85506,lat:49.20025,source:'Historische Ortsnamen – Oberpfalz',sourceUrl:'https://geschichte-bayerns.de/ortsnamen/artikel/y0wv5?lang=de',
-        historical:true,aliases:['Christlmühle','Christlmuhl','Chrislmühl','Kristlmühl']
+        historical:true,placeType:'Historical mill',aliases:['Christlmühle','Christlmuhl','Chrislmühl','Kristlmühl']
     }];
     const regionalMatches=name=>regionalHistoricalPlaces.filter(c=>c.aliases.some(a=>norm(a)===norm(name))).map(c=>({...c,matched:name}));
     function historicalYear(value){
@@ -189,7 +190,7 @@
             const periods=[...(same.namePeriods||[]),...(c.namePeriods||[])];
             const admin=same.admin||c.admin,region=same.region||c.region,country=same.country||c.country;
             if((!same.historical&&c.historical&&!c.approximate)||(same.approximate&&!c.approximate))Object.assign(same,c);
-            Object.assign(same,{sources:combined,aliases,namePeriods:periods,admin,region,country});
+            Object.assign(same,{sources:combined,aliases,namePeriods:periods,admin,region,country,placeType:same.placeType||c.placeType});
         }
         return arr;
     }
@@ -207,11 +208,11 @@
             const title=name.replace(/(^|[\s-])\p{L}/gu,m=>m.toUpperCase());
             return [...new Set([name,title])].flatMap(word=>langs.map(lang=>'('+JSON.stringify(String(i))+' '+JSON.stringify(word)+'@'+lang+')'));
         }).join('\n');
-        const query='SELECT DISTINCT ?idx ?item ?coord ?itemLabel ?adminLabel ?regionLabel ?countryLabel WHERE {\n'+
+        const query='SELECT DISTINCT ?idx ?item ?coord ?itemLabel ?adminLabel ?regionLabel ?countryLabel ?typeLabel WHERE {\n'+
             'VALUES (?idx ?lookup) {\n'+rows+'\n}\n'+
             '{ ?item rdfs:label ?lookup. } UNION { ?item skos:altLabel ?lookup. }\n'+
             '?item wdt:P625 ?coord. FILTER(EXISTS {?item wdt:P31/wdt:P279* wd:Q486972} || EXISTS {?item wdt:P31/wdt:P279* wd:Q56061})\n'+
-            'OPTIONAL {?item wdt:P131 ?admin. OPTIONAL {?admin wdt:P131 ?region.}} OPTIONAL {?item wdt:P17 ?country.}\n'+
+            'OPTIONAL {?item wdt:P31 ?type.} OPTIONAL {?item wdt:P131 ?admin. OPTIONAL {?admin wdt:P131 ?region.}} OPTIONAL {?item wdt:P17 ?country.}\n'+
             'SERVICE wikibase:label { bd:serviceParam wikibase:language "de,en,fr,it,pl,cs,es,nl". }\n} LIMIT 1500';
         const url='https://query.wikidata.org/sparql?format=json&query='+encodeURIComponent(query);
         const timeout=new AbortController(),abort=()=>timeout.abort();
@@ -228,7 +229,7 @@
                 const coord=row.coord?.value?.match(/Point\(([-.\d]+) ([-.\d]+)\)/i);
                 if(!all[index]||!coord)continue;
                 const text=field=>{const value=row[field]?.value||'';return /^Q\d+$/.test(value)?'':value;};
-                all[index].push({key:row.item?.value,lon:Number(coord[1]),lat:Number(coord[2]),name:text('itemLabel')||distinct[index],admin:text('adminLabel'),region:text('regionLabel'),country:text('countryLabel'),matched:distinct[index],source:'Wikidata'});
+                all[index].push({key:row.item?.value,lon:Number(coord[1]),lat:Number(coord[2]),name:text('itemLabel')||distinct[index],admin:text('adminLabel'),region:text('regionLabel'),country:text('countryLabel'),matched:distinct[index],placeType:text('typeLabel'),source:'Wikidata'});
             }
             distinct.forEach((name,i)=>cacheSet(norm(name),uniqueOptions(all[i])));
             // Keep the shared query service within its processing budget.
@@ -251,7 +252,7 @@
         if(!res.ok)throw Error('Search is temporarily unavailable. You can also choose a point on the map.');
         return uniqueOptions((await res.json()).features?.map(f=>{
             const p=f.properties||{},[lon,lat]=f.geometry?.coordinates||[];
-            return {key:'osm:'+p.osm_type+':'+p.osm_id,lon,lat,name:p.name||p.city||parsed.main,admin:p.city||p.county,region:p.state,country:p.country,matched:parsed.main,source:'OpenStreetMap / Photon'};
+            return {key:'osm:'+p.osm_type+':'+p.osm_id,lon,lat,name:p.name||p.city||parsed.main,admin:p.city||p.county,region:p.state,country:p.country,matched:parsed.main,placeType:p.type||p.osm_value||'',source:'OpenStreetMap / Photon'};
         })||[]);
     }
     function create(options) {
@@ -535,7 +536,7 @@
             const box=$('map-detail');box.hidden=!e;box.replaceChildren();if(!e)return;
             const title=document.createElement('strong');title.textContent=name(e.person);box.append(title);
             const sub=document.createElement('small');sub.textContent=eventText(e)+(e.date?' · '+e.date:'')+' · '+(e.generation===undefined?'Unknown generation':'Generation '+e.generation);box.append(sub);
-            const result=document.createElement('p');result.textContent=e.result?label(e.result.candidate)+' — '+badge(e)+' confidence':'No reliable location selected.';box.append(result);
+            const result=document.createElement('p');result.textContent=e.result?label(e.result.candidate)+(placeType(e.result.candidate)?' · '+placeType(e.result.candidate):'')+' — '+badge(e)+' confidence':'No reliable location selected.';box.append(result);
             const current=e.result?.candidate;
             if(current)for(const record of current.sources||[{name:current.source,url:current.sourceUrl,license:current.license}]){
                 const source=document.createElement(record.url?'a':'small');
@@ -735,6 +736,11 @@
                     if(!keys.length)return;
                     const content=document.createElement('div');content.className='map-popover';
                     const count=new Set(keys.map(k=>state.byEvent.get(k)?.person.id).filter(v=>v!=null)).size;
+                    const places=uniqueOptions(keys.map(k=>state.byEvent.get(k)?.result?.candidate).filter(Boolean));
+                    for(const place of places){
+                        const title=document.createElement('strong');title.textContent=place.name;title.style.cssText='display:block;font-size:17px;margin-bottom:3px';content.append(title);
+                        const detail=document.createElement('small');detail.textContent=[placeType(place),place.admin,place.region,place.country].filter((v,i,a)=>v&&a.indexOf(v)===i&&v!==place.name).join(' · ');detail.style.cssText='display:block;margin-bottom:9px;color:#657080';if(detail.textContent)content.append(detail);
+                    }
                     const heading=document.createElement('strong');heading.textContent=count+' '+(count===1?'person':'people')+' · '+keys.length+' '+(keys.length===1?'event':'events');content.append(heading);
                     for(const key of keys){
                         const e=state.byEvent.get(key);if(!e)continue;
