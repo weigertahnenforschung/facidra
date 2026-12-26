@@ -724,35 +724,34 @@
         function updateBranchLegend(branches){branchLegend.replaceChildren();for(const b of branches){const row=document.createElement('div'),dot=document.createElement('span');dot.style.cssText='display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:'+b.color;row.append(dot,document.createTextNode(b.name));branchLegend.append(row);}if(branches.length){const note=document.createElement('small');note.textContent='Shared ancestors count in each branch. Overlapping colours indicate similarly strong regional influence. Grey: outside selected branches.';branchLegend.append(note);}}
         // Sparse local influence raster: scatter each settlement's kernel only
         // into nearby cells, then merge adjacent same-colour cells into runs.
-        let territoryCacheKey='',territoryCache=[];
+        let territoryCacheKey='',territoryCache=[],territoryRows=new Map(),territoryInputs=new Map(),territoryDepth='',territoryDirty=new Set(),territoryRuns=new Map();
         function branchTerritories(places){
             if(!territoryToggle.checked||!Number(branchSelect.value)||!places.length)return [];
             const active=places.filter(p=>p.branchCounts?.size);
             const signature=JSON.stringify([branchSelect.value,...active.map(p=>[p.c.lon,p.c.lat,[...p.branchCounts].sort((a,b)=>a[0]-b[0])])]);
             if(signature===territoryCacheKey)return territoryCache;
-            const step=.0015,radius=6,decay=1.65,rows=new Map(),localAnchors=new Map();
-            for(const p of active){
-                const lat=p.c.lat,lon=p.c.lon,cos=Math.max(.08,Math.cos(lat*Math.PI/180)),dy=radius/111.2,dx=dy/cos;
-                const weights=[...p.branchCounts];const ax=Math.floor(lon/step),ay=Math.floor(lat/step),anchorKey=ax+','+ay;let anchor=localAnchors.get(anchorKey);if(!anchor)localAnchors.set(anchorKey,anchor=new Float32Array(8));for(const [slot,count] of weights)anchor[slot]+=count;const minY=Math.floor((lat-dy)/step),maxY=Math.floor((lat+dy)/step),minX=Math.floor((lon-dx)/step),maxX=Math.floor((lon+dx)/step);
-                for(let y=minY;y<=maxY;y++){
-                    const north=((y+.5)*step-lat)*111.2;if(Math.abs(north)>radius)continue;
-                    let row=rows.get(y);if(!row)rows.set(y,row=new Map());
-                    for(let x=minX;x<=maxX;x++){
-                        const east=((x+.5)*step-lon)*111.2*cos,d2=east*east+north*north;if(d2>radius*radius)continue;
-                        const w=Math.exp(-d2/(2*decay*decay));if(w<.002)continue;
-                        let scores=row.get(x);if(!scores)row.set(x,scores=new Float32Array(8));
-                        for(const [slot,count] of weights)scores[slot]+=count*w;
-                    }
+            const step=.0015,radius=6,decay=1.65,rows=territoryRows,localAnchors=new Map(),nearAnchors=new Map(),dirty=territoryDirty;
+            if(territoryDepth!==branchSelect.value){rows.clear();territoryInputs.clear();territoryRuns.clear();dirty.clear();territoryDepth=branchSelect.value;}
+            const next=new Map();
+            for(const p of active){const weights=[...p.branchCounts].sort((a,b)=>a[0]-b[0]),lat=p.c.lat,lon=p.c.lon,key=placeKey(p);next.set(key,{lat,lon,weights,signature:JSON.stringify([lat,lon,weights])});const ax=Math.floor(lon/step),ay=Math.floor(lat/step),anchorKey=ax+','+ay;let anchor=localAnchors.get(anchorKey);if(!anchor)localAnchors.set(anchorKey,anchor=new Float32Array(8));for(const [slot,count] of weights)anchor[slot]+=count;}
+            function scatter(p,sign){
+                const {lat,lon,weights}=p,cos=Math.max(.08,Math.cos(lat*Math.PI/180)),dy=radius/111.2,dx=dy/cos,minY=Math.floor((lat-dy)/step),maxY=Math.floor((lat+dy)/step),minX=Math.floor((lon-dx)/step),maxX=Math.floor((lon+dx)/step);
+                const eastWeights=[];for(let x=minX;x<=maxX;x++){const east=((x+.5)*step-lon)*111.2*cos;eastWeights.push(Math.exp(-east*east/(2*decay*decay)));}
+                for(let y=minY;y<=maxY;y++){const north=((y+.5)*step-lat)*111.2;if(Math.abs(north)>radius)continue;const nw=Math.exp(-north*north/(2*decay*decay));let row=rows.get(y);if(!row)rows.set(y,row=new Map());dirty.add(y);
+                    for(let x=minX;x<=maxX;x++){const w=nw*eastWeights[x-minX];if(w<.002)continue;let scores=row.get(x);if(!scores){if(sign<0)continue;row.set(x,scores=new Float64Array(8));}let remaining=0;for(const [slot,count] of weights)scores[slot]=Math.max(0,scores[slot]+sign*count*w);for(let i=0;i<8;i++)remaining+=scores[i];if(remaining<1e-8)row.delete(x);}
                 }
             }
+            for(const [key,p] of territoryInputs)if(next.get(key)?.signature!==p.signature)scatter(p,-1);
+            for(const [key,p] of next)if(territoryInputs.get(key)?.signature!==p.signature)scatter(p,1);
+            territoryInputs=next;
+            for(const [key,anchor] of localAnchors){const [x,y]=key.split(',').map(Number);for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const d=dx*dx+dy*dy;if(d>4)continue;const k=(x+dx)+','+(y+dy),old=nearAnchors.get(k);if(!old||d<old.d)nearAnchors.set(k,{d,anchor});}}
             // Each branch receives its own boundary. Near-ties belong to
             // multiple branches, rather than forcing an arbitrary winner.
-            const polygons=Array.from({length:8},()=>[]);
-            for(const [y,row] of rows){
+            for(const y of dirty){const row=rows.get(y);if(!row?.size){territoryRuns.delete(y);rows.delete(y);continue;}const polygons=Array.from({length:8},()=>[]);
                 const starts=Array(8).fill(null),ends=Array(8).fill(null);
                 function flush(slot){if(starts[slot]===null)return;const a=starts[slot]*step,b=y*step,c=(ends[slot]+1)*step,d=(y+1)*step;polygons[slot].push([[[a,b],[c,b],[c,d],[a,d],[a,b]]]);starts[slot]=null;ends[slot]=null;}
                 for(const [x,scores] of [...row].sort((a,b)=>a[0]-b[0])){
-                    let local=localAnchors.get(x+','+y);if(!local){let nearest=Infinity;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const d=dx*dx+dy*dy;if(d>4||d>=nearest)continue;const candidate=localAnchors.get((x+dx)+','+(y+dy));if(candidate){local=candidate;nearest=d;}}}const localBest=local?Math.max(...local):0,best=Math.max(...scores);
+                    const local=nearAnchors.get(x+','+y)?.anchor;const localBest=local?Math.max(...local):0,best=Math.max(...scores);
                     for(let slot=0;slot<8;slot++){
                         const included=localBest>0?local[slot]>=localBest*.8:best>=.08&&scores[slot]>=.08&&scores[slot]>=best*.8;
                         if(!included){flush(slot);continue;}
@@ -760,8 +759,9 @@
                         if(starts[slot]===null)starts[slot]=x;ends[slot]=x;
                     }
                 }
-                for(let slot=0;slot<8;slot++)flush(slot);
+                for(let slot=0;slot<8;slot++)flush(slot);territoryRuns.set(y,polygons);
             }
+            dirty.clear();const polygons=Array.from({length:8},()=>[]);for(const runs of territoryRuns.values())for(let slot=0;slot<8;slot++)for(const polygon of runs[slot])polygons[slot].push(polygon);
             territoryCacheKey=signature;territoryCache=polygons.flatMap((coordinates,slot)=>coordinates.length?[{type:'Feature',geometry:{type:'MultiPolygon',coordinates},properties:{color:branchColors[slot]}}]:[]);
             return territoryCache;
         }
