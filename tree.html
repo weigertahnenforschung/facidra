@@ -39,7 +39,7 @@ window.facidraDesignTextLayout = (() => {
 })();
 </script>
 <script src="https://d3js.org/d3.v7.min.js"></script>
-<script src="/facidra-family-map.js?v=20261226-place" defer></script>
+<script src="/facidra-family-map.js?v=20261226-server" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
 @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=EB+Garamond:wght@400;500;600;700&display=swap');
@@ -2271,8 +2271,17 @@ const Facidra = (() => {
             if(!familyMapController&&window.FacidraFamilyMap){
                 familyMapController=window.FacidraFamilyMap.create({
                     snapshot:()=>({treeId:activeTreeId,rootId,people,savedMaps:viewOpts.familyMapViews||[]}),
-                    saveMapResults:(treeId,entries)=>{if(treeId!==activeTreeId)return;let changed=false;for(const e of entries){const p=people[e.personId];if(!p||String(p[e.kind+'Place']||'').trim()!==e.raw)continue;p.mapResults ||= {};const value={raw:e.raw,date:e.date,result:e.result,ranked:e.ranked};if(JSON.stringify(p.mapResults[e.kind])!==JSON.stringify(value)){p.mapResults[e.kind]=value;changed=true;}}if(changed)return save();},
-                    saveMapViews:async(treeId,views)=>{if(!treeId||treeId!==activeTreeId||!heldTreeLocks.has(treeId))return false;const previous=viewOpts.familyMapViews;viewOpts.familyMapViews=views;try{const result=await save();if(result===false)throw Error('Map storage unavailable');return true;}catch(error){if(treeId===activeTreeId&&viewOpts.familyMapViews===views)viewOpts.familyMapViews=previous;throw error;}},
+                    serverEnabled:()=>!GUEST&&!!supabaseSession,
+                    serverMap:async(treeId,action,scope,signal)=>{
+                        if(GUEST||!supabaseSession||treeId!==activeTreeId)throw Error('Sign in and open your family tree.');
+                        if(action==='start'){const local=await save();if(local===false)throw Error('Could not save the tree before starting the server calculation.');await cloudTreeSaveQueue;}
+                        if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+                        if(treeId!==activeTreeId||!supabaseSession)throw Error('Tree changed.');
+                        const response=await fetch(window.__facidraSupabaseUrl+'/functions/v1/family-map-calculate',{method:'POST',headers:{Authorization:'Bearer '+supabaseSession.access_token,apikey:window.__facidraSupabaseKey,'Content-Type':'application/json'},body:JSON.stringify({treeId,action,scope}),signal});
+                        const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Server map calculation unavailable ('+response.status+').');return data;
+                    },
+                    saveMapResults:(treeId,entries)=>{if(treeId!==activeTreeId)return;let changed=false;for(const e of entries){const p=people[e.personId];if(!p||!['birth','death'].includes(e.kind)||String(p[e.kind+'Place']||'').trim()!==e.raw||(p[e.kind]||'')!==e.date||p.mapLocations?.[e.kind]?.raw===e.raw)continue;p.mapResults ||= {};if(!e.result){if(e.replace&&p.mapResults[e.kind]){delete p.mapResults[e.kind];changed=true;}continue;}const value={raw:e.raw,date:e.date,result:e.result,ranked:e.ranked};if(JSON.stringify(p.mapResults[e.kind])!==JSON.stringify(value)){p.mapResults[e.kind]=value;changed=true;}}if(changed)return save();},
+                    saveMapViews:async(treeId,views)=>{if(!treeId||treeId!==activeTreeId||!heldTreeLocks.has(treeId))return false;const previous=viewOpts.familyMapViews;viewOpts.familyMapViews=views;try{const result=await save();if(result===false)throw Error('Map storage unavailable');}catch(error){if(treeId===activeTreeId&&viewOpts.familyMapViews===views)viewOpts.familyMapViews=previous;throw Error('Map could not be saved locally.');}if(!GUEST){try{if(!supabaseSession)throw Error('Not signed in');await cloudTreeSaveQueue;}catch(error){throw Error('Saved locally, but Supabase has not confirmed the save. Reconnect and retry.');}}return true;},
                     personName:p=>[p.firstName,getPersonSurname(p)].filter(Boolean).join(' ')||getDisplayName(p,'Person'),
                     setLocation:(personId,kind,raw,candidate)=>{
                         const p=people[personId];
