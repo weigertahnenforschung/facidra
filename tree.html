@@ -1926,6 +1926,7 @@ const Facidra = (() => {
             syncViewControls();
             activateBuilderTab('tree',true);
             draw(true,false);
+            scheduleUnifiedMapRecovery(activeTreeId);
         }
         async function importGuestTree(snapshot, title) {
             if (Object.keys(people).length > 1 && !await showFacidraDialog({ title:'Replace current tree?', message:'The import replaces the tree saved in this browser.', confirmText:'Replace', cancel:true, danger:true })) return;
@@ -2342,7 +2343,7 @@ const Facidra = (() => {
             localStorage.removeItem(ACTIVE_TREE_KEY);
             treeCatalog = [];
             activeTreeId = null;
-            uid = 1; people = {};
+            uid = 1; people = {};viewOpts.familyMapViews=[];viewOpts.familyMapUnified=true;viewOpts.familyMapPresentation=null;
             const start = createPerson();
             rootId = start.id; focusId = rootId; selectedId = rootId;
         }
@@ -2415,7 +2416,7 @@ const Facidra = (() => {
         function loadFamilyMapModule(){
             if(window.FacidraFamilyMap)return Promise.resolve(window.FacidraFamilyMap);
             if(!familyMapModulePromise){familyMapModulePromise=new Promise((resolve,reject)=>{
-                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-marriages';script.async=true;
+                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-unified-map';script.async=true;
                 const timer=setTimeout(()=>{script.remove();reject(Error('Map module timed out'));},20000);
                 script.onload=()=>{clearTimeout(timer);if(window.FacidraFamilyMap)resolve(window.FacidraFamilyMap);else{script.remove();reject(Error('Map module unavailable'));}};
                 script.onerror=()=>{clearTimeout(timer);script.remove();reject(Error('Map module unavailable'));};document.head.append(script);
@@ -2425,15 +2426,6 @@ const Facidra = (() => {
         const mapViewRows=new Map(),mapViewMeta='map_id,name,saved_at,person_count,has_data,deleted';
         const mapViewKey=treeId=>(supabaseUser?.id||'guest')+':'+treeId;
         function currentMapViewRows(treeId){return mapViewRows.get(mapViewKey(treeId))||new Map();}
-        function visibleMapViews(treeId,legacy){
-            if(GUEST)return Array.isArray(legacy)?legacy:[];
-            const maps=new Map((Array.isArray(legacy)?legacy:[]).filter(v=>v?.id).map(v=>[v.id,v]));
-            for(const row of currentMapViewRows(treeId).values()){
-                if(row.deleted)maps.delete(row.map_id);
-                else maps.set(row.map_id,{id:row.map_id,name:row.name,savedAt:row.saved_at,personCount:row.person_count,hasData:row.has_data,remote:true});
-            }
-            return [...maps.values()].sort((a,b)=>String(a.savedAt||'').localeCompare(String(b.savedAt||'')));
-        }
         async function mapViewRequest(path,options={}){
             if(!supabaseUser||!supabaseSession)throw Error('Sign in to save or open your maps.');
             const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
@@ -2469,33 +2461,107 @@ const Facidra = (() => {
             for(const view of views){if(!view?.id)throw Error('A legacy map has no identifier. Keeping its local tree copy.');if(!rows.has(String(view.id))){await putMapView(treeId,view,false,true);rows=currentMapViewRows(treeId);}}
             if(!views.every(v=>rows.has(String(v.id))))throw Error('Map migration not confirmed.');
         }
-        async function loadMapSnapshot(treeId,mapId){
-            const rows=await mapViewRequest('?select=snapshot&tree_id=eq.'+encodeURIComponent(treeId)+'&map_id=eq.'+encodeURIComponent(mapId)+'&deleted=eq.false&limit=1');
-            const view=rows?.[0]?.snapshot;if(!view?.id)throw Error('Saved map no longer exists.');return view;
+        // One map per tree: the live person records are the source of truth.
+        function validMapCandidate(c){return c&&Number.isFinite(c.lon)&&Number.isFinite(c.lat)&&Math.abs(c.lon)<=180&&Math.abs(c.lat)<=85;}
+        function missingMapRecord(p,r){
+            if(!r.raw)return false;
+            const manual=p.mapLocations?.[r.kind];
+            if(manual?.raw===r.raw&&(manual.excluded||validMapCandidate(manual.candidate)))return false;
+            const saved=p.mapResults?.[r.kind];
+            return !(saved?.raw===r.raw&&saved.date===r.date&&validMapCandidate(saved.result?.candidate));
         }
+        function hasMissingMapRecords(){return Object.values(people).some(p=>personRecordEvents(p).some(r=>missingMapRecord(p,r)));}
+        function mergeMapResults(treeId,entries,{onlyMissing=false}={}){
+            if(treeId!==activeTreeId)return false;
+            let changed=false;
+            for(const e of entries||[]){
+                const p=people[e.personId],record=personRecordEvents(p).find(r=>r.kind===e.kind);
+                if(!record||record.raw!==e.raw||record.date!==e.date||p.mapLocations?.[e.kind]?.raw===e.raw)continue;
+                if(onlyMissing&&!missingMapRecord(p,record))continue;
+                if(!validMapCandidate(e.result?.candidate)){
+                    if(!onlyMissing&&e.replace&&p.mapResults?.[e.kind]){delete p.mapResults[e.kind];changed=true;}
+                    continue;
+                }
+                p.mapResults ||= {};
+                const value={raw:e.raw,date:e.date,result:e.result,ranked:Array.isArray(e.ranked)?e.ranked:[]};
+                if(JSON.stringify(p.mapResults[e.kind])!==JSON.stringify(value)){p.mapResults[e.kind]=value;changed=true;}
+            }
+            return changed;
+        }
+        function updateTreeMapLinks(){
+            if(activeBuilderTab!=='tree')return;
+            renderSelectedPersonDetails(people[selectedId]||people[focusId]||people[rootId]);refreshTreePlaceLinks();
+        }
+        function recoverMapSnapshot(treeId,view){
+            if(treeId!==activeTreeId||!Array.isArray(view?.data?.people)||!Array.isArray(view?.data?.events))return false;
+            const oldPeople=new Map(view.data.people.map(p=>[String(p.id),p])),entries=[];
+            for(const e of view.data.events){
+                if(e.excluded||!validMapCandidate(e.result?.candidate))continue;
+                const separator=String(e.key).lastIndexOf(':');if(separator<1)continue;
+                const personId=String(e.key).slice(0,separator),kind=String(e.key).slice(separator+1);
+                const r=personRecordEvents(oldPeople.get(personId)).find(r=>r.kind===kind);
+                if(r?.raw)entries.push({personId,kind,raw:r.raw,date:r.date,result:e.result,ranked:[]});
+            }
+            return mergeMapResults(treeId,entries,{onlyMissing:true});
+        }
+        async function requestTreeMap(treeId,action,scope='pending',signal){
+            if(GUEST||!supabaseSession||treeId!==activeTreeId)throw Error('Sign in and open your family tree.');
+            if(action==='start'){const local=await save();if(local===false)throw Error('Could not save the tree before starting the server calculation.');await cloudTreeSaveQueue;}
+            if(signal?.aborted)throw new DOMException('Aborted','AbortError');
+            if(treeId!==activeTreeId||!supabaseSession)throw Error('Tree changed.');
+            const response=await fetch(window.__facidraSupabaseUrl+'/functions/v1/family-map-calculate',{method:'POST',headers:{Authorization:'Bearer '+supabaseSession.access_token,apikey:window.__facidraSupabaseKey,'Content-Type':'application/json'},body:JSON.stringify({treeId,action,scope}),signal});
+            const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Server map calculation unavailable ('+response.status+').');return data;
+        }
+        let unifiedMapRecovery=null;
+        function hydrateUnifiedMap(treeId){
+            if(!treeId||treeId!==activeTreeId)return Promise.resolve();
+            if(unifiedMapRecovery?.treeId===treeId)return unifiedMapRecovery.promise;
+            const owner=supabaseUser?.id,valid=()=>treeId===activeTreeId&&owner===supabaseUser?.id&&!leavingTree;
+            const promise=(async()=>{
+                let changed=false;
+                const legacy=Array.isArray(viewOpts.familyMapViews)?viewOpts.familyMapViews:[];
+                // The newest matching data fills gaps only; manual choices and live results always win.
+                if(!viewOpts.familyMapUnified&&legacy.length){
+                    for(const v of [...legacy].sort((a,b)=>String(b.savedAt||'').localeCompare(String(a.savedAt||''))))if(recoverMapSnapshot(treeId,v))changed=true;
+                }
+                if(changed&&valid())updateTreeMapLinks();
+                if(!GUEST&&supabaseSession&&hasMissingMapRecords()){
+                    try{
+                        const data=await withDeadline(signal=>requestTreeMap(treeId,'status','pending',signal),12000);
+                        if(valid()&&mergeMapResults(treeId,data.entries,{onlyMissing:true}))changed=true;
+                    }catch(error){console.warn('Stored map index refresh unavailable:',error.message);}
+                }
+                if(!valid())return;
+                if(!viewOpts.familyMapUnified||(!GUEST&&legacy.length)){
+                    try{
+                        if(!GUEST&&supabaseSession){
+                            // Old snapshots are preserved as archival backups, but no longer shown or created.
+                            if(hasMissingMapRecords()){
+                                const rows=await mapViewRequest('?select=snapshot&tree_id=eq.'+encodeURIComponent(treeId)+'&has_data=eq.true&deleted=eq.false&order=saved_at.desc&limit=1');
+                                if(!valid())return;
+                                if(recoverMapSnapshot(treeId,rows?.[0]?.snapshot))changed=true;
+                            }
+                            if(legacy.length){await migrateLegacyMapViews(treeId,legacy);if(!valid())return;viewOpts.familyMapViews=[];}
+                        } // Guest archives stay in the local draft until account transfer.
+                        viewOpts.familyMapUnified=true;changed=true;
+                    }catch(error){console.warn('Previous map backup retained:',error.message);}
+                }
+                if(valid()&&changed){updateTreeMapLinks();await save();familyMapController?.refreshStoredResults();}
+            })().catch(error=>console.warn('Map index recovery pending:',error.message)).finally(()=>{if(unifiedMapRecovery?.promise===promise)unifiedMapRecovery=null;});
+            unifiedMapRecovery={treeId,promise};return promise;
+        }
+        function scheduleUnifiedMapRecovery(treeId){afterEditorPaint(()=>{if(treeId===activeTreeId)hydrateUnifiedMap(treeId);});}
         function getFamilyMapController(){
             if(!familyMapController&&window.FacidraFamilyMap){
                 familyMapController=window.FacidraFamilyMap.create({
-                    snapshot:()=>({treeId:activeTreeId,rootId,people,savedMaps:visibleMapViews(activeTreeId,viewOpts.familyMapViews)}),
-                    loadSavedMaps:async treeId=>{if(!GUEST&&supabaseSession&&treeId){await fetchMapViewRows(treeId);if(activeTreeId===treeId){const legacy=viewOpts.familyMapViews||[];await migrateLegacyMapViews(treeId,legacy);if(activeTreeId===treeId&&legacy.length&&viewOpts.familyMapViews===legacy&&legacy.every(v=>currentMapViewRows(treeId).has(String(v.id)))){viewOpts.familyMapViews=[];save();}}}},
-                    loadSavedMap:(treeId,mapId)=>loadMapSnapshot(treeId,mapId),
+                    snapshot:()=>({treeId:activeTreeId,rootId,people,presentation:viewOpts.familyMapPresentation||null}),
                     serverEnabled:()=>!GUEST&&!!supabaseSession,
-                    serverMap:async(treeId,action,scope,signal)=>{
-                        if(GUEST||!supabaseSession||treeId!==activeTreeId)throw Error('Sign in and open your family tree.');
-                        if(action==='start'){const local=await save();if(local===false)throw Error('Could not save the tree before starting the server calculation.');await cloudTreeSaveQueue;}
-                        if(signal?.aborted)throw new DOMException('Aborted','AbortError');
-                        if(treeId!==activeTreeId||!supabaseSession)throw Error('Tree changed.');
-                        const response=await fetch(window.__facidraSupabaseUrl+'/functions/v1/family-map-calculate',{method:'POST',headers:{Authorization:'Bearer '+supabaseSession.access_token,apikey:window.__facidraSupabaseKey,'Content-Type':'application/json'},body:JSON.stringify({treeId,action,scope}),signal});
-                        const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Server map calculation unavailable ('+response.status+').');return data;
-                    },
-                    saveMapResults:(treeId,entries)=>{if(treeId!==activeTreeId)return;let changed=false;for(const e of entries){const p=people[e.personId];const record=personRecordEvents(p).find(r=>r.kind===e.kind);if(!record||record.raw!==e.raw||record.date!==e.date||p.mapLocations?.[e.kind]?.raw===e.raw)continue;p.mapResults ||= {};if(!e.result){if(e.replace&&p.mapResults[e.kind]){delete p.mapResults[e.kind];changed=true;}continue;}const value={raw:e.raw,date:e.date,result:e.result,ranked:e.ranked};if(JSON.stringify(p.mapResults[e.kind])!==JSON.stringify(value)){p.mapResults[e.kind]=value;changed=true;}}if(changed)return save();},
-                    saveMapViews:async(treeId,views,mutation)=>{
-                        if(!treeId||treeId!==activeTreeId||!heldTreeLocks.has(treeId))return false;
-                        if(GUEST){const previous=viewOpts.familyMapViews;viewOpts.familyMapViews=views;try{const result=await save();if(result===false)throw Error('Map storage unavailable');return true;}catch(error){if(treeId===activeTreeId&&viewOpts.familyMapViews===views)viewOpts.familyMapViews=previous;throw error;}}
-                        if(!supabaseSession||!supabaseUser)throw Error('Sign in to save your map.');
-                        if(!mutation?.view?.id)throw Error('Missing map operation.');
-                        await putMapView(treeId,mutation.view,mutation.action==='delete');
-                        return true;
+                    serverMap:requestTreeMap,
+                    saveMapResults:(treeId,entries)=>{if(mergeMapResults(treeId,entries)){updateTreeMapLinks();return save();}},
+                    savePresentation:(treeId,presentation)=>{
+                        if(treeId!==activeTreeId||!heldTreeLocks.has(treeId))return;
+                        if(JSON.stringify(viewOpts.familyMapPresentation)===JSON.stringify(presentation))return;
+                        viewOpts.familyMapPresentation=presentation;return save();
                     },
                     personName:p=>[p.firstName,getPersonSurname(p)].filter(Boolean).join(' ')||getDisplayName(p,'Person'),
                     setLocation:(personId,kind,raw,candidate)=>{
@@ -2505,7 +2571,7 @@ const Facidra = (() => {
                         if(candidate?.restore){delete p.mapLocations[kind];if(p.mapResults)delete p.mapResults[kind];}
                         else if(candidate)p.mapLocations[kind]={raw,candidate:{...candidate}};
                         else {p.mapLocations[kind]={raw,excluded:true};if(p.mapResults)delete p.mapResults[kind];}
-                        save();
+                        updateTreeMapLinks();save();
                     },
                     openPerson:async personId=>{
                         activateBuilderTab('tree');
@@ -5629,7 +5695,7 @@ const Facidra = (() => {
                     rootId = raw.rootId;
                     focusId = people[raw.focusId] ? raw.focusId : rootId;
                     selectedId = people[raw.selectedId] ? raw.selectedId : focusId;
-                    viewOpts = { ...viewOpts, familyMapViews:[], ...(raw.viewOpts || {}), showSiblings: raw.viewOpts?.showSiblings !== false, showTitle: raw.viewOpts?.showTitle !== false };
+                    viewOpts = { ...viewOpts, familyMapViews:[],familyMapUnified:false,familyMapPresentation:null, ...(raw.viewOpts || {}), showSiblings: raw.viewOpts?.showSiblings !== false, showTitle: raw.viewOpts?.showTitle !== false };
                     if (typeof raw.docTitle === 'string' && !activeTreeTitle) activeTreeTitle = raw.docTitle;
                     return;
                 }
@@ -7253,12 +7319,13 @@ function personRecordEvents(person){
             syncViewControls();
             activateBuilderTab('tree',true);
             draw(true,false);
+            scheduleUnifiedMapRecovery(id);
             showTreeSyncStatus(entry.pendingSync?'Not synced':unconfirmedTreeCache.has(id)?'Cached copy':'Cloud saved');
             return true;
         }
 
         async function createEmptyFamilyTree(title) {
-            uid = 1; people = {};
+            uid = 1; people = {};viewOpts.familyMapViews=[];viewOpts.familyMapUnified=true;viewOpts.familyMapPresentation=null;
             const start = createPerson();
             rootId = start.id; focusId = rootId; selectedId = rootId;
             activeTreeTitle = title || 'New family tree';
@@ -7428,7 +7495,7 @@ function personRecordEvents(person){
                 });
             });
             const root = Object.values(imported).find(p => !p.fatherId && !p.motherId) || Object.values(imported)[0];
-            return { uid:nextId, people:imported, rootId:root.id, focusId:root.id, viewOpts, docTitle:'Imported family tree' };
+            return { uid:nextId, people:imported, rootId:root.id, focusId:root.id, viewOpts:{...viewOpts,familyMapViews:[],familyMapUnified:true,familyMapPresentation:null}, docTitle:'Imported family tree' };
         }
 
         async function importGedcomContents(contents, fileName, documentTitle = '', startPersonId = null) {

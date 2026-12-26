@@ -80,7 +80,17 @@ Deno.serve(async req=>{
     const jobReq=(filters={},method='GET',body,prefer)=>request('/rest/v1/family_map_jobs?'+query({...where,...filters}),'Bearer '+SERVICE,SERVICE,method,body,prefer);
     const latest=async()=> (await jobReq({select:'*',limit:1}))?.[0]||null;
     let row=await latest();const matches=row?.fingerprint===fingerprintValue;
-    if(action==='status')return reply(publicJob(matches?row:null));
+    if(action==='status'){
+      if(matches||!row)return reply(publicJob(matches?row:null));
+      // A tree can change after a completed search. Recover still-matching
+      // records from its authorized job without re-running geocoding.
+      const current=new Map(Object.values(tree.data?.people||{}).flatMap(p=>personRecordEvents(p).filter(r=>r.raw).map(r=>[String(p.id)+':'+r.kind,{person:p,...r}])));
+      const entries=(row.results?.entries||[]).filter(e=>{
+        const r=current.get(String(e.personId)+':'+e.kind),c=e.result?.candidate;
+        return r&&r.raw===e.raw&&r.date===e.date&&r.person.mapLocations?.[e.kind]?.raw!==r.raw&&c&&Number.isFinite(c.lon)&&Number.isFinite(c.lat)&&Math.abs(c.lon)<=180&&Math.abs(c.lat)<=85;
+      });
+      return reply({...publicJob(null),recovered:true,entries});
+    }
     const eng=createEngine(),state=build(tree,eng);
     if(action==='start'){
       if(matches&&row.lease_until&&Date.parse(row.lease_until)>Date.now())return reply(publicJob(row));
