@@ -1014,7 +1014,11 @@
         function confirmLocation(e,c){
             if(state.byEvent.get(e.key)!==e||!valid(c))return;
             const {spellingVariant,...confirmed}=c;
-            options.setLocation(e.person.id,e.kind,e.raw,confirmed);
+            // Apply a correction to identical original entries throughout this tree,
+            // including hidden generations and both birth and death events.
+            // Preserve independently confirmed locations for ambiguous homonyms.
+            const targets=state.items.filter(other=>other===e||(!other.override&&other.raw===e.raw));
+            for(const other of targets)options.setLocation(other.person.id,other.kind,other.raw,confirmed);
             refreshData();selectEvent(e.key,true);
         }
         function selectEvent(key,move){
