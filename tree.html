@@ -39,6 +39,7 @@ window.facidraDesignTextLayout = (() => {
 })();
 </script>
 <script src="https://d3js.org/d3.v7.min.js"></script>
+<script src="/facidra-family-map.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
 @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=EB+Garamond:wght@400;500;600;700&display=swap');
@@ -789,6 +790,51 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 .remove-relation-dialog .remove-relation-item small{font-size:11px;line-height:1.4;color:#738192}
 .remove-relation-dialog .add-child-actions .remove-relation-confirm{background:#914d4d;border-color:#914d4d;color:white}
 </style>
+<style id="facidra-map-style">
+#sidebar .builder-tabs{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;white-space:nowrap;min-width:0;max-width:100%;position:relative;box-sizing:border-box}
+#sidebar .builder-tabs::-webkit-scrollbar{display:none}
+#sidebar .builder-tab{flex:1 0 auto;min-width:max-content;white-space:nowrap;padding-inline:8px;max-width:none}
+@media(max-width:768px){#sidebar .builder-tabs{position:sticky}}
+#family-map-viewport{position:absolute;inset:0;z-index:60;background:#e6e9e9;isolation:isolate}
+#family-map-viewport[hidden]{display:none}
+#family-map{width:100%;height:100%;position:absolute;inset:0}
+#map-load-message{position:absolute;left:12px;top:10px;z-index:4;margin:0;background:#fff;border-radius:8px;padding:8px 12px;color:#293e5b;font-size:12px;pointer-events:none}
+#map-load-message[hidden],#map-pick-hint[hidden],#panel-map [hidden]{display:none!important}
+#map-pick-hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:8px;border:1px solid #dce3e9;border-radius:10px;padding:8px;background:#fff;color:#293e5b;font-size:12px;width:max-content;max-width:calc(100% - 85px);box-shadow:0 4px 18px #172a3d22}
+#map-pick-cancel{padding:7px 10px;background:#edf2f5;color:#293e5b;font-size:12px}
+#panel-map{color:#293e5b}
+#panel-map .map-toolbar{display:flex;gap:8px;align-items:end}
+#panel-map .map-toolbar>*{flex:1;min-width:0}
+#panel-map .map-control,#panel-map .map-filter{display:flex;flex-direction:column;gap:6px}
+#panel-map label{font-size:12px;font-weight:600;color:#45566a}
+#panel-map select,#panel-map input[type=number],#panel-map input[type=text]{min-height:36px;border:1px solid #dce3e9;border-radius:8px;padding:7px 9px;width:100%;font-size:12px;background-color:white;color:#293e5b;box-sizing:border-box}
+#panel-map select{padding-right:25px}
+#panel-map .map-filter{padding:10px;border:1px solid #e1e6eb;border-radius:10px}
+#panel-map small{font-size:11px;color:#718293;line-height:1.45}
+#panel-map .map-summary{display:flex;flex-direction:column;gap:8px}
+#panel-map .map-summary p{margin:0;font-size:12px;font-weight:600;line-height:1.4}
+#panel-map button.main,#panel-map button.secondary{border-radius:8px;min-height:36px;font-size:12px;padding:7px 10px}
+#panel-map button:disabled{opacity:.5;cursor:default}
+#panel-map .map-legend{display:flex;gap:9px;flex-wrap:wrap;font-size:11px;color:#526174;align-items:center}
+#panel-map .map-legend span{display:inline-flex;align-items:center;gap:5px}
+.map-birth-dot,.map-death-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#407eaa}
+.map-death-dot{background:#914d4d}
+.map-life-line{display:inline-block;width:17px;height:2px;background:#536a7b}
+#panel-map .map-detail{display:flex;flex-direction:column;gap:6px;border:1px solid #dce3e9;border-radius:10px;padding:10px;background:#f7f9fa}
+#panel-map .map-detail p{font-size:12px;margin:3px 0;line-height:1.45}
+#panel-map .map-disclosure{border-top:1px solid #e3e7ec;padding:9px 0 0}
+#panel-map .map-disclosure summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-size:12px;font-weight:600;list-style:none}
+#panel-map .map-disclosure summary::before{content:'›';font-size:17px;margin-right:6px;color:#728393;transition:transform .15s}
+#panel-map .map-disclosure[open] summary::before{transform:rotate(90deg)}
+#panel-map .map-disclosure summary span{margin-left:auto;color:#718293}
+#panel-map .map-list{display:flex;flex-direction:column;gap:4px;max-height:300px;overflow:auto;margin-top:8px}
+#panel-map .map-list-item{display:flex;align-items:flex-start;flex-direction:column;gap:3px;width:100%;text-align:left;background:#fff;border:1px solid #e2e7ec;border-radius:8px;padding:8px 10px;color:#293e5b;overflow-wrap:anywhere;font-size:12px}
+#panel-map .map-list-item:hover{background:#edf3f7}
+#family-map .map-popover{max-height:190px;overflow:auto;padding-right:3px;display:flex;flex-direction:column;gap:5px;min-width:130px}
+#family-map .map-popover button{background:#f4f6f7;color:#293e5b;font-size:12px;text-align:left;justify-content:flex-start;padding:7px 10px;border-radius:7px}
+#family-map .maplibregl-popup-close-button{padding:2px 6px;border-radius:4px}
+#family-map .maplibregl-ctrl button{padding:0;border-radius:0}
+</style>
 </head>
 <body><script>
 (function(){
@@ -830,10 +876,11 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
         </div>
         <div id="sidebar-scroll">
             <div class="builder-tabs" role="tablist" aria-label="Builder settings">
-                <button type="button" class="builder-tab active" id="tab-tree" role="tab" aria-selected="true" aria-controls="panel-tree">Family tree</button>
+                <button type="button" class="builder-tab active" id="tab-tree" role="tab" aria-selected="true" aria-controls="panel-tree">Family Tree</button>
                 <button type="button" class="builder-tab" id="tab-view" role="tab" aria-selected="false" aria-controls="panel-view">View</button>
-                <button type="button" class="builder-tab" id="tab-photos" role="tab" aria-selected="false" aria-controls="panel-photos">Photos</button>
                 <button type="button" class="builder-tab" id="tab-design" role="tab" aria-selected="false" aria-controls="panel-design">Design</button>
+                <button type="button" class="builder-tab" id="tab-photos" role="tab" aria-selected="false" aria-controls="panel-photos">Photo</button>
+                <button type="button" class="builder-tab" id="tab-map" role="tab" aria-selected="false" aria-controls="panel-map">Map</button>
             </div>
 
             <div id="sidebar-content">
@@ -1046,11 +1093,38 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                         </section>
                     </div>
                 </section>
+                <section class="step-card builder-panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" hidden>
+                    <div class="map-toolbar">
+                        <div class="map-control"><label for="map-style">Map style</label><select id="map-style"><option value="light">Light · monochrome</option><option value="dark">Dark</option><option value="color">Colour</option></select></div>
+                        <button class="secondary" type="button" id="map-fit">Fit all places</button>
+                    </div>
+                    <div class="map-filter">
+                        <label for="map-gen-mode">Generations</label>
+                        <select id="map-gen-mode"><option value="all">All generations</option><option value="exact">One generation</option><option value="range">Generation range</option></select>
+                        <div class="map-toolbar" id="map-gen-fields" hidden>
+                            <div class="map-control"><label id="map-gen-from-label" for="map-gen-from">From generation</label><input id="map-gen-from" type="number" step="1" value="0"></div>
+                            <div class="map-control" id="map-gen-to-wrap"><label for="map-gen-to">To generation</label><input id="map-gen-to" type="number" step="1" value="7"></div>
+                        </div>
+                        <small>0 = starting person, positive = earlier generations, negative = descendants.</small>
+                    </div>
+                    <div class="map-legend"><span><i class="map-birth-dot"></i>Birth</span><span><i class="map-death-dot"></i>Death</span><span><i class="map-life-line"></i>Birth to death</span></div>
+                    <div class="map-summary"><p id="map-status" role="status" aria-live="polite">Reading places…</p><button id="map-locate" type="button" class="main">Locate places</button><small>Location searches send cleaned place terms to Wikidata; optional refinement uses Photon. Person names, dates and family links are kept in Facidra. Suggestions are estimates, not verified historical facts.</small></div>
+                    <div id="map-detail" class="map-detail" hidden></div>
+                    <details class="map-disclosure"><summary>Review suggestions <span id="map-review-count">0</span></summary><div id="map-review-list" class="map-list"></div></details>
+                    <details class="map-disclosure"><summary>Not located <span id="map-unresolved-count">0</span></summary><div id="map-unresolved-list" class="map-list"></div></details>
+                    <details class="map-disclosure"><summary>People without places <span id="map-missing-count">0</span></summary><div id="map-missing-list" class="map-list"></div></details>
+                    <details class="map-disclosure"><summary>All located entries <span id="map-all-count">0</span></summary><div id="map-all-list" class="map-list"></div></details>
+                </section>
             </div>
         </div>
     </div>
 
     <div id="viewport-container">
+        <div id="family-map-viewport" hidden>
+            <div id="family-map" aria-label="Interactive family geography map"></div>
+            <p id="map-load-message" role="status">Loading map…</p>
+            <div id="map-pick-hint" hidden>Click the correct location on the map.<button type="button" id="map-pick-cancel">Cancel</button></div>
+        </div>
         <button type="button" class="focus-root-pill" id="focus-root-pill">← Back to starting person</button>
         <button class="viewer-btn reset-view-btn" id="reset-view-btn" title="Reset view">
             <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
@@ -2127,8 +2201,32 @@ const Facidra = (() => {
         try{restoreBuilderTab=sessionStorage.getItem('facidraActiveBuilderTab')||'tree';}catch{}
         let builderTabReady=false;
         let builderTabAnimation = null;
+        let familyMapController = null;
+        function getFamilyMapController(){
+            if(!familyMapController&&window.FacidraFamilyMap){
+                familyMapController=window.FacidraFamilyMap.create({
+                    snapshot:()=>({treeId:activeTreeId,rootId,people}),
+                    personName:p=>[p.firstName,getPersonSurname(p)].filter(Boolean).join(' ')||getDisplayName(p,'Person'),
+                    setLocation:(personId,kind,raw,candidate)=>{
+                        const p=people[personId];
+                        if(!p||!['birth','death'].includes(kind)||String(p[kind+'Place']||'').trim()!==raw)return;
+                        p.mapLocations ||= {};
+                        if(candidate)p.mapLocations[kind]={raw,candidate:{...candidate}};
+                        else delete p.mapLocations[kind];
+                        save();
+                    },
+                    openPerson:async personId=>{
+                        activateBuilderTab('tree');
+                        await selectPersonFromSearch(personId);
+                    }
+                });
+            }
+            return familyMapController;
+        }
         function activateBuilderTab(name) {
-            const tabs=['tree','view','photos','design'], previous=activeBuilderTab, changed=previous!==name;
+            const tabs=['tree','view','design','photos','map'];
+            if(!tabs.includes(name))name='tree';
+            const previous=activeBuilderTab, changed=previous!==name;
             const mobile=matchMedia('(max-width:768px)').matches, scroller=$('sidebar-content');
             if(changed)builderTabScroll[previous]=mobile?window.scrollY:scroller.scrollTop;
             activeBuilderTab=name;
@@ -2139,7 +2237,20 @@ const Facidra = (() => {
                 $('tab-' + tab).setAttribute('aria-selected', String(active));
                 $('panel-' + tab).hidden = !active;
             });
+            if(name==='map'){
+                $('family-map-viewport').hidden=false;
+                const controller=getFamilyMapController();
+                if(controller)controller.show();
+                else $('map-load-message').textContent='The map module could not load. Reload the page.';
+            }else{
+                familyMapController?.hide();
+                $('family-map-viewport').hidden=true;
+            }
             if(changed){
+                const currentTab=$('tab-'+name),tabBar=currentTab.parentElement;
+                if(currentTab.offsetLeft<tabBar.scrollLeft||currentTab.offsetLeft+currentTab.offsetWidth>tabBar.scrollLeft+tabBar.clientWidth){
+                    tabBar.scrollTo({left:Math.max(0,currentTab.offsetLeft+currentTab.offsetWidth-tabBar.clientWidth+6),behavior:'smooth'});
+                }
                 const target=builderTabScroll[name]||0;
                 if(mobile)window.scrollTo({top:target,behavior:'instant'});else scroller.scrollTop=target;
                 builderTabAnimation?.cancel();
@@ -2159,6 +2270,7 @@ const Facidra = (() => {
         $('tab-view').addEventListener('click', () => activateBuilderTab('view'));
         $('tab-photos').addEventListener('click', () => activateBuilderTab('photos'));
         $('tab-design').addEventListener('click', () => activateBuilderTab('design'));
+        $('tab-map').addEventListener('click', () => activateBuilderTab('map'));
 
         /* ---------- HeritagePrint design engine integration ---------- */
         const HERITAGEPRINT_API = 'https://heritageprint-backend.onrender.com';
@@ -5650,6 +5762,7 @@ const Facidra = (() => {
             focusId = focusPerson.id;
             if (!people[selectedId]) selectedId = focusId;
 
+            if(activeBuilderTab==='map')familyMapController?.refresh();
             // Update sidebar & focus pill
             const selPerson = people[selectedId] || focusPerson;
             $('sidebar-selected-name').textContent = getDisplayName(selPerson, 'Starting Person');
