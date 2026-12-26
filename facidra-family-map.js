@@ -17,11 +17,23 @@
         return 12742*Math.asin(Math.sqrt(Math.min(1,h)));
     };
     const street = /(?:\b(?:street|road|avenue|lane|rue|strasse|straße|str\.?|housenumber|hausnummer|house|apartment)\b|[\p{L}]+(?:straße|strasse|str\.|gasse|weg|allee)\b)/iu;
+    // A county, historic district or government region is not the town
+    // of the same name. Municipalities and inhabited districts are not
+    // automatically excluded, because they may be valid residential places.
+    const administrativePrefix=/^(?:(?:ehemaliger|historischer|historical|former)\s+)?(?:landkreis|regierungsbezirk|verwaltungsbezirk|oberamt|bezirksamt|kreis|county|administrative district|rural district|government district|district)\b/i;
+    function isAdministrative(c){
+        const type=norm(c?.placeType),name=norm(c?.name);
+        if(administrativePrefix.test(name))return true;
+        if(/\b(?:county seat|kreisstadt|kreisfreie stadt|city district|urban district|ortsteil)\b/.test(type))return false;
+        return /\b(?:landkreis|regierungsbezirk|verwaltungsbezirk|bezirksamt|oberamt|county|administrative district|rural district|government district|administrative region|historischer kreis|historical district)\b/.test(type)||/^(?:kreis|district)(?:$| in | of )/.test(type);
+    }
+    const exactPlaceName=(c,base)=>[c.name,...(c.aliases||[])].some(n=>norm(n)===base);
     function parsePlace(value) {
         const clean = String(value||'').replace(/\?/g,'').replace(/\([^)]*(?:haus|house|nr\.?|nummer|street|straße|\d)[^)]*\)/gi,' ')
             .replace(/[\r\n]+/g,',').trim();
         if (!clean || /^(?:unknown|unbekannt|n\/a|not specified|[-?]+)$/i.test(clean)) return null;
-        const segments=clean.split(/[,;|]/).map(s=>s.trim()).filter(Boolean);
+        const segments=clean.split(/[,;|]/).map(s=>s.replace(/[\s·•.:;()]+$/u,'').trim()).filter(s=>norm(s));
+        const administrative=administrativePrefix.test(norm(segments[0]));
         const stripped=[];
         for (let part of segments) {
             part=part.replace(/^\s*\d{4,6}\s+/,'').replace(/\s+(?:nr\.?|no\.?|hausnummer|house\s*no\.?)?\s*\d+[a-z]?(?:\s*[/.-]\s*\d+)?\s*$/i,'').trim();
@@ -39,8 +51,8 @@
         const main=stripped[0].replace(/[().]+$/g,'').trim();
         if(!main||main.length>100)return null;
         const suffix=main.match(/^(.+?)\s+(?:bei|near|b\.)\s+(.+)$/i);
-        const names=[main,...(suffix?[suffix[1]]:[])];
-        return {main,names:[...new Set(names)],qualifiers:[...stripped.slice(1),...(suffix?[suffix[2]]:[])],query:main};
+        const names=[main,...(suffix?[suffix[1]]:[]),...(administrative&&segments[0]!==main?[segments[0]]:[])];
+        return {main,administrative,names:[...new Set(names)],qualifiers:[...stripped.slice(1),...(suffix?[suffix[2]]:[])],query:main};
     }
     function familyGraph(people,root) {
         const graph=new Map(people.map(p=>[id(p.id),[]])), byId=new Map(people.map(p=>[id(p.id),p]));
@@ -243,6 +255,7 @@
     }
     function sameLocality(a,b){
         if(a.key&&a.key===b.key)return true;
+        if(isAdministrative(a)!==isAdministrative(b))return false;
         const names=c=>new Set([c.name,...(c.aliases||[])].map(norm).filter(Boolean));
         const first=names(a), second=names(b);
         if(![...first].some(n=>second.has(n)))return false;
@@ -376,6 +389,7 @@
         if(!event.parsed)return [];
         const p=event.parsed;
         const base=norm(p.main), qualifiers=p.qualifiers.map(norm).filter(Boolean);
+        const hasNamedSettlement=items.some(c=>!c.spellingVariant&&!isAdministrative(c)&&exactPlaceName(c,base));
         const combine=anchors=>{
             const map=new Map();
             for(const a of anchors){
@@ -404,6 +418,9 @@
             const exact=!c.spellingVariant&&(cname===base||matched===base||(c.aliases||[]).some(a=>norm(a)===base));
             let textual=c.spellingVariant?2.5:exact?6:3;
             if(cname===base)textual+=.7;
+            const administrative=isAdministrative(c);
+            if(p.administrative)textual+=administrative?9:-9;
+            else if(administrative&&hasNamedSettlement)textual-=12;
             const matchCount=qualifiers.filter(q=>(' '+place+' ').includes(' '+q+' ')).length;
             textual+=matchCount*24-(qualifiers.length-matchCount)*2.5;
             const eventYear=Number(String(event.date||'').match(/\b\d{3,4}\b/g)?.at(-1));
@@ -418,8 +435,15 @@
             if(c.approximate)textual-=1.5;
             const family=proximity(c,local,19),region=proximity(c,regional,local.length?7:17);
             const closest=Math.min(family.closest,region.closest);
-            return {candidate:c,score:textual+family.score+region.score,closest,localClosest:family.closest,regionalClosest:region.closest,total:family.total+region.total,matchCount,exact};
+            return {candidate:c,score:textual+family.score+region.score,closest,localClosest:family.closest,regionalClosest:region.closest,total:family.total+region.total,matchCount,exact,administrative,actualName:exactPlaceName(c,base)};
         }).sort((a,b)=>b.matchCount-a.matchCount||b.score-a.score||a.closest-b.closest||label(a.candidate).localeCompare(label(b.candidate)));
+    }
+    function confidenceOptions(event,ranked){
+        const first=ranked[0];
+        if(!first||event.parsed?.administrative||first.administrative||!first.actualName||first.candidate.spellingVariant)return ranked;
+        // A historic county named after an exact matching town should not
+        // make that town uncertain. Keep it in the manual alternatives list.
+        return ranked.filter((r,i)=>i===0||!r.administrative);
     }
     // A one-character spelling difference is only a suggestion, never a
     // confirmed identification. Index deletion signatures for recorded names
@@ -514,7 +538,7 @@
                 const hasTypos=e.parsed?.names.some(n=>typos.get(norm(n))?.size);
                 const near=pass&&(candidates.length||hasTypos)?familyContext(state,e,previous,hubs):[];
                 let ranked=rank(e,near,candidates);
-                const first=ranked[0],marginBefore=ranked.length>1?first.score-ranked[1].score:Infinity;
+                const first=ranked[0],initialOptions=confidenceOptions(e,ranked),marginBefore=initialOptions.length>1?first.score-initialOptions[1].score:Infinity;
                 const reliable=first?.exact&&(!e.parsed.qualifiers.length||first.matchCount>0)&&first.closest<65&&marginBefore>=2.5;
                 const explicitReliable=first?.exact&&first.matchCount>0&&marginBefore>=2;
                 if(pass&&hasTypos&&!reliable&&!explicitReliable){
@@ -523,25 +547,26 @@
                 }
                 e.ranked=ranked;
                 if(!ranked.length){next.set(e.key,null);continue;}
-                const best=ranked[0],margin=ranked.length>1?best.score-ranked[1].score:Infinity;
+                const credible=confidenceOptions(e,ranked),best=ranked[0],margin=credible.length>1?best.score-credible[1].score:Infinity;
                 const explicit=best.matchCount>0,close=best.closest<65;
                 // Explicit administrative qualifiers are constraints, not just scoring bonuses.
                 if(e.parsed.qualifiers.length&&!explicit){next.set(e.key,null);continue;}
                 let confidence='Low';
                 if(explicit&&margin>=2||best.exact&&close&&margin>=2.5)confidence='High';
-                else if(best.exact&&(margin>=1.15||ranked.length===1)&&(!best.total||best.closest<230))confidence='Medium';
-                if(ranked.length===1&&best.exact&&(e.parsed.main.trim().includes(' ')||explicit)&&(!Number.isFinite(best.closest)||best.closest<230))confidence='High';
+                else if(best.exact&&(margin>=1.15||credible.length===1)&&(!best.total||best.closest<230))confidence='Medium';
+                if(credible.length===1&&best.exact&&(e.parsed.main.trim().includes(' ')||explicit)&&(!Number.isFinite(best.closest)||best.closest<230))confidence='High';
                 if(margin<1.6)confidence='Low';
                 if(best.candidate.approximate&&confidence==='High')confidence='Medium';
                 if(best.exact&&close&&margin>=4&&(!best.candidate.approximate||best.closest<15))confidence='High';
                 if(best.candidate.spellingVariant)confidence=best.localClosest<=35&&margin>=2.5?'Medium':'Low';
+                if(best.administrative&&!e.parsed.administrative)confidence='Low';
                 if(String(e.raw||'').includes('?'))confidence='Low';
                 const far=pass>0&&best.total&&best.closest>180&&!explicit;
                 // If the only plausible-name match is a distant outlier, keep
                 // the alternatives in the review list instead of drawing a
                 // potentially fictitious migration line across countries.
                 if(far){next.set(e.key,null);continue;}
-                next.set(e.key,{candidate:best.candidate,confidence,margin,term,spellingVariant:!!best.candidate.spellingVariant});
+                next.set(e.key,{candidate:best.candidate,confidence,margin,term,alternativeCount:credible.length,spellingVariant:!!best.candidate.spellingVariant});
             }
             previous=next;
         }
@@ -761,7 +786,7 @@
         }
         const contextFor=(event,previous)=>familyContext(state,event,previous);
         const unknown=e=>!e.result;
-        const uncertain=e=>!e.override&&(!e.result||e.result.spellingVariant||e.result.confidence==='Low'||(e.result.confidence==='Medium'&&e.ranked.length>1));
+        const uncertain=e=>!e.override&&(!e.result||e.result.spellingVariant||e.result.confidence==='Low'||(e.result.confidence==='Medium'&&(e.result.alternativeCount??e.ranked.length)>1));
         const personCount=events=>new Set(events.map(e=>id(e.person.id))).size;
         const remainingPeople=()=>personCount(state.items.filter(pending));
         function clearSearchCache(events){
@@ -819,7 +844,7 @@
             const visible=state.items.filter(e=>passes(e.person.id));
             const located=visible.filter(e=>e.result);
             const missing=state.people.filter(p=>passes(p.id)&&!String(p.birthPlace||'').trim()&&!String(p.deathPlace||'').trim());
-            const unresolved=visible.filter(unknown),review=visible.filter(e=>!e.override&&String(e.raw||'').includes('?')||e.result?.spellingVariant||e.result?.confidence==='Low'||(e.result?.confidence==='Medium'&&e.ranked.length>1));
+            const unresolved=visible.filter(unknown),review=visible.filter(e=>!e.override&&String(e.raw||'').includes('?')||e.result?.spellingVariant||e.result?.confidence==='Low'||(e.result?.confidence==='Medium'&&(e.result.alternativeCount??e.ranked.length)>1));
             const remaining=lookupNames().length;
             const canRefine=state.items.some(e=>e.parsed&&uncertain(e));
             searchAll.disabled=state.busy||!state.items.some(e=>!e.override&&e.parsed);
