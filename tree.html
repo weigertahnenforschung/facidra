@@ -867,7 +867,12 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #tree-svg .node-g text.tree-place-clickable{pointer-events:all;cursor:pointer;fill:#315d89;text-decoration:underline;text-underline-offset:2px}
 #tree-svg .node-g text.tree-place-clickable:focus-visible{outline:2px solid #315d89}
 #tree-place-viewport{position:absolute;inset:0;z-index:61;background:#e6e9e9;isolation:isolate}
-#tree-place-map{position:absolute;inset:0;cursor:grab}
+#tree-place-map{position:absolute;inset:0;cursor:grab;background:#e6e9e9}
+#tree-place-map-heading{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:3;max-width:65%;margin:0;padding:8px 18px;border:1px solid #dce3e9;border-radius:10px;background:rgba(255,255,255,.95);color:#293e5b;box-shadow:0 2px 9px #0001;font:650 clamp(15px,2.1vw,22px) system-ui;text-align:center;pointer-events:none;overflow-wrap:anywhere}
+#tree-place-map-tools{position:absolute;left:10px;bottom:25px;z-index:4;display:flex;gap:6px;max-width:calc(100% - 20px);align-items:center}
+#tree-place-map-tools button,#tree-place-map-tools select{border:1px solid #dce3e9;border-radius:7px;background:#fff;color:#293e5b;font:600 12px system-ui;padding:7px 9px;min-height:34px;box-shadow:0 2px 8px #0001;cursor:pointer;max-width:100%}
+#tree-place-map-heading[hidden],#tree-place-map-tools[hidden],.tree-place-marker[hidden]{display:none!important}
+#tree-place-map .maplibregl-ctrl-compass{display:block}
 #tree-place-map-status{position:absolute;left:12px;top:10px;z-index:4;margin:0;padding:8px 12px;border-radius:8px;background:#fff;color:#293e5b;font-size:12px;pointer-events:none}
 .tree-place-marker{display:flex;align-items:center;gap:5px;pointer-events:none}
 .tree-place-marker-dot{width:14px;height:14px;border:3px solid white;border-radius:50%;background:#293e5b;box-shadow:0 1px 5px #0005}
@@ -1154,7 +1159,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                 </section>
                 <section class="step-card builder-panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" hidden>
                     <div class="map-toolbar">
-                        <div class="map-control"><label for="map-style">Map style</label><select id="map-style"><option value="light">Light · monochrome</option><option value="dark">Dark</option><option value="color">Colour</option></select></div>
+                        <div class="map-control"><label for="map-style">Map style</label><select id="map-style"><option value="light">Light · monochrome</option><option value="dark">Dark</option><option value="color">Colour</option><option value="satellite">Satellite / aerial</option></select></div>
                         <button class="secondary" type="button" id="map-fit">Fit all places</button>
                     </div>
                     <div class="map-filter">
@@ -1183,6 +1188,8 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
     <div id="viewport-container">
         <div id="tree-place-viewport" hidden>
             <div id="tree-place-map" aria-label="Map of selected family location"></div>
+            <h2 id="tree-place-map-heading" hidden></h2>
+            <div id="tree-place-map-tools" hidden><select id="tree-place-map-style" aria-label="Place map style"><option value="light">Light map</option><option value="dark">Dark map</option><option value="color">Colour map</option><option value="satellite">Satellite / aerial</option></select><button type="button" id="tree-place-orbit" aria-pressed="false">Pause rotation</button></div>
             <p id="tree-place-map-status" role="status">Loading map…</p>
         </div>
         <div id="family-map-viewport" hidden>
@@ -2270,7 +2277,7 @@ const Facidra = (() => {
         function loadFamilyMapModule(){
             if(window.FacidraFamilyMap)return Promise.resolve(window.FacidraFamilyMap);
             if(!familyMapModulePromise){familyMapModulePromise=new Promise((resolve,reject)=>{
-                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-column-selection';script.async=true;
+                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-place-orbit';script.async=true;
                 const timer=setTimeout(()=>{script.remove();reject(Error('Map module timed out'));},20000);
                 script.onload=()=>{clearTimeout(timer);if(window.FacidraFamilyMap)resolve(window.FacidraFamilyMap);else{script.remove();reject(Error('Map module unavailable'));}};
                 script.onerror=()=>{clearTimeout(timer);script.remove();reject(Error('Map module unavailable'));};document.head.append(script);
@@ -5893,7 +5900,7 @@ const Facidra = (() => {
         });
 
         /* ---------- Family-Echo-Style Tree Renderer ---------- */
-        let treePlaceMap=null,treePlaceMarker=null,treePlaceToken=0,treePlaceSelection=null;
+        let treePlaceMap=null,treePlaceMarker=null,treePlaceToken=0,treePlaceSelection=null,treePlaceAnimation=0,treePlaceStyleTimer=0;
         const treePlacePage=$('tree-place-page');
         function resolvedTreePlace(person,kind){
             // Only inspect the resolved place already present in the person record.
@@ -5935,7 +5942,7 @@ const Facidra = (() => {
             }
         }
         function closeTreePlace(){
-            treePlaceToken++;treePlaceSelection=null;
+            treePlaceToken++;treePlaceSelection=null;cancelAnimationFrame(treePlaceAnimation);treePlaceAnimation=0;clearTimeout(treePlaceStyleTimer);$('tree-place-map-heading').hidden=true;$('tree-place-map-tools').hidden=true;$('tree-place-map-style').onchange=null;$('tree-place-orbit').onclick=null;
             treePlaceMarker?.remove();treePlaceMarker=null;
             treePlaceMap?.remove();treePlaceMap=null;
             $('tree-place-viewport').hidden=true;treePlacePage.hidden=true;$('tree-person-overview').hidden=false;
@@ -5968,6 +5975,15 @@ const Facidra = (() => {
                 row.append(title,sub);row.onclick=async()=>{closeTreePlace();await selectPersonFromSearch(person.id);};list.append(row);
             }
         }
+        function treePlaceInitialZoom(candidate){
+            const type=String(candidate.placeType||'').toLowerCase();
+            if(/hamlet|einöde|weiler|mill|mühle|farm|hof|isolated dwelling/.test(type))return 16.8;
+            if(/village|dorf|ortsteil|siedlung|suburb|neighbourhood|neighborhood/.test(type))return 16.3;
+            if(/metropolis|großstadt|large city|million city|capital city|hauptstadt/.test(type))return 14.9;
+            if(/city|stadt/.test(type))return 15.1;
+            if(/town|markt|municipality|gemeinde/.test(type))return 15.7;
+            return 15.8;
+        }
         async function openTreePlace(personId,kind){
             const person=people[personId],result=resolvedTreePlace(person,kind);
             if(!result)return;
@@ -5990,13 +6006,45 @@ const Facidra = (() => {
                 const module=await loadFamilyMapModule();if(token!==treePlaceToken)return;
                 const matches=ancestorsAtTreePlace(candidate);all.textContent='View all ancestors there ('+matches.length+')';all.disabled=false;
                 const lib=await module.library();if(token!==treePlaceToken)return;
-                const map=new lib.Map({container:$('tree-place-map'),style:module.defaultStyle,center:[candidate.lon,candidate.lat],zoom:12,minZoom:1,maxZoom:19,renderWorldCopies:false,attributionControl:true,dragRotate:false,pitchWithRotate:false});
-                treePlaceMap=map;map.addControl(new lib.NavigationControl({showCompass:false}),'top-right');
+                const center=[candidate.lon,candidate.lat],initialZoom=treePlaceInitialZoom(candidate),overviewZoom=initialZoom-1.6;
+                const map=new lib.Map({container:$('tree-place-map'),style:module.mapStyle('light'),center,zoom:initialZoom,pitch:57,bearing:-18,minZoom:1,maxZoom:19,maxPitch:70,renderWorldCopies:false,attributionControl:true,dragRotate:true,pitchWithRotate:true,canvasContextAttributes:{antialias:true}});
+                treePlaceMap=map;map.addControl(new lib.NavigationControl({showCompass:true,visualizePitch:false}),'top-right');
                 const marker=document.createElement('div');marker.className='tree-place-marker';
                 const dot=document.createElement('div');dot.className='tree-place-marker-dot';const label=document.createElement('div');label.className='tree-place-marker-label';label.textContent=candidate.name||person[kind+'Place'];marker.append(dot,label);
                 treePlaceMarker=new lib.Marker({element:marker,anchor:'center'}).setLngLat([candidate.lon,candidate.lat]).addTo(map);
-                map.on('load',()=>{if(token===treePlaceToken)status.hidden=true;});
-                map.on('error',()=>{if(token===treePlaceToken&&!map.isStyleLoaded()){status.hidden=false;status.textContent='Map tiles are temporarily unavailable.';}});
+                const heading=$('tree-place-map-heading'),tools=$('tree-place-map-tools'),orbit=$('tree-place-orbit'),styleControl=$('tree-place-map-style');
+                heading.textContent=candidate.name||person[kind+'Place'];tools.hidden=false;styleControl.value='light';
+                let rotating=!matchMedia('(prefers-reduced-motion: reduce)').matches,ready=false,lastFrame=0;
+                function updatePlaceLabel(){const distant=map.getZoom()<overviewZoom;heading.hidden=distant;marker.hidden=!distant;}
+                function refreshOrbitButton(){orbit.textContent=rotating?'Pause rotation':'Rotate around place';orbit.setAttribute('aria-pressed',String(rotating));}
+                function stopRotation(){rotating=false;lastFrame=0;cancelAnimationFrame(treePlaceAnimation);treePlaceAnimation=0;refreshOrbitButton();}
+                function spin(now){
+                    if(!rotating||!ready||token!==treePlaceToken||treePlaceMap!==map){treePlaceAnimation=0;return;}
+                    if(!document.hidden){if(lastFrame){const elapsed=now-lastFrame;if(elapsed>=30){map.jumpTo({bearing:map.getBearing()+Math.min(elapsed,100)*.0018});lastFrame=now;}}else lastFrame=now;}else lastFrame=0;
+                    treePlaceAnimation=requestAnimationFrame(spin);
+                }
+                function startRotation(){if(!ready||!rotating||treePlaceAnimation||token!==treePlaceToken)return;lastFrame=0;treePlaceAnimation=requestAnimationFrame(spin);}
+                orbit.onclick=()=>{if(rotating){stopRotation();return;}rotating=true;refreshOrbitButton();map.stop();map.easeTo({center,zoom:initialZoom,pitch:57,duration:500});map.once('moveend',startRotation);};
+                // User gestures, zoom buttons and compass all interrupt the orbit.
+                map.getContainer().addEventListener('pointerdown',stopRotation,{passive:true});
+                map.getContainer().addEventListener('wheel',stopRotation,{passive:true});
+                map.getContainer().addEventListener('keydown',stopRotation);
+                map.on('dragstart',e=>{if(e.originalEvent)stopRotation();});
+                map.on('zoom',updatePlaceLabel);updatePlaceLabel();refreshOrbitButton();
+                function installPlaceStyle(){
+                    if(token!==treePlaceToken)return;clearTimeout(treePlaceStyleTimer);
+                    try{module.addPlaceBuildings(map);}catch(error){console.warn('Place buildings unavailable',error);}
+                    status.hidden=true;map.resize();ready=true;startRotation();
+                }
+                map.on('style.load',installPlaceStyle);
+                map.on('load',installPlaceStyle);
+                styleControl.onchange=()=>{
+                    if(token!==treePlaceToken)return;
+                    stopRotation();ready=false;const key=styleControl.value;status.hidden=false;status.textContent='Loading map style…';clearTimeout(treePlaceStyleTimer);
+                    map.setStyle(module.mapStyle(key),{diff:false});
+                    treePlaceStyleTimer=setTimeout(()=>{if(token!==treePlaceToken||ready||styleControl.value!==key)return;if(key!=='light'){styleControl.value='light';styleControl.onchange();status.textContent='Selected style unavailable. Loading light map…';}else status.textContent='Map style unavailable. Switch styles to retry.';},15000);
+                };
+                map.on('error',()=>{if(token===treePlaceToken&&!ready){status.hidden=false;status.textContent='Loading map tiles…';}});
                 requestAnimationFrame(()=>{if(token===treePlaceToken)map.resize();});
             }catch(error){if(token===treePlaceToken){status.hidden=false;status.textContent='Map could not load. Reopen this location to retry.';}}
         }
