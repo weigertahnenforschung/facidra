@@ -869,9 +869,19 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #tree-place-viewport{position:absolute;inset:0;z-index:61;background:#e6e9e9;isolation:isolate}
 #tree-place-map{position:absolute;inset:0;cursor:grab;background:#e6e9e9}
 #tree-place-map-heading{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:3;max-width:65%;margin:0;padding:8px 18px;border:1px solid #dce3e9;border-radius:10px;background:rgba(255,255,255,.95);color:#293e5b;box-shadow:0 2px 9px #0001;font:650 clamp(15px,2.1vw,22px) system-ui;text-align:center;pointer-events:none;overflow-wrap:anywhere}
-#tree-place-map-tools{position:absolute;left:10px;bottom:25px;z-index:4;display:flex;gap:6px;max-width:calc(100% - 20px);align-items:center}
-#tree-place-map-tools button,#tree-place-map-tools select{border:1px solid #dce3e9;border-radius:7px;background:#fff;color:#293e5b;font:600 12px system-ui;padding:7px 9px;min-height:34px;box-shadow:0 2px 8px #0001;cursor:pointer;max-width:100%}
-#tree-place-map-heading[hidden],#tree-place-map-tools[hidden],.tree-place-marker[hidden]{display:none!important}
+#tree-place-map-heading small{display:block;color:#536579;font:500 11px/1.35 system-ui;margin-top:3px}
+#tree-place-map-tools{position:absolute;left:10px;bottom:30px;z-index:5;display:flex;gap:4px;max-width:calc(100% - 20px);align-items:center;overflow-x:auto;scrollbar-width:none;padding:2px}
+#tree-place-map-tools button{border:1px solid #d4dce4;border-radius:6px;background:#fff;color:#344a61;font:600 9px/1 system-ui;padding:4px 2px;box-sizing:border-box;min-width:36px;width:40px;height:40px;flex:0 0 40px;display:grid;place-content:center;justify-items:center;gap:3px;box-shadow:0 1px 5px #0002;cursor:pointer}
+#tree-place-map-tools button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+#tree-place-map-tools button[aria-pressed=true]{background:#e5edf6;color:#21476b;border-color:#7896b3}
+#tree-place-map-tools button:disabled{opacity:.45;cursor:default}
+#tree-place-map-tools #tree-place-orbit{margin-left:3px;min-width:36px;flex-basis:36px;width:36px}
+#tree-place-history{position:absolute;inset:0;background:#e6e9e9}
+#tree-place-history iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#tree-place-history-message{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:min(330px,85%);background:#fff;border:1px solid #dce3e9;padding:14px;border-radius:7px;color:#293e5b;font:13px/1.45 system-ui;text-align:center}
+#tree-place-history-links{display:grid;gap:5px;font:12px system-ui;margin-top:6px}
+#tree-place-history-links a{color:#315d89;text-decoration:underline}
+#tree-place-map[hidden],#tree-place-history[hidden],#tree-place-history iframe[hidden],#tree-place-history-message[hidden],#tree-place-history-links[hidden],#tree-place-history-links a[hidden],#tree-place-map-heading[hidden],#tree-place-map-tools[hidden],.tree-place-marker[hidden]{display:none!important}
 #tree-place-map .maplibregl-ctrl-compass{display:block}
 #tree-place-map-status{position:absolute;left:12px;top:10px;z-index:4;margin:0;padding:8px 12px;border-radius:8px;background:#fff;color:#293e5b;font-size:12px;pointer-events:none}
 .tree-place-marker{display:flex;align-items:center;gap:5px;pointer-events:none}
@@ -981,7 +991,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                     <section id="tree-place-page" hidden>
                         <header class="design-gallery-header"><button type="button" class="design-gallery-back" id="tree-place-back">← Back</button><h3 id="tree-place-title">Location</h3></header>
                         <div class="design-subpage-scroll" id="tree-place-scroll">
-                            <div class="tree-place-info"><strong id="tree-place-name"></strong><p id="tree-place-region"></p><small id="tree-place-event"></small><small id="tree-place-confidence"></small></div>
+                            <div class="tree-place-info"><strong id="tree-place-name"></strong><p id="tree-place-region"></p><small id="tree-place-event"></small><small id="tree-place-confidence"></small><div id="tree-place-history-links" hidden><a id="tree-place-history-full" target="_blank" rel="noopener noreferrer" hidden>Open full historical map ↗</a><a id="tree-place-history-arcanum" target="_blank" rel="noopener noreferrer">Arcanum historical maps ↗</a><a href="https://www.oldmapsonline.org/" target="_blank" rel="noopener noreferrer">OldMapsOnline archives ↗</a></div></div>
                             <section id="tree-place-ancestors" hidden><h3 id="tree-place-ancestors-title"></h3><div id="tree-place-ancestor-list"></div></section>
                         </div>
                         <button type="button" class="main" id="tree-place-all" aria-expanded="false" aria-controls="tree-place-ancestors">View all ancestors there</button>
@@ -1188,8 +1198,9 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
     <div id="viewport-container">
         <div id="tree-place-viewport" hidden>
             <div id="tree-place-map" aria-label="Map of selected family location"></div>
-            <h2 id="tree-place-map-heading" hidden></h2>
-            <div id="tree-place-map-tools" hidden><select id="tree-place-map-style" aria-label="Place map style"><option value="light">Light map</option><option value="dark">Dark map</option><option value="color">Colour map</option><option value="satellite">Satellite / aerial</option></select><button type="button" id="tree-place-orbit" aria-pressed="false">Pause rotation</button></div>
+            <div id="tree-place-history" hidden><iframe id="tree-place-history-frame" title="Historical map of selected locality" loading="lazy" referrerpolicy="no-referrer" hidden></iframe><div id="tree-place-history-message" role="status" hidden></div></div>
+            <h2 id="tree-place-map-heading" hidden><span id="tree-place-map-name"></span><small id="tree-place-map-ancestor-count" title="Direct ancestors with recorded birth or death locations here"></small></h2>
+            <div id="tree-place-map-tools" role="group" aria-label="Place map styles" hidden><button type="button" data-place-map-style="light" title="Light map" aria-label="Light map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Light</span></button><button type="button" data-place-map-style="dark" title="Dark map" aria-label="Dark map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></svg><span>Dark</span></button><button type="button" data-place-map-style="color" title="Colour map" aria-label="Colour map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z M9 3v16m6-14v16"/></svg><span>Colour</span></button><button type="button" data-place-map-style="satellite" title="Satellite / aerial imagery" aria-label="Satellite / aerial imagery" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 9 6 6m-2-10 6 6-4 4-6-6 4-4ZM6 3l4 4-4 4-4-4 4-4Zm12 10 4 4-4 4-4-4 4-4ZM4 15a5 5 0 0 1 5 5M3 19a2 2 0 0 1 2 2"/></svg><span>Aerial</span></button><button type="button" data-place-map-style="hybrid" title="Satellite + 3D buildings and aerial roof textures where available" aria-label="Satellite + 3D buildings and aerial roof textures where available" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Zm-8 4.5v9L12 21l8-4.5v-9M12 12v9"/></svg><span>Hybrid</span></button><button type="button" data-place-map-style="history" title="Historical maps" aria-label="Historical maps" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h12a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3V5Zm3 14a3 3 0 0 1 0-6h12M8 8h7"/></svg><span>History</span></button><button type="button" id="tree-place-orbit" aria-pressed="false" title="Rotate around place" aria-label="Rotate around place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.4 6M4 4v7h7"/><ellipse cx="12" cy="12" rx="2" ry="2"/></svg></button></div>
             <p id="tree-place-map-status" role="status">Loading map…</p>
         </div>
         <div id="family-map-viewport" hidden>
@@ -2277,7 +2288,7 @@ const Facidra = (() => {
         function loadFamilyMapModule(){
             if(window.FacidraFamilyMap)return Promise.resolve(window.FacidraFamilyMap);
             if(!familyMapModulePromise){familyMapModulePromise=new Promise((resolve,reject)=>{
-                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-export-preview';script.async=true;
+                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-historical-hybrid';script.async=true;
                 const timer=setTimeout(()=>{script.remove();reject(Error('Map module timed out'));},20000);
                 script.onload=()=>{clearTimeout(timer);if(window.FacidraFamilyMap)resolve(window.FacidraFamilyMap);else{script.remove();reject(Error('Map module unavailable'));}};
                 script.onerror=()=>{clearTimeout(timer);script.remove();reject(Error('Map module unavailable'));};document.head.append(script);
@@ -5900,7 +5911,9 @@ const Facidra = (() => {
         });
 
         /* ---------- Family-Echo-Style Tree Renderer ---------- */
-        let treePlaceMap=null,treePlaceMarker=null,treePlaceToken=0,treePlaceSelection=null,treePlaceAnimation=0,treePlaceStyleTimer=0;
+        let treePlaceMap=null,treePlaceMarker=null,treePlaceToken=0,treePlaceSelection=null,treePlaceAnimation=0,treePlaceStyleTimer=0,treePlacePreferredStyle='light',treePlaceInputAbort=null;
+        const treePlaceStyles=new Set(['light','dark','color','satellite','hybrid','history']);
+        try{const savedStyle=localStorage.getItem('facidraPlaceMapStyle');if(treePlaceStyles.has(savedStyle))treePlacePreferredStyle=savedStyle;}catch{}
         const treePlacePage=$('tree-place-page');
         function resolvedTreePlace(person,kind){
             // Only inspect the resolved place already present in the person record.
@@ -5942,7 +5955,8 @@ const Facidra = (() => {
             }
         }
         function closeTreePlace(){
-            treePlaceToken++;treePlaceSelection=null;cancelAnimationFrame(treePlaceAnimation);treePlaceAnimation=0;clearTimeout(treePlaceStyleTimer);$('tree-place-map-heading').hidden=true;$('tree-place-map-tools').hidden=true;$('tree-place-map-style').onchange=null;$('tree-place-orbit').onclick=null;
+            treePlaceToken++;treePlaceSelection=null;treePlaceInputAbort?.abort();treePlaceInputAbort=null;cancelAnimationFrame(treePlaceAnimation);treePlaceAnimation=0;clearTimeout(treePlaceStyleTimer);$('tree-place-map-heading').hidden=true;$('tree-place-map-tools').hidden=true;$('tree-place-orbit').onclick=null;for(const b of $('tree-place-map-tools').querySelectorAll('[data-place-map-style]'))b.onclick=null;
+            $('tree-place-history').hidden=true;$('tree-place-history-frame').hidden=true;$('tree-place-history-frame').removeAttribute('src');$('tree-place-history-message').hidden=true;$('tree-place-history-links').hidden=true;$('tree-place-map').hidden=false;
             treePlaceMarker?.remove();treePlaceMarker=null;
             treePlaceMap?.remove();treePlaceMap=null;
             $('tree-place-viewport').hidden=true;treePlacePage.hidden=true;$('tree-person-overview').hidden=false;
@@ -5984,6 +5998,38 @@ const Facidra = (() => {
             if(/town|markt|municipality|gemeinde/.test(type))return 15.7;
             return 15.8;
         }
+        function placeInBavaria(candidate){
+            const region=[candidate.region,candidate.admin].filter(Boolean).join(' ');
+            if(/bayern|bavaria|oberpfalz|oberbayern|niederbayern|oberfranken|mittelfranken|unterfranken|schwaben/i.test(region))return true;
+            return !candidate.region&&(!candidate.country||/deutschland|germany/i.test(candidate.country))&&candidate.lon>=8.9&&candidate.lon<=13.9&&candidate.lat>=47.2&&candidate.lat<=50.6;
+        }
+        function placeHistoryAtlasUrl(candidate,layer,embed){
+            const params=new URLSearchParams({c:candidate.lon+','+candidate.lat,z:'18',l:layer,r:'0',t:'ba'});
+            if(embed){params.set('ec_map_activation','true');params.set('ec_link_to_app','true');}
+            return 'https://atlas.bayern.de/'+(embed?'embed.html':'')+'?'+params;
+        }
+        function placeArcanumLink(candidate){
+            const r=6378137,x=r*candidate.lon*Math.PI/180,y=r*Math.log(Math.tan(Math.PI/4+Math.max(-85,Math.min(85,candidate.lat))*Math.PI/360));
+            const params=new URLSearchParams({layers:'158,164',bbox:[x-6000,y-4000,x+6000,y+4000].join(',')});
+            return 'https://maps.arcanum.com/en/map/europe-19century-secondsurvey/?'+params;
+        }
+        async function placeStyriaHistoryLayer(){
+            // The state publishes the cadastral maps as an open WMS; discover
+            // the actual raster layer instead of assuming a service layer ID.
+            const service='https://gis.stmk.gv.at/image/services/OGD_RDATA/FranziszeischerKataster/ImageServer/WMSServer';
+            const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),6500);
+            try{
+                const res=await fetch(service+'?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetCapabilities',{signal:abort.signal});
+                if(!res.ok)throw Error('Historical map service unavailable');
+                const doc=new DOMParser().parseFromString(await res.text(),'application/xml');
+                if(!/EPSG:3857/i.test(doc.documentElement.textContent))throw Error('Web Mercator unavailable');
+                const layers=[...doc.getElementsByTagNameNS('*','Layer')],child=(e,n)=>[...e.children].find(c=>c.localName===n);
+                const named=layers.filter(e=>child(e,'Name')&&!child(e,'Layer'));
+                const layer=named.find(e=>/franz|kataster/i.test(child(e,'Title')?.textContent||''))||named[0];
+                const key=layer&&child(layer,'Name')?.textContent?.trim();if(!key)throw Error('Historical layer unavailable');
+                return 'atkis,'+service+'||'+key+'||Franziszeischer Kataster – Land Steiermark (CC BY 4.0)';
+            }finally{clearTimeout(timer);}
+        }
         async function openTreePlace(personId,kind){
             const person=people[personId],result=resolvedTreePlace(person,kind);
             if(!result)return;
@@ -6005,47 +6051,78 @@ const Facidra = (() => {
             try{
                 const module=await loadFamilyMapModule();if(token!==treePlaceToken)return;
                 const matches=ancestorsAtTreePlace(candidate);all.textContent='View all ancestors there ('+matches.length+')';all.disabled=false;
-                const lib=await module.library();if(token!==treePlaceToken)return;
                 const center=[candidate.lon,candidate.lat],initialZoom=treePlaceInitialZoom(candidate),overviewZoom=initialZoom-1.6;
-                const map=new lib.Map({container:$('tree-place-map'),style:module.mapStyle('light'),center,zoom:initialZoom,pitch:57,bearing:-18,minZoom:1,maxZoom:19,maxPitch:70,renderWorldCopies:false,attributionControl:true,dragRotate:true,pitchWithRotate:true,canvasContextAttributes:{antialias:true}});
-                treePlaceMap=map;map.addControl(new lib.NavigationControl({showCompass:true,visualizePitch:false}),'top-right');
-                const marker=document.createElement('div');marker.className='tree-place-marker';
-                const dot=document.createElement('div');dot.className='tree-place-marker-dot';const label=document.createElement('div');label.className='tree-place-marker-label';label.textContent=candidate.name||person[kind+'Place'];marker.append(dot,label);
-                treePlaceMarker=new lib.Marker({element:marker,anchor:'center'}).setLngLat([candidate.lon,candidate.lat]).addTo(map);
-                const heading=$('tree-place-map-heading'),tools=$('tree-place-map-tools'),orbit=$('tree-place-orbit'),styleControl=$('tree-place-map-style');
-                heading.textContent=candidate.name||person[kind+'Place'];tools.hidden=false;styleControl.value='light';
-                let rotating=!matchMedia('(prefers-reduced-motion: reduce)').matches,ready=false,lastFrame=0;
-                function updatePlaceLabel(){const distant=map.getZoom()<overviewZoom;heading.hidden=distant;marker.hidden=!distant;}
-                function refreshOrbitButton(){orbit.textContent=rotating?'Pause rotation':'Rotate around place';orbit.setAttribute('aria-pressed',String(rotating));}
-                function stopRotation(){rotating=false;lastFrame=0;cancelAnimationFrame(treePlaceAnimation);treePlaceAnimation=0;refreshOrbitButton();}
+                const heading=$('tree-place-map-heading'),tools=$('tree-place-map-tools'),orbit=$('tree-place-orbit'),mapEl=$('tree-place-map'),history=$('tree-place-history'),frame=$('tree-place-history-frame'),historyMessage=$('tree-place-history-message'),historyLinks=$('tree-place-history-links'),historyFull=$('tree-place-history-full');
+                $('tree-place-map-name').textContent=candidate.name||person[kind+'Place'];
+                $('tree-place-map-ancestor-count').textContent=matches.length.toLocaleString('en-US')+' '+(matches.length===1?'ancestor':'ancestors')+' there';
+                heading.hidden=false;tools.hidden=false;
+                const buttons=[...tools.querySelectorAll('[data-place-map-style]')],motionAllowed=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+                let map=null,marker=null,activeStyle=null,styleVersion=0,rotating=motionAllowed,ready=false,lastFrame=0;
+                const valid=()=>token===treePlaceToken;
+                function updatePlaceLabel(){const distant=!!map&&map.getZoom()<overviewZoom&&activeStyle!=='history';heading.hidden=distant;if(marker)marker.hidden=!distant;}
+                function refreshOrbitButton(){orbit.disabled=activeStyle==='history';const title=orbit.disabled?'Rotation unavailable in historical maps':rotating?'Pause rotation':'Rotate around place';orbit.title=title;orbit.setAttribute('aria-label',title);orbit.setAttribute('aria-pressed',String(!orbit.disabled&&rotating));}
+                function pauseFrame(){lastFrame=0;cancelAnimationFrame(treePlaceAnimation);treePlaceAnimation=0;}
+                function stopRotation(){rotating=false;pauseFrame();refreshOrbitButton();}
                 function spin(now){
-                    if(!rotating||!ready||token!==treePlaceToken||treePlaceMap!==map){treePlaceAnimation=0;return;}
+                    if(!rotating||!ready||!valid()||!map||treePlaceMap!==map){treePlaceAnimation=0;return;}
                     if(!document.hidden){if(lastFrame){const elapsed=now-lastFrame;if(elapsed>=30){map.jumpTo({bearing:map.getBearing()+Math.min(elapsed,100)*.0018});lastFrame=now;}}else lastFrame=now;}else lastFrame=0;
                     treePlaceAnimation=requestAnimationFrame(spin);
                 }
-                function startRotation(){if(!ready||!rotating||treePlaceAnimation||token!==treePlaceToken)return;lastFrame=0;treePlaceAnimation=requestAnimationFrame(spin);}
-                orbit.onclick=()=>{if(rotating){stopRotation();return;}rotating=true;refreshOrbitButton();map.stop();map.easeTo({center,zoom:initialZoom,pitch:57,duration:500});map.once('moveend',startRotation);};
-                // User gestures, zoom buttons and compass all interrupt the orbit.
-                map.getContainer().addEventListener('pointerdown',stopRotation,{passive:true});
-                map.getContainer().addEventListener('wheel',stopRotation,{passive:true});
-                map.getContainer().addEventListener('keydown',stopRotation);
-                map.on('dragstart',e=>{if(e.originalEvent)stopRotation();});
-                map.on('zoom',updatePlaceLabel);updatePlaceLabel();refreshOrbitButton();
-                function installPlaceStyle(){
-                    if(token!==treePlaceToken)return;clearTimeout(treePlaceStyleTimer);
-                    try{module.addPlaceBuildings(map);}catch(error){console.warn('Place buildings unavailable',error);}
-                    status.hidden=true;map.resize();ready=true;startRotation();
+                function startRotation(){if(!ready||!rotating||treePlaceAnimation||!valid()||!map)return;lastFrame=0;treePlaceAnimation=requestAnimationFrame(spin);}
+                orbit.onclick=()=>{if(!map||activeStyle==='history')return;if(rotating){stopRotation();return;}rotating=true;refreshOrbitButton();map.stop();map.once('moveend',startRotation);map.easeTo({center,zoom:initialZoom,pitch:57,duration:500});if(!map.isMoving())startRotation();};
+                function removePlaceMap(){pauseFrame();ready=false;treePlaceMarker?.remove();treePlaceMarker=null;marker=null;const old=map;map=null;treePlaceMap=null;old?.remove();}
+                function hideHistory(){history.hidden=true;frame.hidden=true;frame.removeAttribute('src');historyMessage.hidden=true;historyLinks.hidden=true;historyFull.hidden=true;}
+                async function showHistory(version){
+                    removePlaceMap();mapEl.hidden=true;history.hidden=false;heading.hidden=false;historyLinks.hidden=false;historyFull.hidden=true;
+                    $('tree-place-history-arcanum').href=placeArcanumLink(candidate);frame.hidden=true;frame.removeAttribute('src');historyMessage.hidden=false;historyMessage.textContent='Loading historical map…';status.hidden=true;
+                    let layer=null;
+                    if(placeInBavaria(candidate))layer='historisch';
+                    else if(/steiermark|styria/i.test([candidate.region,candidate.admin].filter(Boolean).join(' ')))try{layer=await placeStyriaHistoryLayer();}catch(e){console.warn('Historical Styria map unavailable',e);}
+                    if(!valid()||styleVersion!==version)return;
+                    if(!layer){historyMessage.textContent='No embedded historical map is available for this locality yet. Explore the linked historical map archives in the location panel.';return;}
+                    historyFull.href=placeHistoryAtlasUrl(candidate,layer,false);historyFull.textContent=layer==='historisch'?'Open BayernAtlas historical map ↗':'Open cadastral map · Land Steiermark (CC BY 4.0) ↗';historyFull.hidden=false;
+                    frame.src=placeHistoryAtlasUrl(candidate,layer,true);frame.hidden=false;historyMessage.hidden=true;
                 }
-                map.on('style.load',installPlaceStyle);
-                map.on('load',installPlaceStyle);
-                styleControl.onchange=()=>{
-                    if(token!==treePlaceToken)return;
-                    stopRotation();ready=false;const key=styleControl.value;status.hidden=false;status.textContent='Loading map style…';clearTimeout(treePlaceStyleTimer);
-                    map.setStyle(module.mapStyle(key),{diff:false});
-                    treePlaceStyleTimer=setTimeout(()=>{if(token!==treePlaceToken||ready||styleControl.value!==key)return;if(key!=='light'){styleControl.value='light';styleControl.onchange();status.textContent='Selected style unavailable. Loading light map…';}else status.textContent='Map style unavailable. Switch styles to retry.';},15000);
-                };
-                map.on('error',()=>{if(token===treePlaceToken&&!ready){status.hidden=false;status.textContent='Loading map tiles…';}});
-                requestAnimationFrame(()=>{if(token===treePlaceToken)map.resize();});
+                function startStyleTimer(version,key){
+                    clearTimeout(treePlaceStyleTimer);
+                    treePlaceStyleTimer=setTimeout(()=>{if(!valid()||ready||styleVersion!==version)return;if(key!=='light'){chooseStyle('light',false);status.hidden=false;status.textContent='Selected map unavailable. Loading light map…';}else{status.hidden=false;status.textContent='Map style unavailable. Switch styles to retry.';}},15000);
+                }
+                async function chooseStyle(key,remember=true){
+                    if(!valid()||!treePlaceStyles.has(key))return;
+                    if(remember){treePlacePreferredStyle=key;try{localStorage.setItem('facidraPlaceMapStyle',key);}catch{}}
+                    if(key===activeStyle&&ready)return;
+                    const version=++styleVersion;activeStyle=key;clearTimeout(treePlaceStyleTimer);pauseFrame();ready=false;
+                    for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.placeMapStyle===key));
+                    refreshOrbitButton();
+                    if(key==='history'){await showHistory(version);return;}
+                    hideHistory();mapEl.hidden=false;status.hidden=false;status.textContent='Loading map style…';
+                    try{
+                        const lib=await module.library();if(!valid()||styleVersion!==version)return;
+                        if(!map){
+                            const instance=new lib.Map({container:mapEl,style:module.mapStyle(key),center,zoom:initialZoom,pitch:57,bearing:-18,minZoom:1,maxZoom:19,maxPitch:70,renderWorldCopies:false,attributionControl:true,dragRotate:true,pitchWithRotate:true,canvasContextAttributes:{antialias:true}});
+                            map=instance;treePlaceMap=instance;instance.addControl(new lib.NavigationControl({showCompass:true,visualizePitch:false}),'top-right');
+                            marker=document.createElement('div');marker.className='tree-place-marker';
+                            const dot=document.createElement('div');dot.className='tree-place-marker-dot';const label=document.createElement('div');label.className='tree-place-marker-label';label.textContent=candidate.name||person[kind+'Place'];marker.append(dot,label);
+                            treePlaceMarker=new lib.Marker({element:marker,anchor:'center'}).setLngLat(center).addTo(instance);
+                            instance.on('dragstart',e=>{if(e.originalEvent)stopRotation();});
+                            instance.on('zoom',updatePlaceLabel);
+                            function installPlaceStyle(){
+                                if(!valid()||map!==instance||activeStyle==='history')return;
+                                clearTimeout(treePlaceStyleTimer);
+                                try{module.addPlaceBuildings(instance);if(activeStyle==='hybrid')module.addHybridRoofs(instance,candidate);}catch(error){console.warn('Place buildings or roof textures unavailable',error);}
+                                status.hidden=true;instance.resize();ready=true;updatePlaceLabel();startRotation();
+                            }
+                            instance.on('style.load',installPlaceStyle);instance.on('load',installPlaceStyle);
+                            instance.on('error',()=>{if(valid()&&map===instance&&!ready){status.hidden=false;status.textContent='Loading map tiles…';}});
+                            requestAnimationFrame(()=>{if(valid()&&map===instance)instance.resize();});
+                        }else{map.stop();map.setStyle(module.mapStyle(key),{diff:false});}
+                        updatePlaceLabel();startStyleTimer(version,key);
+                    }catch(error){if(valid()&&styleVersion===version){status.hidden=false;status.textContent='Map could not load. Select another style to retry.';}}
+                }
+                for(const b of buttons)b.onclick=()=>chooseStyle(b.dataset.placeMapStyle);
+                // Assign once to the viewer container; opening another place replaces these handlers.
+                treePlaceInputAbort=new AbortController();for(const event of ['pointerdown','wheel','keydown'])mapEl.addEventListener(event,stopRotation,{capture:true,passive:true,signal:treePlaceInputAbort.signal});
+                await chooseStyle(treePlacePreferredStyle,false);
             }catch(error){if(token===treePlaceToken){status.hidden=false;status.textContent='Map could not load. Reopen this location to retry.';}}
         }
         $('tree-place-back').onclick=closeTreePlace;
