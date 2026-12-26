@@ -1,6 +1,6 @@
 """Stages 4–8: private Kallmünz reconstruction; GIS and local MLX photographic refinement."""
 from pathlib import Path
-import argparse, io, json, math, os, shutil, sys, fcntl, hashlib
+import argparse, io, json, math, os, shutil, sys, fcntl, hashlib, time
 import xml.etree.ElementTree as ET
 import numpy as np
 import cv2
@@ -494,7 +494,7 @@ def ai_ground(photo,labels,change,info):
     from ai_ground_v5 import polish
     def read(name):return np.asarray(Image.open(OUT/name).convert("L"))>0
     def progress(done,total):
-        info["progress"]=[done,total];write_json(OUT/"manifest.json",info)
+        info["progress"]=[done,total];info["preview_revision"]=str(time.time_ns());write_json(OUT/"manifest.json",info)
     return polish(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,OUT,log,progress)
 
 def vendor():
@@ -534,6 +534,6 @@ def main():
             log("4/4 – Rekonstruktion gespeichert")
         except Exception as exc:
             info["status"]="ai_error";info["error"]=str(exc)
-            log(f"Bodenbearbeitung fehlgeschlagen: {exc}. 3D-Geometrie und Debug-Ansichten bleiben verfügbar; Boden ist noch unverändert.")
+            log(f"Bodenbearbeitung fehlgeschlagen: {exc}. 3D-Geometrie und Debug-Ansichten bleiben verfügbar; Letzte verfügbare Vorschau bleibt erhalten.")
         write_json(manifest,info)
 if __name__=="__main__":main()
