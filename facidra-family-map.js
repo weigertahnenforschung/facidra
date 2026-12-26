@@ -711,7 +711,72 @@
         if(!scope.isConnected)locate.before(scopeWrap);
         const mapRoot=document.createElement('select');mapRoot.setAttribute('aria-label','Map starting person');const rootWrap=document.createElement('div');rootWrap.className='map-control';const rootLabel=document.createElement('label');rootLabel.textContent='Map starting person';rootWrap.append(rootLabel,mapRoot);scopeWrap.before(rootWrap);mapRoot.onchange=()=>{setMapRoot(mapRoot.value);scope.value='ancestors';mode.value='all';updateGenControls();render();fit();};
         const display=$('map-display-mode');display.add(new Option('Individual people','individual'));display.add(new Option('3D population columns','columns'));display.add(new Option('Territories','territories'));display.add(new Option('Spider Web','spider'));display.add(new Option('Surname lines','surnames'));const lineageWrap=document.createElement('div');lineageWrap.className='map-control';lineageWrap.hidden=true;const lineageDepth=document.createElement('select');for(const n of [1,2,3,4,5,6])lineageDepth.add(new Option('Surname branches through generation '+n,String(n)));lineageDepth.value='3';const lineageLegend=document.createElement('div');lineageLegend.style.cssText='max-height:240px;overflow:auto';lineageWrap.append(lineageDepth,lineageLegend);display.closest('.map-control')?.after(lineageWrap);if(!lineageWrap.isConnected)locate.before(lineageWrap);let hiddenLineages=new Set();lineageDepth.onchange=()=>{hiddenLineages.clear();drawLineages();};const centerWrap=document.createElement('label'),centerToggle=document.createElement('input');centerToggle.type='checkbox';centerWrap.append(centerToggle,document.createTextNode(' Show geographic center'));display.closest('.map-control')?.after(centerWrap);if(!centerWrap.isConnected)locate.before(centerWrap);centerToggle.onchange=()=>{if(state.map?.getLayer('facidra-center'))state.map.setLayoutProperty('facidra-center','visibility',centerToggle.checked?'visible':'none');};const spiderWrap=document.createElement('div');spiderWrap.className='map-control';spiderWrap.hidden=true;const spiderPoints=document.createElement('input');spiderPoints.type='checkbox';spiderPoints.checked=true;const spiderLabel=document.createElement('label');spiderLabel.append(spiderPoints,document.createTextNode(' Show individual locations'));const spiderTrend=document.createElement('select');spiderTrend.setAttribute('aria-label','Route generalization');for(const [v,t] of [['0','Individual connections'],['5','Local trends (5 km)'],['15','Regional trends (15 km)'],['40','Broad trends (40 km)']])spiderTrend.add(new Option(t,v));const spiderNote=document.createElement('small');spiderNote.textContent='Connections between recorded family locations, not documented travel routes.';const spiderArrows=document.createElement('input');spiderArrows.type='checkbox';const arrowLabel=document.createElement('label');arrowLabel.append(spiderArrows,document.createTextNode(' Flow arrows'));spiderArrows.onchange=()=>{if(spiderArrows.checked)spiderPoints.checked=false;drawSpider();updateMapMode();};spiderWrap.append(spiderLabel,spiderTrend,arrowLabel,spiderNote);display.closest('.map-control')?.after(spiderWrap);if(!spiderWrap.isConnected)locate.before(spiderWrap);spiderPoints.onchange=()=>updateMapMode();spiderTrend.onchange=()=>drawSpider();
-        const saveWrap=document.createElement('div');saveWrap.className='map-control';const savedSelect=document.createElement('select');savedSelect.setAttribute('aria-label','Saved maps');const saveView=document.createElement('button'),openView=document.createElement('button'),deleteView=document.createElement('button');for(const [b,t] of [[saveView,'Save map'],[openView,'Open saved map'],[deleteView,'Delete saved map']]){b.type='button';b.textContent=t;}saveWrap.append(savedSelect,saveView,openView,deleteView);display.closest('.map-control')?.after(saveWrap);if(!saveWrap.isConnected)locate.before(saveWrap);function refreshSavedViews(){const views=options.snapshot().savedMaps||[];savedSelect.replaceChildren(new Option('Saved maps',''),...views.map(v=>new Option(v.name,v.id)));}saveView.onclick=async()=>{if(!state.map)return;const name=prompt('Name this map','Family map');if(!name?.trim())return;const c=state.map.getCenter(),v={id:Date.now().toString(36),name:name.trim(),root:state.rootKey,center:[c.lng,c.lat],zoom:state.map.getZoom(),pitch:state.map.getPitch(),bearing:state.map.getBearing(),display:display.value,scope:scope.value,mode:mode.value,from:from.value,to:to.value,branch:branchSelect.value,territory:territoryToggle.checked,gradient:gradientToggle.checked,heatBalance:Number(heatBalance.value),heatPoints:heatPoints.checked,spiderPoints:spiderPoints.checked,spiderTrend:spiderTrend.value,spiderArrows:spiderArrows.checked,center:centerToggle.checked,lineageDepth:lineageDepth.value,hiddenLineages:[...hiddenLineages],style:state.style};await options.saveMapViews?.(state.tree,[...(options.snapshot().savedMaps||[]),v]);refreshSavedViews();savedSelect.value=v.id;};openView.onclick=()=>{const v=(options.snapshot().savedMaps||[]).find(v=>v.id===savedSelect.value);if(!v||!state.map)return;stopTour(false);setMapRoot(v.root||options.snapshot().rootId);display.value=v.display;scope.value=v.scope;mode.value=v.mode;from.value=v.from;to.value=v.to;branchSelect.value=v.branch;territoryToggle.checked=v.territory;gradientToggle.checked=v.gradient;heatBalance.value=v.heatBalance||0;heatPoints.checked=v.heatPoints!==false;spiderPoints.checked=v.spiderPoints!==false;spiderTrend.value=v.spiderTrend||'0';spiderArrows.checked=!!v.spiderArrows;centerToggle.checked=!!v.center;lineageDepth.value=v.lineageDepth||'3';hiddenLineages=new Set(v.hiddenLineages||[]);updateHeatBalance();gradientLabel.hidden=!v.territory;state.needsFit=false;updateGenControls();if(v.style!==state.style){$('map-style').value=v.style;$('map-style').onchange();}updateMapMode();render();state.map.jumpTo({center:v.center,zoom:v.zoom,pitch:v.pitch,bearing:v.bearing});};deleteView.onclick=async()=>{if(!savedSelect.value||!confirm('Delete this saved map?'))return;await options.saveMapViews?.(state.tree,(options.snapshot().savedMaps||[]).filter(v=>v.id!==savedSelect.value));refreshSavedViews();};
+        const saveWrap=document.createElement('div');saveWrap.className='map-control map-save-wrap';
+        const saveName=document.createElement('input');saveName.type='text';saveName.placeholder='Map name';saveName.maxLength=100;saveName.setAttribute('aria-label','Name of new map');
+        const saveView=document.createElement('button');saveView.type='button';saveView.className='main';saveView.textContent='Save current map';
+        const savedList=document.createElement('div');savedList.className='map-saved-list';
+        const saveStatus=document.createElement('small');saveStatus.setAttribute('role','status');saveStatus.setAttribute('aria-live','polite');
+        const archiveBanner=document.createElement('div');archiveBanner.className='map-archive-banner';archiveBanner.hidden=true;
+        const archiveTitle=document.createElement('strong'),returnLive=document.createElement('button');returnLive.type='button';returnLive.className='secondary';returnLive.textContent='Return to current tree';archiveBanner.append(archiveTitle,returnLive);
+        saveWrap.append(archiveBanner,saveName,saveView,saveStatus,savedList);
+        let savingView=false,deletePending=null,openedView=null;
+        const savedViews=()=>Array.isArray(options.snapshot().savedMaps)?options.snapshot().savedMaps:[];
+        function setSaveStatus(message,error=false){saveStatus.textContent=message;saveStatus.style.color=error?'#a43636':'';}
+        function refreshSavedViews(){
+            const views=savedViews();savedList.replaceChildren();
+            archiveBanner.hidden=!state.archive;archiveTitle.textContent=state.archive?'Saved data · '+(openedView?.name||'Map'):'';
+            saveView.disabled=savingView;
+            if(!views.length){const empty=document.createElement('small');empty.textContent='No saved maps yet.';savedList.append(empty);return;}
+            for(const v of [...views].reverse()){
+                const row=document.createElement('div');row.className='map-saved-row';
+                const title=document.createElement('strong');title.textContent=v.name||'Untitled map';
+                const info=document.createElement('small');let date=v.savedAt?new Date(v.savedAt):null;
+                info.textContent=[v.data?'Snapshot · '+v.data.people.length+' people':'View only · uses current data',date&&!isNaN(date)?date.toLocaleDateString():null,openedView?.id===v.id?'Open now':null].filter(Boolean).join(' · ');
+                const actions=document.createElement('div');actions.className='map-ui-actions';
+                const open=document.createElement('button');open.type='button';open.className='secondary';open.textContent='Open';open.disabled=savingView;open.onclick=()=>openSavedView(v);
+                const remove=document.createElement('button');remove.type='button';remove.className='secondary map-delete-view';remove.textContent=deletePending===v.id?'Confirm delete':'Delete';remove.disabled=savingView;
+                remove.onclick=async()=>{if(deletePending!==v.id){deletePending=v.id;refreshSavedViews();return;}deletePending=null;await writeSavedViews(savedViews().filter(x=>x.id!==v.id),'Map deleted.');};
+                actions.append(open,remove);row.append(title,info,actions);
+                if(deletePending===v.id){const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary';cancel.textContent='Cancel deletion';cancel.onclick=()=>{deletePending=null;refreshSavedViews();};row.append(cancel);}
+                savedList.append(row);
+            }
+        }
+        async function writeSavedViews(views,message){
+            if(savingView)return false;const tree=state.tree;savingView=true;setSaveStatus('Saving…');refreshSavedViews();
+            try{if(!options.saveMapViews||!tree||options.snapshot().treeId!==tree)throw Error('Tree not ready');const result=await options.saveMapViews(tree,views);if(result===false)throw Error('Save failed');if(options.snapshot().treeId===tree)setSaveStatus(message);return true;}
+            catch(err){console.warn('Map save failed',err);setSaveStatus('Could not save your maps. Please try again.',true);return false;}
+            finally{savingView=false;refreshSavedViews();}
+        }
+        function captureMapData(){
+            const fields=['id','firstName','lastName','maidenName','marriedName','sex','birth','death','birthPlace','deathPlace','fatherId','motherId','siblingIds','spouseIds','title'];
+            return structuredClone({people:state.people.map(p=>Object.fromEntries(fields.filter(k=>p[k]!==undefined).map(k=>[k,p[k]]))),events:state.items.map(e=>({key:e.key,result:e.result,excluded:!!e.excluded,override:e.override||null}))});
+        }
+        saveView.onclick=async()=>{
+            if(!state.map||!state.graph){setSaveStatus('Wait until the map is ready.',true);return;}
+            const name=saveName.value.trim()||'Family map '+new Date().toLocaleDateString();
+            const c=state.map.getCenter(),v={id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),name,savedAt:new Date().toISOString(),data:captureMapData(),root:state.rootKey,center:[c.lng,c.lat],zoom:state.map.getZoom(),pitch:state.map.getPitch(),bearing:state.map.getBearing(),display:display.value,scope:scope.value,mode:mode.value,from:from.value,to:to.value,branch:branchSelect.value,territory:territoryToggle.checked,gradient:gradientToggle.checked,heatBalance:Number(heatBalance.value),heatPoints:heatPoints.checked,spiderPoints:spiderPoints.checked,spiderTrend:spiderTrend.value,spiderArrows:spiderArrows.checked,centerVisible:centerToggle.checked,lineageDepth:lineageDepth.value,hiddenLineages:[...hiddenLineages],style:state.style};
+            if(await writeSavedViews([...savedViews(),v],'Map saved.'))saveName.value='';
+        };
+        saveName.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveView.click();}};
+        function setSelect(el,value,fallback){const next=String(value??fallback);el.value=[...el.options].some(o=>o.value===next)?next:fallback;}
+        function openSavedView(v){
+            if(!state.map||!state.graph){setSaveStatus('Wait until the map is ready, then open it again.',true);return;}
+            try{
+                if(options.snapshot().treeId!==state.tree)throw Error('Tree not ready');
+                stopTour(false);state.map.stop();openedView=v;state.archive=v.data&&Array.isArray(v.data.people)&&Array.isArray(v.data.events)?v.data:null;state.signature='';state.selected=null;refreshData();
+                setMapRoot(v.root||options.snapshot().rootId);
+                setSelect(display,v.display,'points');setSelect(scope,v.scope,'ancestors');setSelect(mode,v.mode,'all');from.value=v.from??from.min;to.value=v.to??to.max;setSelect(branchSelect,v.branch,'0');
+                territoryToggle.checked=!!v.territory;gradientToggle.checked=!!v.gradient;heatBalance.value=v.heatBalance??0;heatPoints.checked=v.heatPoints!==false;spiderPoints.checked=v.spiderPoints!==false;setSelect(spiderTrend,v.spiderTrend,'0');spiderArrows.checked=!!v.spiderArrows;centerToggle.checked=!!(v.centerVisible??v.centerToggle??(typeof v.center==='boolean'&&v.center));setSelect(lineageDepth,v.lineageDepth,'3');hiddenLineages=new Set(v.hiddenLineages||[]);
+                gradientLabel.hidden=!territoryToggle.checked;state.needsFit=false;updateGenControls();updateMapMode(true);render();
+                const style=Object.hasOwn(STYLES,v.style)?v.style:'light';
+                const position=Array.isArray(v.center)?v.center:null;
+                if(position&&position.length===2&&position.every(Number.isFinite)){state.map.jumpTo({center:position,zoom:Number.isFinite(v.zoom)?v.zoom:state.map.getZoom(),pitch:Number.isFinite(v.pitch)?v.pitch:0,bearing:Number.isFinite(v.bearing)?v.bearing:0});}
+                else fit(true);
+                if(style!==state.style){$('map-style').value=style;$('map-style').onchange();}
+                refreshSavedViews();setSaveStatus(state.archive?'Opened saved data: '+v.name:'Opened '+v.name+' using current data (older saved view).');
+            }catch(err){console.warn('Open saved map failed',err);setSaveStatus('Could not open this map. Please try again.',true);}
+        }
+        returnLive.onclick=()=>{state.archive=null;openedView=null;state.signature='';state.needsFit=true;refreshData();updateMapMode();fit(true);refreshSavedViews();setSaveStatus('Current tree data restored.');};
         const heatWrap=document.createElement('div');heatWrap.className='map-control';heatWrap.hidden=display.value!=='density';const heatLabel=document.createElement('label');heatLabel.textContent='Reduce dominant places';const heatBalance=document.createElement('input');heatBalance.type='range';heatBalance.min='0';heatBalance.max='100';heatBalance.value='0';heatBalance.setAttribute('aria-label','Reduce dominant places');const heatValue=document.createElement('small');heatValue.textContent='Off';const heatPoints=document.createElement('input');heatPoints.type='checkbox';heatPoints.checked=true;const heatPointsLabel=document.createElement('label');heatPointsLabel.append(heatPoints,document.createTextNode(' Show location points'));heatWrap.append(heatLabel,heatBalance,heatValue,heatPointsLabel);function updateHeatPoints(){if(display.value!=='density')return;for(const layer of ['facidra-births','facidra-deaths'])if(state.map?.getLayer(layer))state.map.setLayoutProperty(layer,'visibility',heatPoints.checked?'visible':'none');}heatPoints.onchange=updateHeatPoints;display.closest('.map-control')?.after(heatWrap);if(!heatWrap.isConnected)locate.before(heatWrap);function updateHeatBalance(){const strength=Number(heatBalance.value)/100;heatValue.textContent=strength?heatBalance.value+'% · balanced density':'Off · original density';for(const f of state.heat||[]){const ratio=f.properties.count/Math.max(1,state.heatPeak||1);f.properties.weight=Math.max(.06,Math.pow(ratio,.72-.52*strength));}state.map?.getSource('facidra-density')?.setData(fc(state.heat||[]));}heatBalance.oninput=updateHeatBalance;
         const branchWrap=document.createElement('div');branchWrap.className='map-control';branchWrap.hidden=true;
         const branchSelect=document.createElement('select');branchSelect.setAttribute('aria-label','Ancestral branches');for(const [v,n] of [['0','Total'],['1','Parents'],['2','Grandparents'],['3','Great-grandparents']])branchSelect.add(new Option(n,v));
@@ -857,8 +922,11 @@
         }
         function setMapRoot(key){if(!state.people.some(p=>id(p.id)===id(key)))return;stopTour(false);state.rootKey=id(key);mapRoot.value=state.rootKey;state.graph=familyGraph(state.people,key);state.ancestors=new Set();const queue=[state.rootKey];for(let i=0;i<queue.length;i++){const p=state.graph.byId.get(queue[i]);for(const parent of [p?.fatherId,p?.motherId])if(parent!=null&&id(parent)!==state.rootKey&&!state.ancestors.has(id(parent))){state.ancestors.add(id(parent));queue.push(id(parent));}}state.relationships=buildRelationships(key);for(const e of state.items)e.generation=state.graph.generation.get(id(e.person.id));const gens=[...state.graph.generation.values()],min=Math.min(0,...gens),max=Math.max(0,...gens);for(const input of [from,to]){input.min=min;input.max=max;}from.value=min;to.value=max;arrivalBaseline=false;arrivalCounts.clear();}
         function refreshData(){
-            const snapshot=options.snapshot();
+            const live=options.snapshot();
+            if(state.tree!==live.treeId){state.archive=null;openedView=null;deletePending=null;setSaveStatus('');}
+            const snapshot=state.archive?{...live,rootId:openedView?.root||live.rootId,people:state.archive.people}:live;
             const all=Object.values(snapshot.people||{});
+            const archiveEvents=state.archive?new Map(state.archive.events.map(e=>[e.key,e])):null;
             const signature=JSON.stringify([snapshot.rootId,...all.map(p=>[p.id,p.firstName,p.lastName,p.maidenName,p.marriedName,p.birth,p.death,p.birthPlace,p.deathPlace,p.fatherId,p.motherId,p.spouseIds,p.siblingIds,p.mapLocations])]);
             if(state.tree===snapshot.treeId&&state.signature===signature)return false;
             const sameTree=state.tree===snapshot.treeId;
@@ -874,13 +942,15 @@
                 const event={key:id(p.id)+':'+kind,person:p,kind,raw,date:p[kind]||'',parsed:parsePlace(raw),generation:state.graph.generation.get(id(p.id)),result:null,ranked:[]};
                 const override=p.mapLocations?.[kind];if(override?.raw===raw&&override.excluded){event.excluded=true;event.parsed=null;}
                 if(override?.raw===raw&&valid(override.candidate)){event.override=override.candidate;event.result={candidate:event.override,confidence:'Confirmed',term:norm(event.parsed?.main)};}
-                const saved=p.mapResults?.[kind];if(!event.excluded&&!event.override&&saved?.raw===raw&&saved.date===event.date&&valid(saved.result?.candidate)){event.saved=saved;event.result=saved.result;event.ranked=saved.ranked||[];}state.items.push(event);state.byEvent.set(event.key,event);
+                const saved=p.mapResults?.[kind];if(!event.excluded&&!event.override&&saved?.raw===raw&&saved.date===event.date&&valid(saved.result?.candidate)){event.saved=saved;event.result=saved.result;event.ranked=saved.ranked||[];}
+                if(archiveEvents){const frozen=archiveEvents.get(event.key);event.result=frozen?.result||null;event.override=frozen?.override||null;event.excluded=!!frozen?.excluded;event.ranked=[];event.saved=event.result?{result:event.result,ranked:[]}:null;if(event.excluded)event.parsed=null;}
+                state.items.push(event);state.byEvent.set(event.key,event);
             }
             const gens=[...state.graph.generation.values()],min=Math.min(0,...gens),max=Math.max(0,...gens);
             for(const input of [from,to]){input.min=min;input.max=max;}
             if(!sameTree){mode.value='all';from.value=min;to.value=max;state.selected=null;state.needsFit=true;}
             else if(state.selected&&!state.byEvent.has(state.selected))state.selected=null;
-            refreshSavedViews();updateGenControls();render();infer().then(ok=>{if(ok&&state.visible){render();if(state.needsFit)fit();}});return true;
+            if(!state.selected)renderDetail(null);refreshSavedViews();updateGenControls();render();if(!state.archive)infer().then(ok=>{if(ok&&state.visible){render();if(state.needsFit)fit();}});return true;
         }
         let inferenceWorker=null,inferenceVersion=0,workerDisabled=false;
         const requests=new Map();
@@ -918,7 +988,7 @@
             if(version!==inferenceVersion||items!==state.items)return false;
             calculateInference(state);persistResults();return true;
         }
-        function persistResults(){const entries=state.items.filter(e=>!e.override&&e.result&&valid(e.result.candidate)).map(e=>({personId:e.person.id,kind:e.kind,raw:e.raw,date:e.date,result:e.result,ranked:(e.ranked||[]).slice(0,12)}));for(const e of state.items)if(!e.override&&e.result)e.saved={result:e.result,ranked:(e.ranked||[]).slice(0,12)};Promise.resolve(options.saveMapResults?.(state.tree,entries)).catch(console.warn);}
+        function persistResults(){if(state.archive)return;const entries=state.items.filter(e=>!e.override&&e.result&&valid(e.result.candidate)).map(e=>({personId:e.person.id,kind:e.kind,raw:e.raw,date:e.date,result:e.result,ranked:(e.ranked||[]).slice(0,12)}));for(const e of state.items)if(!e.override&&e.result)e.saved={result:e.result,ranked:(e.ranked||[]).slice(0,12)};Promise.resolve(options.saveMapResults?.(state.tree,entries)).catch(console.warn);}
         const contextFor=(event,previous)=>familyContext(state,event,previous);
         const unknown=e=>!e.result;
         const uncertain=e=>!e.override&&(!e.result||e.result.spellingVariant||e.result.confidence==='Low'||(e.result.confidence==='Medium'&&(e.result.alternativeCount??e.ranked.length)>1));
@@ -965,7 +1035,7 @@
                 const b=document.createElement('button');b.type='button';b.className='map-list-item';
                 const title=document.createElement('strong');title.textContent=personCaption(item.person||item);
                 const extra=document.createElement('small');extra.textContent=view.description(item);b.append(title,extra);
-                b.onclick=()=>item.key?selectEvent(item.key,true):options.openPerson(item.id);
+                b.onclick=()=>item.key?selectEvent(item.key,true):!state.archive&&options.openPerson(item.id);if(state.archive&&!item.key)b.disabled=true;
                 frag.append(b);
             }
             if(view.items.length>view.limit){
@@ -991,6 +1061,7 @@
                 status.textContent=new Set(located.map(e=>id(e.person.id))).size+' people on the map · '+located.length+' of '+visible.length+' birth/death places';
                 $('map-search-note').textContent=remaining?'Press Find places once. The search continues automatically until finished; you can stop at any time.':'Search finished. Recalculate uncertain places to fetch fresh matches, or Search all again to start over. Confirmed locations are kept.';
             }
+            if(state.archive){searchAll.disabled=searchUncertain.disabled=locate.disabled=true;locate.textContent='Saved data (read only)';$('map-search-note').textContent='Return to the current tree to search or edit locations.';}
             $('map-review-count').textContent=review.length;$('map-unresolved-count').textContent=unresolved.length;$('map-missing-count').textContent=missing.length;
             renderList($('map-review-list'),review,e=>eventText(e)+' · '+badge(e)+(e.result?.spellingVariant?' · Possible spelling error':'')+(!e.override&&String(e.raw||'').includes('?')?' · Uncertain original entry (?)':''));
             renderList($('map-unresolved-list'),unresolved,e=>eventText(e)+' · '+badge(e));
@@ -1111,7 +1182,7 @@
             const title=document.createElement('strong');title.textContent=personCaption(e.person);box.append(title);
             const sub=document.createElement('small');sub.textContent=eventText(e)+(e.date?' · '+e.date:'')+' · '+(e.generation===undefined?'Unknown generation':'Generation '+e.generation);box.append(sub);
             const result=document.createElement('p');result.textContent=e.result?label(e.result.candidate)+(placeType(e.result.candidate)?' · '+placeType(e.result.candidate):'')+' — '+badge(e)+' confidence'+(e.result.spellingVariant?' · Possible spelling error; please confirm':''):'No reliable location selected.';box.append(result);
-            const current=e.result?.candidate;if(current||e.excluded){const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent=e.excluded?'Restore automatic location search':'Remove map location';remove.onclick=()=>{if(e.excluded){options.setLocation(e.person.id,e.kind,e.raw,{restore:true});}else options.setLocation(e.person.id,e.kind,e.raw,null);refreshData();selectEvent(e.key,false);};box.append(remove);}
+            const current=e.result?.candidate;if(!state.archive&&(current||e.excluded)){const remove=document.createElement('button');remove.type='button';remove.className='secondary';remove.textContent=e.excluded?'Restore automatic location search':'Remove map location';remove.onclick=()=>{if(e.excluded){options.setLocation(e.person.id,e.kind,e.raw,{restore:true});}else options.setLocation(e.person.id,e.kind,e.raw,null);refreshData();selectEvent(e.key,false);};box.append(remove);}
             if(current)for(const record of current.sources||[{name:current.source,url:current.sourceUrl,license:current.license}]){
                 const source=document.createElement(record.url?'a':'small');
                 if(record.url){source.href=record.url;source.target='_blank';source.rel='noopener noreferrer';}
@@ -1119,6 +1190,7 @@
             }
             const other=state.byEvent.get(id(e.person.id)+':'+(e.kind==='birth'?'death':'birth'));
             if(other){const b=document.createElement('button');b.type='button';b.className='secondary';b.textContent='Show '+other.kind+' place';b.onclick=()=>selectEvent(other.key,true);box.append(b);}
+            if(state.archive){const note=document.createElement('small');note.textContent='Saved location. Return to the current tree to make changes.';box.append(note);return;}
             const candidates=uniqueOptions([...(e.result?[e.result.candidate]:[]),...(e.manual||[]),...(e.ranked||[]).map(x=>x.candidate)]);
             if(candidates.length){const heading=document.createElement('strong');heading.textContent='Possible locations — select to confirm';box.append(heading);}
             for(const c of candidates.slice(0,12)){
@@ -1170,7 +1242,7 @@
             if(e.override){const reset=document.createElement('button');reset.type='button';reset.className='secondary';reset.textContent='Use automatic suggestion again';reset.onclick=()=>{options.setLocation(e.person.id,e.kind,e.raw,null);refreshData();};box.append(reset);}
         }
         function confirmLocation(e,c){
-            if(state.byEvent.get(e.key)!==e||!valid(c))return;
+            if(state.archive||state.byEvent.get(e.key)!==e||!valid(c))return;
             const {spellingVariant,...confirmed}=c;
             // Apply a correction to identical original entries throughout this tree,
             // including hidden generations and both birth and death events.
@@ -1191,9 +1263,10 @@
         // Public services use independent sequential queues, with cached results and
         // cooldowns. A single user action searches all pending localities.
         async function locatePlaces(scope='pending'){
+            if(state.archive)return;
             if(state.busy){state.job?.abort();return;}
             if(!state.visible)return;
-            await cacheReady;if(!state.visible||state.busy)return;
+            await cacheReady;if(!state.visible||state.busy||state.archive)return;
             if(scope==='all'||scope==='uncertain'){
                 const targets=state.items.filter(e=>!e.override&&e.parsed&&(scope==='all'||uncertain(e)));
                 if(!targets.length)return;
@@ -1327,7 +1400,7 @@
             if(!map.getLayer('facidra-deaths'))map.addLayer({id:'facidra-deaths',type:'circle',source:'facidra-events',filter:['==',['get','kind'],'death'],paint:{'circle-radius':['interpolate',['linear'],['zoom'],2,4,12,8,18,10],'circle-color':'#914d4d','circle-stroke-width':1.6,'circle-stroke-color':'#fff','circle-opacity':['case',['==',['get','confidence'],'Low'],.55,.95]}});
             if(!map.getLayer('facidra-births'))map.addLayer({id:'facidra-births',type:'circle',source:'facidra-events',filter:['==',['get','kind'],'birth'],paint:{'circle-radius':['interpolate',['linear'],['zoom'],2,3,12,5,18,7],'circle-color':'#407eaa','circle-stroke-width':1.4,'circle-stroke-color':'#fff','circle-opacity':['case',['==',['get','confidence'],'Low'],.55,.98]}});
             drawFeatures(state.items.filter(e=>passes(e.person.id)));
-            updateMapMode();
+            updateMapMode(true);
             if(state.needsFit)fit();
         }
         async function ensureMap(){
@@ -1376,7 +1449,7 @@
                 });
             }catch(err){$('map-load-message').hidden=false;$('map-load-message').textContent='Map could not load. Reopen the tab to retry.';}
         }
-        function updateMapMode(){
+        function updateMapMode(preserveCamera=false){
             const view=display.value,heat=view==='density',individual=view==='individual',columns=view==='columns',territories=view==='territories';if(territories){if(!Number(branchSelect.value))branchSelect.value='2';territoryToggle.checked=true;gradientLabel.hidden=false;render();}
             const surnames=view==='surnames';lineageWrap.hidden=!surnames;if(surnames)drawLineages();const spider=view==='spider';spiderWrap.hidden=!spider;heatWrap.hidden=!heat;if(spider)drawSpider();updateColumnLeaderboard();
             $('map-point-legend').hidden=heat||spider;$('map-heat-legend').hidden=!heat;
@@ -1385,7 +1458,7 @@
             if(map.getLayer('facidra-life-lines'))map.setLayoutProperty('facidra-life-lines','visibility',view==='points'?'visible':'none');
             for(const [layer,visible] of [['facidra-lineages',surnames],['facidra-lineage-nodes',surnames],['facidra-center',centerToggle.checked],['facidra-spider-routes',spider&&!spiderArrows.checked],['facidra-spider-flows',spider&&spiderArrows.checked],['facidra-spider-heads',spider&&spiderArrows.checked],['facidra-spider-nodes',spider&&spiderPoints.checked],['facidra-individual-dots',individual],['facidra-population-columns',columns],['facidra-branch-territories',columns||territories],['facidra-territory-flash',columns||territories],['facidra-territory-numbers',territories]])if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',visible?'visible':'none');
             for(const layer of ['facidra-births','facidra-deaths'])if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',individual||columns||territories||spider||surnames||(heat&&!heatPoints.checked)?'none':'visible');
-            map.easeTo({pitch:columns?55:0,duration:450});
+            if(preserveCamera!==true)map.easeTo({pitch:columns?55:0,duration:450});
             for(const layer of ['facidra-births','facidra-deaths'])if(map.getLayer(layer)){
                 map.setPaintProperty(layer,'circle-opacity',heat ? .40 : ['case',['==',['get','confidence'],'Low'],.55,.98]);
             }
@@ -1427,6 +1500,11 @@
             #panel-map .map-ui-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
             #panel-map .map-ui-actions button{width:100%;font-size:12px}
             #panel-map .map-ui-body #map-detail{overflow-wrap:anywhere}
+            #panel-map .map-saved-list{display:grid;gap:8px;margin-top:3px;max-height:300px;overflow:auto}
+            #panel-map .map-saved-row{display:grid;gap:6px;border:1px solid #e0e5ea;border-radius:8px;padding:10px;overflow-wrap:anywhere}
+            #panel-map .map-saved-row>strong{font-size:13px;font-weight:650}
+            #panel-map .map-delete-view{color:#a43636}
+            #panel-map .map-archive-banner{display:grid;gap:7px;background:#edf3f7;border:1px solid #dce5ed;border-radius:8px;padding:9px;font-size:12px}
             `;document.head.append(style);
             const summary=locate.closest('.map-summary'),displayControl=display.closest('.map-control'),generation=mode.closest('.map-filter'),styleControl=$('map-style').closest('.map-toolbar'),pointLegend=$('map-point-legend'),heatLegend=$('map-heat-legend'),detail=$('map-detail'),lists=[...panel.querySelectorAll('.map-disclosure')];
             const privacy=[...summary.querySelectorAll('small')].find(el=>el.id!=='map-search-note');
@@ -1438,17 +1516,18 @@
             const advanced=make('Search settings',false,[searchActions,$('map-search-note'),privacy]);
             const search=make('Location search',true,[liveProgress,status,locate,advanced]);
             const records=make('People & places',false,lists);
-            const saved=make('Saved maps & export',false,[saveWrap,exportButton,exportPanel]);
+            const saved=make('Saved maps',true,[saveWrap]);
+            const exports=make('Export map',true,[exportButton,exportPanel]);
             const selection=make('Selected location',true,[detail]);selection.hidden=detail.hidden;
             new MutationObserver(()=>{selection.hidden=detail.hidden;if(!detail.hidden)selection.open=true;}).observe(detail,{attributes:true,attributeFilter:['hidden']});
-            panel.replaceChildren(heading,view,peopleSection,search,selection,records,appearance,saved);
+            panel.replaceChildren(heading,view,saved,exports,peopleSection,search,selection,records,appearance);
             liveProgress.style.margin='0';liveProgress.style.padding='0 0 8px';liveProgress.style.borderBottom='0';searchActions.style.margin='0';
-            saveWrap.style.display='grid';saveWrap.style.gap='6px';const actions=document.createElement('div');actions.className='map-ui-actions';actions.append(openView,deleteView);saveWrap.append(actions);
+            saveWrap.style.display='grid';saveWrap.style.gap='7px';refreshSavedViews();
             const refreshLegend=()=>{pointLegend.hidden=display.value!=='points';heatLegend.hidden=display.value!=='density';};display.addEventListener('change',refreshLegend);refreshLegend();
         }
         organizeMapSidebar();
         return {
-            show(){state.visible=true;viewport.hidden=false;cacheReady.then(()=>{if(state.visible&&!refreshData())render();});ensureMap();requestAnimationFrame(()=>state.map?.resize());},
+            show(){state.visible=true;viewport.hidden=false;cacheReady.then(()=>{if(state.visible&&!refreshData()){refreshSavedViews();render();}});ensureMap();requestAnimationFrame(()=>state.map?.resize());},
             hide(){state.visible=false;state.job?.abort();state.manualJob?.abort();state.pick=null;$('map-pick-hint').hidden=true;viewport.hidden=true;},
             refresh(){if(state.visible&&cacheLoaded)refreshData();}
         };
