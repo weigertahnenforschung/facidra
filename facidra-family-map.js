@@ -416,7 +416,7 @@
         return items.map(c=>{
             const cname=norm(c.name),matched=norm(c.matched),place=norm(label(c));
             const exact=!c.spellingVariant&&(cname===base||matched===base||(c.aliases||[]).some(a=>norm(a)===base));
-            let textual=c.spellingVariant?2.5:exact?6:3;
+            let textual=c.spellingVariant?(base.length>=8?4.8:3.2):exact?6:3;
             if(cname===base)textual+=.7;
             const administrative=isAdministrative(c);
             if(p.administrative)textual+=administrative?9:-9;
@@ -502,7 +502,7 @@
     }
     function nearbySpellingOptions(e,standard,near,typos){
         if(!e.parsed)return [];
-        const anchors=near.filter(a=>!a.global);
+        const anchors=near;
         if(!anchors.length)return [];
         const found=new Map();
         for(const word of e.parsed.names.map(norm))for(const [key,c] of typos.get(word)||[]){
@@ -558,7 +558,7 @@
                 if(margin<1.6)confidence='Low';
                 if(best.candidate.approximate&&confidence==='High')confidence='Medium';
                 if(best.exact&&close&&margin>=4&&(!best.candidate.approximate||best.closest<15))confidence='High';
-                if(best.candidate.spellingVariant)confidence=best.localClosest<=35&&margin>=2.5?'Medium':'Low';
+                if(best.candidate.spellingVariant)confidence=best.closest<=35&&margin>=2.5?'Medium':'Low';
                 if(best.administrative&&!e.parsed.administrative)confidence='Low';
                 if(String(e.raw||'').includes('?'))confidence='Low';
                 const far=pass>0&&best.total&&best.closest>180&&!explicit;
@@ -1062,14 +1062,14 @@
                 // Keep this refinement bounded; no automatic public Photon calls.
                 if(!job.signal.aborted&&!govFailed){
                     const attempted=new Set();
-                    const candidates=state.items.filter(e=>e.parsed&&!e.override&&(uncertain(e)||e.parsed.qualifiers.length&&!(e.ranked?.[0]?.matchCount)));
+                    const candidates=state.items.filter(e=>e.parsed&&!e.override&&(uncertain(e)||e.parsed.qualifiers.length&&!(e.ranked?.[0]?.matchCount)||e.parsed.main.length>=7&&e.ranked?.[0]?.closest>25));
                     candidates.sort((a,b)=>Number(!!b.parsed.qualifiers.length)-Number(!!a.parsed.qualifiers.length));
-                    let inferredAttempts=0,previousResults=new Map(state.items.map(x=>[x.key,x.result])),hubs=regionalHubs(previousResults);
+                    let spellingBudget=24,inferredAttempts=0,previousResults=new Map(state.items.map(x=>[x.key,x.result])),hubs=regionalHubs(previousResults);
                     for(const e of candidates){
                         if(job.signal.aborted)break;
                         if(!e.parsed.qualifiers.length&&inferredAttempts>=12)continue;
                         const near=familyContext(state,e,previousResults,hubs).sort((a,b)=>Number(!!a.global)-Number(!!b.global)||b.weight-a.weight);
-                        const area=e.parsed.qualifiers[0]||near.flatMap(a=>[a.c.admin,a.c.region]).find(s=>s&&norm(s)!==norm(e.parsed.main));
+                        const area=e.parsed.qualifiers[0]||near.flatMap(a=>[a.c.admin,a.c.name,a.c.region]).flatMap(s=>String(s||'').split(',').map(x=>x.trim())).find(s=>s&&norm(s)!==norm(e.parsed.main));
                         if(!area)continue;
                         const q=e.parsed.names.at(-1),key='gov-region:'+norm(q)+':'+norm(area);
                         if(attempted.has(key))continue;attempted.add(key);
@@ -1080,6 +1080,22 @@
                                 status.textContent='Checking nearby historical places…';
                                 const rows=await govRequest('searchRelatedByName',{superordinateName:area,subordinateName:q},job.signal);
                                 matches=govCandidates(rows,q,area);cacheSet(key,matches);
+                            }
+                            // Search plausible historical vowel omissions even when an exact distant homonym exists.
+                            if(q.length>=7&&near.length&&spellingBudget>0){
+                                const variants=[...new Set([...q.matchAll(/[aeiou](?=[lmnrs])/gi)].map(m=>q.slice(0,m.index)+q.slice(m.index+1)))].filter(v=>v.length>=6).slice(0,5);
+                                for(const variant of variants){
+                                    if(job.signal.aborted||spellingBudget<=0)break;
+                                    const vk='gov-region:'+norm(q)+':'+norm(area)+':spelling:'+norm(variant);
+                                    let found=cache.get(vk)?.items;
+                                    if(!found){
+                                        spellingBudget--;
+                                        const rows=await govRequest('searchRelatedByName',{superordinateName:area,subordinateName:variant},job.signal);
+                                        found=govCandidates(rows,variant,area).filter(c=>[c.name,...(c.aliases||[])].some(n=>oneLetterOff(norm(q),norm(n)))).map(c=>({...c,spellingVariant:true}));
+                                        cacheSet(vk,found);
+                                    }
+                                    matches=uniqueOptions([...matches,...found]);
+                                }
                             }
                             needsInference=true;
                             for(const candidate of state.items)if(candidate.parsed?.names.some(n=>norm(n)===norm(q)))candidate.regional=uniqueOptions([...(candidate.regional||[]),...matches]);
