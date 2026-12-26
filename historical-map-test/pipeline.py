@@ -28,6 +28,11 @@ HIST_META = "https://services.atlas.bayern.de/georesources/byId/historisch"
 DGM = "https://download1.bayernwolke.de/a/dgm/dgm1"
 WORLD = 20037508.342789244
 VERSION = "phase1-3-v1"
+if os.getenv("FACIDRA_EXTENT")=="castle":
+    # Keep the entire old scene and add the northwestern Schlossberg.
+    LON,LAT=11.955,49.1612
+    SIZE_M,N=840,2048
+    VERSION="phase1-3-castle-v3"
 CLASSES = [
  ("building","Gebäude","#000000"), ("water","Wasser","#0000FF"),
  ("meadow","Wiese","#00FF00"), ("field","Acker","#FFFF00"),
