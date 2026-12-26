@@ -286,6 +286,28 @@
         leaderboard.style.cssText='position:absolute;right:12px;bottom:32px;z-index:5;width:min(220px,46%);max-height:42%;overflow:auto;background:rgba(255,255,255,.96);border:1px solid #dce3e9;border-radius:10px;padding:12px;color:#293e5b;font:12px system-ui;box-shadow:0 3px 14px #00000012';
         columnLabels.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4';
         leaderboard.hidden=true;columnLabels.hidden=true;
+        const arrivals=document.createElement('div');
+        arrivals.style.cssText='position:absolute;left:12px;bottom:32px;z-index:6;display:flex;flex-direction:column;gap:6px;max-width:45%;pointer-events:none';
+        mapEl.append(arrivals);
+        let arrivalCounts=new Map(),arrivalTree=null;
+        const recentGains=new Map();
+        function updateArrivals(ranking){
+            if(arrivalTree!==state.tree){arrivalTree=state.tree;arrivalCounts=new Map();recentGains.clear();arrivals.replaceChildren();}
+            const next=new Map(ranking.map(p=>[p.c.key||norm(label(p.c)),p.people.size]));
+            if(state.busy){
+                for(const p of ranking){
+                    const key=p.c.key||norm(label(p.c)),gain=p.people.size-(arrivalCounts.get(key)||0);
+                    if(gain<=0)continue;
+                    const entry={gain,until:Date.now()+6500};recentGains.set(key,entry);
+                    const toast=document.createElement('div');toast.style.cssText='background:rgba(255,255,255,.97);border:1px solid #dce3e9;border-radius:8px;padding:9px 12px;box-shadow:0 3px 14px #0002;color:#293e5b;font:13px system-ui;transition:opacity .3s,transform .3s;opacity:0;transform:translateY(8px)';
+                    const plus=document.createElement('strong');plus.textContent='+'+gain+' ';plus.style.color='#28744d';toast.append(plus,document.createTextNode(p.c.name));
+                    arrivals.append(toast);while(arrivals.children.length>5)arrivals.firstElementChild.remove();
+                    requestAnimationFrame(()=>{toast.style.opacity='1';toast.style.transform='translateY(0)';});
+                    setTimeout(()=>{toast.style.opacity='0';toast.style.transform='translateY(6px)';setTimeout(()=>toast.remove(),300);if(recentGains.get(key)===entry){recentGains.delete(key);updateColumnLeaderboard();}},6500);
+                }
+            }
+            arrivalCounts=next;
+        }
         mapEl.style.position='relative';mapEl.append(columnLabels,leaderboard);
         function updateColumnLeaderboard(){
             const active=$('map-display-mode').value==='columns';
@@ -297,7 +319,7 @@
                 const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:7px;padding:6px 0;border-top:1px solid #edf0f3;font-variant-numeric:tabular-nums';
                 const rank=document.createElement('span');rank.textContent=i+1;rank.style.cssText='color:#84909c;width:16px;flex:none';
                 const name=document.createElement('span');name.textContent=p.c.name;name.title=label(p.c);name.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-                const count=document.createElement('strong');count.textContent=p.people.size.toLocaleString('en-US');row.append(rank,name,count);leaderboard.append(row);
+                const count=document.createElement('strong');count.textContent=p.people.size.toLocaleString('en-US');const gain=recentGains.get(p.c.key||norm(label(p.c)));if(gain&&gain.until>Date.now()){const delta=document.createElement('span');delta.textContent='+'+gain.gain;delta.style.cssText='color:#28744d;font-weight:600';row.append(rank,name,count,delta);}else row.append(rank,name,count);leaderboard.append(row);
                 row.style.cursor='pointer';row.onclick=()=>state.map?.easeTo({center:[p.c.lon,p.c.lat],zoom:Math.max(9,state.map.getZoom()),duration:500});
             }
             updateColumnLabels();
@@ -313,7 +335,7 @@
                 const mpp=40075016.686*Math.cos(p.c.lat*Math.PI/180)/(512*Math.pow(2,map.getZoom()));
                 const anchor={x:base.x,y:base.y-height/Math.max(.01,mpp)*Math.sin(map.getPitch()*Math.PI/180)};
                 if(base.x<0||base.x>w||anchor.y<0||anchor.y>h)continue;
-                const tag=document.createElement('div');tag.textContent=p.c.name;tag.style.cssText='position:absolute;white-space:nowrap;background:rgba(255,255,255,.94);border:1px solid #dce3e9;border-radius:5px;padding:3px 7px;font:600 12px system-ui;color:#293e5b';columnLabels.append(tag);
+                const tag=document.createElement('div');tag.textContent=p.c.name+' · '+p.people.size.toLocaleString('en-US');const gain=recentGains.get(p.c.key||norm(label(p.c)));if(gain&&gain.until>Date.now()){const delta=document.createElement('span');delta.textContent='  +'+gain.gain;delta.style.color='#28744d';tag.append(delta);}tag.style.cssText='position:absolute;white-space:nowrap;background:rgba(255,255,255,.94);border:1px solid #dce3e9;border-radius:5px;padding:3px 7px;font:600 12px system-ui;color:#293e5b';columnLabels.append(tag);
                 const tw=tag.offsetWidth,th=tag.offsetHeight;
                 let x=Math.max(3,Math.min(w-tw-3,anchor.x-tw/2)),y=Math.max(3,anchor.y-th-10);
                 for(let n=0;n<12&&placed.some(b=>x<b.x+b.w+4&&x+tw+4>b.x&&y<b.y+b.h+4&&y+th+4>b.y);n++)y-=th+5;
@@ -600,6 +622,7 @@
             }
             state.individuals=individuals;state.columns=columns;
             state.columnRanking=densityPlaces.slice().sort((a,b)=>b.people.size-a.people.size||a.c.name.localeCompare(b.c.name));
+            updateArrivals(state.columnRanking);
             updateColumnLeaderboard();
             state.points=points;state.lines=lines;state.heat=heat;
             state.map?.getSource('facidra-individuals')?.setData(fc(individuals));
