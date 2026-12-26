@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 ROOT=Path(__file__).resolve().parent
 BASE=ROOT/".local"
 OLD=BASE/"kallmuenz"/("phase1-3-castle-v3" if os.getenv("FACIDRA_EXTENT")=="castle" else "phase1-3-v1")
-OUT=BASE/"kallmuenz"/("reconstruction-castle-v3" if os.getenv("FACIDRA_EXTENT")=="castle" else "reconstruction-eraser-v3")
+OUT=BASE/"kallmuenz"/("reconstruction-castle-v4" if os.getenv("FACIDRA_EXTENT")=="castle" else "reconstruction-eraser-v4")
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlparse(self.path).path
