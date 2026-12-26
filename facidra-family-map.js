@@ -644,7 +644,7 @@
         mapEl.append(columnLabels,leaderboard);
         function updateColumnLeaderboard(){
             const active=$('map-display-mode').value==='columns';
-            leaderboard.hidden=!active;columnLabels.hidden=!active;play.hidden=!active;sound.hidden=!active;if(!active&&touring)stopTour(false);
+            leaderboard.hidden=!active;columnLabels.hidden=!active;branchWrap.hidden=!active;play.hidden=!active;sound.hidden=!active;if(!active&&touring)stopTour(false);
             if(!active)return;
             leaderboard.replaceChildren();
             const title=document.createElement('strong');title.textContent='Top family places';title.style.cssText='display:block;font-size:14px;margin-bottom:8px';leaderboard.append(title);
@@ -706,6 +706,24 @@
         const scopeWrap=document.createElement('div');scopeWrap.className='map-control';const scopeLabel=document.createElement('label');scopeLabel.htmlFor=scope.id;scopeLabel.textContent='People';scopeWrap.append(scopeLabel,scope);mode.closest('.map-control')?.before(scopeWrap);
         if(!scope.isConnected)locate.before(scopeWrap);
         const display=$('map-display-mode');display.add(new Option('Individual people','individual'));display.add(new Option('3D population columns','columns'));
+        const branchWrap=document.createElement('div');branchWrap.className='map-control';branchWrap.hidden=true;
+        const branchSelect=document.createElement('select');branchSelect.setAttribute('aria-label','Ancestral branches');for(const [v,n] of [['0','Total'],['1','Parents'],['2','Grandparents'],['3','Great-grandparents']])branchSelect.add(new Option(n,v));
+        const territoryToggle=document.createElement('input');territoryToggle.type='checkbox';const territoryLabel=document.createElement('label');territoryLabel.style.cssText='display:flex;align-items:center;gap:6px;margin-top:8px';territoryLabel.append(territoryToggle,document.createTextNode(' Show estimated branch territories'));
+        const branchLegend=document.createElement('div');branchLegend.style.cssText='display:grid;gap:5px;margin:8px 0;font:12px system-ui';branchWrap.append(branchSelect,territoryLabel,branchLegend);display.closest('.map-control')?.after(branchWrap);if(!branchWrap.isConnected)locate.before(branchWrap);
+        const branchColors=['#3569a4','#bc604e','#39917c','#b68b36','#8061a9','#cf7799','#548da0','#81744e'];
+        function branchMembership(){
+            const depth=Number(branchSelect.value),byId=state.graph?.byId,branches=[],members=new Map();if(!depth||!byId)return {branches,members};
+            let roots=[{key:state.rootKey,slot:0}];for(let i=0;i<depth;i++)roots=roots.flatMap(({key,slot})=>{const p=byId.get(key);return [{key:p?.fatherId==null?null:id(p.fatherId),slot:slot*2},{key:p?.motherId==null?null:id(p.motherId),slot:slot*2+1}];});
+            for(const {key,slot} of roots){if(key==null||!byId.has(key))continue;const color=branchColors[slot],branch={slot,color,name:options.personName(byId.get(key))};branches.push(branch);const seen=new Set(),q=[key];for(let i=0;i<q.length;i++){const k=q[i];if(seen.has(k)||k===state.rootKey)continue;seen.add(k);if(!members.has(k))members.set(k,new Set());members.get(k).add(slot);const p=byId.get(k);for(const parent of [p?.fatherId,p?.motherId])if(parent!=null&&!seen.has(id(parent)))q.push(id(parent));}}
+            return {branches,members};
+        }
+        function updateBranchLegend(branches){branchLegend.replaceChildren();for(const b of branches){const row=document.createElement('div'),dot=document.createElement('span');dot.style.cssText='display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:'+b.color;row.append(dot,document.createTextNode(b.name));branchLegend.append(row);}if(branches.length){const note=document.createElement('small');note.textContent='Shared ancestors count in each branch. Grey: outside selected branches.';branchLegend.append(note);}}
+        function branchTerritories(places){if(!territoryToggle.checked||!Number(branchSelect.value)||!places.length)return [];const out=[],cells=new Map(),step=.12;
+            for(const p of places){const x=Math.floor(p.c.lon/step),y=Math.floor(p.c.lat/step);for(let dx=-3;dx<=3;dx++)for(let dy=-3;dy<=3;dy++){const a=x+dx,b=y+dy;if(b*step>=-85&&b*step<=85)cells.set(a+','+b,[a,b]);}}
+            for(const [x,y] of cells.values()){const lon=(x+.5)*step,lat=(y+.5)*step,scores=new Map();for(const p of places){const d=km({lon,lat},p.c);if(d>45)continue;for(const [slot,count] of p.branchCounts||[])scores.set(slot,(scores.get(slot)||0)+count*Math.exp(-d/13));}const ranked=[...scores].sort((a,b)=>b[1]-a[1]);if(!ranked.length||ranked[0][1]<.08)continue;const [slot]=ranked[0],a=x*step,b=y*step;out.push({type:'Feature',geometry:{type:'Polygon',coordinates:[[[a,b],[a+step,b],[a+step,b+step],[a,b+step],[a,b]]]},properties:{color:branchColors[slot]}});}
+            return out;
+        }
+        branchSelect.onchange=()=>{stopTour(false);render();};territoryToggle.onchange=()=>render();
         const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='secondary';exportButton.textContent='Export map (PNG)';searchActions.after(exportButton);
         exportButton.onclick=()=>{if(!state.map)return;state.map.once('render',()=>{try{const a=document.createElement('a');a.download='facidra-map.png';a.href=state.map.getCanvas().toDataURL('image/png');a.click();}catch{status.textContent='Map export unavailable.';}});state.map.triggerRepaint();};
         const fc=features=>({type:'FeatureCollection',features});
@@ -759,7 +777,7 @@
             const sameTree=state.tree===snapshot.treeId;
             state.job?.abort();state.job=null;stopInference();state.manualJob?.abort();state.manualJob=null;state.busy=false;state.pick=null;$('map-pick-hint').hidden=true;
             state.tree=snapshot.treeId;state.signature=signature;state.people=all;
-            state.graph=familyGraph(all,snapshot.rootId);state.items=[];state.byEvent=new Map();
+            state.rootKey=id(snapshot.rootId);state.graph=familyGraph(all,snapshot.rootId);state.items=[];state.byEvent=new Map();
             state.ancestors=new Set();const queue=[id(snapshot.rootId)];
             for(let i=0;i<queue.length;i++){const p=state.graph.byId.get(queue[i]);if(!p)continue;for(const parent of [p.fatherId,p.motherId])if(parent!=null&&!state.ancestors.has(id(parent))&&id(parent)!==id(snapshot.rootId)){state.ancestors.add(id(parent));queue.push(id(parent));}}
             state.relationships=buildRelationships(snapshot.rootId);
@@ -927,7 +945,7 @@
             const peak=Math.max(1,...densityPlaces.map(p=>p.people.size));
             const heat=densityPlaces.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.c.lon,p.c.lat]},
                 properties:{count:p.people.size,weight:Math.max(.06,Math.pow(p.people.size/peak,.72))}}));
-            const individuals=[],columns=[];
+            const individuals=[],columns=[],membership=branchMembership();updateBranchLegend(membership.branches);
             for(const place of densityPlaces){
                 const c=place.c, count=place.people.size;
                 let i=0;for(const person of place.people){
@@ -937,9 +955,13 @@
                 }
                 const ring=[],radius=.0012;
                 for(let j=0;j<=16;j++){const a=j*Math.PI/8;ring.push([c.lon+Math.cos(a)*radius/Math.max(.2,Math.cos(c.lat*Math.PI/180)),c.lat+Math.sin(a)*radius]);}
-                columns.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{key:placeKey(place),count,height:150+count/peak*9000}});
+                const counts=new Map();let unassigned=0;for(const person of place.people){const slots=membership.members.get(person);if(!slots?.size){unassigned++;continue;}for(const slot of slots)counts.set(slot,(counts.get(slot)||0)+1);}
+                place.branchCounts=counts;
+                const parts=Number(branchSelect.value)?[...counts].map(([slot,n])=>({n,color:branchColors[slot]})).concat(unassigned?[{n:unassigned,color:'#a2a5ab'}]:[]):[{n:count,color:'#914d4d'}];
+                const sum=parts.reduce((a,b)=>a+b.n,0)||1;let angle=0;
+                for(const part of parts){const end=angle+Math.PI*2*part.n/sum;let polygon=ring;if(parts.length>1){polygon=[[c.lon,c.lat]];const steps=Math.max(2,Math.ceil((end-angle)*16/(Math.PI*2)));for(let j=0;j<=steps;j++){const a=angle+(end-angle)*j/steps;polygon.push([c.lon+Math.cos(a)*radius/Math.max(.2,Math.cos(c.lat*Math.PI/180)),c.lat+Math.sin(a)*radius]);}polygon.push([c.lon,c.lat]);}columns.push({type:'Feature',geometry:{type:'Polygon',coordinates:[polygon]},properties:{key:placeKey(place),count,height:150+count/peak*9000,color:part.color}});angle=end;}
             }
-            state.individuals=individuals;state.columns=columns;
+            state.individuals=individuals;state.columns=columns;state.territories=branchTerritories(densityPlaces);state.map?.getSource('facidra-branch-territories')?.setData(fc(state.territories));
             state.columnRanking=densityPlaces.slice().sort((a,b)=>b.people.size-a.people.size||a.c.name.localeCompare(b.c.name));
             updateArrivals(state.columnRanking);
             updateColumnLeaderboard();
@@ -1167,9 +1189,9 @@
             map.addSource('facidra-events',{type:'geojson',data:fc(state.points||[]),cluster:false});
             map.addSource('facidra-density',{type:'geojson',data:fc(state.heat||[]),cluster:false});
             map.addSource('facidra-individuals',{type:'geojson',data:fc(state.individuals||[]),cluster:false});
-            map.addSource('facidra-columns',{type:'geojson',data:fc(state.columns||[])});
+            map.addSource('facidra-columns',{type:'geojson',data:fc(state.columns||[])});map.addSource('facidra-branch-territories',{type:'geojson',data:fc(state.territories||[])});map.addLayer({id:'facidra-branch-territories',type:'fill',source:'facidra-branch-territories',layout:{visibility:'none'},paint:{'fill-color':['get','color'],'fill-opacity':.18,'fill-antialias':false}});
             map.addLayer({id:'facidra-individual-dots',type:'circle',source:'facidra-individuals',layout:{visibility:'none'},paint:{'circle-radius':3,'circle-color':'#914d4d','circle-stroke-width':.7,'circle-stroke-color':'#fff'}});
-            map.addLayer({id:'facidra-population-columns',type:'fill-extrusion',source:'facidra-columns',layout:{visibility:'none'},paint:{'fill-extrusion-height':['get','height'],'fill-extrusion-color':'#914d4d','fill-extrusion-opacity':.85}});
+            map.addLayer({id:'facidra-population-columns',type:'fill-extrusion',source:'facidra-columns',layout:{visibility:'none'},paint:{'fill-extrusion-height':['get','height'],'fill-extrusion-color':['coalesce',['get','color'],'#914d4d'],'fill-extrusion-opacity':.85}});
             const line=state.style==='dark'?'#d9d3c8':'#536a7b';
             map.addLayer({id:'facidra-heatmap',type:'heatmap',source:'facidra-density',layout:{visibility:'none'},paint:{
                 'heatmap-weight':['get','weight'],
@@ -1238,7 +1260,7 @@
             const map=state.map;if(!map)return;
             if(map.getLayer('facidra-heatmap'))map.setLayoutProperty('facidra-heatmap','visibility',heat?'visible':'none');
             if(map.getLayer('facidra-life-lines'))map.setLayoutProperty('facidra-life-lines','visibility',view==='points'?'visible':'none');
-            for(const [layer,visible] of [['facidra-individual-dots',individual],['facidra-population-columns',columns]])if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',visible?'visible':'none');
+            for(const [layer,visible] of [['facidra-individual-dots',individual],['facidra-population-columns',columns],['facidra-branch-territories',columns]])if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',visible?'visible':'none');
             for(const layer of ['facidra-births','facidra-deaths'])if(map.getLayer(layer))map.setLayoutProperty(layer,'visibility',individual||columns?'none':'visible');
             map.easeTo({pitch:columns?55:0,duration:450});
             for(const layer of ['facidra-births','facidra-deaths'])if(map.getLayer(layer)){
