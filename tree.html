@@ -39,7 +39,7 @@ window.facidraDesignTextLayout = (() => {
 })();
 </script>
 <script src="https://d3js.org/d3.v7.min.js"></script>
-<script src="/facidra-family-map.js?v=20261226-server" defer></script>
+<script src="/facidra-family-map.js?v=20261226-map-storage" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
 @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=EB+Garamond:wght@400;500;600;700&display=swap');
@@ -2267,10 +2267,63 @@ const Facidra = (() => {
         let builderTabReady=false;
         let builderTabAnimation = null;
         let familyMapController = null;
+        const mapViewRows=new Map(),mapViewMeta='map_id,name,saved_at,person_count,has_data,deleted';
+        const mapViewKey=treeId=>(supabaseUser?.id||'guest')+':'+treeId;
+        function currentMapViewRows(treeId){return mapViewRows.get(mapViewKey(treeId))||new Map();}
+        function visibleMapViews(treeId,legacy){
+            if(GUEST)return Array.isArray(legacy)?legacy:[];
+            const maps=new Map((Array.isArray(legacy)?legacy:[]).filter(v=>v?.id).map(v=>[v.id,v]));
+            for(const row of currentMapViewRows(treeId).values()){
+                if(row.deleted)maps.delete(row.map_id);
+                else maps.set(row.map_id,{id:row.map_id,name:row.name,savedAt:row.saved_at,personCount:row.person_count,hasData:row.has_data,remote:true});
+            }
+            return [...maps.values()].sort((a,b)=>String(a.savedAt||'').localeCompare(String(b.savedAt||'')));
+        }
+        async function mapViewRequest(path,options={}){
+            if(!supabaseUser||!supabaseSession)throw Error('Sign in to save or open your maps.');
+            const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+            try{
+                const response=await supabaseRest('family_tree_map_views'+path,{...options,signal:controller.signal});
+                const data=await response.json().catch(()=>null);
+                if(!response.ok)throw Error('Supabase map storage returned '+response.status+'. Your map was not confirmed; please retry.');
+                return data;
+            }catch(error){if(controller.signal.aborted)throw Error('Supabase did not respond within 25 seconds. Please retry.');throw error;}
+            finally{clearTimeout(timer);}
+        }
+        async function fetchMapViewRows(treeId){
+            const key=mapViewKey(treeId),rows=new Map();
+            for(let offset=0;;offset+=250){
+                const page=await mapViewRequest('?select='+mapViewMeta+'&tree_id=eq.'+encodeURIComponent(treeId)+'&order=map_id.asc&limit=250&offset='+offset);
+                for(const row of page||[])rows.set(row.map_id,row);
+                if(!page||page.length<250)break;
+            }
+            mapViewRows.set(key,rows);return rows;
+        }
+        async function putMapView(treeId,view,deleted=false,legacy=false){
+            const key=mapViewKey(treeId);
+            const date=new Date(view.savedAt||Date.now());
+            const row={tree_id:treeId,map_id:String(view.id),user_id:supabaseUser.id,name:view.name||'Family map',saved_at:Number.isFinite(date.getTime())?date.toISOString():new Date().toISOString(),person_count:Array.isArray(view.data?.people)?view.data.people.length:0,has_data:!deleted&&Array.isArray(view.data?.people),deleted,snapshot:deleted?null:view};
+            const data=await mapViewRequest('?on_conflict=tree_id,map_id&select='+mapViewMeta,{method:'POST',headers:{Prefer:'resolution='+(legacy?'ignore-duplicates':'merge-duplicates')+',return=representation'},body:JSON.stringify(row)});
+            if(data?.[0]){const rows=mapViewRows.get(key)||new Map();rows.set(row.map_id,data[0]);mapViewRows.set(key,rows);}
+            else await fetchMapViewRows(treeId);
+        }
+        async function migrateLegacyMapViews(treeId,views){
+            if(!Array.isArray(views)||!views.length)return;
+            let rows=currentMapViewRows(treeId);
+            if(!views.every(v=>v?.id&&rows.has(String(v.id))))rows=await fetchMapViewRows(treeId);
+            for(const view of views){if(!view?.id)throw Error('A legacy map has no identifier. Keeping its local tree copy.');if(!rows.has(String(view.id))){await putMapView(treeId,view,false,true);rows=currentMapViewRows(treeId);}}
+            if(!views.every(v=>rows.has(String(v.id))))throw Error('Map migration not confirmed.');
+        }
+        async function loadMapSnapshot(treeId,mapId){
+            const rows=await mapViewRequest('?select=snapshot&tree_id=eq.'+encodeURIComponent(treeId)+'&map_id=eq.'+encodeURIComponent(mapId)+'&deleted=eq.false&limit=1');
+            const view=rows?.[0]?.snapshot;if(!view?.id)throw Error('Saved map no longer exists.');return view;
+        }
         function getFamilyMapController(){
             if(!familyMapController&&window.FacidraFamilyMap){
                 familyMapController=window.FacidraFamilyMap.create({
-                    snapshot:()=>({treeId:activeTreeId,rootId,people,savedMaps:viewOpts.familyMapViews||[]}),
+                    snapshot:()=>({treeId:activeTreeId,rootId,people,savedMaps:visibleMapViews(activeTreeId,viewOpts.familyMapViews)}),
+                    loadSavedMaps:async treeId=>{if(!GUEST&&supabaseSession&&treeId){await fetchMapViewRows(treeId);if(activeTreeId===treeId)await migrateLegacyMapViews(treeId,viewOpts.familyMapViews||[]);}},
+                    loadSavedMap:(treeId,mapId)=>loadMapSnapshot(treeId,mapId),
                     serverEnabled:()=>!GUEST&&!!supabaseSession,
                     serverMap:async(treeId,action,scope,signal)=>{
                         if(GUEST||!supabaseSession||treeId!==activeTreeId)throw Error('Sign in and open your family tree.');
@@ -2281,7 +2334,14 @@ const Facidra = (() => {
                         const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Server map calculation unavailable ('+response.status+').');return data;
                     },
                     saveMapResults:(treeId,entries)=>{if(treeId!==activeTreeId)return;let changed=false;for(const e of entries){const p=people[e.personId];if(!p||!['birth','death'].includes(e.kind)||String(p[e.kind+'Place']||'').trim()!==e.raw||(p[e.kind]||'')!==e.date||p.mapLocations?.[e.kind]?.raw===e.raw)continue;p.mapResults ||= {};if(!e.result){if(e.replace&&p.mapResults[e.kind]){delete p.mapResults[e.kind];changed=true;}continue;}const value={raw:e.raw,date:e.date,result:e.result,ranked:e.ranked};if(JSON.stringify(p.mapResults[e.kind])!==JSON.stringify(value)){p.mapResults[e.kind]=value;changed=true;}}if(changed)return save();},
-                    saveMapViews:async(treeId,views)=>{if(!treeId||treeId!==activeTreeId||!heldTreeLocks.has(treeId))return false;const previous=viewOpts.familyMapViews;viewOpts.familyMapViews=views;try{const result=await save();if(result===false)throw Error('Map storage unavailable');}catch(error){if(treeId===activeTreeId&&viewOpts.familyMapViews===views)viewOpts.familyMapViews=previous;throw Error('Map could not be saved locally.');}if(!GUEST){try{if(!supabaseSession)throw Error('Not signed in');await cloudTreeSaveQueue;}catch(error){throw Error('Saved locally, but Supabase has not confirmed the save. Reconnect and retry.');}}return true;},
+                    saveMapViews:async(treeId,views,mutation)=>{
+                        if(!treeId||treeId!==activeTreeId||!heldTreeLocks.has(treeId))return false;
+                        if(GUEST){const previous=viewOpts.familyMapViews;viewOpts.familyMapViews=views;try{const result=await save();if(result===false)throw Error('Map storage unavailable');return true;}catch(error){if(treeId===activeTreeId&&viewOpts.familyMapViews===views)viewOpts.familyMapViews=previous;throw error;}}
+                        if(!supabaseSession||!supabaseUser)throw Error('Sign in to save your map.');
+                        if(!mutation?.view?.id)throw Error('Missing map operation.');
+                        await putMapView(treeId,mutation.view,mutation.action==='delete');
+                        return true;
+                    },
                     personName:p=>[p.firstName,getPersonSurname(p)].filter(Boolean).join(' ')||getDisplayName(p,'Person'),
                     setLocation:(personId,kind,raw,candidate)=>{
                         const p=people[personId];
@@ -5148,7 +5208,8 @@ const Facidra = (() => {
         async function flushPendingTreeSaves(){
             if(!supabaseUser||!supabaseSession)return;
             const pending=(await getAllTreeRecords()).filter(r=>r.ownerId===supabaseUser.id&&r.pendingSync);
-            for(const record of pending)await syncTreeRecordToCloud(record);
+            let failed=false;for(const record of pending){try{await syncTreeRecordToCloud(record);}catch(error){failed=true;console.warn('Background tree sync failed:',error.message);}}
+            if(failed)throw Error('Some trees still have unsynced local changes.');
         }
         window.addEventListener('online',()=>{cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(flushPendingTreeSaves);cloudTreeSaveQueue.catch(()=>{});showPendingGeneration();});
         $('facidra-signout').addEventListener('click', async () => {
@@ -5313,8 +5374,8 @@ const Facidra = (() => {
                 showTreeSyncStatus('Saving…');
                 const localSave = putTreeRecord(record).catch(error => { showTreeSyncStatus('Save failed');console.error('Could not save family tree to IndexedDB:', error); throw error; });
                 if (supabaseUser && supabaseSession) {
-                    cloudTreeSaveQueue = cloudTreeSaveQueue.catch(() => {}).then(()=>localSave).then(() => syncTreeRecordToCloud(record));
-                    cloudTreeSaveQueue.catch(error => {showTreeSyncStatus(/newer cloud version/.test(error.message)?'Sync conflict — local copy retained':'Not synced');console.warn('Cloud tree sync failed');});
+                    cloudTreeSaveQueue = cloudTreeSaveQueue.catch(() => {}).then(()=>localSave).then(() => {const latest=treeCatalog.find(item=>item.id===record.id);if(latest?.updatedAt&&latest.updatedAt!==record.updatedAt)return;return syncTreeRecordToCloud(record);});
+                    cloudTreeSaveQueue.catch(error => {showTreeSyncStatus(/newer cloud version/.test(error.message)?'Sync conflict — local copy retained':'Not synced');console.warn('Cloud tree sync failed:',error.message);});
                     // Local IndexedDB is awaited; cloud synchronisation continues in the background.
                 }
                 return localSave;
@@ -6625,10 +6686,19 @@ const Facidra = (() => {
         async function syncTreeRecordToCloud(record) {
             if (!supabaseSession || !supabaseUser || record.ownerId!==supabaseUser.id) throw new Error('No matching signed-in account for this save.');
             const expected=treeCloudVersions.has(record.id)?treeCloudVersions.get(record.id):record.cloudUpdatedAt??null;
-            const response = await supabaseRest('rpc/save_facidra_tree_v2', {
-                method:'POST',
-                body:JSON.stringify({p_id:record.id,p_title:record.title||'Untitled family tree',p_people_count:record.peopleCount||0,p_updated_at:record.updatedAt||nextTreeSaveTime(),p_expected_updated_at:expected,p_data:record.data})
-            });
+            let cloudData=record.data;
+            const legacy=cloudData?.viewOpts?.familyMapViews;
+            if(Array.isArray(legacy)&&legacy.length&&expected!=null){
+                // Offload every legacy snapshot before omitting it from the large tree upload.
+                await migrateLegacyMapViews(record.id,legacy);
+                cloudData={...cloudData,viewOpts:{...cloudData.viewOpts,familyMapViews:[]}};
+            }
+            const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+            let response;
+            try{response=await supabaseRest('rpc/save_facidra_tree_v2',{
+                method:'POST',signal:controller.signal,
+                body:JSON.stringify({p_id:record.id,p_title:record.title||'Untitled family tree',p_people_count:record.peopleCount||0,p_updated_at:record.updatedAt||nextTreeSaveTime(),p_expected_updated_at:expected,p_data:cloudData})
+            });}catch(error){if(controller.signal.aborted)throw Error('Tree sync timed out; local data retained.');throw error;}finally{clearTimeout(timer);}
             if (!response.ok) {
                 const detail = await response.text();
                 throw new Error('Cloud tree could not be saved: ' + detail);
@@ -6636,9 +6706,10 @@ const Facidra = (() => {
             if(await response.json()!==true){showTreeSyncStatus('Sync conflict');throw new Error('A newer cloud version exists. Your unsent edits remain on this device.');}
             treeCloudVersions.set(record.id,record.updatedAt);
             const entry=treeCatalog.find(e=>e.id===record.id);
-            if(entry){entry.cloudUpdatedAt=record.updatedAt;if(entry.updatedAt===record.updatedAt)entry.pendingSync=false;}
+            if(entry){entry.cloudUpdatedAt=record.updatedAt;if(entry.updatedAt===record.updatedAt){entry.pendingSync=false;entry.data=cloudData;}}
+            if(cloudData!==record.data&&activeTreeId===record.id&&Array.isArray(viewOpts.familyMapViews)&&viewOpts.familyMapViews.every(v=>currentMapViewRows(record.id).has(String(v.id))))viewOpts.familyMapViews=[];
             const db = await openTreeDatabase();
-            await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');const store=tx.objectStore('trees');const req=store.get(record.id);req.onsuccess=()=>{const current=req.result;if(current&&current.ownerId===record.ownerId&&(current.cloudUpdatedAt??null)===expected)store.put({...current,cloudUpdatedAt:record.updatedAt,pendingSync:current.updatedAt!==record.updatedAt,ownerId:record.ownerId});};tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+            await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');const store=tx.objectStore('trees');const req=store.get(record.id);req.onsuccess=()=>{const current=req.result;if(current&&current.ownerId===record.ownerId&&(current.cloudUpdatedAt??null)===expected)store.put({...current,data:current.updatedAt===record.updatedAt?cloudData:current.data,cloudUpdatedAt:record.updatedAt,pendingSync:current.updatedAt!==record.updatedAt,ownerId:record.ownerId});};tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
             if(activeTreeId===record.id)showTreeSyncStatus('Cloud saved');
         }
 
