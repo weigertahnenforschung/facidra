@@ -258,6 +258,13 @@
         const state={map:null,lib:null,visible:false,tree:null,signature:'',items:[],people:[],byEvent:new Map(),graph:null,selected:null,style:'light',busy:false,job:null,pick:null,needsFit:true,manualJob:null};
         const panel=$('panel-map'), mapEl=$('family-map'), viewport=$('family-map-viewport');
         const status=$('map-status'), locate=$('map-locate'), from=$('map-gen-from'),to=$('map-gen-to'),mode=$('map-gen-mode');
+        const searchActions=document.createElement('div');
+        searchActions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin:6px 0';
+        const searchAll=document.createElement('button'),searchUncertain=document.createElement('button');
+        for(const [button,title] of [[searchAll,'Search all again'],[searchUncertain,'Recalculate uncertain places']]){
+            button.type='button';button.className='secondary';button.textContent=title;button.style.flex='1 1 140px';searchActions.append(button);
+        }
+        locate.after(searchActions);
         const fc=features=>({type:'FeatureCollection',features});
         function name(p){return options.personName(p)||'Unnamed person';}
         function refreshData(){
@@ -380,7 +387,9 @@
                     if(explicit&&margin>=2||best.exact&&close&&margin>=2.5)confidence='High';
                     else if(best.exact&&(margin>=1.15||ranked.length===1)&&(!best.total||best.closest<230))confidence='Medium';
                     if(ranked.length===1&&best.exact&&(e.parsed.main.trim().includes(' ')||explicit)&&(!Number.isFinite(best.closest)||best.closest<230))confidence='High';
-                    if(margin<1.6||best.candidate.approximate)confidence='Low';
+                    if(margin<1.6)confidence='Low';
+                    if(best.candidate.approximate&&confidence==='High')confidence='Medium';
+                    if(best.exact&&close&&margin>=4&&(!best.candidate.approximate||best.closest<15))confidence='High';
                     const far=pass>0&&best.total&&best.closest>180&&!explicit;
                     // If the only plausible-name match is a distant outlier, keep
                     // the alternatives in the review list instead of drawing a
@@ -393,6 +402,17 @@
             for(const e of state.items)e.result=previous.get(e.key)||null;
         }
         const unknown=e=>!e.result;
+        const uncertain=e=>!e.override&&(!e.result||e.result.confidence==='Low'||(e.result.confidence==='Medium'&&e.ranked.length>1));
+        const personCount=events=>new Set(events.map(e=>id(e.person.id))).size;
+        const remainingPeople=()=>personCount(state.items.filter(pending));
+        function clearSearchCache(events){
+            const terms=new Set(events.filter(e=>e.parsed).flatMap(e=>e.parsed.names.map(norm)));
+            for(const key of [...cache.keys()]){
+                if(terms.has(key)||terms.has(key.replace(/^gov:/,''))||[...terms].some(term=>key.startsWith('gov-region:'+term+':')))cache.delete(key);
+            }
+            for(const e of state.items)if(e.parsed?.names.some(n=>terms.has(norm(n)))){delete e.regional;delete e.manual;}
+            try{localStorage.setItem(CACHE_KEY,JSON.stringify(Object.fromEntries(cache)));}catch{}
+        }
         const pending=e=>!e.override&&e.parsed&&e.parsed.names.some(n=>readCache(n)===undefined||readGov(n)===undefined);
         function updateGenControls(){
             const all=mode.value==='all',range=mode.value==='range';
@@ -426,12 +446,15 @@
             const missing=state.people.filter(p=>passes(p.id)&&!String(p.birthPlace||'').trim()&&!String(p.deathPlace||'').trim());
             const unresolved=visible.filter(unknown),review=visible.filter(e=>e.result?.confidence==='Low'||(e.result?.confidence==='Medium'&&e.ranked.length>1));
             const remaining=lookupNames().length;
-            const canRefine=state.items.some(e=>!e.override&&e.parsed&&(!e.result||e.result.confidence==='Low'));
+            const canRefine=state.items.some(e=>e.parsed&&uncertain(e));
+            searchAll.disabled=state.busy||!state.items.some(e=>!e.override&&e.parsed);
+            searchUncertain.disabled=state.busy||!canRefine;
             locate.disabled=!state.busy&&!remaining&&!canRefine;
-            locate.textContent=state.busy?'Stop searching':remaining?'Find places ('+remaining+' names left)':canRefine?'Refine uncertain places':'All names searched';
+            locate.textContent=state.busy?'Stop searching':remaining?'Find places ('+remainingPeople()+' people left)':'All names searched';
+            locate.disabled=!state.busy&&!remaining;
             if(!state.busy){
                 status.textContent=new Set(located.map(e=>id(e.person.id))).size+' people on the map · '+located.length+' of '+visible.length+' birth/death places';
-                $('map-search-note').textContent=remaining?'Press Find places once. The search continues automatically until finished; you can stop at any time.':'Search finished. Check uncertain places or add locations manually if necessary.';
+                $('map-search-note').textContent=remaining?'Press Find places once. The search continues automatically until finished; you can stop at any time.':'Search finished. Recalculate uncertain places to fetch fresh matches, or Search all again to start over. Confirmed locations are kept.';
             }
             $('map-review-count').textContent=review.length;$('map-unresolved-count').textContent=unresolved.length;$('map-missing-count').textContent=missing.length;
             renderList($('map-review-list'),review,e=>eventText(e)+' · '+badge(e));
@@ -552,18 +575,24 @@
         }
         // Public services are queried sequentially, with cached results and
         // cooldowns. A single user action searches all pending localities.
-        async function locatePlaces(){
+        async function locatePlaces(scope='pending'){
             if(state.busy){state.job?.abort();return;}
             if(!state.visible)return;
+            if(scope==='all'||scope==='uncertain'){
+                const targets=state.items.filter(e=>!e.override&&e.parsed&&(scope==='all'||uncertain(e)));
+                if(!targets.length)return;
+                clearSearchCache(targets);
+                infer();
+            }
             const names=lookupNames();
-            if(!names.length&&!state.items.some(e=>!e.override&&e.parsed&&(!e.result||e.result.confidence==='Low')))return;
+            if(!names.length&&!state.items.some(e=>e.parsed&&uncertain(e)))return;
             state.busy=true;const job=new AbortController();state.job=job;render();
             const failures=new Set();let govFailed=false,wikiFailed=false;
             try{
                 for(let i=0;i<names.length;i+=4){
                     if(job.signal.aborted||!state.visible)break;
                     const batch=names.slice(i,i+4);
-                    status.textContent='Searching place names '+(i+1)+'–'+Math.min(i+4,names.length)+' of '+names.length+'…';
+                    status.textContent='Searching · '+remainingPeople()+' people left';
                     for(const n of batch){
                         if(job.signal.aborted||!state.visible)break;
                         if(readGov(n)===undefined&&!govFailed){
@@ -577,7 +606,7 @@
                             // A successful but expensive query imposes a cooldown
                             // to respect the provider's shared processing budget.
                             if(Date.now()<busyUntil){
-                                status.textContent='Waiting for the place database · '+(i+1)+' of '+names.length;
+                                status.textContent='Waiting for the place database · '+remainingPeople()+' people left';
                                 while(Date.now()<busyUntil&&!job.signal.aborted)await new Promise(resolve=>setTimeout(resolve,Math.min(1000,busyUntil-Date.now())));
                             }
                             if(!job.signal.aborted)await gazetteer(modern,job.signal);
@@ -585,6 +614,7 @@
                     }
                     if(job.signal.aborted)break;
                     infer();state.busy=true;render();
+                    status.textContent='Searching · '+remainingPeople()+' people left';
                     if(state.needsFit&&state.points?.length)fit();
                     if(govFailed&&wikiFailed)break;
                 }
@@ -593,9 +623,9 @@
                 // Keep this refinement bounded; no automatic public Photon calls.
                 if(!job.signal.aborted&&!govFailed){
                     const attempted=new Set();
-                    for(const e of state.items.filter(e=>!e.override&&e.parsed&&(!e.result||e.result.confidence==='Low'))){
+                    for(const e of state.items.filter(e=>e.parsed&&uncertain(e))){
                         if(job.signal.aborted||attempted.size>=12)break;
-                        const near=contextFor(e,new Map(state.items.map(x=>[x.key,x.result]))).filter(x=>!x.global).sort((a,b)=>b.weight-a.weight);
+                        const near=contextFor(e,new Map(state.items.map(x=>[x.key,x.result]))).sort((a,b)=>Number(!!a.global)-Number(!!b.global)||b.weight-a.weight);
                         const area=e.parsed.qualifiers[0]||near.flatMap(a=>[a.c.admin,a.c.region]).find(s=>s&&norm(s)!==norm(e.parsed.main));
                         if(!area)continue;
                         const q=e.parsed.names.at(-1),key='gov-region:'+norm(q)+':'+norm(area);
@@ -704,7 +734,9 @@
             }
         }
         $('map-display-mode').onchange=updateMapMode;
-        locate.onclick=locatePlaces;
+        locate.onclick=()=>locatePlaces();
+        searchAll.onclick=()=>locatePlaces('all');
+        searchUncertain.onclick=()=>locatePlaces('uncertain');
         mode.onchange=()=>{updateGenControls();render();fit();};
         for(const el of [from,to])el.onchange=()=>{render();fit();};
         $('map-fit').onclick=fit;
