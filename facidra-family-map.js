@@ -1540,7 +1540,7 @@ function personRecordEvents(person){
             return changed;
         }
         const serverEnabled=()=>!!options.serverEnabled?.();
-        function applyServerJob(data,items=state.items){
+        function applyServerJob(data,items=state.items,collect=null){
             if(items!==state.items)return false;
             state.serverStatusLoaded=true;if(!state.visible)state.resumeRender=true;state.serverRemainingKeys=Array.isArray(data.remainingKeys)?new Set(data.remainingKeys):null;
             state.serverResumeNeeded=!!data.exists&&!data.done;
@@ -1549,11 +1549,14 @@ function personRecordEvents(person){
                 const e=state.byEvent.get(id(incoming.personId)+':'+incoming.kind);
                 if(!e||e.override||e.excluded||e.raw!==incoming.raw||e.date!==incoming.date||(data.recovered&&e.saved))continue;
                 if(!incoming.result&&(!data.done||!state.job||(state.searchScope==='pending'&&e.saved)))continue;
-                e.result=incoming.result||null;e.ranked=incoming.ranked||[];
+                const nextResult=incoming.result||null,nextRanked=incoming.ranked||[];
+                if(JSON.stringify(e.result)===JSON.stringify(nextResult)&&JSON.stringify(e.ranked)===JSON.stringify(nextRanked))continue;
+                e.result=nextResult;e.ranked=nextRanked;
                 e.saved=e.result?{result:e.result,ranked:e.ranked}:null;
                 changes.push({...incoming,replace:true});
             }
-            if(changes.length)Promise.resolve(options.saveMapResults?.(state.tree,changes)).catch(console.warn);
+            if(collect){for(const change of changes)collect.set(id(change.personId)+':'+change.kind,change);}
+            else if(changes.length)Promise.resolve(options.saveMapResults?.(state.tree,changes)).catch(console.warn);
             return true;
         }
         async function locateOnServer(searchScope){
@@ -1562,23 +1565,29 @@ function personRecordEvents(person){
             stopInference();const job=new AbortController(),tree=state.tree,items=state.items;
             const active=()=>state.job===job&&state.tree===tree&&items===state.items&&!job.signal.aborted;
             state.job=job;state.searchScope=searchScope;state.busy=true;state.userNavigatedDuringSearch=false;render();
-            let note='', failures=0, lastProgress='', action='start';
-            const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+            let note='', failures=0, lastProgress='', action='start',lastSave=Date.now();
+            const collected=new Map();
+            const flush=()=>{if(!collected.size)return;const entries=[...collected.values()];collected.clear();lastSave=Date.now();Promise.resolve(options.saveMapResults?.(tree,entries)).catch(console.warn);};
+            const wait=ms=>new Promise(resolve=>{if(job.signal.aborted){resolve();return;}const done=()=>{clearTimeout(timer);job.signal.removeEventListener('abort',done);resolve();};const timer=setTimeout(done,ms);job.signal.addEventListener('abort',done,{once:true});});
             try{
                 while(active()){
                     try{
                         const data=await options.serverMap(tree,action,searchScope,job.signal);
                         if(!active())break;
-                        applyServerJob(data,items);render();
+                        const progress=String(data.completed||0)+':'+String(data.total||0);
+                        applyServerJob(data,items,collected);
+                        if(data.entries?.length||progress!==lastProgress||data.done)render();
+                        if(Date.now()-lastSave>=15000||data.done)flush();
                         status.textContent='Server search · '+remainingPeople()+' people left · '+(data.completed||0)+' / '+(data.total||0)+' locality names';
+                        if(data.waiting&&data.retryAfterMs>1500)status.textContent+=' · source cooldown '+Math.ceil(data.retryAfterMs/1000)+' s';
+                        $('map-search-note').textContent=data.note||'Searching all remaining names automatically. Results are saved on the server.';
                         if(state.needsFit&&state.points?.length)fit();
                         if(data.done){note='Server calculation finished. Results saved to your account.';break;}
-                        const progress=String(data.completed||0)+':'+String(data.total||0);
                         if(progress!==lastProgress){lastProgress=progress;failures=0;}
                         action='step';
                         if(data.paused)throw Error(data.note||'Server temporarily paused');
                         failures=0;
-                        if(data.waiting)await wait(1000);
+                        if(data.waiting)await wait(Math.max(1000,Math.min(300000,Number(data.retryAfterMs)||1000)));
                     }catch(error){
                         if(!active())break;
                         failures++;
@@ -1592,6 +1601,7 @@ function personRecordEvents(person){
                 }
             }catch(error){if(!job.signal.aborted)note=error.message||'Server map search unavailable.';}
             finally{
+                flush();
                 if(state.job===job){state.job=null;state.busy=false;render();
                     if(note)$('map-search-note').textContent=note;
                     else if(job.signal.aborted)$('map-search-note').textContent='Search paused. Completed server batches are saved; press Search remaining records to resume.';

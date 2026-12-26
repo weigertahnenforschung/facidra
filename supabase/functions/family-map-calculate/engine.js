@@ -585,5 +585,5 @@ export function createEngine(){
         for(const e of state.items)e.result=previous.get(e.key)||null;
     }
 
-return {cache,cacheSet,cacheDelete,readCache,readGov,parsePlace,valid,norm,familyGraph,calculateInference,lookupGov,gazetteer,govRequest,govCandidates,uniqueOptions,familyContext,regionalHubs,oneLetterOff};
+return {cooldowns:()=>({gov:Math.max(govRetryAt,govLast+1100),wiki:Math.max(busyUntil,lastQuery+1600)}),cache,cacheSet,cacheDelete,readCache,readGov,parsePlace,valid,norm,familyGraph,calculateInference,lookupGov,gazetteer,govRequest,govCandidates,uniqueOptions,familyContext,regionalHubs,oneLetterOff};
 }

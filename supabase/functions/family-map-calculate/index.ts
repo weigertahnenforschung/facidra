@@ -42,9 +42,9 @@ async function fingerprint(tree){
   return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
 const unsure=e=>!e.override&&(!e.result||String(e.raw).includes('?')||e.result.spellingVariant||e.result.confidence==='Low'||e.result.confidence==='Medium'&&(e.result.alternativeCount??e.ranked.length)>1);
-function publicJob(row){
+function publicJob(row,entries=row?.results?.entries||[],extra={}){
   if(!row)return {exists:false,done:false,entries:[],remainingKeys:null};
-  return {exists:true,jobId:row.job_id,status:row.status,done:row.status==='completed',paused:['partial','failed','paused'].includes(row.status),entries:row.results?.entries||[],remainingKeys:row.results?.remainingKeys||[],total:row.input?.names?.length||0,completed:row.searched?.length||0,note:row.note||null};
+  return {exists:true,jobId:row.job_id,status:row.status,done:row.status==='completed',paused:['partial','failed','paused'].includes(row.status),entries,remainingKeys:row.results?.remainingKeys||[],total:row.input?.names?.length||0,completed:row.searched?.length||0,note:row.note||null,...extra};
 }
 function pendingKeys(state,input,searched,eng){
   const done=new Set(searched),targets=new Set(input.targetKeys||[]);
@@ -91,6 +91,8 @@ Deno.serve(async req=>{
       });
       return reply({...publicJob(null),recovered:true,entries});
     }
+    if(action==='step'&&matches&&row.status==='completed')return reply(publicJob(row));
+    if(action==='step'&&matches&&row.lease_until&&Date.parse(row.lease_until)>Date.now())return reply(publicJob(row,[],{waiting:true,retryAfterMs:1000}));
     const eng=createEngine(),state=build(tree,eng);
     if(action==='start'){
       if(matches&&row.lease_until&&Date.parse(row.lease_until)>Date.now())return reply(publicJob(row));
@@ -113,47 +115,68 @@ Deno.serve(async req=>{
       catch(e){if(e.status===409)return reply(publicJob(await latest()));throw e;}
     }
     if(!matches)return reply({error:'The tree changed. Start the map search again.'},409);
-    if(row.status==='completed'||['partial','paused','failed'].includes(row.status))return reply(publicJob(row));
-    if(row.lease_until&&Date.parse(row.lease_until)>Date.now())return reply({...publicJob(row),waiting:true});
-    const lease=crypto.randomUUID(),claim=await jobReq({revision:eq(row.revision)},'PATCH',{lease,lease_until:new Date(Date.now()+90000).toISOString(),revision:row.revision+1,status:'running',updated_at:new Date().toISOString()},'return=representation');
-    if(!claim?.length)return reply({...publicJob(await latest()),waiting:true});
-    row=claim[0];loadCache(eng,row);
     const input=row.input||{},searched=new Set(row.searched||[]),warnings=[];
-    // Keep batches small and respect each gazetteer's existing cooldowns.
-    const batch=(input.names||[]).filter(n=>!searched.has(eng.norm(n))).slice(0,2);
+    loadCache(eng,row);
+    const names=input.names||[],pending=names.filter(n=>!searched.has(eng.norm(n)));
+    // Independent queues: neither provider blocks new work at the other.
+    // Preserve provider cooldowns across Edge Function invocations.
+    const now=Date.now(),govReady=now>=(input.govRetryAt||0),wikiReady=now>=(input.wikiRetryAt||0);
+    const govBatch=govReady?pending.filter(n=>eng.readGov(n)===undefined).slice(0,5):[];
+    const wikiBatch=wikiReady?pending.filter(n=>eng.readCache(n)===undefined).slice(0,input.wikiBatchSize||6):[];
+    const cachedProgress=pending.some(n=>eng.readGov(n)!==undefined&&eng.readCache(n)!==undefined);
+    if(pending.length&&!govBatch.length&&!wikiBatch.length&&!cachedProgress){
+      const retries=[...((pending.some(n=>eng.readGov(n)===undefined))?[input.govRetryAt||now]:[]),...((pending.some(n=>eng.readCache(n)===undefined))?[input.wikiRetryAt||now]:[])];
+      return reply(publicJob({...row,status:'queued'},[],{waiting:true,retryAfterMs:Math.max(1000,Math.min(...retries)-now)}));
+    }
+    if(!pending.length&&!govReady&&(input.refineCount||0)<24)return reply(publicJob({...row,status:'queued'},[],{waiting:true,retryAfterMs:Math.max(1000,input.govRetryAt-now)}));
+    const lease=crypto.randomUUID(),leaseUntil=new Date(Date.now()+90000).toISOString();
+    const claim=await jobReq({revision:eq(row.revision),select:'revision'},'PATCH',{lease,lease_until:leaseUntil,revision:row.revision+1,status:'running',updated_at:new Date().toISOString()},'return=representation');
+    if(!claim?.length)return reply(publicJob(await latest()));
+    row={...row,revision:claim[0].revision,lease,lease_until:leaseUntil,status:'running'};
     const signal=new AbortController().signal;
     const previous=new Map((row.results?.entries||[]).map(e=>[String(e.personId)+':'+e.kind,e]));
     for(const e of state.items){
       const old=previous.get(e.key);
       if(!e.override&&!e.excluded&&old?.raw===e.raw&&old.date===e.date&&eng.valid(old.result?.candidate)){e.saved=old;e.result=old.result;e.ranked=old.ranked||[];}
     }
-    if(batch.length){
-      const gov=async()=>{for(const n of batch)if(eng.readGov(n)===undefined)await eng.lookupGov(n,signal);};
-      const wiki=async()=>{const names=batch.filter(n=>eng.readCache(n)===undefined);if(names.length)await eng.gazetteer(names,signal);};
+    if(govBatch.length||wikiBatch.length){
+      const gov=async()=>{for(const n of govBatch)await eng.lookupGov(n,signal);};
+      const wiki=async()=>{if(wikiBatch.length)await eng.gazetteer(wikiBatch,signal);};
       const settled=await Promise.allSettled([gov(),wiki()]);
-      for(const r of settled)if(r.status==='rejected')warnings.push(r.reason?.message||'Gazetteer temporarily unavailable');
-      for(const n of batch)if(eng.readGov(n)!==undefined&&eng.readCache(n)!==undefined)searched.add(eng.norm(n));
+      const cooldowns=eng.cooldowns();
+      if(settled[0].status==='rejected'){warnings.push(settled[0].reason?.message||'GOV temporarily unavailable');input.govRetryAt=Math.max(cooldowns.gov,Date.now()+15000);}
+      else if(govBatch.length)input.govRetryAt=cooldowns.gov;
+      if(settled[1].status==='rejected'){warnings.push(settled[1].reason?.message||'Wikidata temporarily unavailable');input.wikiRetryAt=Math.max(cooldowns.wiki,Date.now()+15000);input.wikiBatchSize=Math.max(2,Math.floor((input.wikiBatchSize||6)/2));}
+      else if(wikiBatch.length){input.wikiRetryAt=cooldowns.wiki;input.wikiBatchSize=Math.min(6,(input.wikiBatchSize||6)+1);}
     }
+    for(const n of pending)if(eng.readGov(n)!==undefined&&eng.readCache(n)!==undefined)searched.add(eng.norm(n));
     eng.calculateInference(state);
     let moreRefinement=false;
-    if(!batch.length&&!warnings.length&&(input.refineCount||0)<24){
+    if(!pending.length&&!warnings.length&&(input.refineCount||0)<24){
       const attempted=new Set(input.refined||[]),old=new Map(state.items.map(e=>[e.key,e.result])),hubs=eng.regionalHubs(old);
       const candidates=state.items.filter(e=>e.parsed&&!e.override&&(unsure(e)||e.parsed.qualifiers.length&&!e.ranked?.[0]?.matchCount)).sort((a,b)=>Number(!!b.parsed.qualifiers.length)-Number(!!a.parsed.qualifiers.length));
+      let refinementBatch=0;
       for(const e of candidates){
+        if(refinementBatch>=3||(input.refineCount||0)>=24)break;
         const near=eng.familyContext(state,e,old,hubs).sort((a,b)=>Number(!!a.global)-Number(!!b.global)||b.weight-a.weight);
         const area=e.parsed.qualifiers[0]||near.flatMap(a=>[a.c.admin,a.c.name,a.c.region]).flatMap(s=>String(s||'').split(',').map(x=>x.trim())).find(s=>s&&eng.norm(s)!==eng.norm(e.parsed.main));
         if(!area)continue;
         const q=e.parsed.names.at(-1),key='gov-region:'+eng.norm(q)+':'+eng.norm(area);
         if(attempted.has(key)||eng.cache.has(key))continue;
         moreRefinement=true;
-        try{const rows=await eng.govRequest('searchRelatedByName',{superordinateName:area,subordinateName:q},signal);eng.cacheSet(key,eng.uniqueOptions(eng.govCandidates(rows,q,area)));input.refined=[...attempted,key];input.refineCount=(input.refineCount||0)+1;eng.calculateInference(state);}
-        catch(error){warnings.push(error.message||'Historical search unavailable');}
-        break;
+        try{const rows=await eng.govRequest('searchRelatedByName',{superordinateName:area,subordinateName:q},signal);eng.cacheSet(key,eng.uniqueOptions(eng.govCandidates(rows,q,area)));attempted.add(key);input.refined=[...attempted];input.refineCount=(input.refineCount||0)+1;refinementBatch++;}
+        catch(error){warnings.push(error.message||'Historical search unavailable');input.govRetryAt=Math.max(eng.cooldowns().gov,Date.now()+15000);break;}
       }
+      if(refinementBatch)eng.calculateInference(state);
     }
     const entries=entriesFor(state,eng),remainingKeys=pendingKeys(state,input,[...searched],eng);
-    const complete=!warnings.length&&searched.size===(input.names||[]).length&&!batch.length&&!moreRefinement;
-    const updated=await jobReq({revision:eq(row.revision),lease:eq(lease),job_id:eq(row.job_id)},'PATCH',{status:warnings.length?'partial':complete?'completed':'queued',lease:null,lease_until:null,revision:row.revision+1,input,candidates:Object.fromEntries(eng.cache),searched:[...searched],results:{entries,remainingKeys},note:warnings.length?[...new Set(warnings)].join(' '):null,updated_at:new Date().toISOString()},'return=representation');
-    return reply(publicJob(updated?.[0]||await latest()));
+    const complete=!warnings.length&&searched.size===names.length&&!pending.length&&!moreRefinement;
+    const record={status:complete?'completed':'queued',lease:null,lease_until:null,revision:row.revision+1,input,candidates:Object.fromEntries(eng.cache),searched:[...searched],results:{entries,remainingKeys},note:warnings.length?[...new Set(warnings)].join(' '):null,updated_at:new Date().toISOString()};
+    const updated=await jobReq({revision:eq(row.revision),lease:eq(lease),job_id:eq(row.job_id),select:'revision'},'PATCH',record,'return=representation');
+    if(!updated?.length)return reply(publicJob(await latest()));
+    // A start/status/final response remains a full snapshot for recovery.
+    // Intermediate responses only include changed entries, not the entire map.
+    const changes=complete?entries:entries.filter(e=>JSON.stringify(e)!==JSON.stringify(previous.get(String(e.personId)+':'+e.kind)));
+    return reply(publicJob({...row,...record},changes));
   }catch(e){if(e.status===401||e.status===403)return reply({error:'Sign in or permission required'},401);console.error('Map job error',e.message);return reply({error:'Server map calculation unavailable. Saved data is retained; try again.'},500);}
 });
