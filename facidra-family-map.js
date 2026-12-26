@@ -20,25 +20,76 @@
         if(!source)return;
         const before=layers.find(l=>l.type==='symbol'&&l.layout?.['text-field'])?.id;
         const hybrid=!!map.getSource('facidra-satellite');
-        const facadeIndex=['%', ['abs',['floor',['to-number',['id'],['get','osm_id'],['*',10,['to-number',['get','render_height'],6]],0]]],5];
+
         map.addLayer({id:'facidra-place-buildings',source,'source-layer':'building',type:'fill-extrusion',minzoom:14.5,paint:{
-            'fill-extrusion-color':hybrid?['match',facadeIndex,0,'#a9a49a',1,'#b1aaa0',2,'#9e9c94',3,'#aaa69b','#b3afa5']:'#c6c1b6','fill-extrusion-vertical-gradient':!hybrid,'fill-extrusion-height':['max',3,['to-number',['get','render_height'],6]],'fill-extrusion-base':['max',0,['to-number',['get','render_min_height'],0]],'fill-extrusion-opacity':map.getSource('facidra-satellite')?1:0.92
+            'fill-extrusion-color':hybrid?'#bdb3a3':'#c6c1b6','fill-extrusion-vertical-gradient':!hybrid,'fill-extrusion-height':['max',3,['to-number',['get','render_height'],6]],'fill-extrusion-base':['max',0,['to-number',['get','render_min_height'],0]],'fill-extrusion-opacity':map.getSource('facidra-satellite')?1:0.92
         }},before);
+        if(hybrid)addHybridFacades(map,source,before);
+    }
+    const hybridFacadeColors=['#c8b7a5','#b6b9b3','#e0d4bd','#a4a8a2','#c0ae98','#b6a49c','#d2d1c9','#a4acb0'];
+    // Tile features do not always have an OSM ID. Derive a stable color from
+    // the footprint instead of assigning the same color to equal-height houses.
+    function addHybridFacades(map,source,before){
+        const id='facidra-hybrid-facades',fallback='facidra-place-buildings';
+        const empty={type:'FeatureCollection',features:[]};
+        if(map.getSource(id))return;
+        map.addSource(id,{type:'geojson',data:empty,maxzoom:19});
+        map.addLayer({id,source:id,type:'fill-extrusion',minzoom:14.5,paint:{
+            'fill-extrusion-color':['get','facade'],'fill-extrusion-vertical-gradient':false,
+            'fill-extrusion-height':['get','height'],'fill-extrusion-base':['get','base'],'fill-extrusion-opacity':1
+        }},before);
+        let timer=0,disposed=false,lastKey='',lastCamera=null,ready=false;
+        function rebuild(){
+            timer=0;if(disposed||!map.getSource(id)||!map.getLayer(fallback))return;
+            if(map.getZoom()<14.5)return;
+            try{
+                const features=[],seen=new Set();
+                for(const feature of map.querySourceFeatures(source,{sourceLayer:'building'})){
+                    if(features.length>=12000)break;
+                    const g=feature.geometry;
+                    if(!g||!['Polygon','MultiPolygon'].includes(g.type))continue;
+                    const polygons=g.type==='Polygon'?[g.coordinates]:g.coordinates;
+                    const p=feature.properties||{},height=Math.max(3,Number(p.render_height)||6),base=Math.min(height,Math.max(0,Number(p.render_min_height)||0));
+                    for(const polygon of polygons){
+                        const ring=polygon[0];if(!ring||ring.length<4)continue;
+                        const signature=JSON.stringify(polygon);if(seen.has(signature))continue;seen.add(signature);
+                        let minLon=Infinity,minLat=Infinity,maxLon=-Infinity,maxLat=-Infinity;
+                        for(const [lon,lat] of ring){minLon=Math.min(minLon,lon);minLat=Math.min(minLat,lat);maxLon=Math.max(maxLon,lon);maxLat=Math.max(maxLat,lat);}
+                        let hash=2166136261;
+                        const key=String(feature.id||p.osm_id||'')+':'+Math.round((minLon+maxLon)*50000)+':'+Math.round((minLat+maxLat)*50000);
+                        for(let i=0;i<key.length;i++)hash=Math.imul(hash^key.charCodeAt(i),16777619);
+                        features.push({type:'Feature',geometry:{type:'Polygon',coordinates:polygon},properties:{height,base,facade:hybridFacadeColors[(hash>>>0)%hybridFacadeColors.length]}});
+                    }
+                }
+                let digest=0;for(const signature of seen){let h=2166136261;for(let i=0;i<signature.length;i++)h=Math.imul(h^signature.charCodeAt(i),16777619);digest=(digest+h)|0;}
+                const key=features.length+':'+digest;if(key===lastKey)return;lastKey=key;
+                map.getSource(id).setData({type:'FeatureCollection',features});
+                if(features.length&&!ready){ready=true;map.setPaintProperty(fallback,'fill-extrusion-opacity',0.001);}
+                else if(!features.length&&ready){ready=false;map.setPaintProperty(fallback,'fill-extrusion-opacity',1);}
+            }catch(error){console.warn('Hybrid facade colors unavailable',error);}
+        }
+        function queue(){if(!disposed&&!timer)timer=setTimeout(rebuild,100);}
+        const onSource=e=>{if(e.sourceId===source)queue();};
+        const onMove=()=>{const c=map.getCenter(),z=map.getZoom();if(!lastCamera||Math.abs(c.lng-lastCamera.lng)>.0005||Math.abs(c.lat-lastCamera.lat)>.0005||Math.abs(z-lastCamera.z)>.15){lastCamera={lng:c.lng,lat:c.lat,z};queue();}};
+        function dispose(){disposed=true;clearTimeout(timer);map.off('sourcedata',onSource);map.off('moveend',onMove);map.off('styledata',onStyle);map.off('remove',dispose);}
+        function onStyle(){if(!map.getSource(id))dispose();}
+        map.on('sourcedata',onSource);map.on('moveend',onMove);map.on('styledata',onStyle);map.on('remove',dispose);onMove();queue();
     }
     // Roofs use the same georeferenced orthophoto as the base map. The vector
     // building layer supplies footprint and height; only the roof gets imagery.
     // Flat neutral facades and untextured roofs remain a useful fallback.
     const hybridRoofImages=new Map();
     let hybridEarcutPromise=null;
-    function prepareHybridRoofs(candidate){
+    function prepareHybridRoofs(candidate,radiusM=700){
         if(!candidate||!Number.isFinite(candidate.lon)||!Number.isFinite(candidate.lat)||candidate.lon<8.9||candidate.lon>13.9||candidate.lat<47.2||candidate.lat>50.6)return null;
-        const key=candidate.lon+','+candidate.lat;
+        const lon=Math.round(candidate.lon*10000)/10000,latitude=Math.round(candidate.lat*10000)/10000;
+        const key=lon+','+latitude+','+radiusM;
         if(hybridRoofImages.has(key)){const cached=hybridRoofImages.get(key);hybridRoofImages.delete(key);hybridRoofImages.set(key,cached);return cached;}
-        const world=40075016.68557849,lat=candidate.lat*Math.PI/180;
-        const x=(candidate.lon+180)/360,y=(1-Math.log(Math.tan(Math.PI/4+lat/2))/Math.PI)/2;
-        const radius=700/(world*Math.cos(lat)),minX=x-radius,maxX=x+radius,minY=y-radius,maxY=y+radius;
+        const world=40075016.68557849,lat=latitude*Math.PI/180;
+        const x=(lon+180)/360,y=(1-Math.log(Math.tan(Math.PI/4+lat/2))/Math.PI)/2;
+        const radius=radiusM/(world*Math.cos(lat)),minX=x-radius,maxX=x+radius,minY=y-radius,maxY=y+radius;
         const bbox=[(minX-.5)*world,(.5-maxY)*world,(maxX-.5)*world,(.5-minY)*world];
-        const entry={minX,maxX,minY,maxY};
+        const entry={minX,maxX,minY,maxY,lon,lat:latitude,radiusM};
         // Begin the orthophoto and triangulator requests before the map style loads.
         entry.imagePromise=new Promise(resolve=>{
             const image=new Image();image.crossOrigin='anonymous';image.decoding='async';
@@ -56,13 +107,13 @@
     function addHybridRoofs(map,candidate){
         const layerId='facidra-hybrid-roofs',source='openfreemap';
         if(map.getLayer(layerId)||!map.getSource(source)||!map.getSource('facidra-bavaria-aerial'))return;
-        const prepared=prepareHybridRoofs(candidate);if(!prepared)return;
-        const MC=window.maplibregl.MercatorCoordinate,origin=MC.fromLngLat([candidate.lon,candidate.lat]);
-        const {minX,maxX,minY,maxY}=prepared;
+        const initial=prepareHybridRoofs(candidate),MC=window.maplibregl.MercatorCoordinate;
+        let prepared=null,requested=null,origin=MC.fromLngLat([candidate.lon,candidate.lat]),requestVersion=0;
         let disposed=false,program=null,buffer=null,vao=null,texture=null,vertices=0,triangulate=null,imageReady=false,buildTimer=0,locations=null,glRef=null;
         function queueBuild(){if(disposed||!triangulate||buildTimer)return;buildTimer=setTimeout(()=>{buildTimer=0;build();},vertices?85:0);}
         function build(){
-            if(disposed||!program||!buffer||!map.getSource(source))return;
+            if(disposed||!program||!buffer||!prepared||!map.getSource(source))return;
+            const {minX,maxX,minY,maxY}=prepared;
             try{
                 const features=map.querySourceFeatures(source,{sourceLayer:'building'}),data=[],seen=new Set();
                 for(const feature of features){
@@ -91,6 +142,35 @@
         }
         const onSource=e=>{if(e.sourceId===source)queueBuild();};
         const onIdle=()=>{if(!vertices)queueBuild();};
+        function requestPatch(entry){
+            if(!entry||entry===requested||disposed)return;
+            requested=entry;const version=++requestVersion;
+            Promise.all([entry.imagePromise,entry.triangulatePromise]).then(([image,fn])=>{
+                if(disposed||version!==requestVersion)return;
+                if(!image||!fn){requested=null;return;}
+                try{const gl=glRef;gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.bindTexture(gl.TEXTURE_2D,null);
+                    prepared=entry;origin=MC.fromLngLat([entry.lon,entry.lat]);triangulate=fn;vertices=0;build();imageReady=true;map.triggerRepaint();
+                }catch(e){requested=null;console.warn('Roof imagery unavailable',e);}
+            });
+        }
+        let lastCamera=null,patchTimer=0;
+        function updatePatch(){
+            patchTimer=0;if(disposed||map.getZoom()<14.5)return;
+            const c=map.getCenter(),z=map.getZoom(),p=MC.fromLngLat(c);
+            const radius=z>=16?700:z>=15.2?1400:2800;
+            const current=requested||prepared;
+            if(current&&current.radiusM>=radius&&current.radiusM<radius*4){
+                const margin=(current.maxX-current.minX)*.22;
+                if(p.x>current.minX+margin&&p.x<current.maxX-margin&&p.y>current.minY+margin&&p.y<current.maxY-margin)return;
+            }
+            requestPatch(prepareHybridRoofs({lon:c.lng,lat:c.lat},radius));
+        }
+        function onMove(){
+            const c=map.getCenter(),z=map.getZoom();
+            if(lastCamera&&Math.abs(c.lng-lastCamera.lng)<.0005&&Math.abs(c.lat-lastCamera.lat)<.0005&&Math.abs(z-lastCamera.z)<.1)return;
+            lastCamera={lng:c.lng,lat:c.lat,z};
+            clearTimeout(patchTimer);patchTimer=setTimeout(updatePatch,120);queueBuild();
+        }
         map.addLayer({id:layerId,type:'custom',renderingMode:'3d',
             onAdd(_map,gl){
                 glRef=gl;
@@ -101,9 +181,8 @@
                 buffer=gl.createBuffer();vao=gl.createVertexArray();texture=gl.createTexture();
                 locations={pos:gl.getAttribLocation(program,'a_pos'),uv:gl.getAttribLocation(program,'a_uv'),matrix:gl.getUniformLocation(program,'u_matrix'),image:gl.getUniformLocation(program,'u_image')};
                 gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(locations.pos);gl.vertexAttribPointer(locations.pos,3,gl.FLOAT,false,20,0);gl.enableVertexAttribArray(locations.uv);gl.vertexAttribPointer(locations.uv,2,gl.FLOAT,false,20,12);gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,null);
-                prepared.imagePromise.then(image=>{if(disposed)return;if(!image){console.warn('Roof orthophoto unavailable; using plain 3D buildings');return;}try{gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.bindTexture(gl.TEXTURE_2D,null);imageReady=true;map.triggerRepaint();queueBuild();}catch(e){console.warn('Roof imagery unavailable',e);}});
-                prepared.triangulatePromise.then(fn=>{if(!disposed&&fn){triangulate=fn;queueBuild();}});
-                map.on('sourcedata',onSource);map.on('idle',onIdle);
+                requestPatch(initial);
+                map.on('sourcedata',onSource);map.on('idle',onIdle);map.on('moveend',onMove);onMove();
             },
             render(gl,args){
                 if(disposed||!imageReady||!vertices||!program||map.getZoom()<14.5)return;
@@ -114,7 +193,7 @@
                 gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);gl.uniform1i(locations.image,0);gl.disable(gl.CULL_FACE);const offsetEnabled=gl.isEnabled(gl.POLYGON_OFFSET_FILL),oldFactor=gl.getParameter(gl.POLYGON_OFFSET_FACTOR),oldUnits=gl.getParameter(gl.POLYGON_OFFSET_UNITS);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-1,-2);gl.drawArrays(gl.TRIANGLES,0,vertices);gl.polygonOffset(oldFactor,oldUnits);if(!offsetEnabled)gl.disable(gl.POLYGON_OFFSET_FILL);
                 gl.bindTexture(gl.TEXTURE_2D,null);gl.bindVertexArray(null);
             },
-            onRemove(_map,gl){disposed=true;clearTimeout(buildTimer);map.off('sourcedata',onSource);map.off('idle',onIdle);if(buffer)gl.deleteBuffer(buffer);if(vao)gl.deleteVertexArray(vao);if(texture)gl.deleteTexture(texture);if(program)gl.deleteProgram(program);}
+            onRemove(_map,gl){disposed=true;clearTimeout(buildTimer);clearTimeout(patchTimer);map.off('sourcedata',onSource);map.off('idle',onIdle);map.off('moveend',onMove);if(buffer)gl.deleteBuffer(buffer);if(vao)gl.deleteVertexArray(vao);if(texture)gl.deleteTexture(texture);if(program)gl.deleteProgram(program);}
         });
     }
     const CACHE_KEY = 'facidra-place-candidates-v1';

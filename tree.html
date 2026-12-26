@@ -238,25 +238,27 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .photo-link-option:hover,.photo-link-option.selected{background:#f4eeea;color:#293e5b}
 .photo-person-open{padding:0;border:0;background:none;text-align:left;cursor:pointer;font:inherit;color:inherit}
 .photo-person-open:hover{color:#293e5b}
-.photo-viewer-backdrop{display:none;position:fixed;inset:0;z-index:300;background:rgba(22,18,16,.72);align-items:center;justify-content:center;padding:24px}
+.photo-viewer-backdrop{display:none;position:fixed;inset:0;z-index:300;background:rgba(22,31,42,.48);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:24px}
 .photo-viewer-backdrop.open{display:flex}
-.photo-viewer{width:min(980px,100%);max-height:90vh;background:#fdfbf8;border:1px solid #d9d0c7;display:flex;flex-direction:column;overflow:hidden}
-.photo-viewer-header{padding:16px 20px;border-bottom:1px solid #e6dfd8;display:flex;align-items:center;justify-content:space-between;gap:12px}
-.photo-viewer-header h3{margin:0;font:600 1rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#302923}
-.photo-viewer-close{border:0;background:transparent;color:#655950;font-size:1.35rem;cursor:pointer}
-.photo-viewer-body{padding:18px 20px 22px;overflow:auto}
-.photo-viewer-section-title{font:700 .68rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#88796e;margin:0 0 10px}
-.photo-face-strip{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 12px}
-.photo-face-choice{position:relative;flex:0 0 88px;width:88px;padding:5px;border:1px solid #ded6ce;background:#fff;cursor:pointer;text-align:left}
-.photo-face-choice.active{border:2px solid #293e5b;padding:4px}
-.photo-face-choice img{width:100%;height:78px;display:block;object-fit:cover;background:#eee8e2}
-.photo-face-choice span{display:block;margin-top:5px;font:500 .62rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#665a51;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.photo-face-choice em{position:absolute;top:7px;right:7px;background:#293e5b;color:#fff;padding:2px 4px;font:600 .55rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-style:normal}
-.photo-viewer-divider{height:1px;background:#e6dfd8;margin:16px 0}
-.photo-original-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-.photo-original-card{border:1px solid #e0d8d0;background:#fff;padding:5px;cursor:pointer;text-align:left}
-.photo-original-card img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#eee8e2}
-.photo-original-card span{display:block;padding:6px 3px 2px;font:500 .68rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#5f554c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.photo-viewer{width:min(780px,100%);max-height:88dvh;background:#fff;border:1px solid #dfe4e9;border-radius:12px;box-shadow:0 16px 70px #14263a35;display:flex;flex-direction:column;overflow:hidden}
+.photo-viewer-header{padding:18px 22px 15px;border-bottom:1px solid #e5e9ee;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0}
+.photo-viewer-header h3{margin:0;font:650 1.15rem/1.3 system-ui,sans-serif;color:#293e5b;overflow-wrap:anywhere}
+.photo-viewer-meta{margin:4px 0 0;color:#778492;font:500 .72rem/1.3 system-ui,sans-serif}
+.photo-viewer-close{border:1px solid #dce2e8;border-radius:6px;background:#fff;color:#42566c;font:400 1.35rem/1 system-ui;width:32px;height:32px;display:grid;place-items:center;cursor:pointer;flex-shrink:0}
+.photo-viewer-close:hover{background:#edf1f5}
+.photo-viewer-body{padding:18px 22px 24px;overflow:auto;overscroll-behavior:contain}
+.photo-viewer-section-title{font:650 .78rem/1.3 system-ui,sans-serif;color:#42566c;margin:0 0 11px}
+.photo-face-strip{display:flex;gap:9px;overflow-x:auto;padding:3px 3px 8px;scrollbar-width:thin}
+.photo-face-choice{position:relative;flex:0 0 80px;width:80px;aspect-ratio:1;padding:3px;border:1px solid #dce2e8;border-radius:7px;background:#fff;cursor:pointer;overflow:hidden}
+.photo-face-choice.active{border-color:#42658a;box-shadow:0 0 0 2px #42658a}
+.photo-face-choice img{width:100%;height:100%;display:block;object-fit:cover;border-radius:4px;background:#eef0f2}
+.photo-face-choice em{position:absolute;top:6px;right:6px;background:#293e5b;color:#fff;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font:700 11px system-ui;font-style:normal}
+.photo-viewer-divider{height:1px;background:#e5e9ee;margin:15px 0 18px}
+.photo-original-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:10px}
+.photo-original-card{border:1px solid #dce2e8;border-radius:7px;background:#f2f4f6;padding:0;overflow:hidden;cursor:pointer;min-width:0}
+.photo-original-card img{width:100%;aspect-ratio:4/3;object-fit:contain;display:block;background:#f2f4f6}
+.photo-original-card:hover,.photo-face-choice:hover{border-color:#42658a}
+.photo-original-card:focus-visible,.photo-face-choice:focus-visible{outline:2px solid #42658a;outline-offset:2px}
 .photo-lightbox{display:none;position:fixed;inset:0;z-index:320;background:rgba(15,13,12,.94);color:#fff;flex-direction:column}
 .photo-lightbox.open{display:flex}
 .photo-lightbox-top{padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px}
@@ -272,7 +274,7 @@ input[type=color]{width:34px;height:30px;padding:2px;border:1px solid #dce1e7;bo
 .photo-lightbox-nav{position:absolute;top:50%;transform:translateY(-50%);border:1px solid #777;background:rgba(0,0,0,.35);color:white;width:38px;height:44px;font-size:1.6rem;cursor:pointer}
 .photo-lightbox-nav.prev{left:16px}.photo-lightbox-nav.next{right:16px}
 .photo-lightbox-footer{text-align:center;padding:10px 16px 18px;font:500 .68rem -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#c9c2bc}
-@media(max-width:640px){.photo-viewer-backdrop{padding:8px}.photo-viewer{max-height:94vh}.photo-viewer-body{padding:14px}.photo-lightbox-stage{padding:12px 42px}.photo-lightbox-nav.prev{left:3px}.photo-lightbox-nav.next{right:3px}}
+@media(max-width:640px){.photo-viewer-backdrop{padding:10px}.photo-viewer{max-height:92dvh;border-radius:10px}.photo-viewer-header{padding:14px}.photo-viewer-body{padding:14px}.photo-face-choice{flex-basis:68px;width:68px}.photo-original-grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}.photo-lightbox-stage{padding:12px 42px}.photo-lightbox-nav.prev{left:3px}.photo-lightbox-nav.next{right:3px}}
 .photo-list-heading{font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:4px 0 0}
 .photo-empty{font-size:.76rem;line-height:1.5;color:var(--text-muted);margin:0}
 
@@ -890,8 +892,9 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #tree-svg .node-g text.tree-place-clickable:focus-visible{outline:2px solid #315d89}
 #tree-place-viewport{position:absolute;inset:0;z-index:61;background:#e6e9e9;isolation:isolate}
 #tree-place-map{position:absolute;inset:0;cursor:grab;background:#e6e9e9}
-#tree-place-map-heading{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:3;max-width:65%;margin:0;padding:8px 18px;border:1px solid #dce3e9;border-radius:10px;background:rgba(255,255,255,.95);color:#293e5b;box-shadow:0 2px 9px #0001;font:650 clamp(15px,2.1vw,22px) system-ui;text-align:center;pointer-events:none;overflow-wrap:anywhere}
-#tree-place-map-heading small{display:block;color:#536579;font:500 11px/1.35 system-ui;margin-top:3px}
+#tree-place-map-heading{position:absolute;top:17px;left:50%;transform:translateX(-50%);z-index:3;max-width:76%;margin:0;padding:0;color:#28394c;font:600 clamp(26px,3.8vw,42px)/1.07 Georgia,"Times New Roman",serif;text-align:center;pointer-events:none;overflow-wrap:anywhere;text-shadow:0 1px 3px #fff,0 0 12px #fff}
+#tree-place-map-heading small{display:block;color:inherit;font:600 clamp(10px,1.3vw,13px)/1.35 system-ui,sans-serif;letter-spacing:.045em;margin-top:5px}
+#tree-place-map-heading:is([data-style="hybrid"],[data-style="satellite"],[data-style="dark"]){color:#fff;text-shadow:0 1px 4px #000d,0 0 12px #0009,0 2px 20px #0008}
 #tree-place-map-tools{position:absolute;left:10px;bottom:30px;z-index:5;display:flex;gap:4px;max-width:calc(100% - 20px);align-items:center;overflow-x:auto;scrollbar-width:none;padding:2px}
 #tree-place-map-tools button{border:1px solid #d4dce4;border-radius:6px;background:#fff;color:#344a61;font:600 9px/1 system-ui;padding:4px 2px;box-sizing:border-box;min-width:36px;width:40px;height:40px;flex:0 0 40px;display:grid;place-content:center;justify-items:center;gap:3px;box-shadow:0 1px 5px #0002;cursor:pointer}
 #tree-place-map-tools button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
@@ -1353,16 +1356,16 @@ window.addEventListener('pageshow',event=>{if(event.persisted)window.facidraFini
     </div>
 
     <div class="photo-viewer-backdrop" id="photo-person-modal" onclick="if(event.target===this) closePhotoPersonModal()">
-        <div class="photo-viewer">
+        <div class="photo-viewer" role="dialog" aria-modal="true" aria-labelledby="photo-person-title">
             <div class="photo-viewer-header">
-                <h3 id="photo-person-title">Person photographs</h3>
+                <div><h3 id="photo-person-title">Person photographs</h3><p class="photo-viewer-meta" id="photo-person-count"></p></div>
                 <button class="photo-viewer-close" type="button" onclick="closePhotoPersonModal()" aria-label="Close">×</button>
             </div>
             <div class="photo-viewer-body">
-                <p class="photo-viewer-section-title">Choose portrait · automatically selected by confidence</p>
+                <p class="photo-viewer-section-title">Choose portrait</p>
                 <div class="photo-face-strip" id="photo-face-strip"></div>
                 <div class="photo-viewer-divider"></div>
-                <p class="photo-viewer-section-title">Original photographs containing this person</p>
+                <p class="photo-viewer-section-title">Original photographs</p>
                 <div class="photo-original-grid" id="photo-original-grid"></div>
             </div>
         </div>
@@ -2416,7 +2419,7 @@ const Facidra = (() => {
         function loadFamilyMapModule(){
             if(window.FacidraFamilyMap)return Promise.resolve(window.FacidraFamilyMap);
             if(!familyMapModulePromise){familyMapModulePromise=new Promise((resolve,reject)=>{
-                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-unified-map';script.async=true;
+                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-hybrid-facades';script.async=true;
                 const timer=setTimeout(()=>{script.remove();reject(Error('Map module timed out'));},20000);
                 script.onload=()=>{clearTimeout(timer);if(window.FacidraFamilyMap)resolve(window.FacidraFamilyMap);else{script.remove();reject(Error('Map module unavailable'));}};
                 script.onerror=()=>{clearTimeout(timer);script.remove();reject(Error('Map module unavailable'));};document.head.append(script);
@@ -5011,14 +5014,16 @@ const Facidra = (() => {
             const modal=$('photo-person-modal');
             activePhotoPersonId=personId;
             if(!photoArchive.persons.some(item=>item.person_id===personId)){
-                $('photo-person-title').textContent='Loading photographs…';$('photo-face-strip').replaceChildren();$('photo-original-grid').replaceChildren();modal.classList.add('open');
+                $('photo-person-title').textContent='Loading photographs…';$('photo-person-count').textContent='';$('photo-face-strip').replaceChildren();$('photo-original-grid').replaceChildren();modal.classList.add('open');
                 await loadArchivePersons();
                 if(activePhotoPersonId!==personId||!modal.classList.contains('open'))return;
             }
             const person = photoArchive.persons.find(item => item.person_id === personId);
-            if (!person){$('photo-person-title').textContent='No photographs found';return;}
+            if (!person){$('photo-person-title').textContent='No photographs found';$('photo-person-count').textContent='';return;}
             activePhotoPersonId = personId;
-            $('photo-person-title').textContent = person.name + ' · ' + person.face_count + ' detected face(s)';
+            $('photo-person-title').textContent = person.name;
+            const faceCount=(person.faces||[]).length,originalCount=new Set((person.faces||[]).map(face=>face.photo_id)).size;
+            $('photo-person-count').textContent=faceCount+' '+(faceCount===1?'portrait':'portraits')+' · '+originalCount+' '+(originalCount===1?'photograph':'photographs');
             const strip = $('photo-face-strip');
             strip.innerHTML = '';
             const linked = Object.values(people).find(item => item.archivePersonId === personId);
@@ -5031,12 +5036,12 @@ const Facidra = (() => {
                 img.alt = '';
                 img.loading = 'lazy';
                 loadProtectedImage(img, photoCropUrl(face.face_id));
-                const label = document.createElement('span');
-                label.textContent = face.filename || ('Face ' + (index + 1));
-                choice.append(img, label);
+                choice.setAttribute('aria-label','Choose portrait '+(index+1));
+                choice.setAttribute('aria-pressed',String(face.face_id===currentFaceId));
+                choice.append(img);
                 if (face.face_id === currentFaceId) {
                     const selected = document.createElement('em');
-                    selected.textContent = index === 0 ? 'BEST' : 'SELECTED';
+                    selected.textContent = '✓';selected.setAttribute('aria-hidden','true');
                     choice.appendChild(selected);
                 }
                 choice.addEventListener('click', async () => {
@@ -5056,7 +5061,7 @@ const Facidra = (() => {
             const photoIds = [...new Set((person.faces || []).map(face => face.photo_id))];
             const grid = $('photo-original-grid');
             grid.innerHTML = '';
-            photoArchive.photos.filter(photo => photoIds.includes(photo.id)).forEach(photo => {
+            photoArchive.photos.filter(photo => photoIds.includes(photo.id)).forEach((photo,index) => {
                 const card = document.createElement('button');
                 card.type = 'button';
                 card.className = 'photo-original-card';
@@ -5064,9 +5069,8 @@ const Facidra = (() => {
                 img.alt = '';
                 img.loading = 'lazy';
                 loadProtectedImage(img, photoPreviewUrl(photo.id));
-                const title = document.createElement('span');
-                title.textContent = photo.filename || 'Archive photograph';
-                card.append(img, title);
+                card.setAttribute('aria-label','Open photograph '+(index+1));
+                card.append(img);
                 card.addEventListener('click', () => openPhotoLightbox(photo.id, photoIds, personId));
                 grid.appendChild(card);
             });
@@ -5129,11 +5133,11 @@ const Facidra = (() => {
             $('photo-lightbox-prev').disabled=lightboxPhotoIndex<=0;
             $('photo-lightbox-next').disabled=lightboxPhotoIndex>=lightboxPhotoIds.length-1;
             const cached=photoArchive.photos.find(photo=>photo.id===photoId);
-            $('photo-lightbox-title').textContent=cached?.filename||'Loading photograph…';
+            $('photo-lightbox-title').textContent='Photograph '+(lightboxPhotoIndex+1)+' of '+lightboxPhotoIds.length;
             if(cached){lightboxActiveMeta=cached;}
             else apiFetch(photoApiUrl('/api/photo-meta/'+encodeURIComponent(photoId)+'?viewer_id='+encodeURIComponent(photoArchive.user))).then(async response=>{
                 if(!response.ok)return;const data=await response.json();if(request!==lightboxRequest)return;
-                lightboxActiveMeta=data;$('photo-lightbox-title').textContent=data.filename||'Archive photograph';renderPhotoLightboxBoxes();
+                lightboxActiveMeta=data;$('photo-lightbox-title').textContent='Photograph '+(lightboxPhotoIndex+1)+' of '+lightboxPhotoIds.length;renderPhotoLightboxBoxes();
             }).catch(()=>{});
             // Show a previously downloaded preview immediately while fetching
             // the archived image at its full available resolution in parallel.
@@ -6326,7 +6330,7 @@ function personRecordEvents(person){
                 $('tree-place-map-ancestor-count').textContent=matches.length.toLocaleString('en-US')+' '+(matches.length===1?'ancestor':'ancestors')+' there';
                 heading.hidden=false;tools.hidden=false;
                 const buttons=[...tools.querySelectorAll('[data-place-map-style]')],motionAllowed=!matchMedia('(prefers-reduced-motion: reduce)').matches;
-                let map=null,marker=null,activeStyle=null,styleVersion=0,rotating=motionAllowed,ready=false,lastFrame=0;
+                let map=null,marker=null,activeStyle=null,styleVersion=0,rotating=motionAllowed,ready=false,lastFrame=0,orbitElapsed=0;
                 const valid=()=>token===treePlaceToken;
                 function updatePlaceLabel(){const distant=!!map&&map.getZoom()<overviewZoom&&activeStyle!=='history';heading.hidden=distant;if(marker)marker.hidden=!distant;}
                 function refreshOrbitButton(){orbit.disabled=activeStyle==='history';const title=orbit.disabled?'Rotation unavailable in historical maps':rotating?'Pause rotation':'Rotate around place';orbit.title=title;orbit.setAttribute('aria-label',title);orbit.setAttribute('aria-pressed',String(!orbit.disabled&&rotating));}
@@ -6334,11 +6338,11 @@ function personRecordEvents(person){
                 function stopRotation(){rotating=false;pauseFrame();refreshOrbitButton();}
                 function spin(now){
                     if(!rotating||!ready||!valid()||!map||treePlaceMap!==map){treePlaceAnimation=0;return;}
-                    if(!document.hidden){if(lastFrame){const elapsed=now-lastFrame;if(elapsed>=30){map.jumpTo({bearing:map.getBearing()+Math.min(elapsed,100)*.0018});lastFrame=now;}}else lastFrame=now;}else lastFrame=0;
+                    if(!document.hidden){if(lastFrame){const elapsed=now-lastFrame;if(elapsed>=30){const dt=Math.min(elapsed,100),speed=.0018+.023*Math.exp(-orbitElapsed/1700);orbitElapsed+=dt;map.jumpTo({bearing:map.getBearing()+dt*speed});lastFrame=now;}}else lastFrame=now;}else lastFrame=0;
                     treePlaceAnimation=requestAnimationFrame(spin);
                 }
                 function startRotation(){if(!ready||!rotating||treePlaceAnimation||!valid()||!map)return;lastFrame=0;treePlaceAnimation=requestAnimationFrame(spin);}
-                orbit.onclick=()=>{if(!map||activeStyle==='history')return;if(rotating){stopRotation();return;}rotating=true;refreshOrbitButton();map.stop();map.once('moveend',startRotation);map.easeTo({center,zoom:initialZoom,pitch:57,duration:500});if(!map.isMoving())startRotation();};
+                orbit.onclick=()=>{if(!map||activeStyle==='history')return;if(rotating){stopRotation();return;}rotating=true;orbitElapsed=0;refreshOrbitButton();map.stop();map.once('moveend',startRotation);map.easeTo({center,zoom:initialZoom,pitch:57,duration:500});if(!map.isMoving())startRotation();};
                 function removePlaceMap(){pauseFrame();ready=false;treePlaceMarker?.remove();treePlaceMarker=null;marker=null;const old=map;map=null;treePlaceMap=null;old?.remove();}
                 function hideHistory(){history.hidden=true;frame.hidden=true;frame.removeAttribute('src');historyMessage.hidden=true;historyLinks.hidden=true;historyFull.hidden=true;}
                 async function showHistory(version){
@@ -6360,7 +6364,7 @@ function personRecordEvents(person){
                     if(!valid()||!treePlaceStyles.has(key))return;
                     if(remember){treePlacePreferredStyle=key;try{localStorage.setItem('facidraPlaceMapStyle',key);}catch{}}
                     if(key===activeStyle&&ready)return;
-                    const version=++styleVersion;activeStyle=key;clearTimeout(treePlaceStyleTimer);pauseFrame();ready=false;
+                    const version=++styleVersion;activeStyle=key;heading.dataset.style=key;clearTimeout(treePlaceStyleTimer);pauseFrame();ready=false;
                     for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.placeMapStyle===key));
                     refreshOrbitButton();
                     if(key==='history'){await showHistory(version);return;}
