@@ -1,4 +1,4 @@
-"""Stages 4–8: private Kallmünz reconstruction; deterministic GIS + one local MLX model."""
+"""Stages 4–8: private Kallmünz reconstruction; deterministic GIS and photographic inpainting."""
 from pathlib import Path
 import argparse, io, json, math, os, shutil, sys, fcntl, hashlib
 import xml.etree.ElementTree as ET
@@ -15,7 +15,7 @@ from shapely.strtree import STRtree
 from urllib.parse import urlencode
 import pipeline as p
 
-OUT=p.CACHE/p.PLACE/("reconstruction-castle-v3" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v3")
+OUT=p.CACHE/p.PLACE/("reconstruction-castle-v4" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v4")
 SOURCE=p.OUT
 S=p.SIZE_M/p.N
 A=p.BBOX
@@ -88,11 +88,11 @@ def lod2():
 def osm_data():
     w,s,e,n=p.LL.transform_bounds(*A,densify_pts=21)
     bb=f"{s},{w},{n},{e}"
-    q=f'''[out:json][timeout:35];(way["building"]({bb});way["highway"]({bb});way["railway"]({bb});way["amenity"="parking"]({bb});way["power"="plant"]({bb});way["power"="generator"]({bb});way["man_made"="bridge"]({bb});way["landuse"="industrial"]({bb});way["natural"="water"]({bb});way["waterway"="riverbank"]({bb});relation["natural"="water"]({bb}););out tags geom;'''
+    q=f'''[out:json][timeout:35];(way["building"]({bb});way["highway"]({bb});way["railway"]({bb});way["amenity"="parking"]({bb});way["power"="plant"]({bb});way["power"="generator"]({bb});way["man_made"="bridge"]({bb});way["landuse"="industrial"]({bb});way["natural"="water"]({bb});way["waterway"="riverbank"]({bb});relation["natural"="water"]({bb});way["historic"~"^(castle|ruins|citywalls)$"]({bb});relation["historic"~"^(castle|ruins|citywalls)$"]({bb});way["barrier"="wall"]({bb}););out tags geom;'''
     last=None
     for host in ("https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"):
         try:
-            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/kallmuenz-{p.VERSION}.json"))
+            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/kallmuenz-{p.VERSION}-heritage-v4.json"))
             if "elements" not in v or v.get("remark"):raise ValueError(v.get("remark","No elements"))
             return v["elements"],host,None
         except Exception as ex:last=str(ex)
@@ -137,81 +137,108 @@ def osm_geoms(items):
     return bld,roads,changed,waters
 
 def building_candidates(img,old,modern):
-    """Multiple line thresholds; glyph holes removed, straight-edged polygons rather than blobs."""
-    lab=cv2.cvtColor(img,cv2.COLOR_RGB2LAB)
-    L,C,B=[x.astype(np.float32) for x in cv2.split(lab)]
-    bg=cv2.morphologyEx(L,cv2.MORPH_CLOSE,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(17,17)))
-    red=(C>136)&((C-128)>(B-128)*.30)&(L<217)
-    dark=(bg-L>24)|(L<116)
+    """Independent solid-ink, enclosed-outline and tinted-footprint detectors.
+    No rectangle requirement: preserve L-shaped, cross-shaped and angled wings.
+    A modern footprint can corroborate an ink feature, never create one alone.
+    """
+    L,C,B=[x.astype(np.float32) for x in cv2.split(cv2.cvtColor(img,cv2.COLOR_RGB2LAB))]
+    bg=cv2.morphologyEx(L,cv2.MORPH_CLOSE,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(21,21)))
+    red=(C>134)&((C-128)>(B-128)*.27)&(L<225)
+    dark=(bg-L>23)|(L<116)
     ink=(red|dark).astype(np.uint8)
-    # Number/text islands are disconnected from outline; dropping them recovers the full enclosed parcel.
     _, ids, stats,_=cv2.connectedComponentsWithStats(ink,8)
-    keep=(stats[:,4]>=19)&(np.maximum(stats[:,2],stats[:,3])>=10);keep[0]=False
+    keep=(stats[:,4]>=12)&(np.maximum(stats[:,2],stats[:,3])>=7);keep[0]=False
     principal=keep[ids].astype(np.uint8)
+    # Strong black ink has a separate path. In particular a solid church has
+    # no white interior and must not be forced through the red-outline test.
+    black=(L<112)&(bg-L>27)&(C<145)
     modern_near=STRtree([b["poly"] for b in modern]) if modern else None
     proposals=[]
-    def add(cnt, red_support, score_bias=0):
+    def add(cnt, red_support=0., mode="outline"):
         area=cv2.contourArea(cnt)
-        if not 65<=area<=6800:return
-        rect=cv2.minAreaRect(cnt);rw,rh=rect[1];r_area=rw*rh
-        if min(rw,rh)<6 or max(rw,rh)>130 or r_area<=0 or max(rw,rh)/min(rw,rh)>6:return
-        compact=area/r_area
-        if compact<.49:return
-        x,y,w,h=cv2.boundingRect(cnt); sl=np.s_[y:y+h,x:x+w]
+        if not 42<=area<=16000:return
+        rect=cv2.minAreaRect(cnt);rw,rh=rect[1]
+        if min(rw,rh)<4.5 or max(rw,rh)>220:return
+        compact=area/max(1,rw*rh)
+        if compact<.22 or max(rw,rh)/min(rw,rh)>10:return
+        x,y,w,h=cv2.boundingRect(cnt);sl=np.s_[y:y+h,x:x+w]
         cm=np.zeros((h,w),np.uint8);cv2.drawContours(cm,[cnt-np.array([[[x,y]]])],-1,1,-1)
-        if (old[sl][cm!=0]==1).mean()>.2:return
-        # A polygon follows actual boundaries. Rectangular footprints are snapped
-        # to their dominant axes; irregular ones keep simplified corner geometry.
-        simplified=cv2.approxPolyDP(cnt,max(1.0,cv2.arcLength(cnt,True)*.010),True)[:,0,:]
+        inside=cm>0
+        if not inside.any():return
+        thick=float(cv2.distanceTransform(np.pad(cm,1),cv2.DIST_L2,5).max())
+        if thick<2.1:return
+        black_fill=float(black[sl][inside].mean());local_red=float(red[sl][inside].mean())
+        if mode=="black":
+            if black_fill<.56 or thick<2.7 or area<55:return
+        elif (old[sl][inside]==1).mean()>.45:return
+        # Douglas–Peucker follows the actual ink edge; no bounding-box replacement.
+        simplified=cv2.approxPolyDP(cnt,max(.75,min(1.7,cv2.arcLength(cnt,True)*.006)),True)[:,0,:]
         if len(simplified)<3:return
-        q=poly_from_px(simplified)
-        if compact>.74:
-            r=poly_from_px(cv2.boxPoints(rect))
-            if q.intersection(r).area/max(q.union(r).area,1e-6)>.62:q=r
-        elif len(simplified)>12:return
-        q=q.intersection(BOUNDS)
-        if q.area<9 or q.area>1000:return
-        # Modern footprints are weak corroboration only, never automatic historical seeds.
-        support=0
+        q=poly_from_px(simplified).intersection(BOUNDS)
+        if q.area<5 or q.area>2300:return
+        support=0.
         if modern_near is not None:
-            for j in modern_near.query(q.buffer(7)):
+            for j in modern_near.query(q.buffer(5)):
                 m=modern[int(j)]["poly"]
-                if m.area>0 and q.distance(m)<4:support=max(support,min(q.area,m.area)/max(q.area,m.area))
-        local_red=red[sl][cm!=0].mean()
-        confidence=.40*red_support+.25*compact+.16*support+.10*min(local_red*4,1)+score_bias
-        if red_support<.09 and support<.55 and score_bias<.2:return
-        if confidence<.27:return
-        for g in parts(q):proposals.append((confidence,g))
-    for k in (3,5,7):
-        contour_mask=cv2.morphologyEx(principal,cv2.MORPH_CLOSE,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(k,k)))
-        count,label,st,_=cv2.connectedComponentsWithStats(1-contour_mask,8)
-        for i in range(1,count):
-            x,y,w,h,area=[int(v) for v in st[i]]
-            if not 65<=area<=7000 or min(w,h)<7 or max(w,h)>140:continue
-            xa,ya=max(0,x-4),max(0,y-4);xb,yb=min(N,x+w+4),min(N,y+h+4)
-            sl=np.s_[ya:yb,xa:xb]; m=(label[sl]==i).astype(np.uint8)
-            cs,_=cv2.findContours(m,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
-            if not cs:continue
-            c=max(cs,key=cv2.contourArea)
-            # expand to center of drawn ink line rather than leave small eroded blobs
-            filled=np.zeros_like(m);cv2.drawContours(filled,[c],-1,1,-1)
-            rim=cv2.dilate(filled,np.ones((9,9),np.uint8)).astype(bool)&~filled.astype(bool)
-            rs=float(red[sl][rim].mean()) if rim.any() else 0
-            c2,_=cv2.findContours(cv2.dilate(filled,np.ones((3,3),np.uint8)),cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
-            add(max(c2,key=cv2.contourArea)+np.array([[[xa,ya]]]),rs)
-    # Rescue compact dark-filled church/building symbols and V1 candidates.
-    for binary,bias in (((old==0).astype(np.uint8),.19),((L<94).astype(np.uint8),.10)):
+                if m.area>0 and q.distance(m)<4:
+                    support=max(support,min(q.area,m.area)/max(q.area,m.area)*(1-min(1,q.centroid.distance(m.centroid)/15)))
+        if mode=="black":
+            confidence=.59+.29*black_fill+.07*support
+        else:
+            # Boundary colour and solid tint matter more than rectangularity.
+            if mode=="tint" and local_red<.44:return
+            if mode=="outline" and red_support<.10 and not (red_support>.04 and support>.35):return
+            if mode=="legacy" and red_support<.08 and support<.35:return
+            confidence=.10+.43*min(1,red_support*2)+.10*compact+.15*support+.20*min(local_red*2,1)
+            if mode=="tint":confidence+=.12
+            if confidence<.28:return
+        for g in parts(q):
+            if g.area>=5:proposals.append((confidence,g))
+    # Filled black marks tested at two levels, with small gaps closed. Thicker
+    # filled symbols survive; isolated house numbers and thin parcel lines do not.
+    for threshold in (94,124):
+        solid=((L<threshold)&(bg-L>25)&(C<145)).astype(np.uint8)
+        solid=cv2.morphologyEx(solid,cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
+        cs,_=cv2.findContours(solid,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+        for c in cs:add(c,mode="black")
+    # Red-only ink level also separates footprints joined to black parcel lines.
+    for source,kernels in ((principal,(2,3,5,7)),(red.astype(np.uint8),(2,3,5,7))):
+        for k in kernels:
+            contour_mask=cv2.morphologyEx(source,cv2.MORPH_CLOSE,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(k,k)))
+            count,label,st,_=cv2.connectedComponentsWithStats(1-contour_mask,8)
+            for i in range(1,count):
+                x,y,w,h,area=[int(v) for v in st[i]]
+                if not 42<=area<=16500 or min(w,h)<5 or max(w,h)>220:continue
+                if x==0 or y==0 or x+w==N or y+h==N:continue
+                xa,ya=max(0,x-4),max(0,y-4);xb,yb=min(N,x+w+4),min(N,y+h+4)
+                sl=np.s_[ya:yb,xa:xb]; m=(label[sl]==i).astype(np.uint8)
+                cs,_=cv2.findContours(m,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+                if not cs:continue
+                c=max(cs,key=cv2.contourArea)
+                filled=np.zeros_like(m);cv2.drawContours(filled,[c],-1,1,-1)
+                rim=cv2.dilate(filled,np.ones((5,5),np.uint8)).astype(bool)&~filled.astype(bool)
+                rs=float(red[sl][rim].mean()) if rim.any() else 0
+                cs2,_=cv2.findContours(cv2.dilate(filled,np.ones((3,3),np.uint8)),cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+                add(max(cs2,key=cv2.contourArea)+np.array([[[xa,ya]]]),rs)
+    # Filled red footprints, including faint colour and non-square wings.
+    tint=cv2.morphologyEx(red.astype(np.uint8),cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
+    for binary,mode in ((tint,"tint"),((old==0).astype(np.uint8),"legacy")):
         cs,_=cv2.findContours(binary,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
         for c in cs:
-            if cv2.contourArea(c)<65:continue
-            x,y,w,h=cv2.boundingRect(c); sl=np.s_[max(0,y-4):min(N,y+h+4),max(0,x-4):min(N,x+w+4)]
-            add(c,float(red[sl].mean())*2,bias)
-    # Deduplicate multi-scale detections. Do not retain a big merged proposal
-    # over several more precise high-scoring individual footprints.
+            x,y,w,h=cv2.boundingRect(c);sl=np.s_[max(0,y-3):min(N,y+h+3),max(0,x-3):min(N,x+w+3)]
+            add(c,float(red[sl].mean()),mode)
+    # Reject large merged proposals when multiple smaller independent objects
+    # already explain them. Prefer a complete outline to clipped wing pieces.
     chosen=[]
-    for score,q in sorted(proposals,key=lambda x:(-x[0],x[1].area)):
-        overlap=[a for _,a in chosen if a.intersects(q) and a.intersection(q).area/min(a.area,q.area)>.38]
-        if overlap:continue
+    for score,q in sorted(proposals,key=lambda x:(-x[0],-x[1].area)):
+        overlaps=[(i,a,a.intersection(q).area) for i,(_,a) in enumerate(chosen) if a.intersects(q)]
+        duplicates=[(i,a,v) for i,a,v in overlaps if v/min(a.area,q.area)>.48]
+        if duplicates:
+            if len(duplicates)==1:
+                i,a,v=duplicates[0]
+                if v/a.area>.86 and q.area>a.area*1.12 and q.area<a.area*2.7 and score>=chosen[i][0]-.10:
+                    chosen[i]=(score,q)
+            continue
         chosen.append((score,q))
     return chosen
 
@@ -329,6 +356,29 @@ def prepare():
     modern_road=mask_of(roads);modern_unmatched=mask_of([b["poly"].buffer(2.2) for j,b in enumerate(modern) if j not in kept])
     road_remove=(modern_road>0)&(near==0)
     changed_surface=mask_of(changed)>0
+    # The castle is a documented ruin. Protect the entire summit context from
+    # noisy road/land segmentation, and explicitly mapped surviving masonry.
+    cx,cy=p.XY.transform(11.95185,49.16241)
+    castle_center=Point(cx,cy)
+    castle_zone=castle_center.buffer(100).intersection(BOUNDS)
+    heritage=[];walls=[]
+    for item in osm:
+        tags=item.get("tags",{})
+        is_heritage=tags.get("historic") in ("castle","ruins","citywalls") or tags.get("ruins")=="yes" or tags.get("building")=="ruins"
+        is_wall=tags.get("barrier")=="wall" or tags.get("historic")=="citywalls"
+        if not (is_heritage or is_wall):continue
+        geometries=[item.get("geometry",[])] if item.get("type")!="relation" else [m.get("geometry",[]) for m in item.get("members",[]) if m.get("role")!="inner"]
+        for geom in geometries:
+            pts=[p.XY.transform(k["lon"],k["lat"]) for k in geom if k and "lon" in k and "lat" in k]
+            if len(pts)<2:continue
+            line=LineString(pts)
+            if line.distance(castle_center)>100:continue
+            g=make_valid(Polygon(pts)) if len(pts)>=4 and pts[0]==pts[-1] and not is_wall else line.buffer(1.0,cap_style=2,join_style=2)
+            heritage.append(g)
+            if is_wall:walls.extend(parts(g.intersection(BOUNDS)))
+    protected=mask_of([castle_zone])>0
+    heritage_union=unary_union(heritage) if heritage else Polygon()
+    castle_kept={j for j,b in enumerate(modern) if not heritage_union.is_empty and b["poly"].intersection(heritage_union.buffer(2)).area/b["poly"].area>.65}
     # Never overwrite retained roofs. Historical water/road additions only where the historical class is positively identified.
     retained=mask_of([modern[j]["poly"] for j in kept])>0
     old_water=(labels==1); modern_water=mask_of(waters)>0
@@ -336,9 +386,12 @@ def prepare():
     water_change=(old_water & ~modern_water) if modern_water.any() else np.zeros_like(old_water)
     # OSM often lacks full multipolygon river water; do not generate where merely missing.
     water_change &= (modern_road>0)|(modern_unmatched>0)
-    historic_road_add=(historic_roads>0)&(cv2.dilate(modern_road,np.ones((13,13),np.uint8))==0)
-    change=(modern_unmatched>0)|road_remove|changed_surface|water_change|historic_road_add
+    # Uncertain map-derived road patches were often large erroneous swathes.
+    # Do not synthesize entirely new roads from these weak raster labels.
+    change=(modern_unmatched>0)|road_remove|changed_surface|water_change
     change=cv2.dilate(change.astype(np.uint8),np.ones((7,7),np.uint8)).astype(bool)&~retained
+    change &= ~protected
+    if heritage: change &= ~(mask_of([g.buffer(3) for g in heritage])>0)
     Image.fromarray(np.uint8(change)*255).save(OUT/"difference.png")
     # Keep geometry and donor eligibility separate from the historical class map.
     modern_buildings=mask_of([b["poly"].buffer(1.0) for b in modern])>0
@@ -360,6 +413,23 @@ def prepare():
             else:
                 reconstructed.append(model_building(part,terrain,ident))
             features.append(feature(part,{"class":"building","id":ident,"area_m2":round(part.area,2),"confidence_score":round(score,3),"matched":i in pairs,"modern_id":modern[pairs[i]]["id"] if i in pairs else None,"status":"candidate"}))
+    # Keep only explicitly documented, unmixed modern castle geometry; preserve
+    # surviving mapped walls as provisional roofless masonry, never a gabled house.
+    for j in sorted(castle_kept-kept):
+        if modern[j]["faces"]:reconstructed.append(record_modern(modern[j],terrain))
+    for i,g in enumerate(walls):
+        if any(g.intersection(modern[j]["poly"]).area/g.area>.5 for j in castle_kept):continue
+        faces=[]
+        def z(x,y):
+            co,ro=~p.GRID*(x,y)
+            return float(terrain[int(np.clip(ro,0,N-1)),int(np.clip(co,0,N-1))])
+        ring=list(g.exterior.coords)
+        for a,b in zip(ring,ring[1:]):
+            za,zb=z(*a),z(*b)
+            faces.append({"kind":"wall","rings":[[local_xyz(*a,za),local_xyz(*b,zb),local_xyz(*b,zb+2.5),local_xyz(*a,za+2.5)]]})
+        faces.append({"kind":"wall","rings":[[local_xyz(x,y,z(x,y)+2.5) for x,y in ring[:-1]]]})
+        reconstructed.append({"id":f"castle-wall-{i}","type":"ruin","faces":faces})
+        features.append(feature(g,{"class":"castle-wall","status":"OSM surviving wall, height estimated"}))
     for idx in range(1,len(CLASSES)):
         for gm,v in rasterio.features.shapes(labels,mask=labels==idx,transform=p.GRID):
             g=make_valid(shape(gm))
@@ -371,7 +441,7 @@ def prepare():
     write_json(OUT/"scene.json",{"castle":[cx-p.X,p.Y-cy],"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
     # Explicit provisional ground keeps original image available if AI fails; never presented as completed.
     Image.fromarray(photo).save(OUT/"ground.png")
-    info={"phase":8,"private_only":True,"status":"geometry_ready","place":"Kallmünz","size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
+    info={"phase":8,"private_only":True,"status":"geometry_ready","place":"Kallmünz","size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
     write_json(OUT/"manifest.json",info)
     return info,photo,labels,change
 
@@ -411,7 +481,7 @@ def main():
         try:
             result=ai_ground(photo,labels,change,info)
             Image.fromarray(result).save(OUT/"ground-tmp.png"); (OUT/"ground-tmp.png").replace(OUT/"ground.png")
-            info["status"]="complete";info["model"]="Context Eraser v3 – constrained patch synthesis from DOP20, no artificial color or diffusion"
+            info["status"]="complete";info["model"]="Context Eraser v4 – adaptive large-area photographic synthesis; castle protection"
             log("4/4 – Rekonstruktion gespeichert")
         except Exception as exc:
             info["status"]="ai_error";info["error"]=str(exc)
