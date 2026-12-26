@@ -6053,9 +6053,11 @@ const Facidra = (() => {
                         const previous = lastTreePersonClick;
                         const doubleClick = previous && previous.id === p.id && now - previous.time <= 400 && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 12;
                         lastTreePersonClick = doubleClick ? null : { id: p.id, time: now, x: event.clientX, y: event.clientY };
-                        selectedId = p.id;
-                        focusId = p.id;
-                        draw(false);
+                        if (selectedId !== p.id || focusId !== p.id) {
+                            selectedId = p.id;
+                            focusId = p.id;
+                            draw(false);
+                        }
                         if (doubleClick) { event.preventDefault(); window.getSelection()?.removeAllRanges(); openEdit(p.id); }
                     })
                     .on('dblclick', event => { event.preventDefault(); event.stopPropagation(); });
