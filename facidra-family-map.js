@@ -573,6 +573,47 @@
         exportButton.onclick=()=>{if(!state.map)return;state.map.once('render',()=>{try{const a=document.createElement('a');a.download='facidra-map.png';a.href=state.map.getCanvas().toDataURL('image/png');a.click();}catch{status.textContent='Map export unavailable.';}});state.map.triggerRepaint();};
         const fc=features=>({type:'FeatureCollection',features});
         function name(p){return options.personName(p)||'Unnamed person';}
+        function personCaption(p){
+            const year=v=>String(v||'').match(/\b\d{3,4}\b/g)?.at(-1)||'';
+            const birth=year(p.birth),death=year(p.death);
+            const dates=birth&&death?birth+'–'+death:birth?'* '+birth:death?'† '+death:'';
+            const relation=state.relationships?.get(id(p.id))||'';
+            return name(p)+(dates?' ('+dates+')':'')+(relation?' · '+relation:'');
+        }
+        function buildRelationships(root){
+            const result=new Map(), graph=state.graph.graph, byId=state.graph.byId, start=id(root);
+            if(!byId.has(start))return result;
+            const paths=new Map([[start,[]]]),queue=[start];
+            for(let i=0;i<queue.length;i++)for(const edge of graph.get(queue[i])||[]){
+                if(paths.has(edge.to))continue;
+                paths.set(edge.to,[...paths.get(queue[i]),edge.delta]);queue.push(edge.to);
+            }
+            const sexWord=(p,m,f,n)=>p.sex==='male'?m:p.sex==='female'?f:n;
+            for(const [key,path] of paths){
+                const p=byId.get(key),g=state.graph.generation.get(key),n=path.length;
+                let label='';
+                if(!n)label='Starting person';
+                else if(state.ancestors.has(key)){
+                    const d=g;
+                    label=d===1?sexWord(p,'Father','Mother','Parent'):d===2?sexWord(p,'Grandfather','Grandmother','Grandparent'):d===3?sexWord(p,'Great-grandfather','Great-grandmother','Great-grandparent'):(d-2)+'× '+sexWord(p,'great-grandfather','great-grandmother','great-grandparent');
+                }else if(path.every(x=>x===-1)){
+                    label=n===1?sexWord(p,'Son','Daughter','Child'):n===2?sexWord(p,'Grandson','Granddaughter','Grandchild'):(n-2)+'× '+sexWord(p,'great-grandson','great-granddaughter','great-grandchild');
+                }else if(n===1&&path[0]===0){
+                    const base=byId.get(start),siblings=(base.siblingIds||[]).some(x=>id(x)===key)||(p.siblingIds||[]).some(x=>id(x)===start)||[base.fatherId,base.motherId].some(x=>x!=null&&[p.fatherId,p.motherId].some(y=>y!=null&&id(x)===id(y)));
+                    label=siblings?sexWord(p,'Brother','Sister','Sibling'):'Partner';
+                }else if(path.every(x=>x!==0)){
+                    const up=path.filter(x=>x===1).length,down=n-up;
+                    if(path.slice(0,up).every(x=>x===1)&&path.slice(up).every(x=>x===-1)){
+                        if(up===1&&down===1)label=sexWord(p,'Brother','Sister','Sibling');
+                        else if(down===1&&up>=2)label=(up>2?(up-2)+'× great-':'')+sexWord(p,'Uncle','Aunt','Aunt / uncle');
+                        else if(up===1&&down>=2)label=(down>2?(down-2)+'× great-':'')+sexWord(p,'Nephew','Niece','Niece / nephew');
+                        else if(up>=2&&down>=2)label='Cousin (degree '+(Math.min(up,down)-1)+(up!==down?', '+Math.abs(up-down)+' generations removed':'')+')';
+                    }
+                }
+                result.set(key,label||(g===undefined?'Relative':'Relative · generation '+g));
+            }
+            return result;
+        }
         function refreshData(){
             const snapshot=options.snapshot();
             const all=Object.values(snapshot.people||{});
@@ -584,6 +625,7 @@
             state.graph=familyGraph(all,snapshot.rootId);state.items=[];state.byEvent=new Map();
             state.ancestors=new Set();const queue=[id(snapshot.rootId)];
             for(let i=0;i<queue.length;i++){const p=state.graph.byId.get(queue[i]);if(!p)continue;for(const parent of [p.fatherId,p.motherId])if(parent!=null&&!state.ancestors.has(id(parent))&&id(parent)!==id(snapshot.rootId)){state.ancestors.add(id(parent));queue.push(id(parent));}}
+            state.relationships=buildRelationships(snapshot.rootId);
             for(const p of all)for(const kind of ['birth','death']){
                 const raw=String(p[kind+'Place']||'').trim();
                 if(!raw)continue;
@@ -678,7 +720,7 @@
             const frag=document.createDocumentFragment();
             for(const item of view.items.slice(0,view.limit)){
                 const b=document.createElement('button');b.type='button';b.className='map-list-item';
-                const title=document.createElement('strong');title.textContent=name(item.person||item);
+                const title=document.createElement('strong');title.textContent=personCaption(item.person||item);
                 const extra=document.createElement('small');extra.textContent=view.description(item);b.append(title,extra);
                 b.onclick=()=>item.key?selectEvent(item.key,true):options.openPerson(item.id);
                 frag.append(b);
@@ -782,7 +824,7 @@
         }
         function renderDetail(e){
             const box=$('map-detail');box.hidden=!e;box.replaceChildren();if(!e)return;
-            const title=document.createElement('strong');title.textContent=name(e.person);box.append(title);
+            const title=document.createElement('strong');title.textContent=personCaption(e.person);box.append(title);
             const sub=document.createElement('small');sub.textContent=eventText(e)+(e.date?' · '+e.date:'')+' · '+(e.generation===undefined?'Unknown generation':'Generation '+e.generation);box.append(sub);
             const result=document.createElement('p');result.textContent=e.result?label(e.result.candidate)+(placeType(e.result.candidate)?' · '+placeType(e.result.candidate):'')+' — '+badge(e)+' confidence':'No reliable location selected.';box.append(result);
             const current=e.result?.candidate;
@@ -1018,7 +1060,7 @@
                     const heading=document.createElement('strong');heading.textContent=count+' '+(count===1?'person':'people')+' · '+keys.length+' '+(keys.length===1?'event':'events');content.append(heading);
                     for(const key of keys){
                         const e=state.byEvent.get(key);if(!e)continue;
-                        const b=document.createElement('button');b.type='button';b.textContent=name(e.person)+' · '+(e.kind==='birth'?'Born':'Died');
+                        const b=document.createElement('button');b.type='button';b.textContent=personCaption(e.person)+' · '+(e.kind==='birth'?'Born':'Died');
                         b.onclick=()=>{selectEvent(key,true);popup.remove();};content.append(b);
                     }
                     const popup=new state.lib.Popup({maxWidth:'290px'}).setLngLat(ev.lngLat).setDOMContent(content).addTo(map);
