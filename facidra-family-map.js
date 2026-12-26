@@ -646,7 +646,7 @@
         mapEl.append(columnLabels,leaderboard);
         function updateColumnLeaderboard(){
             const active=$('map-display-mode').value==='columns';
-            leaderboard.hidden=!active;columnLabels.hidden=!active;branchWrap.hidden=!active;play.hidden=!active;sound.hidden=!active;if(!active&&touring)stopTour(false);
+            leaderboard.hidden=!active;columnLabels.hidden=!active;branchWrap.hidden=!active;updateTeamStats();play.hidden=!active;sound.hidden=!active;if(!active&&touring)stopTour(false);
             if(!active)return;
             leaderboard.replaceChildren();
             const title=document.createElement('strong');title.textContent='Top family places';title.style.cssText='display:block;font-size:14px;margin-bottom:8px';leaderboard.append(title);
@@ -712,6 +712,8 @@
         const branchSelect=document.createElement('select');branchSelect.setAttribute('aria-label','Ancestral branches');for(const [v,n] of [['0','Total'],['1','Parents'],['2','Grandparents'],['3','Great-grandparents']])branchSelect.add(new Option(n,v));
         const territoryToggle=document.createElement('input');territoryToggle.type='checkbox';const territoryLabel=document.createElement('label');territoryLabel.style.cssText='display:flex;align-items:center;gap:6px;margin-top:8px';territoryLabel.append(territoryToggle,document.createTextNode(' Show estimated branch territories'));
         const branchLegend=document.createElement('div');branchLegend.style.cssText='display:grid;gap:5px;margin:8px 0;font:12px system-ui';branchWrap.append(branchSelect,territoryLabel,branchLegend);display.closest('.map-control')?.after(branchWrap);if(!branchWrap.isConnected)locate.before(branchWrap);
+        const teamStats=document.createElement('div');teamStats.style.cssText='position:absolute;right:12px;top:12px;z-index:7;background:#fffffff2;border:1px solid #dce3e9;border-radius:8px;padding:10px 12px;color:#293e5b;font:12px system-ui;max-width:48%;max-height:42%;overflow:auto;box-shadow:0 2px 8px #0001';teamStats.hidden=true;mapEl.append(teamStats);let teamBranches=[],teamPeople=new Map();
+        function updateTeamStats(){teamStats.hidden=display.value!=='columns'||!Number(branchSelect.value)||!teamBranches.length;if(teamStats.hidden)return;const areas=new Map();for(const f of state.territories||[]){let area=0;for(const polygon of f.geometry.coordinates){const ring=polygon[0],a=ring[0],b=ring[2];area+=Math.abs((b[0]-a[0])*111.2*Math.cos((a[1]+b[1])*Math.PI/360)*(b[1]-a[1])*111.2);}areas.set(f.properties.color,area);}const rows=teamBranches.map(b=>({...b,people:teamPeople.get(b.slot)?.size||0,area:areas.get(b.color)||0})).sort((a,b)=>b.people-a.people||b.area-a.area||a.slot-b.slot);const areaRanks=new Map([...rows].sort((a,b)=>b.area-a.area).map((b,i)=>[b.slot,i+1]));teamStats.replaceChildren();const title=document.createElement('strong');title.textContent='Ancestral branches';teamStats.append(title);for(const [i,b] of rows.entries()){const row=document.createElement('div');row.style.cssText='margin-top:8px;border-top:1px solid #e5e9ed;padding-top:6px';const heading=document.createElement('div');heading.style.cssText='font-weight:600;overflow-wrap:anywhere';const dot=document.createElement('span');dot.style.cssText='display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:'+b.color;heading.append(dot,document.createTextNode((i+1)+'. '+b.name));const detail=document.createElement('div');detail.style.cssText='font-size:11px;margin-top:3px;font-variant-numeric:tabular-nums';detail.textContent=b.people.toLocaleString('en-US')+' people'+(territoryToggle.checked?' · '+b.area.toLocaleString('en-US',{maximumFractionDigits:1})+' km² (#'+areaRanks.get(b.slot)+')':'');row.append(heading,detail);teamStats.append(row);}if(territoryToggle.checked){const note=document.createElement('small');note.style.cssText='display:block;margin-top:7px;color:#657080';note.textContent='Shared people and overlapping areas count in each branch.';teamStats.append(note);}}
         const branchColors=['#3569a4','#bc604e','#39917c','#b68b36','#8061a9','#cf7799','#548da0','#81744e'];
         function branchMembership(){
             const depth=Number(branchSelect.value),byId=state.graph?.byId,branches=[],members=new Map();if(!depth||!byId)return {branches,members};
@@ -765,7 +767,7 @@
         }
         let territoryPending=[],territoryTimer=0,territoryApplied=null,territoryFlashFrame=0,territoryShownPlaces=[];
         function flashTerritoryChanges(before,after){const map=state.map,source=map?.getSource('facidra-territory-flash');if(!source)return;const old=new Set();for(const f of before||[])for(const polygon of f.geometry.coordinates)old.add(f.properties.color+JSON.stringify(polygon));const changed=after.flatMap(f=>{const coordinates=f.geometry.coordinates.filter(p=>!old.has(f.properties.color+JSON.stringify(p)));return coordinates.length?[{...f,geometry:{type:'MultiPolygon',coordinates}}]:[];});if(!changed.length)return;source.setData(fc(changed));cancelAnimationFrame(territoryFlashFrame);const start=performance.now();function fade(now){const t=Math.min(1,(now-start)/900);if(!map.getLayer('facidra-territory-flash'))return;map.setPaintProperty('facidra-territory-flash','fill-opacity',.48*(1-t));if(t<1)territoryFlashFrame=requestAnimationFrame(fade);else source.setData(fc([]));}territoryFlashFrame=requestAnimationFrame(fade);}
-        function applyTerritories(places,flash=true){const result=branchTerritories(places),source=state.map?.getSource('facidra-branch-territories');if(source&&territoryApplied!==result){if(flash&&territoryApplied)flashTerritoryChanges(territoryApplied,result);source.setData(fc(result));territoryApplied=result;}state.territories=result;territoryShownPlaces=places;}
+        function applyTerritories(places,flash=true){const result=branchTerritories(places),source=state.map?.getSource('facidra-branch-territories');if(source&&territoryApplied!==result){if(flash&&territoryApplied)flashTerritoryChanges(territoryApplied,result);source.setData(fc(result));territoryApplied=result;}state.territories=result;territoryShownPlaces=places;updateTeamStats();}
         function animateArrivalTerritory(key){const next=territoryPending.find(p=>placeKey(p)===key);if(!next)return;const places=territoryShownPlaces.filter(p=>placeKey(p)!==key).concat(next);applyTerritories(places);}
         function scheduleTerritories(places){territoryPending=places;if(!territoryToggle.checked||!Number(branchSelect.value)){clearTimeout(territoryTimer);territoryTimer=0;state.territories=[];territoryApplied=null;state.map?.getSource('facidra-branch-territories')?.setData(fc([]));return;}if(territoryTimer)return;territoryTimer=setTimeout(()=>{territoryTimer=0;if(playing&&(touring||queue.size))return;applyTerritories(territoryPending);},180);}
         branchSelect.onchange=()=>{stopTour(false);render();};territoryToggle.onchange=()=>render();
@@ -990,7 +992,7 @@
             const peak=Math.max(1,...densityPlaces.map(p=>p.people.size));
             const heat=densityPlaces.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.c.lon,p.c.lat]},
                 properties:{count:p.people.size,weight:Math.max(.06,Math.pow(p.people.size/peak,.72))}}));
-            const individuals=[],columns=[],membership=branchMembership();updateBranchLegend(membership.branches);
+            const individuals=[],columns=[],membership=branchMembership();updateBranchLegend(membership.branches);teamBranches=membership.branches;teamPeople=new Map();
             for(const place of densityPlaces){
                 const c=place.c, count=place.people.size;
                 let i=0;for(const person of place.people){
@@ -1000,13 +1002,13 @@
                 }
                 const ring=[],radius=.0012;
                 for(let j=0;j<=16;j++){const a=j*Math.PI/8;ring.push([c.lon+Math.cos(a)*radius/Math.max(.2,Math.cos(c.lat*Math.PI/180)),c.lat+Math.sin(a)*radius]);}
-                const counts=new Map();let unassigned=0;for(const person of place.people){const slots=membership.members.get(person);if(!slots?.size){unassigned++;continue;}for(const slot of slots)counts.set(slot,(counts.get(slot)||0)+1);}
+                const counts=new Map();let unassigned=0;for(const person of place.people){const slots=membership.members.get(person);if(!slots?.size){unassigned++;continue;}for(const slot of slots){counts.set(slot,(counts.get(slot)||0)+1);if(!teamPeople.has(slot))teamPeople.set(slot,new Set());teamPeople.get(slot).add(person);}}
                 place.branchCounts=counts;
                 const parts=Number(branchSelect.value)?[...counts].map(([slot,n])=>({n,color:branchColors[slot]})).concat(unassigned?[{n:unassigned,color:'#a2a5ab'}]:[]):[{n:count,color:'#914d4d'}];
                 const sum=parts.reduce((a,b)=>a+b.n,0)||1,totalHeight=150+count/peak*9000;let offset=0;
                 for(const part of parts){const baseFraction=offset/sum;offset+=part.n;const topFraction=offset/sum;columns.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{key:placeKey(place),count,totalHeight,baseFraction,topFraction,base:totalHeight*baseFraction,height:totalHeight*topFraction,color:part.color}});}
             }
-            state.individuals=individuals;state.columns=columns;scheduleTerritories(densityPlaces);
+            state.individuals=individuals;state.columns=columns;scheduleTerritories(densityPlaces);updateTeamStats();
             state.columnRanking=densityPlaces.slice().sort((a,b)=>b.people.size-a.people.size||a.c.name.localeCompare(b.c.name));
             updateArrivals(state.columnRanking);
             updateColumnLeaderboard();
