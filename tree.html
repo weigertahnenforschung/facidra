@@ -5,6 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
 <script src="/facidra-account-security.js"></script>
 <script src="/facidra-guest.js"></script>
+    <script defer src="/first-name-sex.js"></script>
 <style>.facidra-guest #design-view-button,.facidra-guest #design-bought-button,.facidra-guest #e-sources-section,.facidra-guest #facidra-sync-status,.facidra-guest #panel-photos>*{display:none!important}</style>
 <link rel="icon" type="image/png" sizes="386x386" href="/favicon.png?v=2">
 
@@ -1368,7 +1369,7 @@ const Facidra = (() => {
                     refreshFacidraViewSelect(native);
                     closeFacidraViewSelect();
                     ui.trigger.focus();
-                    if (changed) native.dispatchEvent(new Event('change', { bubbles:true }));
+                    if (changed || native.id === 'e-sex') native.dispatchEvent(new Event('change', { bubbles:true }));
                 });
                 option.addEventListener('keydown', event => {
                     const options = Array.from(ui.menu.querySelectorAll('button:not(:disabled)'));
@@ -6856,6 +6857,7 @@ const Facidra = (() => {
         });
 
         let editNameTouched = false;
+        let editSexManuallySet = false;
         let editPortraitDraft = null;
         let editPortraitRequest = 0;
 
@@ -6866,6 +6868,18 @@ const Facidra = (() => {
         }
         ['e-first-name', 'e-maiden-name', 'e-married-name'].forEach(id =>
             $(id).addEventListener('input', () => { editNameTouched = true; updateEditProfileName(); }));
+
+        // Only suggest a value in this edit session when no existing or manual choice is present.
+        $('e-sex').addEventListener('change', () => { editSexManuallySet = true; });
+        $('e-first-name').addEventListener('input', () => {
+            if (editId == null || editSexManuallySet || typeof window.FacidraSuggestFirstNameSex !== 'function') return;
+            const sex = $('e-sex');
+            const suggestion = window.FacidraSuggestFirstNameSex($('e-first-name').value);
+            if (sex.value === suggestion) return;
+            sex.value = suggestion;
+            refreshFacidraViewSelect(sex);
+            updateNameFieldVisibility();
+        });
 
         function closeEditPortraitPicker() {
             ++editPortraitRequest;
@@ -6972,6 +6986,7 @@ const Facidra = (() => {
             if (!p) return;
             editId = id;
             editNameTouched = false;
+            editSexManuallySet = Boolean(p.sex);
             editReturnSelectionId = returnSelectionId;
             selectedId = id;
 
