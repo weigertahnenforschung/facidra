@@ -1,0 +1,40 @@
+# Reconstruction v2 (private experimental)
+
+From the repository root, stop the old server with Ctrl+C and run:
+```bash
+bash historical-map-test/start-reconstruction.sh
+```
+The original test remains unchanged. This opens the new 3D view after GIS processing,
+then downloads MFLUX 0.25.0 and the quantized FLUX.2 Klein 4B model locally in the
+background. 512×512 crops, 128-pixel overlap, one MLX model instance, cached output
+tiles. A first download takes several GB and inference can take minutes or longer.
+No paid API. Use `--geometry-only` for a no-model preview, `--rebuild` to explicitly
+regenerate geometry (matching cached image edits are reused). Existing v1 rasters
+and the Python 3.12 virtual environment are reused. The result is cached in
+`.local/kallmuenz/reconstruction-v2/`; server is loopback-only.
+
+## Scope / limitations
+Historical line detection is still classical CV (not trained semantic AI);
+multiple scales, text-island removal, polygon approximation and axis-aligned-to-
+building rotated rectangles improve outlines, but accuracy is not established.
+Modern footprints supply weak evidence and robust global translation; only an
+independent historical footprint overlap qualifies a present building for reuse.
+No claim of original roof height, date or architectural fidelity. LoD2 faces are
+rendered with DOP roof imagery; inferred buildings receive gable roofs and neutral
+facades. DGM1 is actual modern relief, not a reconstruction of historical relief.
+
+Today's LoD2 (CC BY 4.0) plus OSM (ODbL) provide modern objects. Roads, paved
+surfaces and buildings are removal candidates. Missing OSM features, uncertain
+historical roads, unrecognized modern objects or bad alignment can cause false
+edits or omissions. OSM relations without explicit way polygons are not recovered;
+Wikidata monument hints are not implemented. No Denkmal-Atlas is used.
+
+FLUX.2 Klein 4B Apache-2.0 image-conditioned editing is not native mask-inpainting.
+The colored reference explicitly marks change zones, then the code feathers
+overlapping tiles inside the binary change mask and copies back original pixels
+outside it exactly. Generated content may misinterpret geometry or leave artifacts;
+the new ground image is not historical evidence. If installation/inference fails,
+the UI clearly labels the airphoto as provisional. No model is downloaded in
+geometry-only mode. No cloud generation. This work has not been run on the Mac.
+The historical data license remains restricted as documented in README.md;
+do not publish or commercialize derived maps without appropriate clearance.
