@@ -10,12 +10,12 @@ from rasterio.features import rasterize
 from shapely import transform as geom_transform, make_valid
 from shapely.affinity import translate
 from shapely.geometry import Polygon, Point, LineString, box, shape, mapping
-from shapely.ops import unary_union, split
+from shapely.ops import unary_union, split, polygonize
 from shapely.strtree import STRtree
 from urllib.parse import urlencode
 import pipeline as p
 
-OUT=p.CACHE/p.PLACE/"reconstruction-v2"
+OUT=p.CACHE/p.PLACE/("reconstruction-castle-v3" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v3")
 SOURCE=p.OUT
 S=p.SIZE_M/p.N
 A=p.BBOX
@@ -92,7 +92,7 @@ def osm_data():
     last=None
     for host in ("https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"):
         try:
-            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),"osm/kallmuenz-v2.json"))
+            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/kallmuenz-{p.VERSION}.json"))
             if "elements" not in v or v.get("remark"):raise ValueError(v.get("remark","No elements"))
             return v["elements"],host,None
         except Exception as ex:last=str(ex)
@@ -103,6 +103,19 @@ def osm_geoms(items):
     widths={"motorway":22,"trunk":13,"primary":9,"secondary":8,"tertiary":7,"residential":5,"unclassified":5,"service":3,"track":2.5,"path":1.3,"footway":1.5,"cycleway":2}
     for v in items:
         tags=v.get("tags",{}); geom=v.get("geometry",[])
+        if v.get("type")=="relation" and tags.get("natural")=="water":
+            # Assemble outer/inner rings separately; islands are land, not water.
+            members=v.get("members",[])
+            def polygons(role):
+                lines=[]
+                for member in members:
+                    if member.get("role") not in (("outer","") if role=="outer" else ("inner",)):continue
+                    pts=[p.XY.transform(g["lon"],g["lat"]) for g in member.get("geometry",[]) if g]
+                    if len(pts)>=2:lines.append(LineString(pts))
+                return unary_union(list(polygonize(unary_union(lines)))) if lines else Polygon()
+            outer=polygons("outer");inner=polygons("inner")
+            if not outer.is_empty:waters.append(make_valid(outer.difference(inner)))
+            continue
         if len(geom)<2:continue
         xy=[p.XY.transform(g["lon"],g["lat"]) for g in geom]
         closed=xy[0]==xy[-1] and len(xy)>=4
@@ -116,7 +129,7 @@ def osm_geoms(items):
             except (TypeError,ValueError):pass
             g=LineString(xy).buffer(width/2,cap_style=2,join_style=2)
             roads.append(g)
-            if k in ("motorway","trunk","motorway_link","trunk_link") or "railway" in tags:changed.append(g)
+            if k in ("motorway","trunk","motorway_link","trunk_link") or "railway" in tags or tags.get("bridge") in ("yes","viaduct","aqueduct"):changed.append(g)
         if poly is not None:
             if tags.get("amenity")=="parking" or tags.get("power") in ("plant","generator") or tags.get("man_made")=="bridge" or tags.get("landuse")=="industrial":
                 changed.append(poly)
@@ -327,6 +340,12 @@ def prepare():
     change=(modern_unmatched>0)|road_remove|changed_surface|water_change|historic_road_add
     change=cv2.dilate(change.astype(np.uint8),np.ones((7,7),np.uint8)).astype(bool)&~retained
     Image.fromarray(np.uint8(change)*255).save(OUT/"difference.png")
+    # Keep geometry and donor eligibility separate from the historical class map.
+    modern_buildings=mask_of([b["poly"].buffer(1.0) for b in modern])>0
+    Image.fromarray(np.uint8(modern_buildings)*255).save(OUT/"modern-buildings.png")
+    Image.fromarray(np.uint8(modern_road)*255).save(OUT/"modern-roads.png")
+    Image.fromarray(np.uint8(modern_water)*255).save(OUT/"modern-water.png")
+
     # Historical 3D buildings: exact current geometry only where a historic footprint independently matches it.
     today=[];reconstructed=[];features=[]
     for b in modern:
@@ -347,8 +366,9 @@ def prepare():
             for q in parts(g):
                 if q.area>=2:features.append(feature(q,{"class":CLASSES[idx],"area_m2":round(q.area,2)}))
     write_json(OUT/"vectors.geojson",{"type":"FeatureCollection","features":features})
-    heights=cv2.resize(terrain,(129,129),interpolation=cv2.INTER_AREA)
-    write_json(OUT/"scene.json",{"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
+    heights=cv2.resize(terrain,(257,257),interpolation=cv2.INTER_AREA)
+    cx,cy=p.XY.transform(11.95185,49.16241)
+    write_json(OUT/"scene.json",{"castle":[cx-p.X,p.Y-cy],"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
     # Explicit provisional ground keeps original image available if AI fails; never presented as completed.
     Image.fromarray(photo).save(OUT/"ground.png")
     info={"phase":8,"private_only":True,"status":"geometry_ready","place":"Kallmünz","size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
@@ -356,54 +376,9 @@ def prepare():
     return info,photo,labels,change
 
 def ai_ground(photo,labels,change,info):
-    """One MLX model; partially overlapping reference-image edits, exact binary composite."""
-    if not change.any():return photo
-    from mflux.models.common.config import ModelConfig
-    from mflux.models.flux2.variants import Flux2KleinEdit
-    import mlx.core as mx
-    tiles=OUT/"tiles"; tiles.mkdir(exist_ok=True)
-    # Quantized built-in weights resolve to the prequantized Hugging Face model.
-    model=None
-    accum=np.zeros_like(photo,dtype=np.float32); weights=np.zeros(photo.shape[:2],np.float32)
-    T=512; stride=384
-    starts=list(range(0,N-T+1,stride))
-    if starts[-1]!=N-T:starts.append(N-T)
-    ramp=np.ones(T,np.float32);ramp[:64]=np.linspace(.025,1,64);ramp[-64:]=np.linspace(1,.025,64)
-    window=np.outer(ramp,ramp)
-    # Reference input with color-coded changed region; all other source pixels untouched here.
-    fill=np.array([[156,141,111],[46,112,151],[120,158,81],[177,152,98],[77,121,68],[181,155,122],[145,162,100]],np.uint8)
-    prompt="Strictly photorealistic nadir orthographic aerial survey photograph, identical scale, lighting, season and geographic alignment. Replace ONLY the artificial flat-color painted regions with plausible early 19th-century Bavarian village ground: blue means river water; tan means unpaved dirt lane or courtyard; yellow-brown means farmland; green means meadow or garden. Brownish grey building footprint areas should be bare earth, grass or yard without buildings because 3D houses are rendered separately. Remove modern buildings, parking, solar panels, asphalt and cars inside painted regions. Continue neighboring terrain naturally. No new houses, no modern objects, no lettering, no perspective; preserve existing surrounding photographic detail."
-    jobs=[(y,x) for y in starts for x in starts if change[y:y+T,x:x+T].any()]
-    for idx,(y,x) in enumerate(jobs,1):
-        m=change[y:y+T,x:x+T]
-        src=photo[y:y+T,x:x+T]
-        guided=src.copy();guided[m]=fill[labels[y:y+T,x:x+T][m]]
-        # Cache by reference bytes, settings and mask: interrupted runs resume.
-        key=hashlib.sha256(guided.tobytes()+m.tobytes()+b"klein4b-q4-v2").hexdigest()[:16]
-        result=tiles/(key+".png"); inp=tiles/(key+"-input.png")
-        log(f"3/4 – MLX Kachel {idx}/{len(jobs)}")
-        info["progress"]=[idx,len(jobs)];write_json(OUT/"manifest.json",info)
-        if not result.exists():
-            if model is None:
-                log("Lade FLUX.2 Klein 4B, 4-bit; erster Download kann mehrere GB umfassen.")
-                model=Flux2KleinEdit(model_config=ModelConfig.flux2_klein_4b(),quantize=4,small_text_encoder=True,small_decoder=True)
-                if hasattr(mx,"set_cache_limit"):mx.set_cache_limit(512*1024*1024)
-            Image.fromarray(guided).save(inp)
-            img=model.generate_image(seed=3100+idx,prompt=prompt,image_paths=[str(inp)],width=T,height=T,num_inference_steps=4)
-            img.image.convert("RGB").save(result)
-            del img
-            if hasattr(mx,"clear_cache"):mx.clear_cache()
-        out=np.array(Image.open(result).convert("RGB").resize((T,T),Image.Resampling.BICUBIC))
-        w=window*m
-        accum[y:y+T,x:x+T]+=out.astype(np.float32)*w[:,:,None]
-        weights[y:y+T,x:x+T]+=w
-    generated=photo.copy()
-    valid=change & (weights>0)
-    generated[valid]=np.clip(accum[valid]/weights[valid][:,None],0,255).astype(np.uint8)
-    # Feather only inward, never modify one pixel outside the difference mask.
-    alpha=np.minimum(cv2.distanceTransform(change.astype(np.uint8),cv2.DIST_L2,5)/8,1)[:,:,None]
-    final=photo.copy(); final[change]=np.round((generated*alpha+photo*(1-alpha))[change]).astype(np.uint8)
-    return final
+    from context_eraser import erase
+    def read(name):return np.asarray(Image.open(OUT/name).convert("L"))>0
+    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log)
 
 def vendor():
     for name,url in [("three.module.js","https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"),("OrbitControls.js","https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js")]:
@@ -421,7 +396,7 @@ def main():
             info=json.loads(manifest.read_text())
             if info.get("status")=="complete" and all((OUT/n).exists() for n in ("ground.png","scene.json","vectors.geojson")):
                 log("Gespeicherte vollständige Rekonstruktion wird verwendet.");return
-            if not all((OUT/n).exists() for n in ("scene.json","mask.png","difference.png","ground.png","vectors.geojson")):info=None
+            if not all((OUT/n).exists() for n in ("scene.json","mask.png","difference.png","ground.png","vectors.geojson","modern-buildings.png","modern-roads.png","modern-water.png")):info=None
         if info is None:
             info,photo,labels,change=prepare()
         else:
@@ -436,10 +411,10 @@ def main():
         try:
             result=ai_ground(photo,labels,change,info)
             Image.fromarray(result).save(OUT/"ground-tmp.png"); (OUT/"ground-tmp.png").replace(OUT/"ground.png")
-            info["status"]="complete";info["model"]="FLUX.2 Klein 4B, MLX 4-bit; reference-guided edit + exact mask composite"
+            info["status"]="complete";info["model"]="Context Eraser v3 – constrained patch synthesis from DOP20, no artificial color or diffusion"
             log("4/4 – Rekonstruktion gespeichert")
         except Exception as exc:
             info["status"]="ai_error";info["error"]=str(exc)
-            log(f"KI fehlgeschlagen: {exc}. 3D-Geometrie und Debug-Ansichten bleiben verfügbar; Boden ist noch unverändert.")
+            log(f"Bodenbearbeitung fehlgeschlagen: {exc}. 3D-Geometrie und Debug-Ansichten bleiben verfügbar; Boden ist noch unverändert.")
         write_json(manifest,info)
 if __name__=="__main__":main()
