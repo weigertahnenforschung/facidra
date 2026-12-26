@@ -731,7 +731,7 @@
             const active=places.filter(p=>p.branchCounts?.size);
             const signature=JSON.stringify([branchSelect.value,...active.map(p=>[p.c.lon,p.c.lat,[...p.branchCounts].sort((a,b)=>a[0]-b[0])])]);
             if(signature===territoryCacheKey)return territoryCache;
-            const step=.0015,radius=6,decay=1.65,rows=territoryRows,localAnchors=new Map(),nearAnchors=new Map(),dirty=territoryDirty;
+            const step=.00075,radius=6,decay=1.65,rows=territoryRows,localAnchors=new Map(),nearAnchors=new Map(),dirty=territoryDirty;
             if(territoryDepth!==branchSelect.value){rows.clear();territoryInputs.clear();territoryRuns.clear();dirty.clear();territoryDepth=branchSelect.value;}
             const next=new Map();
             for(const p of active){const weights=[...p.branchCounts].sort((a,b)=>a[0]-b[0]),lat=p.c.lat,lon=p.c.lon,key=placeKey(p);next.set(key,{lat,lon,weights,signature:JSON.stringify([lat,lon,weights])});const ax=Math.floor(lon/step),ay=Math.floor(lat/step),anchorKey=ax+','+ay;let anchor=localAnchors.get(anchorKey);if(!anchor)localAnchors.set(anchorKey,anchor=new Float32Array(8));for(const [slot,count] of weights)anchor[slot]+=count;}
@@ -745,7 +745,7 @@
             for(const [key,p] of territoryInputs)if(next.get(key)?.signature!==p.signature)scatter(p,-1);
             for(const [key,p] of next)if(territoryInputs.get(key)?.signature!==p.signature)scatter(p,1);
             territoryInputs=next;
-            for(const [key,anchor] of localAnchors){const [x,y]=key.split(',').map(Number);for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const d=dx*dx+dy*dy;if(d>4)continue;const k=(x+dx)+','+(y+dy),old=nearAnchors.get(k);if(!old||d<old.d)nearAnchors.set(k,{d,anchor});}}
+            for(const [key,anchor] of localAnchors){const [x,y]=key.split(',').map(Number);for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){const d=dx*dx+dy*dy;if(d>16)continue;const k=(x+dx)+','+(y+dy),old=nearAnchors.get(k);if(!old||d<old.d)nearAnchors.set(k,{d,anchor});}}
             // Each branch receives its own boundary. Near-ties belong to
             // multiple branches, rather than forcing an arbitrary winner.
             for(const y of dirty){const row=rows.get(y);if(!row?.size){territoryRuns.delete(y);rows.delete(y);continue;}const polygons=Array.from({length:8},()=>[]);
