@@ -2096,13 +2096,28 @@ const Facidra = (() => {
             try { await authActivationPromise; }
             finally { authActivationPromise = null; }
         }
-        async function apiFetch(url, options = {}) {
-            if (!supabaseSession || !supabaseSession.access_token) throw new Error('Bitte melde dich erneut an.');
-            const headers = new Headers(options.headers || {});
-            const target=new URL(url,location.href);
-            if(target.origin!==new URL(PHOTO_API_DEFAULT).origin)throw new Error('Untrusted photo archive address.');
-            headers.set('Authorization', 'Bearer ' + supabaseSession.access_token);
-            return fetch(target.href, { ...options, headers });
+        let photoAuthRefresh=null,photoAuthRefreshAt=0;
+        async function apiFetch(url,options={}){
+            const owner=supabaseUser?.id,target=new URL(url,location.href);
+            if(target.origin!==new URL(PHOTO_API_DEFAULT).origin)throw Error('Untrusted photo archive address.');
+            const send=token=>{const headers=new Headers(options.headers||{});headers.set('Authorization','Bearer '+token);return fetch(target.href,{...options,headers});};
+            const {data}=await supabaseClient.auth.getSession(),token=data.session?.access_token;
+            if(!token||data.session.user.id!==owner||owner!==supabaseUser?.id)throw Error('Please sign in again.');
+            let response=await send(token);
+            if(response.status===401&&owner===supabaseUser?.id&&!options.signal?.aborted){
+                if(!photoAuthRefresh&&Date.now()-photoAuthRefreshAt>30000){
+                    photoAuthRefreshAt=Date.now();
+                    photoAuthRefresh=supabaseClient.auth.refreshSession().then(({data,error})=>!error&&data.session?.user.id===owner?data.session.access_token:null).catch(()=>null).finally(()=>{photoAuthRefresh=null;});
+                }
+                const renewed=photoAuthRefresh?await photoAuthRefresh:supabaseSession?.access_token;
+                if(renewed&&renewed!==token&&owner===supabaseUser?.id)response=await send(renewed);
+            }
+            return response;
+        }
+        async function withDeadline(task,ms){
+            const controller=new AbortController();let timer;
+            try{return await Promise.race([task(controller.signal),new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('Request timed out.'));},ms);})]);}
+            finally{clearTimeout(timer);}
         }
         const protectedImageCache = new Map();
         const assetLinkPending=new Map();let assetLinkTimer=0,assetBatchUnsupported=false;
@@ -2131,9 +2146,11 @@ const Facidra = (() => {
             for(const [,item] of batch)if(item.owner===owner)body[item.asset.kind==='crop'?'crops':item.asset.kind==='photo'?'photos':'previews'].push(item.asset.id);
             let links={};
             if(owner)try{
-                const response=await apiFetch(photoApiUrl('/api/assets/links'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-                if(response.ok)links=(await response.json()).links||{};
-                else if(response.status===404||response.status===405)assetBatchUnsupported=true;
+                await withDeadline(async signal=>{
+                    const response=await apiFetch(photoApiUrl('/api/assets/links'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
+                    if(response.ok)links=(await response.json()).links||{};
+                    else if(response.status===404||response.status===405)assetBatchUnsupported=true;
+                },12000);
             }catch{}
             for(const [key,item] of batch){
                 let link=owner===supabaseUser?.id&&item.owner===owner?links[key]:null;
@@ -2146,14 +2163,19 @@ const Facidra = (() => {
             const link=await requestAssetLink(asset);
             if(owner!==supabaseUser?.id)throw Error('Account changed.');
             if(link)try{
-                const response=await fetch(link.url,{credentials:'omit',referrerPolicy:'no-referrer'});
-                if(response.ok)return {blob:await response.blob(),original:!!link.original};
+                return await withDeadline(async signal=>{
+                    const response=await fetch(link.url,{credentials:'omit',referrerPolicy:'no-referrer',signal});
+                    if(!response.ok)throw Error('Signed image unavailable.');
+                    return {blob:await response.blob(),original:!!link.original};
+                },10000);
             }catch{}
             // Compatible with old backend deployments and local storage.
             const fallback=asset?.kind==='preview'?url.replace('/api/photo-preview/','/api/photo/'):url;
-            const response=await apiFetch(fallback);
-            if(!response.ok)throw Error('Image request failed ('+response.status+')');
-            return {blob:await response.blob(),original:asset?.kind==='preview'};
+            return withDeadline(async signal=>{
+                const response=await apiFetch(fallback,{signal});
+                if(!response.ok)throw Error('Image request failed ('+response.status+')');
+                return {blob:await response.blob(),original:asset?.kind==='preview'};
+            },30000);
         }
         function getProtectedImageUrl(url){
             let promise=protectedImageCache.get(url);
@@ -2173,7 +2195,7 @@ const Facidra = (() => {
             }
             return promise;
         }
-        let treePortraitActive=0;
+        let treePortraitActive=0,treePortraitFrame=0;
         const treePortraitQueue=[];
         function pumpTreePortraits(){
             while(treePortraitActive<12&&treePortraitQueue.length){
@@ -2182,22 +2204,23 @@ const Facidra = (() => {
                 const url=element.dataset.treePortraitUrl;if(!url)continue;
                 treePortraitActive++;
                 getProtectedImageUrl(url).then(objectUrl=>{
-                    if(element.isConnected&&element.dataset.treePortraitUrl===url)element.setAttribute('href',objectUrl);
-                }).catch(()=>{}).finally(()=>{treePortraitActive--;pumpTreePortraits();});
+                    if(element.isConnected&&element.dataset.treePortraitUrl===url){
+                        element.setAttribute('href',objectUrl);
+                        element.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href',objectUrl);
+                    }
+                }).catch(()=>{
+                    if(element.isConnected&&!element.dataset.portraitRetry){
+                        element.dataset.portraitRetry='1';
+                        setTimeout(()=>{if(element.isConnected){treePortraitQueue.push(element);pumpTreePortraits();}},1200);
+                    }
+                }).finally(()=>{treePortraitActive--;pumpTreePortraits();});
             }
         }
-        const treePortraitObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{
-            for(const entry of entries){
-                if(!entry.isIntersecting)continue;
-                treePortraitObserver.unobserve(entry.target);
-                treePortraitQueue.push(entry.target);
-            }
-            pumpTreePortraits();
-        },{rootMargin:'180px'}):null;
         function observeTreePortrait(element,url){
             element.dataset.treePortraitUrl=url;
-            if(treePortraitObserver)treePortraitObserver.observe(element);
-            else{treePortraitQueue.push(element);pumpTreePortraits();}
+            treePortraitQueue.push(element);
+            // Do not observe empty SVG images: they may never register as visible.
+            if(!treePortraitFrame)treePortraitFrame=requestAnimationFrame(()=>{treePortraitFrame=0;pumpTreePortraits();});
         }
         const protectedImageObserver = 'IntersectionObserver' in window
             ? new IntersectionObserver(entries => entries.forEach(entry => {
@@ -2684,7 +2707,7 @@ const Facidra = (() => {
         let designStylesPromise=null;
         function fetchDesignStyles(lowPriority=false){
             if(!designStylesPromise)designStylesPromise=(async()=>{
-                const response=await fetch('design-styles.json',lowPriority?{priority:'low'}:{});
+                const response=await withDeadline(signal=>fetch('design-styles.json',{...(lowPriority?{priority:'low'}:{}),signal}),12000);
                 if(!response.ok)throw Error('Could not load design styles.');
                 const styles=await response.json();
                 if(!Array.isArray(styles)||!styles.length)throw Error('No design styles are available.');
@@ -2762,53 +2785,32 @@ const Facidra = (() => {
           'Barockgemälde':['homepage_baroque_painting.jpeg','Rich oil-painting colours, dramatic light and gilded ornament.'],
           'Hochmittelalterliches Manuskript – illuminiert':['','Rich medieval illumination with lapis blue, gold leaf and marginal figures.']
         };
-        // Discover design preview files from the repository's public directory index.
-        const previewKey = value => String(value).normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'');
-        let previewIndexPromise;
-        function designPreviewIndex(){
-            if (!previewIndexPromise) previewIndexPromise = (async()=>{
-                const response=await fetch('https://api.github.com/repos/weigertahnenforschung/facidra/git/trees/main?recursive=1',{credentials:'omit'});
-                if(!response.ok) return [];
-                const result=await response.json();
-                return (result.tree||[]).filter(entry=>entry.type==='blob' && /^image[_ -]?assets\/designs\/[^/]+\/[^/]+\.(?:png|jpe?g|webp|avif|gif|svg|bmp)$/i.test(entry.path)).map(entry=>entry.path).sort();
-            })().catch(()=>[]);
-            return previewIndexPromise;
-        }
-        async function applyFolderPreview(style,image,card=null){
-            const isCurrent=()=>card?card.isConnected:detailStyle===style;
-            const paths=await designPreviewIndex();
-            if(!isCurrent())return;
-            const aliases={
-                'Mittelalter':['medieval','middle ages'],
-                'Barock':['baroque','baroque engraving'],
-                'Art Nouveau':['nouveau','art nouveau','art nouveau 1','art nouveau i','artnouveau01','jugendstil','jugendstil 1','art nouveau first'],
-                'Renaissance-Inkunabel':['renaissance','incunabula','renaissance incunabula'],
-                'Karolingische Minuskel':['carolingian','carolingian minuscule'],
-                'Hochmittelalterliches Manuskript':['high medieval manuscript','medieval manuscript','high medieval'],
-                'Frühdruck-Holzschnitt':['woodcut','early print','early print woodcut','early printing'],
-                'Kupferstich des 18. Jahrhunderts':['copperplate','copperplate engraving','18th century','18th century engraving','18th century copperplate'],
-                '1940er Deutscher Buchdruck':['1940s','1940','1940s german printing','1940s german book printing'],
-                'Historistischer Familienatlas':['atlas','family atlas','historical atlas','historical family atlas','historicist family atlas'],
-                'Art Nouveau 2':['nouveau2','art nouveau 2','art nouveau ii'],
-                'Barockgemälde':['painting','baroque painting'],
-                'Hochmittelalterliches Manuskript – illuminiert':['illuminated','illuminated manuscript','illuminated medieval manuscript','high medieval illuminated manuscript','medieval illuminated','medieval manuscript illuminated']
+        // Use the deployed images directly, without a GitHub API directory lookup or duplicate probes.
+        const designPreviewPaths={
+  "Mittelalter": "image_assets/designs/medieval/Bildschirmfoto 2026-12-25 um 22.45.05.png",
+  "Barock": "image_assets/designs/baroque/Bildschirmfoto 2026-12-25 um 23.47.51.png",
+  "Art Nouveau": "image_assets/designs/nouveau/Bildschirmfoto 2026-12-25 um 22.50.24.png",
+  "Renaissance-Inkunabel": "image_assets/designs/renaissance/Bildschirmfoto 2026-12-25 um 22.55.19.png",
+  "Karolingische Minuskel": "image_assets/designs/carolingian/Bildschirmfoto 2026-12-25 um 23.02.49.png",
+  "Hochmittelalterliches Manuskript": "image_assets/designs/high-medieval/Bildschirmfoto 2026-12-25 um 23.15.58.png",
+  "Frühdruck-Holzschnitt": "image_assets/designs/early_print/Bildschirmfoto 2026-12-25 um 23.25.17.png",
+  "Kupferstich des 18. Jahrhunderts": "image_assets/designs/copperplate/Bildschirmfoto 2026-12-25 um 23.32.05.png",
+  "1940er Deutscher Buchdruck": "image_assets/designs/1940s/Bildschirmfoto 2026-12-25 um 23.41.08.png",
+  "Historistischer Familienatlas": "image_assets/designs/atlas/Bildschirmfoto 2026-12-25 um 23.46.34.png",
+  "Art Nouveau 2": "image_assets/designs/nouveau2/Bildschirmfoto 2026-12-26 um 00.03.58.png",
+  "Barockgemälde": "image_assets/designs/painting/Bildschirmfoto 2026-12-26 um 00.06.20.png",
+  "Hochmittelalterliches Manuskript – illuminiert": "image_assets/designs/illuminated/Bildschirmfoto 2026-12-26 um 00.12.44.png"
+};
+        function applyFolderPreview(style,image,card=null){
+            const path=designPreviewPaths[style.name];if(!path)return;
+            image.decoding='async';image.loading=card?'lazy':'eager';image.hidden=false;
+            if(card)card.classList.add('has-preview');else styleDetail.querySelector('.style-example').hidden=false;
+            image.onerror=()=>{
+                if(!card&&detailStyle!==style)return;
+                image.hidden=true;
+                if(card)card.classList.remove('has-preview');else styleDetail.querySelector('.style-example').hidden=true;
             };
-            const keys=[style.name,...(aliases[style.name]||[])].map(previewKey);
-            const candidates=keys.flatMap(key=>paths.filter(path=>previewKey(path.split('/')[2])===key));
-            for(const path of new Set(candidates)){
-                if(!isCurrent())return;
-                const url=path.split('/').map(encodeURIComponent).join('/');
-                const loaded=await new Promise(resolve=>{
-                    const probe=new Image();
-                    probe.onload=()=>resolve(true);
-                    probe.onerror=()=>resolve(false);
-                    probe.src=url;
-                });
-                if(loaded && isCurrent()){
-                    image.src=url;image.hidden=false;if(card)card.classList.add('has-preview');else styleDetail.querySelector('.style-example').hidden=false;
-                    return;
-                }
-            }
+            image.src=path.split('/').map(encodeURIComponent).join('/');
         }
         function openStyleDetail(style){
             detailStyle=style;const [,description]=styleExamples[style.name]||['',''];
@@ -3876,7 +3878,7 @@ const Facidra = (() => {
                 try{
                     const {data:auth}=await supabaseClient.auth.getSession();
                     if(!auth?.session?.access_token)throw new Error('Sign in to check the design.');
-                    const response=await fetch(HERITAGEPRINT_API+'/api/facidra-generation/'+encodeURIComponent(jobId),{headers:{Authorization:'Bearer '+auth.session.access_token},cache:'no-store'});
+                    const response=await withDeadline(signal=>fetch(HERITAGEPRINT_API+'/api/facidra-generation/'+encodeURIComponent(jobId),{headers:{Authorization:'Bearer '+auth.session.access_token},cache:'no-store',signal}),25000);
                     const result=await response.json();
                     if(response.status===404&&failures===0&&attempt===0)throw Object.assign(new Error('The server has not received the generation yet. Please try again.'),{permanent:true});
                     if(!response.ok)throw new Error('Could not check the generation.');
@@ -3938,7 +3940,11 @@ const Facidra = (() => {
             try{
                 // The tree itself must exist in the authenticated cloud account
                 // before placing its durable generation request.
-                await save();await cloudTreeSaveQueue;
+                const localSaved=await save();
+                if(localSaved===false)throw Error('Could not save your family tree. Please try again.');
+                designStatus.textContent='Saving the current tree to your account…';
+                await cloudTreeSaveQueue;
+                if(activeTreeId!==sourceTreeId)throw Error('The active family tree changed.');
                 const image=await svgToPngBase64($('tree-svg'));
                 const expectedBoxes=image.expectedBoxes||[];
                 if(!expectedBoxes.length||expectedBoxes.length!==designNodes.length)throw new Error('The expected marker count is invalid.');
@@ -3977,7 +3983,8 @@ const Facidra = (() => {
                 for(let attempt=0;attempt<3&&!accepted;attempt++){
                     try{
                         const {data:auth}=await supabaseClient.auth.getSession();
-                        const response=await fetch(HERITAGEPRINT_API+'/api/facidra-generation',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.session.access_token},body:JSON.stringify(payload)});
+                        if(!auth?.session?.access_token)throw Object.assign(Error('Please sign in again.'),{permanent:true});
+                        const response=await withDeadline(signal=>fetch(HERITAGEPRINT_API+'/api/facidra-generation',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.session.access_token},body:JSON.stringify(payload),signal}),45000);
                         const result=await response.json();
                         if(!response.ok)throw Object.assign(new Error(result.error||'Could not queue generation.'),{permanent:response.status>=400&&response.status<500});
                         accepted=true;
@@ -4205,7 +4212,7 @@ const Facidra = (() => {
                 const card = document.createElement('button'); card.type = 'button'; card.className = 'design-gallery-card';
                 const img = document.createElement('img'); img.alt = item.title || 'Saved family tree design'; img.loading = 'lazy';
                 const caption = document.createElement('span'); caption.className='design-gallery-caption';
-                const personLabel=document.createElement('span'); personLabel.textContent=(item.boxes||[]).find(b=>b.startingPersonName)?.startingPersonName||'';
+                const personLabel=document.createElement('span'); personLabel.textContent=item.title||'';
                 const dateLabel=document.createElement('time'); dateLabel.textContent=item.created_at?new Date(item.created_at).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'';
                 caption.append(personLabel,dateLabel);
                 card.append(img,caption); designGallery.append(card); const finishPreview = facidraPreview(img);
@@ -4217,7 +4224,12 @@ const Facidra = (() => {
                     card.disabled = true;
                     const loading=document.createElement('div');loading.className='hydra-design-opening';loading.setAttribute('role','status');loading.setAttribute('aria-label','Loading design');const gif=document.createElement('img');gif.src='image_assets/loading.gif';gif.alt='';loading.append(gif);const header=document.querySelector('.tree-topbar');loading.style.top=Math.max(0,header?.getBoundingClientRect().bottom||56)+'px';document.body.append(loading);
                     try {
-                        const {data:full,error} = await storage.createSignedUrl(item.image_path,3600);
+                        const [{data:details,error:detailsError},{data:full,error}] = await Promise.all([
+                            supabaseClient.from('family_tree_designs').select('boxes,show_birth,show_death,fill_color').eq('id',item.id).eq('user_id',supabaseUser.id).eq('tree_id',item.tree_id).single(),
+                            storage.createSignedUrl(item.image_path,3600)
+                        ]);
+                        if(detailsError)throw detailsError;
+                        Object.assign(item,details);
                         if(error) throw error;
                         item.signedUrl = full.signedUrl;
                         const basePath = (item.boxes || []).find(box=>box.baseImagePath)?.baseImagePath;
@@ -4247,7 +4259,7 @@ const Facidra = (() => {
             const groups = new Map();
             for(let offset=0;;offset+=500) {
                 const {data,error} = await supabaseClient.from('family_tree_designs')
-                    .select('id,tree_id,title,image_path,preview_path,image_width,image_height,boxes,show_birth,show_death,fill_color,style_name,created_at')
+                    .select('id,tree_id,title,image_path,preview_path,image_width,image_height,style_name,created_at')
                     .eq('user_id',supabaseUser.id).eq('tree_id',treeId).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);
                 if(error) throw error;
                 if(request!==galleryRequest || treeId!==activeTreeId) return;
@@ -4543,7 +4555,7 @@ const Facidra = (() => {
         }
 
         function getPersonPhotoUrl(person) {
-            if (!person || !person.photoFaceId || !person.photoUser) return '';
+            if (!person || !person.photoFaceId || !supabaseUser?.id) return '';
             const base = PHOTO_API_DEFAULT;
             return base + '/api/crop/' + encodeURIComponent(person.photoFaceId) + '?viewer_id=' + encodeURIComponent(supabaseUser?.id||'');
         }
@@ -5373,17 +5385,17 @@ const Facidra = (() => {
         function schedulePendingTreeRecovery(){
             afterEditorPaint(()=>{
                 if(!supabaseUser||!supabaseSession||leavingTree)return;
-                cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(flushPendingTreeSaves);
+                cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(()=>flushPendingTreeSaves(activeTreeId));
                 cloudTreeSaveQueue.catch(()=>console.warn('Background tree sync still pending'));
             });
         }
-        async function flushPendingTreeSaves(){
+        async function flushPendingTreeSaves(treeId=null){
             if(!supabaseUser||!supabaseSession)return;
-            const pending=await getPendingTreeRecords(supabaseUser.id);
+            const pending=treeId?[await getTreeRecord(treeId)].filter(record=>record?.ownerId===supabaseUser.id&&record.pendingSync):await getPendingTreeRecords(supabaseUser.id);
             let failed=false;for(const record of pending){try{await syncTreeRecordToCloud(record);}catch(error){failed=true;console.warn('Background tree sync failed:',error.message);}}
             if(failed)throw Error('Some trees still have unsynced local changes.');
         }
-        window.addEventListener('online',()=>{cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(flushPendingTreeSaves);cloudTreeSaveQueue.catch(()=>{});showPendingGeneration();});
+        window.addEventListener('online',()=>{cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(()=>flushPendingTreeSaves(activeTreeId));cloudTreeSaveQueue.catch(()=>{});showPendingGeneration();});
         $('facidra-signout').addEventListener('click', async () => {
             if(!supabaseClient)return;
             try{
@@ -6572,7 +6584,7 @@ const Facidra = (() => {
             canvas.style.width = sW + 'px';
             canvas.style.height = sH + 'px';
 
-            treePortraitObserver?.disconnect();treePortraitQueue.length=0;
+            treePortraitQueue.length=0;
             svgElement.replaceChildren();
             svg.attr('width', sW).attr('height', sH);
             svg.append('rect').attr('width', sW).attr('height', sH).attr('fill', '#fdfbf7');
