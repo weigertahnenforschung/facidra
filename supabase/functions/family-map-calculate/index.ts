@@ -1,0 +1,140 @@
+// @ts-nocheck
+import { createEngine } from './engine.js';
+const URL_BASE=Deno.env.get('SUPABASE_URL')!;
+const ANON=Deno.env.get('SUPABASE_ANON_KEY')!;
+const SERVICE=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info','Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
+const reply=(body,status=200)=>Response.json(body,{status,headers:cors});
+const eq=v=>'eq.'+String(v);
+const query=o=>new URLSearchParams(o).toString();
+async function request(path,token,apikey,method='GET',body,prefer){
+  const res=await fetch(URL_BASE+path,{method,headers:{Authorization:token,apikey,'Content-Type':'application/json',...(prefer?{Prefer:prefer}:{})},body:body===undefined?undefined:JSON.stringify(body)});
+  if(!res.ok){const error=new Error('Database request failed ('+res.status+')');error.status=res.status;throw error;}
+  return res.status===204?null:await res.json();
+}
+function build(tree,eng){
+  const people=Object.values(tree.data?.people||{});
+  if(people.length>10000)throw new Error('This map exceeds the current server calculation limit.');
+  const graph=eng.familyGraph(people,tree.data.rootId),items=[];
+  for(const p of people)for(const kind of ['birth','death']){
+    const raw=String(p[kind+'Place']||'').trim();if(!raw)continue;
+    const e={key:String(p.id)+':'+kind,person:{id:p.id},kind,raw,date:p[kind]||'',parsed:eng.parsePlace(raw),result:null,ranked:[]};
+    const manual=p.mapLocations?.[kind],saved=p.mapResults?.[kind];
+    if(manual?.raw===raw&&manual.excluded){e.excluded=true;e.parsed=null;}
+    else if(manual?.raw===raw&&eng.valid(manual.candidate)){e.override=manual.candidate;e.result={candidate:e.override,confidence:'Confirmed'};}
+    else if(saved?.raw===raw&&saved.date===e.date&&eng.valid(saved.result?.candidate)){e.saved=saved;e.result=saved.result;e.ranked=saved.ranked||[];}
+    items.push(e);
+  }
+  return {people,graph,items};
+}
+async function fingerprint(tree){
+  const source=Object.values(tree.data?.people||{}).map(p=>[String(p.id),p.birth,p.death,p.birthPlace,p.deathPlace,p.fatherId,p.motherId,p.siblingIds,p.spouseIds,p.mapLocations]).sort((a,b)=>a[0].localeCompare(b[0]));
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['facidra-server-v1',String(tree.data.rootId),source])));
+  return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+const unsure=e=>!e.override&&(!e.result||String(e.raw).includes('?')||e.result.spellingVariant||e.result.confidence==='Low'||e.result.confidence==='Medium'&&(e.result.alternativeCount??e.ranked.length)>1);
+function publicJob(row){
+  if(!row)return {exists:false,done:false,entries:[],remainingKeys:null};
+  return {exists:true,jobId:row.job_id,status:row.status,done:row.status==='completed',paused:['partial','failed','paused'].includes(row.status),entries:row.results?.entries||[],remainingKeys:row.results?.remainingKeys||[],total:row.input?.names?.length||0,completed:row.searched?.length||0,note:row.note||null};
+}
+function pendingKeys(state,input,searched,eng){
+  const done=new Set(searched),targets=new Set(input.targetKeys||[]);
+  return state.items.filter(e=>targets.has(e.key)&&e.parsed?.names.some(n=>!done.has(eng.norm(n)))).map(e=>e.key);
+}
+function entriesFor(state,eng){
+  return state.items.filter(e=>!e.excluded&&!e.override).map(e=>({personId:e.person.id,kind:e.kind,raw:e.raw,date:e.date,result:eng.valid(e.result?.candidate)?e.result:null,ranked:(e.ranked||[]).slice(0,12)}));
+}
+function loadCache(eng,row){
+  for(const [k,v] of Object.entries(row?.candidates||{}))if(v?.time>Date.now()-30*864e5&&Array.isArray(v.items))eng.cache.set(k,v);
+}
+function targetNames(state,scope,eng){
+  const targets=state.items.filter(e=>!e.excluded&&!e.override&&e.parsed&&(scope==='all'||scope==='uncertain'&&unsure(e)||scope==='pending'&&!e.saved));
+  return {targetKeys:targets.map(e=>e.key),names:[...new Map(targets.flatMap(e=>e.parsed.names).map(n=>[eng.norm(n),n])).values()]};
+}
+Deno.serve(async req=>{
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+  if(req.method!=='POST')return reply({error:'Method not allowed'},405);
+  const authorization=req.headers.get('Authorization')||'';
+  if(!authorization.startsWith('Bearer '))return reply({error:'Sign in required'},401);
+  try{
+    // Verify the actual user, then obtain the tree through the user's own RLS-scoped API.
+    const user=await request('/auth/v1/user',authorization,ANON);
+    if(!user?.id)return reply({error:'Sign in required'},401);
+    const {action,treeId,scope='pending'}=await req.json();
+    if(typeof treeId!=='string'||treeId.length>200||!['status','start','step'].includes(action)||!['pending','all','uncertain'].includes(scope))return reply({error:'Invalid map request'},400);
+    const trees=await request('/rest/v1/family_trees?'+query({select:'id,user_id,data',id:eq(treeId),user_id:eq(user.id),limit:1}),authorization,ANON);
+    const tree=trees?.[0];if(!tree)return reply({error:'Tree not found or not permitted'},404);
+    const fingerprintValue=await fingerprint(tree);
+    // Jobs are private (no grants to anon/authenticated). Every service-role operation
+    // is constrained to both the verified user ID and the already authorized tree.
+    const where={tree_id:eq(treeId),user_id:eq(user.id)};
+    const jobReq=(filters={},method='GET',body,prefer)=>request('/rest/v1/family_map_jobs?'+query({...where,...filters}),'Bearer '+SERVICE,SERVICE,method,body,prefer);
+    const latest=async()=> (await jobReq({select:'*',limit:1}))?.[0]||null;
+    let row=await latest();const matches=row?.fingerprint===fingerprintValue;
+    if(action==='status')return reply(publicJob(matches?row:null));
+    const eng=createEngine(),state=build(tree,eng);
+    if(action==='start'){
+      if(matches&&row.lease_until&&Date.parse(row.lease_until)>Date.now())return reply(publicJob(row));
+      if(matches&&scope==='pending'&&row.status!=='completed'){
+        const updated=await jobReq({revision:eq(row.revision)},'PATCH',{status:'queued',lease:null,lease_until:null,note:null,revision:row.revision+1,updated_at:new Date().toISOString()},'return=representation');
+        return reply(publicJob(updated?.[0]||await latest()));
+      }
+      if(matches&&scope==='pending'&&row.status==='completed')return reply(publicJob(row));
+      if(row)loadCache(eng,row);
+      const {names,targetKeys}=targetNames(state,scope,eng);
+      if(scope!=='pending'){
+        const terms=new Set(names.map(eng.norm));
+        for(const key of [...eng.cache.keys()])if(terms.has(key)||terms.has(key.replace(/^gov:/,''))||key.startsWith('gov-region:')&&terms.has(key.split(':')[1]))eng.cacheDelete(key);
+      }
+      const input={names,targetKeys,refined:[],refineCount:0};
+      const searched=names.filter(n=>eng.readGov(n)!==undefined&&eng.readCache(n)!==undefined).map(eng.norm);
+      const record={tree_id:treeId,user_id:user.id,job_id:crypto.randomUUID(),status:'queued',scope,fingerprint:fingerprintValue,input,candidates:Object.fromEntries(eng.cache),results:{entries:entriesFor(state,eng),remainingKeys:pendingKeys(state,input,searched,eng)},searched,reset_search:false,lease:null,lease_until:null,note:null,updated_at:new Date().toISOString(),revision:(row?.revision||0)+1};
+      if(row){const updated=await jobReq({revision:eq(row.revision)},'PATCH',record,'return=representation');return reply(publicJob(updated?.[0]||await latest()));}
+      try{const inserted=await request('/rest/v1/family_map_jobs','Bearer '+SERVICE,SERVICE,'POST',record,'return=representation');return reply(publicJob(inserted?.[0]));}
+      catch(e){if(e.status===409)return reply(publicJob(await latest()));throw e;}
+    }
+    if(!matches)return reply({error:'The tree changed. Start the map search again.'},409);
+    if(row.status==='completed'||['partial','paused','failed'].includes(row.status))return reply(publicJob(row));
+    if(row.lease_until&&Date.parse(row.lease_until)>Date.now())return reply({...publicJob(row),waiting:true});
+    const lease=crypto.randomUUID(),claim=await jobReq({revision:eq(row.revision)},'PATCH',{lease,lease_until:new Date(Date.now()+90000).toISOString(),revision:row.revision+1,status:'running',updated_at:new Date().toISOString()},'return=representation');
+    if(!claim?.length)return reply({...publicJob(await latest()),waiting:true});
+    row=claim[0];loadCache(eng,row);
+    const input=row.input||{},searched=new Set(row.searched||[]),warnings=[];
+    // Keep batches small and respect each gazetteer's existing cooldowns.
+    const batch=(input.names||[]).filter(n=>!searched.has(eng.norm(n))).slice(0,2);
+    const signal=new AbortController().signal;
+    const previous=new Map((row.results?.entries||[]).map(e=>[String(e.personId)+':'+e.kind,e]));
+    for(const e of state.items){
+      const old=previous.get(e.key);
+      if(!e.override&&!e.excluded&&old?.raw===e.raw&&old.date===e.date&&eng.valid(old.result?.candidate)){e.saved=old;e.result=old.result;e.ranked=old.ranked||[];}
+    }
+    if(batch.length){
+      const gov=async()=>{for(const n of batch)if(eng.readGov(n)===undefined)await eng.lookupGov(n,signal);};
+      const wiki=async()=>{const names=batch.filter(n=>eng.readCache(n)===undefined);if(names.length)await eng.gazetteer(names,signal);};
+      const settled=await Promise.allSettled([gov(),wiki()]);
+      for(const r of settled)if(r.status==='rejected')warnings.push(r.reason?.message||'Gazetteer temporarily unavailable');
+      for(const n of batch)if(eng.readGov(n)!==undefined&&eng.readCache(n)!==undefined)searched.add(eng.norm(n));
+    }
+    eng.calculateInference(state);
+    let moreRefinement=false;
+    if(!batch.length&&!warnings.length&&(input.refineCount||0)<24){
+      const attempted=new Set(input.refined||[]),old=new Map(state.items.map(e=>[e.key,e.result])),hubs=eng.regionalHubs(old);
+      const candidates=state.items.filter(e=>e.parsed&&!e.override&&(unsure(e)||e.parsed.qualifiers.length&&!e.ranked?.[0]?.matchCount)).sort((a,b)=>Number(!!b.parsed.qualifiers.length)-Number(!!a.parsed.qualifiers.length));
+      for(const e of candidates){
+        const near=eng.familyContext(state,e,old,hubs).sort((a,b)=>Number(!!a.global)-Number(!!b.global)||b.weight-a.weight);
+        const area=e.parsed.qualifiers[0]||near.flatMap(a=>[a.c.admin,a.c.name,a.c.region]).flatMap(s=>String(s||'').split(',').map(x=>x.trim())).find(s=>s&&eng.norm(s)!==eng.norm(e.parsed.main));
+        if(!area)continue;
+        const q=e.parsed.names.at(-1),key='gov-region:'+eng.norm(q)+':'+eng.norm(area);
+        if(attempted.has(key)||eng.cache.has(key))continue;
+        moreRefinement=true;
+        try{const rows=await eng.govRequest('searchRelatedByName',{superordinateName:area,subordinateName:q},signal);eng.cacheSet(key,eng.uniqueOptions(eng.govCandidates(rows,q,area)));input.refined=[...attempted,key];input.refineCount=(input.refineCount||0)+1;eng.calculateInference(state);}
+        catch(error){warnings.push(error.message||'Historical search unavailable');}
+        break;
+      }
+    }
+    const entries=entriesFor(state,eng),remainingKeys=pendingKeys(state,input,[...searched],eng);
+    const complete=!warnings.length&&searched.size===(input.names||[]).length&&!batch.length&&!moreRefinement;
+    const updated=await jobReq({revision:eq(row.revision),lease:eq(lease),job_id:eq(row.job_id)},'PATCH',{status:warnings.length?'partial':complete?'completed':'queued',lease:null,lease_until:null,revision:row.revision+1,input,candidates:Object.fromEntries(eng.cache),searched:[...searched],results:{entries,remainingKeys},note:warnings.length?[...new Set(warnings)].join(' '):null,updated_at:new Date().toISOString()},'return=representation');
+    return reply(publicJob(updated?.[0]||await latest()));
+  }catch(e){if(e.status===401||e.status===403)return reply({error:'Sign in or permission required'},401);console.error('Map job error',e.message);return reply({error:'Server map calculation unavailable. Saved data is retained; try again.'},500);}
+});
