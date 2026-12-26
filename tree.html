@@ -820,6 +820,13 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 .map-birth-dot,.map-death-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#407eaa}
 .map-death-dot{background:#914d4d}
 .map-life-line{display:inline-block;width:17px;height:2px;background:#536a7b}
+#panel-map .map-density-legend{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid #e1e6eb;border-radius:10px}
+#panel-map .map-density-scale{height:9px;border-radius:10px;background:linear-gradient(90deg,#f9e9bd,#edc576,#d98d51,#b25443,#7f3546,#52253b)}
+#panel-map .map-density-labels{display:flex;justify-content:space-between;font-size:11px;color:#526174}
+#panel-map .map-density-legend strong{font-size:12px}
+#panel-map #map-search-note{color:#45566a;font-size:11.5px}
+#panel-map .map-detail a{font-size:11px;color:#526f90;overflow-wrap:anywhere}
+#family-map .map-popover>strong{font-size:11px;padding:3px 4px;color:#293e5b}
 #panel-map .map-detail{display:flex;flex-direction:column;gap:6px;border:1px solid #dce3e9;border-radius:10px;padding:10px;background:#f7f9fa}
 #panel-map .map-detail p{font-size:12px;margin:3px 0;line-height:1.45}
 #panel-map .map-disclosure{border-top:1px solid #e3e7ec;padding:9px 0 0}
@@ -1107,13 +1114,15 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                         </div>
                         <small>0 = starting person, positive = earlier generations, negative = descendants.</small>
                     </div>
-                    <div class="map-legend"><span><i class="map-birth-dot"></i>Birth</span><span><i class="map-death-dot"></i>Death</span><span><i class="map-life-line"></i>Birth to death</span></div>
-                    <div class="map-summary"><p id="map-status" role="status" aria-live="polite">Reading places…</p><button id="map-locate" type="button" class="main">Locate places</button><small>Location searches send cleaned place terms to <a href="https://gov.genealogy.net/" target="_blank" rel="noopener noreferrer">GOV (CompGen)</a> and Wikidata; optional refinement uses Photon. GOV data: <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>. Person names, dates and family links are kept in Facidra. Suggestions are estimates, not verified historical facts.</small></div>
+                    <div class="map-control"><label for="map-display-mode">Map view</label><select id="map-display-mode"><option value="points">Birth &amp; death places</option><option value="density">Heatmap · family concentration</option></select></div>
+                    <div class="map-legend" id="map-point-legend"><span><i class="map-birth-dot"></i>Birth</span><span><i class="map-death-dot"></i>Death</span><span><i class="map-life-line"></i>Birth to death</span></div>
+                    <div class="map-density-legend" id="map-heat-legend" hidden><div class="map-density-scale"></div><div class="map-density-labels"><span>Fewer people</span><span>More people</span></div><strong id="map-heat-maximum"></strong><small>One person per location, even when born and died there. Uncertain matches are excluded.</small></div>
+                    <div class="map-summary"><p id="map-status" role="status" aria-live="polite">Reading places…</p><button id="map-locate" type="button" class="main">Find places</button><small id="map-search-note"></small><small>Location searches send cleaned place terms to <a href="https://gov.genealogy.net/" target="_blank" rel="noopener noreferrer">GOV (CompGen)</a> and Wikidata; optional refinement uses Photon. GOV data: <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>. Person names, dates and family links are kept in Facidra. Suggestions are estimates, not verified historical facts.</small></div>
                     <div id="map-detail" class="map-detail" hidden></div>
-                    <details class="map-disclosure"><summary>Review suggestions <span id="map-review-count">0</span></summary><div id="map-review-list" class="map-list"></div></details>
-                    <details class="map-disclosure"><summary>Not located <span id="map-unresolved-count">0</span></summary><div id="map-unresolved-list" class="map-list"></div></details>
-                    <details class="map-disclosure"><summary>People without places <span id="map-missing-count">0</span></summary><div id="map-missing-list" class="map-list"></div></details>
-                    <details class="map-disclosure"><summary>All located entries <span id="map-all-count">0</span></summary><div id="map-all-list" class="map-list"></div></details>
+                    <details class="map-disclosure"><summary>Check uncertain places <span id="map-review-count">0</span></summary><div id="map-review-list" class="map-list"></div></details>
+                    <details class="map-disclosure"><summary>Places not on the map <span id="map-unresolved-count">0</span></summary><div id="map-unresolved-list" class="map-list"></div></details>
+                    <details class="map-disclosure"><summary>People without place information <span id="map-missing-count">0</span></summary><div id="map-missing-list" class="map-list"></div></details>
+                    <details class="map-disclosure"><summary>People and places on the map <span id="map-all-count">0</span></summary><div id="map-all-list" class="map-list"></div></details>
                 </section>
             </div>
         </div>
