@@ -86,12 +86,23 @@
     }
     const readCache=name=>cache.get(norm(name))?.items;
     const readGov=name=>cache.get('gov:'+norm(name))?.items;
+    const MEYERS='https://www.meyersgaz.org/place/';
+    const meyersSource=ref=>({name:'Meyers Gazetteer (historical reference)',url:MEYERS+encodeURIComponent(ref)});
+    function meyersId(value){return String(value||'').trim().match(/^(?:https?:\/\/(?:www\.)?meyersgaz\.org\/place\/)?(\d{7,10})(?:[?#].*)?$/i)?.[1]||null;}
+    function govMeyersIds(o){return [...new Set((o.externalReference||[]).map(r=>String(r.value||'').match(/^meyersgaz:(\d+)$/i)?.[1]).filter(Boolean))];}
     // A documented historical location from the Bavarian regional gazetteer.
     // Other historical names are searched dynamically via GOV, not hardcoded.
     const regionalHistoricalPlaces=[{
         key:'bavaria:y0wv5',name:'Christlmühle',admin:'Hohenfels',region:'Oberpfalz, Neumarkt in der Oberpfalz',country:'Germany',
         lon:11.85506,lat:49.20025,source:'Historische Ortsnamen – Oberpfalz',sourceUrl:'https://geschichte-bayerns.de/ortsnamen/artikel/y0wv5?lang=de',
         historical:true,placeType:'Historical mill',aliases:['Christlmühle','Christlmuhl','Chrislmühl','Kristlmühl']
+    },{
+        key:'meyers:20144037',name:'Markhof',admin:'Schmidmühlen, Höchensee, Burglengenfeld',region:'Oberpfalz, Bayern',country:'Germany',
+        lon:11.9371,lat:49.2772,historical:true,approximate:true,placeType:'Einöde',aliases:['Markhof'],meyersIds:['20144037'],
+        source:'Meyers Gazetteer (historical reference)',sourceUrl:MEYERS+'20144037',sources:[meyersSource('20144037'),
+            {name:'Markt Schmidmühlen (locality type)',url:'https://www.schmidmuehlen.de/gemeinde-wirtschaft/kurzportrait/ortsteile-ortsplan'},
+            {name:'Höchensee (historical municipality)',url:'https://de.wikipedia.org/wiki/H%C3%B6chensee'},
+            {name:'Falling Rain (approximate coordinates)',url:'https://www.fallingrain.com/world/GM/02/Markhof.html'}]
     }];
     const regionalMatches=name=>regionalHistoricalPlaces.filter(c=>c.aliases.some(a=>norm(a)===norm(name))).map(c=>({...c,matched:name}));
     function historicalYear(value){
@@ -111,7 +122,7 @@
     const GOV='https://gov.genealogy.net/api/';
     const GOV_TYPES='8,17,18,21,24,51,54,55,64,65,66,67,68,69,85,87,90,93,95,102';
     let govLast=0,govRetryAt=0;
-    async function govRequest(endpoint,params,signal){
+    async function govRequest(endpoint,params,signal,{single=false}={}){
         if(Date.now()<govRetryAt)throw Error('Historical gazetteer temporarily unavailable.');
         const wait=Math.max(0,1100-(Date.now()-govLast));
         if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
@@ -124,8 +135,10 @@
         const timer=setTimeout(abort,12000);
         try{
             const response=await fetch(url,{signal:ctl.signal,credentials:'omit',headers:{Accept:'application/json'}});
+            if(single&&response.status===404)return [];
             if(!response.ok)throw Error('Historical gazetteer temporarily unavailable.');
             const data=await response.json();
+            if(single&&data?.id)return [data];
             if(!Array.isArray(data))throw Error('Unexpected historical gazetteer response.');
             return data;
         }catch(error){
@@ -139,11 +152,15 @@
             const exact=names.find(n=>norm(n.value)===norm(query));
             const chosen=exact||names.find(n=>n.lang==='deu')||names[0];
             const refs=[...(o.partOf||[]),...(o.locatedIn||[])].map(v=>v.ref).filter(Boolean);
+            const meyersIds=govMeyersIds(o),govUrl='https://gov.genealogy.net/item/show/'+encodeURIComponent(o.id);
+            const types={'51':'City','55':'Village','67':'Einöde','87':'Mill','90':'Abandoned settlement'};
             return {
                 key:'gov:'+o.id,govId:o.id,lon:Number(o.position.lon),lat:Number(o.position.lat),
                 name:chosen?.value||query,matched:query,admin:relatedTo,region:'',country:'',
                 parentRefs:refs,aliases:names.map(n=>n.value),namePeriods:names.map(govNamePeriod),
-                source:'Geschichtliches Ortsverzeichnis (GOV)',sourceUrl:'https://gov.genealogy.net/item/show/'+encodeURIComponent(o.id),
+                source:'Geschichtliches Ortsverzeichnis (GOV)',sourceUrl:govUrl,
+                sources:[{name:'Geschichtliches Ortsverzeichnis (GOV)',url:govUrl,license:'CC BY-SA 4.0'},...meyersIds.map(meyersSource)],meyersIds,
+                placeType:(o.type||[]).map(t=>types[t.value]).find(Boolean)||'',
                 license:'CC BY-SA 4.0',historical:true,approximate:o.position.type&&o.position.type!=='p'
             };
         }).filter(valid);
@@ -152,6 +169,12 @@
         const rows=await govRequest('searchByNameAndType',{placename:name,types:GOV_TYPES},signal);
         if(signal?.aborted)return;
         cacheSet('gov:'+norm(name),uniqueOptions(govCandidates(rows,name)));
+    }
+    async function lookupMeyersRef(ref,signal){
+        const local=regionalHistoricalPlaces.filter(c=>c.meyersIds?.includes(ref));
+        const rows=await govRequest('getObjectByExternalId',{system:'meyersgaz',ref},signal,{single:true});
+        const linked=govCandidates(rows,'').map(c=>({...c,meyersIds:[...new Set([...(c.meyersIds||[]),ref])],sources:[...(c.sources||[]),meyersSource(ref)]}));
+        return uniqueOptions([...linked,...local]);
     }
     function knownGovParents(candidate){
         if(!candidate.parentRefs?.length)return [];
@@ -189,8 +212,9 @@
             const aliases=[...new Set([same.name,c.name,...(same.aliases||[]),...(c.aliases||[])].filter(Boolean))];
             const periods=[...(same.namePeriods||[]),...(c.namePeriods||[])];
             const admin=same.admin||c.admin,region=same.region||c.region,country=same.country||c.country;
+            const meyersIds=[...new Set([...(same.meyersIds||[]),...(c.meyersIds||[])])];
             if((!same.historical&&c.historical&&!c.approximate)||(same.approximate&&!c.approximate))Object.assign(same,c);
-            Object.assign(same,{sources:combined,aliases,namePeriods:periods,admin,region,country,placeType:same.placeType||c.placeType});
+            Object.assign(same,{sources:combined,aliases,namePeriods:periods,admin,region,country,placeType:same.placeType||c.placeType,meyersIds});
         }
         return arr;
     }
@@ -374,6 +398,8 @@
                     if(bounded.some(x=>(x.from==null||eventYear>=x.from)&&(x.to==null||eventYear<=x.to)))textual+=1.3;
                     else if(periods.every(x=>x.from!=null||x.to!=null))textual-=1.1;
                 }
+                // A linked 1912 gazetteer entry supports the historical identity, but never overrides written district or family-distance evidence.
+                if(c.meyersIds?.length)textual+=.6;
                 if(c.approximate)textual-=1.5;
                 const family=proximity(c,local,19),region=proximity(c,regional,local.length?7:17);
                 const closest=Math.min(family.closest,region.closest);
@@ -554,12 +580,21 @@
                 const hint=document.createElement('small');hint.textContent=(e.override&&km(c,e.override)<.01?'Confirmed · ':e.result&&km(c,e.result.candidate)<.01?'Current suggestion · ':'Use this place · ')+(c.sources?.length>1?c.sources.length+' matching sources':c.source||'Manual');b.append(text,hint);
                 b.onclick=()=>confirmLocation(e,c);box.append(b);
             }
-            const search=document.createElement('input');search.type='text';search.placeholder='Refine town / district';search.value=e.parsed?[e.parsed.main,...e.parsed.qualifiers].join(', '):'';search.setAttribute('aria-label','Refine locality search');
-            const searchButton=document.createElement('button');searchButton.type='button';searchButton.className='secondary';searchButton.textContent='Search other places (GOV / Photon)';
+            const search=document.createElement('input');search.type='text';search.placeholder='Town / district or Meyers ID / link';search.value=e.parsed?[e.parsed.main,...e.parsed.qualifiers].join(', '):'';search.setAttribute('aria-label','Refine locality search');
+            const searchButton=document.createElement('button');searchButton.type='button';searchButton.className='secondary';searchButton.textContent='Search other places / Meyers ID';
             searchButton.onclick=async()=>{
                 searchButton.disabled=true;state.manualJob?.abort();const job=new AbortController();state.manualJob=job;
                 try{
                     const near=contextFor(e,new Map(state.items.map(x=>[x.key,x.result]))).sort((a,b)=>b.weight-a.weight);
+                    const ref=meyersId(search.value);
+                    if(ref){
+                        let choices=regionalHistoricalPlaces.filter(c=>c.meyersIds?.includes(ref));
+                        try{choices=uniqueOptions([...await lookupMeyersRef(ref,job.signal),...choices]);}catch(err){if(!choices.length)throw err;}
+                        if(job.signal.aborted||state.byEvent.get(e.key)!==e)return;
+                        e.manual=choices;
+                        if(!choices.length){result.textContent='No georeferenced GOV match for this Meyers entry. Open Meyers and choose a point on the map.';return;}
+                        renderDetail(e);return;
+                    }
                     const parsed=parsePlace(search.value);
                     let historical=[];
                     if(parsed){
@@ -583,7 +618,9 @@
             };
             const pick=document.createElement('button');pick.type='button';pick.className='secondary';pick.textContent='Choose location on map';pick.onclick=()=>{state.pick=e.key;$('map-pick-hint').hidden=false;};
             const open=document.createElement('button');open.type='button';open.className='secondary';open.textContent='Open person in family tree';open.onclick=()=>options.openPerson(e.person.id);
-            box.append(search,searchButton,pick,open);
+            const meyersLink=document.createElement('a');meyersLink.href='https://www.meyersgaz.org/';meyersLink.target='_blank';meyersLink.rel='noopener noreferrer';meyersLink.textContent='Open Meyers Gazetteer';
+            const meyersHint=document.createElement('small');meyersHint.textContent='Linked Meyers records are included via GOV. You can also paste a Meyers place URL or ID above.';
+            box.append(search,searchButton,meyersLink,meyersHint,pick,open);
             if(e.override){const reset=document.createElement('button');reset.type='button';reset.className='secondary';reset.textContent='Use automatic suggestion again';reset.onclick=()=>{options.setLocation(e.person.id,e.kind,e.raw,null);refreshData();};box.append(reset);}
         }
         function confirmLocation(e,c){
@@ -650,13 +687,18 @@
                 // Keep this refinement bounded; no automatic public Photon calls.
                 if(!job.signal.aborted&&!govFailed){
                     const attempted=new Set();
-                    for(const e of state.items.filter(e=>e.parsed&&uncertain(e))){
-                        if(job.signal.aborted||attempted.size>=12)break;
+                    const candidates=state.items.filter(e=>e.parsed&&!e.override&&(uncertain(e)||e.parsed.qualifiers.length&&!(e.ranked?.[0]?.matchCount)));
+                    candidates.sort((a,b)=>Number(!!b.parsed.qualifiers.length)-Number(!!a.parsed.qualifiers.length));
+                    let inferredAttempts=0;
+                    for(const e of candidates){
+                        if(job.signal.aborted)break;
+                        if(!e.parsed.qualifiers.length&&inferredAttempts>=12)continue;
                         const near=contextFor(e,new Map(state.items.map(x=>[x.key,x.result]))).sort((a,b)=>Number(!!a.global)-Number(!!b.global)||b.weight-a.weight);
                         const area=e.parsed.qualifiers[0]||near.flatMap(a=>[a.c.admin,a.c.region]).find(s=>s&&norm(s)!==norm(e.parsed.main));
                         if(!area)continue;
                         const q=e.parsed.names.at(-1),key='gov-region:'+norm(q)+':'+norm(area);
                         if(attempted.has(key))continue;attempted.add(key);
+                        if(!e.parsed.qualifiers.length)inferredAttempts++;
                         try{
                             let matches=cache.get(key)?.items;
                             if(!matches){
