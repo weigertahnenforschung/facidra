@@ -1372,6 +1372,50 @@
             if(state.map){state.map.setStyle(STYLES[state.style]);}
         };
         $('map-pick-cancel').onclick=()=>{state.pick=null;$('map-pick-hint').hidden=true;};
+        function organizeMapSidebar(){
+            const panel=$('panel-map'),style=document.createElement('style');
+            style.textContent=`
+            #panel-map .map-ui-section{border:1px solid #e0e5ea;border-radius:10px;padding:12px;min-width:0;margin:0 0 10px;background:var(--card-bg,#fff)}
+            #panel-map .map-ui-section>summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:650;min-height:22px;color:#293e5b}
+            #panel-map .map-ui-section>summary::-webkit-details-marker{display:none}
+            #panel-map .map-ui-section>summary::after{content:'+';font-size:17px;font-weight:400;color:#82909d}
+            #panel-map .map-ui-section[open]>summary::after{content:'−'}
+            #panel-map .map-ui-section[open]>summary{margin-bottom:12px}
+            #panel-map .map-ui-body{display:grid;gap:10px;min-width:0}
+            #panel-map .map-ui-body>*{margin:0;min-width:0}
+            #panel-map .map-ui-body .map-control{display:grid;gap:5px}
+            #panel-map .map-ui-body select,#panel-map .map-ui-body input[type=number]{width:100%;min-width:0;box-sizing:border-box}
+            #panel-map .map-ui-body label{font-size:12px}
+            #panel-map .map-ui-body button{min-height:34px}
+            #panel-map .map-ui-body small{font-size:11px;line-height:1.45;color:#6b7682}
+            #panel-map .map-ui-body .map-disclosure{margin:0;padding:8px 0;border:0;border-bottom:1px solid #edf0f3;border-radius:0}
+            #panel-map .map-ui-body .map-disclosure:last-child{border-bottom:0}
+            #panel-map .map-ui-body .map-summary{padding:0;border:0;background:transparent;display:grid;gap:8px}
+            #panel-map [hidden]{display:none!important}
+            #panel-map .map-ui-title{font-size:15px;font-weight:650;color:#293e5b;margin:0 0 10px}
+            #panel-map .map-ui-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+            #panel-map .map-ui-actions button{width:100%;font-size:12px}
+            #panel-map .map-ui-body #map-detail{overflow-wrap:anywhere}
+            `;document.head.append(style);
+            const summary=locate.closest('.map-summary'),displayControl=display.closest('.map-control'),generation=mode.closest('.map-filter'),styleControl=$('map-style').closest('.map-toolbar'),pointLegend=$('map-point-legend'),heatLegend=$('map-heat-legend'),detail=$('map-detail'),lists=[...panel.querySelectorAll('.map-disclosure')];
+            const privacy=[...summary.querySelectorAll('small')].find(el=>el.id!=='map-search-note');
+            const make=(name,open,items)=>{const section=document.createElement('details'),head=document.createElement('summary'),body=document.createElement('div');section.className='map-ui-section';section.open=open;head.textContent=name;body.className='map-ui-body';for(const el of items)if(el)body.append(el);section.append(head,body);return section;};
+            const heading=document.createElement('div');heading.className='map-ui-title';heading.textContent='Family geography';
+            const view=make('Map view',true,[displayControl,heatWrap,spiderWrap,lineageWrap,branchWrap,centerWrap,pointLegend,heatLegend]);
+            const peopleSection=make('People & generations',false,[rootWrap,scopeWrap,generation]);
+            const appearance=make('Map appearance',false,[styleControl]);
+            const advanced=make('Search settings',false,[searchActions,$('map-search-note'),privacy]);
+            const search=make('Location search',true,[liveProgress,status,locate,advanced]);
+            const records=make('People & places',false,lists);
+            const saved=make('Saved maps & export',false,[saveWrap,exportButton,exportPanel]);
+            const selection=make('Selected location',true,[detail]);selection.hidden=detail.hidden;
+            new MutationObserver(()=>{selection.hidden=detail.hidden;if(!detail.hidden)selection.open=true;}).observe(detail,{attributes:true,attributeFilter:['hidden']});
+            panel.replaceChildren(heading,view,peopleSection,search,selection,records,appearance,saved);
+            liveProgress.style.margin='0';liveProgress.style.padding='0 0 8px';liveProgress.style.borderBottom='0';searchActions.style.margin='0';
+            saveWrap.style.display='grid';saveWrap.style.gap='6px';const actions=document.createElement('div');actions.className='map-ui-actions';actions.append(openView,deleteView);saveWrap.append(actions);
+            const refreshLegend=()=>{pointLegend.hidden=display.value!=='points';heatLegend.hidden=display.value!=='density';};display.addEventListener('change',refreshLegend);refreshLegend();
+        }
+        organizeMapSidebar();
         return {
             show(){state.visible=true;viewport.hidden=false;cacheReady.then(()=>{if(state.visible&&!refreshData())render();});ensureMap();requestAnimationFrame(()=>state.map?.resize());},
             hide(){state.visible=false;state.job?.abort();state.manualJob?.abort();state.pick=null;$('map-pick-hint').hidden=true;viewport.hidden=true;},
