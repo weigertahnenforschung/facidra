@@ -600,11 +600,24 @@
         mapEl.append(arrivals);
         let arrivalCounts=new Map(),arrivalTree=null;
         const recentGains=new Map();
+        const play=document.createElement('button');play.type='button';play.textContent='▶';play.title='Follow new arrivals';play.setAttribute('aria-label','Follow new arrivals');play.setAttribute('aria-pressed','false');play.style.cssText='position:absolute;bottom:32px;left:50%;transform:translateX(-50%);z-index:7;width:42px;height:42px;border:1px solid #dce3e9;border-radius:50%;background:white;color:#293e5b;box-shadow:0 2px 8px #0002;cursor:pointer;font-size:18px';play.hidden=true;mapEl.append(play);
+        let playing=false,touring=false,tourVersion=0,queue=new Map(),held=new Map(),camera=null;
+        const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+        const placeKey=p=>p.c.key||norm(label(p.c));
+        function paintColumns(){const features=(state.columns||[]).map(f=>held.has(f.properties.key)?{...f,properties:{...f.properties,height:held.get(f.properties.key)}}:f);state.map?.getSource('facidra-columns')?.setData(fc(features));}
+        function stopTour(restore=true){tourVersion++;queue.clear();held.clear();touring=false;const old=camera;camera=null;if(old&&restore)state.map?.easeTo({...old,duration:450});paintColumns();}
+        play.onclick=()=>{playing=!playing;play.textContent=playing?'Ⅱ':'▶';play.setAttribute('aria-pressed',String(playing));if(!playing)stopTour();};
+        async function runTour(){if(touring||!playing||!queue.size||!state.map)return;const map=state.map,v=++tourVersion;touring=true;camera={center:map.getCenter(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()};state.userNavigatedDuringSearch=true;state.needsFit=false;
+            while(queue.size&&playing&&v===tourVersion&&state.visible){const [key,p]=queue.entries().next().value;queue.delete(key);map.flyTo({center:[p.c.lon,p.c.lat],zoom:Math.max(7,Math.min(10,camera.zoom+1)),pitch:55,duration:500});await delay(520);if(v!==tourVersion)return;const start=held.get(key)||0,t0=performance.now();await new Promise(resolve=>{function frame(now){if(v!==tourVersion){resolve();return;}const target=state.columns?.find(f=>f.properties.key===key)?.properties.height||0,t=Math.min(1,(now-t0)/320);held.set(key,start+(target-start)*(1-Math.pow(1-t,3)));paintColumns();scheduleColumnLabels();if(t<1)requestAnimationFrame(frame);else resolve();}requestAnimationFrame(frame);});if(v!==tourVersion)return;if(!queue.has(key))held.delete(key);paintColumns();await delay(100);}
+            if(v!==tourVersion)return;stopTour();
+        }
+        mapEl.addEventListener('pointerdown',ev=>{if(touring&&ev.target!==play){playing=false;play.textContent='▶';play.setAttribute('aria-pressed','false');stopTour(false);state.map?.stop();}});
         function updateArrivals(ranking){
-            if(arrivalTree!==state.tree){arrivalTree=state.tree;arrivalCounts=new Map();recentGains.clear();arrivals.replaceChildren();}
+            if(arrivalTree!==state.tree){stopTour(false);arrivalTree=state.tree;arrivalCounts=new Map();recentGains.clear();arrivals.replaceChildren();}
             const next=new Map(ranking.map(p=>[p.c.key||norm(label(p.c)),p.people.size]));
             if(state.busy){
                 const gains=ranking.map(p=>({p,key:p.c.key||norm(label(p.c)),gain:p.people.size-(arrivalCounts.get(p.c.key||norm(label(p.c)))||0)})).filter(x=>x.gain>0).sort((a,b)=>b.gain-a.gain);
+                if(playing&&$('map-display-mode').value==='columns'){for(const {p,key,gain} of gains){if(!held.has(key))held.set(key,Math.max(0,150+(p.people.size-gain)/Math.max(1,ranking[0].people.size)*9000)*(p.people.size>gain?1:0));queue.set(key,p);}if(queue.size)queueMicrotask(runTour);}
                 for(const {p,key,gain} of gains.slice(0,5)){
                     const entry={gain,until:Date.now()+6500};recentGains.set(key,entry);
                     const toast=document.createElement('button');toast.type='button';toast.title='Go to '+p.c.name;toast.setAttribute('aria-label','Go to '+p.c.name+' ('+gain+' new people)');toast.style.cssText='appearance:none;pointer-events:auto;cursor:pointer;text-align:left;background:rgba(255,255,255,.97);border:1px solid #dce3e9;border-radius:8px;padding:9px 12px;box-shadow:0 3px 14px #0002;color:#293e5b;font:13px system-ui;transition:opacity .3s,transform .3s;opacity:0;transform:translateY(8px)';
@@ -621,7 +634,7 @@
         mapEl.append(columnLabels,leaderboard);
         function updateColumnLeaderboard(){
             const active=$('map-display-mode').value==='columns';
-            leaderboard.hidden=!active;columnLabels.hidden=!active;
+            leaderboard.hidden=!active;columnLabels.hidden=!active;play.hidden=!active;if(!active&&touring)stopTour(false);
             if(!active)return;
             leaderboard.replaceChildren();
             const title=document.createElement('strong');title.textContent='Top family places';title.style.cssText='display:block;font-size:14px;margin-bottom:8px';leaderboard.append(title);
@@ -643,17 +656,17 @@
             const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('width','100%');svg.setAttribute('height','100%');svg.style.position='absolute';columnLabels.append(svg);
             for(const p of (state.columnRanking||[]).slice(0,8)){
                 const base=map.project([p.c.lon,p.c.lat]);
-                const height=150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000;
+                const height=held.get(placeKey(p))??(150+p.people.size/Math.max(1,state.columnRanking[0].people.size)*9000);
                 const mpp=40075016.686*Math.cos(p.c.lat*Math.PI/180)/(512*Math.pow(2,map.getZoom()));
                 const anchor={x:base.x,y:base.y-height/Math.max(.01,mpp)*Math.sin(map.getPitch()*Math.PI/180)};
                 if(base.x<0||base.x>w||anchor.y<0||anchor.y>h)continue;
                 const tag=document.createElement('div');tag.textContent=p.c.name+' · '+p.people.size.toLocaleString('en-US');const gain=recentGains.get(p.c.key||norm(label(p.c)));if(gain&&gain.until>Date.now()){const delta=document.createElement('span');delta.textContent='  +'+gain.gain;delta.style.color='#28744d';tag.append(delta);}tag.style.cssText='position:absolute;white-space:nowrap;background:rgba(255,255,255,.94);border:1px solid #dce3e9;border-radius:5px;padding:3px 7px;font:600 12px system-ui;color:#293e5b';columnLabels.append(tag);
                 const tw=tag.offsetWidth,th=tag.offsetHeight;
-                let x=Math.max(3,Math.min(w-tw-3,anchor.x-tw/2)),y=Math.max(3,anchor.y-th-10);
+                const right=anchor.x+tw+26<w;let x=Math.max(3,Math.min(w-tw-3,right?anchor.x+22:anchor.x-tw-22)),y=Math.max(3,anchor.y-th/2-8);
                 for(let n=0;n<12&&placed.some(b=>x<b.x+b.w+4&&x+tw+4>b.x&&y<b.y+b.h+4&&y+th+4>b.y);n++)y-=th+5;
                 if(y<3){tag.remove();continue;}
                 tag.style.left=x+'px';tag.style.top=y+'px';placed.push({x,y,w:tw,h:th});
-                const line=document.createElementNS('http://www.w3.org/2000/svg','line');line.setAttribute('x1',anchor.x);line.setAttribute('y1',anchor.y);line.setAttribute('x2',x+tw/2);line.setAttribute('y2',y+th);line.setAttribute('stroke','#657080');line.setAttribute('stroke-width','1');svg.append(line);
+                const line=document.createElementNS('http://www.w3.org/2000/svg','line');line.setAttribute('x1',anchor.x);line.setAttribute('y1',anchor.y);line.setAttribute('x2',right?x:x+tw);line.setAttribute('y2',y+th/2);line.setAttribute('stroke','#657080');line.setAttribute('stroke-width','1');svg.append(line);
             }
         }
         const status=$('map-status'), locate=$('map-locate'), from=$('map-gen-from'),to=$('map-gen-to'),mode=$('map-gen-mode');
@@ -913,7 +926,7 @@
                 }
                 const ring=[],radius=.0012;
                 for(let j=0;j<=16;j++){const a=j*Math.PI/8;ring.push([c.lon+Math.cos(a)*radius/Math.max(.2,Math.cos(c.lat*Math.PI/180)),c.lat+Math.sin(a)*radius]);}
-                columns.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{count,height:150+count/peak*9000}});
+                columns.push({type:'Feature',geometry:{type:'Polygon',coordinates:[ring]},properties:{key:placeKey(place),count,height:150+count/peak*9000}});
             }
             state.individuals=individuals;state.columns=columns;
             state.columnRanking=densityPlaces.slice().sort((a,b)=>b.people.size-a.people.size||a.c.name.localeCompare(b.c.name));
@@ -921,7 +934,7 @@
             updateColumnLeaderboard();
             state.points=points;state.lines=lines;state.heat=heat;
             state.map?.getSource('facidra-individuals')?.setData(fc(individuals));
-            state.map?.getSource('facidra-columns')?.setData(fc(columns));
+            paintColumns();
             $('map-heat-maximum').textContent=!heat.length?'No reliable locations yet':peak>1?peak+' people at the busiest place':'1 person per place';
             if(!state.map)return;
             state.map.getSource('facidra-events')?.setData(fc(points));
@@ -929,7 +942,7 @@
             state.map.getSource('facidra-density')?.setData(fc(heat));
         }
         function fit(){
-            if(!state.map||!state.points?.length)return;
+            if(touring||!state.map||!state.points?.length)return;
             const bounds=new state.lib.LngLatBounds();
             for(const p of state.points)bounds.extend(p.geometry.coordinates);
             state.map.fitBounds(bounds,{padding:48,maxZoom:12,duration:650});
