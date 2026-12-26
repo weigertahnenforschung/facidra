@@ -83,11 +83,19 @@ def polish(photo,labels,change,buildings,roads,water,meters_per_px,out_dir,log,p
     ramp=np.ones(T,np.float32);ramp[:80]=np.linspace(.025,1,80);ramp[-80:]=np.linspace(1,.025,80)
     window=np.outer(ramp,ramp)
     accum=np.zeros_like(photo,dtype=np.float32);weights=np.zeros(land.shape,np.float32)
+    preview=base.copy()
+    alpha=np.minimum(cv2.distanceTransform(land.astype(np.uint8),cv2.DIST_L2,5)/6,1)*.94
+    def publish(done):
+        tmp=root/'ground-preview-tmp.png'
+        Image.fromarray(preview).save(tmp,compress_level=1)
+        tmp.replace(root/'ground.png')
+        progress(done,len(jobs))
+    publish(0)
     for i,(y,x) in enumerate(jobs,1):
         sl=np.s_[y:y+T,x:x+T];mask=land[sl];ref=base[sl]
         key=hashlib.sha256(ref.tobytes()+mask.tobytes()+PROMPT.encode()+b'klein4b-q4-retouch-v5').hexdigest()[:20]
         result=tiles/(key+'.png');inp=tiles/(key+'-input.png')
-        log(f'3/4 – KI-Boden: Kachel {i}/{len(jobs)}');progress(i,len(jobs))
+        log(f'3/4 – KI-Boden: Kachel {i}/{len(jobs)}')
         if not result.exists():
             if model is None:
                 log('Lade FLUX.2 Klein 4B (4-bit, MLX; bereits heruntergeladene Gewichte werden verwendet)')
@@ -102,15 +110,13 @@ def polish(photo,labels,change,buildings,roads,water,meters_per_px,out_dir,log,p
         corrected=colour_match(generated,ref,mask)
         wt=window*mask
         accum[sl]+=corrected.astype(np.float32)*wt[:,:,None];weights[sl]+=wt
+        valid=mask&(weights[sl]>0)
+        patch=preview[sl]
+        blend=alpha[sl][valid,None]
+        patch[valid]=np.clip(np.rint(accum[sl][valid]/weights[sl][valid,None]*blend+ref[valid]*(1-blend)),0,255).astype(np.uint8)
+        publish(i)
     if model is not None:
         del model
         if hasattr(mx,'clear_cache'):mx.clear_cache()
-    valid=land&(weights>0)
-    # Only blend inward into the GIS mask. The source orthophoto outside it is
-    # copied verbatim, not merely approximated by the model.
-    distance=cv2.distanceTransform(land.astype(np.uint8),cv2.DIST_L2,5)
-    alpha=np.minimum(distance/6,1)*.94
-    final=base.copy()
-    final[valid]=np.clip(np.rint(accum[valid]/weights[valid,None]*alpha[valid,None]+base[valid]*(1-alpha[valid,None])),0,255).astype(np.uint8)
-    final[~change]=photo[~change]
-    return final
+    preview[~change]=photo[~change]
+    return preview
