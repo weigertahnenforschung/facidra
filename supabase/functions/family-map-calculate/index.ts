@@ -9,8 +9,29 @@ const eq=v=>'eq.'+String(v);
 const query=o=>new URLSearchParams(o).toString();
 async function request(path,token,apikey,method='GET',body,prefer){
   const res=await fetch(URL_BASE+path,{method,headers:{Authorization:token,apikey,'Content-Type':'application/json',...(prefer?{Prefer:prefer}:{})},body:body===undefined?undefined:JSON.stringify(body)});
-  if(!res.ok){const error=new Error('Database request failed ('+res.status+')');error.status=res.status;throw error;}
+  if(!res.ok){const error=new Error('Database request failed ('+res.status+') at '+method+' '+path.split('?')[0]);error.status=res.status;throw error;}
   return res.status===204?null:await res.json();
+}
+// Lossless gzip, stored as JSONB string so PostgREST no longer parses megabytes of duplicate candidates.
+async function pack(value){
+  const bytes=new TextEncoder().encode(JSON.stringify(value));
+  const compressed=new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  let binary='';for(let i=0;i<compressed.length;i+=16384)binary+=String.fromCharCode(...compressed.subarray(i,i+16384));
+  return {gzip:btoa(binary),format:1};
+}
+async function unpack(value){
+  if(!value||value.format!==1||typeof value.gzip!=='string')return value;
+  const data=Uint8Array.from(atob(value.gzip),c=>c.charCodeAt(0));
+  return JSON.parse(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+}
+async function decodeRow(row){
+  if(!row)return null;
+  const packed=!!row.results?.gzip;
+  return {...row,results:await unpack(row.results),candidates:await unpack(row.candidates),packed};
+}
+async function storedRecord(record){return {...record,results:await pack(record.results),candidates:await pack(record.candidates)};}
+function graphOnly(tree){
+  return {...tree,data:{rootId:tree.data.rootId,people:Object.fromEntries(Object.entries(tree.data.people||{}).map(([id,p])=>{const {mapResults,...rest}=p;return [id,rest];}))}};
 }
 function personRecordEvents(person){
     if(!person)return [];
@@ -37,7 +58,7 @@ function build(tree,eng){
   return {people,graph,items};
 }
 async function fingerprint(tree,canonical=false){
-  const source=Object.values(tree.data?.people||{}).map(p=>[String(p.id),p.birth,p.death,p.birthPlace,p.deathPlace,p.marriage,p.marriagePlace,p.partnerships,p.fatherId,p.motherId,p.siblingIds,p.spouseIds,p.mapLocations]).sort((a,b)=>a[0].localeCompare(b[0]));
+  const source=Object.values(tree.data?.people||{}).map(p=>canonical?[String(p.id),p.birth||'',p.death||'',p.birthPlace||'',p.deathPlace||'',p.marriage||'',p.marriagePlace||'',p.partnerships||{},p.fatherId??null,p.motherId??null,p.siblingIds||[],p.spouseIds||[],p.mapLocations||{}]:[String(p.id),p.birth,p.death,p.birthPlace,p.deathPlace,p.marriage,p.marriagePlace,p.partnerships,p.fatherId,p.motherId,p.siblingIds,p.spouseIds,p.mapLocations]).sort((a,b)=>a[0].localeCompare(b[0]));
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['facidra-server-v2-marriages',String(tree.data.rootId),source],canonical?((key,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value):undefined)));
   return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
@@ -72,16 +93,34 @@ Deno.serve(async req=>{
     if(!user?.id)return reply({error:'Sign in required'},401);
     const {action,treeId,scope='pending',localFingerprint,summary=false}=await req.json();
     if(typeof treeId!=='string'||treeId.length>200||!['status','start','step'].includes(action)||!['pending','all','uncertain'].includes(scope))return reply({error:'Invalid map request'},400);
-    const tree=await request('/rest/v1/rpc/get_facidra_map_input',authorization,ANON,'POST',{p_id:treeId});
-    if(!tree||tree.user_id!==user.id)return reply({error:'Tree not found or not permitted'},404);
-    if(action==='start'&&localFingerprint&&localFingerprint!==await fingerprint(tree,true))return reply({error:'Map input has unsaved changes.',needsSync:true},409);
-    const fingerprintValue=await fingerprint(tree);
-    // Jobs are private (no grants to anon/authenticated). Every service-role operation
-    // is constrained to both the verified user ID and the already authorized tree.
+    // Check ownership and the revision without reading the full family tree.
+    const meta=(await request('/rest/v1/family_trees?'+query({select:'id,user_id,updated_at',id:eq(treeId),user_id:eq(user.id),limit:1}),authorization,ANON))?.[0];
+    if(!meta||meta.user_id!==user.id)return reply({error:'Tree not found or not permitted'},404);
     const where={tree_id:eq(treeId),user_id:eq(user.id)};
     const jobReq=(filters={},method='GET',body,prefer)=>request('/rest/v1/family_map_jobs?'+query({...where,...filters}),'Bearer '+SERVICE,SERVICE,method,body,prefer);
-    const latest=async()=> (await jobReq({select:action==='status'?'job_id,status,fingerprint,input,searched,results,note':'*',limit:1}))?.[0]||null;
-    let row=await latest();const matches=row?.fingerprint===fingerprintValue;
+    const latest=async()=>decodeRow((await jobReq({select:'*',limit:1}))?.[0]||null);
+    let row=await latest();
+    if(action==='status'&&!row)return reply(publicJob(null));
+    const graphCached=!!row?.input?.graph&&row.input.treeVersion===meta.updated_at;
+    let tree=graphCached?await unpack(row.input.graph):await request('/rest/v1/rpc/'+(row?'get_facidra_map_graph':'get_facidra_map_input'),authorization,ANON,'POST',{p_id:treeId});
+    if(!tree||tree.user_id!==user.id)return reply({error:'Tree not found or not permitted'},404);
+    if(action==='start'&&localFingerprint&&localFingerprint!==await fingerprint(tree,true))return reply({error:'Map input has unsaved changes.',needsSync:true},409);
+    const fingerprintValue=graphCached?row.fingerprint:await fingerprint(tree);
+    const matches=row?.fingerprint===fingerprintValue;
+    // Convert an existing job in place, retaining every candidate and without resetting its progress.
+    if(action!=='status'&&matches&&(!row.packed||!graphCached)&&(!row.lease_until||Date.parse(row.lease_until)<=Date.now())){
+      const input={...row.input,graph:await pack(graphOnly(tree)),treeVersion:meta.updated_at};
+      const patch={input,revision:row.revision+1};
+      if(!row.packed){patch.results=await pack(row.results);patch.candidates=await pack(row.candidates||{});}
+      const updated=await jobReq({revision:eq(row.revision),select:'revision'},'PATCH',patch,'return=representation');
+      if(!updated?.length)return reply(publicJob(await latest(),[],{waiting:true,retryAfterMs:1000}));
+      row={...row,input,revision:updated[0].revision,packed:true};
+    }
+    // A changed tree may include newly saved legacy coordinates not yet present in the job.
+    if(action==='start'&&row&&!matches){
+      const full=await request('/rest/v1/rpc/get_facidra_map_input',authorization,ANON,'POST',{p_id:treeId});
+      if(full?.user_id===user.id)tree=full;
+    }
     if(action==='status'){
       if(matches||!row)return reply(publicJob(matches?row:null,summary?(row?.results?.entries||[]).filter(e=>e.result).map(({ranked,...e})=>e):undefined));
       // A tree can change after a completed search. Recover still-matching
@@ -99,8 +138,10 @@ Deno.serve(async req=>{
     if(action==='start'){
       if(matches&&row.lease_until&&Date.parse(row.lease_until)>Date.now())return reply(publicJob(row));
       if(matches&&scope==='pending'&&row.status!=='completed'){
-        const updated=await jobReq({revision:eq(row.revision)},'PATCH',{status:'queued',lease:null,lease_until:null,note:null,revision:row.revision+1,updated_at:new Date().toISOString()},'return=representation');
-        return reply(publicJob(updated?.[0]||await latest()));
+        if(row.status==='queued')return reply(publicJob(row));
+        const patch={status:'queued',lease:null,lease_until:null,note:null,revision:row.revision+1,updated_at:new Date().toISOString()};
+        const updated=await jobReq({revision:eq(row.revision),select:'revision'},'PATCH',patch,'return=representation');
+        return reply(publicJob(updated?.length?{...row,...patch}:await latest()));
       }
       if(matches&&scope==='pending'&&row.status==='completed')return reply(publicJob(row));
       if(row){loadCache(eng,row);const previous=new Map((row.results?.entries||[]).map(e=>[String(e.personId)+':'+e.kind,e]));for(const e of state.items){const old=previous.get(e.key);if(!e.override&&!e.excluded&&!e.saved&&old?.raw===e.raw&&old.date===e.date&&eng.valid(old.result?.candidate)){e.saved=old;e.result=old.result;e.ranked=old.ranked||[];}}}
@@ -109,11 +150,12 @@ Deno.serve(async req=>{
         const terms=new Set(names.map(eng.norm));
         for(const key of [...eng.cache.keys()])if(terms.has(key)||terms.has(key.replace(/^gov:/,''))||key.startsWith('gov-region:')&&terms.has(key.split(':')[1]))eng.cacheDelete(key);
       }
-      const input={names,targetKeys,refined:[],refineCount:0};
+      const input={names,targetKeys,refined:[],refineCount:0,graph:await pack(graphOnly(tree)),treeVersion:meta.updated_at};
       const searched=names.filter(n=>eng.readGov(n)!==undefined&&eng.readCache(n)!==undefined).map(eng.norm);
       const record={tree_id:treeId,user_id:user.id,job_id:crypto.randomUUID(),status:'queued',scope,fingerprint:fingerprintValue,input,candidates:Object.fromEntries(eng.cache),results:{entries:entriesFor(state,eng),remainingKeys:pendingKeys(state,input,searched,eng)},searched,reset_search:false,lease:null,lease_until:null,note:null,updated_at:new Date().toISOString(),revision:(row?.revision||0)+1};
-      if(row){const updated=await jobReq({revision:eq(row.revision)},'PATCH',record,'return=representation');return reply(publicJob(updated?.[0]||await latest()));}
-      try{const inserted=await request('/rest/v1/family_map_jobs','Bearer '+SERVICE,SERVICE,'POST',record,'return=representation');return reply(publicJob(inserted?.[0]));}
+      const packedRecord=await storedRecord(record);
+      if(row){const updated=await jobReq({revision:eq(row.revision),select:'revision'},'PATCH',packedRecord,'return=representation');return reply(publicJob(updated?.length?record:await latest()));}
+      try{await request('/rest/v1/family_map_jobs','Bearer '+SERVICE,SERVICE,'POST',packedRecord,'return=minimal');return reply(publicJob(record));}
       catch(e){if(e.status===409)return reply(publicJob(await latest()));throw e;}
     }
     if(!matches)return reply({error:'The tree changed. Start the map search again.'},409);
@@ -175,7 +217,7 @@ Deno.serve(async req=>{
     const entries=entriesFor(state,eng),remainingKeys=pendingKeys(state,input,[...searched],eng);
     const complete=!warnings.length&&searched.size===names.length&&!pending.length&&!moreRefinement;
     const record={status:complete?'completed':'queued',lease:null,lease_until:null,revision:row.revision+1,input,candidates:Object.fromEntries(eng.cache),searched:[...searched],results:{entries,remainingKeys},note:warnings.length?[...new Set(warnings)].join(' '):null,updated_at:new Date().toISOString()};
-    const updated=await jobReq({revision:eq(row.revision),lease:eq(lease),job_id:eq(row.job_id),select:'revision'},'PATCH',record,'return=representation');
+    const updated=await jobReq({revision:eq(row.revision),lease:eq(lease),job_id:eq(row.job_id),select:'revision'},'PATCH',await storedRecord(record),'return=representation');
     releaseLease=null;
     if(!updated?.length)return reply(publicJob(await latest()));
     // A start/status/final response remains a full snapshot for recovery.

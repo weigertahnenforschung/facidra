@@ -2419,7 +2419,7 @@ const Facidra = (() => {
         function loadFamilyMapModule(){
             if(window.FacidraFamilyMap)return Promise.resolve(window.FacidraFamilyMap);
             if(!familyMapModulePromise){familyMapModulePromise=new Promise((resolve,reject)=>{
-                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-independent-search';script.async=true;
+                const script=document.createElement('script');script.src='/facidra-family-map.js?v=20261226-packed-search';script.async=true;
                 const timer=setTimeout(()=>{script.remove();reject(Error('Map module timed out'));},20000);
                 script.onload=()=>{clearTimeout(timer);if(window.FacidraFamilyMap)resolve(window.FacidraFamilyMap);else{script.remove();reject(Error('Map module unavailable'));}};
                 script.onerror=()=>{clearTimeout(timer);script.remove();reject(Error('Map module unavailable'));};document.head.append(script);
@@ -2508,7 +2508,7 @@ const Facidra = (() => {
             return mergeMapResults(treeId,entries,{onlyMissing:true});
         }
         async function mapInputFingerprint(){
-            const source=Object.values(people||{}).map(p=>[String(p.id),p.birth,p.death,p.birthPlace,p.deathPlace,p.marriage,p.marriagePlace,p.partnerships,p.fatherId,p.motherId,p.siblingIds,p.spouseIds,p.mapLocations]).sort((a,b)=>a[0].localeCompare(b[0]));
+            const source=Object.values(people||{}).map(p=>[String(p.id),p.birth||'',p.death||'',p.birthPlace||'',p.deathPlace||'',p.marriage||'',p.marriagePlace||'',p.partnerships||{},p.fatherId??null,p.motherId??null,p.siblingIds||[],p.spouseIds||[],p.mapLocations||{}]).sort((a,b)=>a[0].localeCompare(b[0]));
             const canonical=(key,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value;
             const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['facidra-server-v2-marriages',String(rootId),source],canonical)));
             return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
@@ -5682,7 +5682,7 @@ const Facidra = (() => {
 
         function load(rawOverride = null) {
             try {
-                const raw = rawOverride || JSON.parse(localStorage.getItem(KEY));
+                const raw = expandTreeMapRanks(rawOverride || JSON.parse(localStorage.getItem(KEY)));
                 if (raw && raw.people && raw.rootId && raw.people[raw.rootId]) {
                     uid = Number(raw.uid) || 1;
                     people = raw.people;
@@ -7201,6 +7201,44 @@ function personRecordEvents(person){
                 throw error;
             }
         }
+        // Pool duplicate search candidates, keeping every ranked alternative losslessly.
+        // The cloud format keeps selected coordinates in their original location.
+        function compactTreeMapRanks(snapshot){
+            if(!snapshot?.people||snapshot.mapRankPool)return snapshot;
+            const pool=[],byValue=new Map(),output={};let changed=false;
+            for(const [id,p] of Object.entries(snapshot.people)){
+                let results=null;
+                for(const [kind,r] of Object.entries(p.mapResults||{})){
+                    if(!Array.isArray(r?.ranked)||!r.ranked.length)continue;
+                    const compact=r.ranked.map(rank=>{
+                        if(!rank?.candidate)return rank;
+                        const key=JSON.stringify(rank.candidate);let index=byValue.get(key);
+                        if(index===undefined){index=pool.length;byValue.set(key,index);pool.push(rank.candidate);}
+                        const {candidate,...rest}=rank;return {...rest,candidateRef:index};
+                    });
+                    results ||= {...p.mapResults};results[kind]={...r,ranked:[],rankedCompact:compact};changed=true;
+                }
+                output[id]=results?{...p,mapResults:results}:p;
+            }
+            return changed?{...snapshot,people:output,mapRankPool:pool}:snapshot;
+        }
+        function expandTreeMapRanks(snapshot){
+            if(!Array.isArray(snapshot?.mapRankPool))return snapshot;
+            const {mapRankPool,...rest}=snapshot,output={};
+            for(const [id,p] of Object.entries(snapshot.people||{})){
+                let results=null;
+                for(const [kind,r] of Object.entries(p.mapResults||{})){
+                    if(!Array.isArray(r?.rankedCompact))continue;
+                    const {rankedCompact,...value}=r;
+                    results ||= {...p.mapResults};results[kind]={...value,ranked:rankedCompact.map(rank=>{
+                        if(!Number.isInteger(rank?.candidateRef))return rank;
+                        const {candidateRef,...fields}=rank;return {...fields,candidate:mapRankPool[candidateRef]};
+                    })};
+                }
+                output[id]=results?{...p,mapResults:results}:p;
+            }
+            return {...rest,people:output};
+        }
         async function syncTreeRecordToCloud(record) {
             if (!supabaseSession || !supabaseUser || record.ownerId!==supabaseUser.id) throw new Error('No matching signed-in account for this save.');
             const expected=treeCloudVersions.has(record.id)?treeCloudVersions.get(record.id):record.cloudUpdatedAt??null;
@@ -7210,7 +7248,8 @@ function personRecordEvents(person){
                 // Only omit already-confirmed independent snapshots. Never fetch maps during normal tree sync.
                 cloudData={...cloudData,viewOpts:{...cloudData.viewOpts,familyMapViews:[]}};
             }
-            const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
+            cloudData=compactTreeMapRanks(cloudData);
+            const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
             let response;
             try{response=await supabaseRest('rpc/save_facidra_tree_v2',{
                 method:'POST',signal:controller.signal,
