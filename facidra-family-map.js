@@ -610,14 +610,14 @@
         let playing=false,touring=false,tourVersion=0,queue=new Map(),held=new Map(),camera=null,activeArrival=null,audio=null;
         const arrivalTitle=document.createElement('div');arrivalTitle.style.cssText='position:absolute;top:18%;left:50%;transform:translateX(-50%);z-index:7;pointer-events:none;background:#fffffff5;border:1px solid #dce3e9;border-radius:10px;padding:8px 14px;box-shadow:0 3px 14px #0002;color:#293e5b;font:600 15px system-ui;white-space:nowrap';arrivalTitle.hidden=true;mapEl.append(arrivalTitle);
         const sound=document.createElement('button');sound.type='button';sound.textContent='♪';sound.title='Enable arrival sounds';sound.setAttribute('aria-pressed','false');sound.style.cssText='position:absolute;bottom:32px;left:calc(50% + 28px);z-index:7;width:34px;height:34px;border:1px solid #dce3e9;border-radius:50%;background:white;color:#293e5b;cursor:pointer';sound.hidden=true;mapEl.append(sound);let soundOn=true;sound.setAttribute('aria-pressed','true');sound.title='Mute arrival sounds';sound.style.background='#dcebe3';
-        function unlockArrivalAudio(){if(!soundOn)return;try{audio ||= new (window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{});}catch{}}
-        sound.onclick=()=>{soundOn=!soundOn;sound.setAttribute('aria-pressed',String(soundOn));sound.title=soundOn?'Mute arrival sounds':'Enable arrival sounds';sound.style.background=soundOn?'#dcebe3':'white';if(soundOn){try{audio ||= new (window.AudioContext||window.webkitAudioContext)();audio.resume().catch(()=>{});}catch{}}};
-        function arrivalChime(){if(!soundOn)return;if(audio?.state!=='running'){if(audio)audio.resume().then(()=>{if(audio.state==='running')arrivalChime();}).catch(()=>{});return;}for(const [i,hz] of [523.25,783.99].entries()){const t=audio.currentTime+i*.085,o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.value=hz;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.055,t+.018);g.gain.exponentialRampToValueAtTime(.001,t+.22);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.23);}}
+        function unlockArrivalAudio(preview=false){if(!soundOn)return;try{audio ||= new (window.AudioContext||window.webkitAudioContext)();const ready=audio.resume();if(preview)ready.then(()=>arrivalChime()).catch(()=>{});else ready.catch(()=>{});}catch{}}
+        sound.onclick=()=>{soundOn=!soundOn;sound.setAttribute('aria-pressed',String(soundOn));sound.title=soundOn?'Mute arrival sounds':'Enable arrival sounds';sound.style.background=soundOn?'#dcebe3':'white';if(soundOn)unlockArrivalAudio(true);};
+        function arrivalChime(){if(!soundOn)return;if(audio?.state!=='running'){if(audio)audio.resume().then(()=>{if(audio.state==='running')arrivalChime();}).catch(()=>{});return;}for(const [i,hz] of [523.25,783.99].entries()){const t=audio.currentTime+i*.085,o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.value=hz;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.18,t+.018);g.gain.exponentialRampToValueAtTime(.001,t+.22);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.23);}}
         const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
         const placeKey=p=>p.c.key||norm(label(p.c));
         function paintColumns(){const features=(state.columns||[]).map(f=>held.has(f.properties.key)?{...f,properties:{...f.properties,base:held.get(f.properties.key)*(f.properties.baseFraction??0),height:held.get(f.properties.key)*(f.properties.topFraction??1)}}:f);state.map?.getSource('facidra-columns')?.setData(fc(features));}
         function stopTour(restore=true){tourVersion++;queue.clear();held.clear();touring=false;activeArrival=null;arrivalTitle.hidden=true;const old=camera;camera=null;if(old&&restore)state.map?.easeTo({...old,duration:450});paintColumns();}
-        play.onclick=()=>{unlockArrivalAudio();playing=!playing;play.textContent=playing?'Ⅱ':'▶';play.setAttribute('aria-pressed',String(playing));if(!playing)stopTour();};
+        play.onclick=()=>{unlockArrivalAudio(!playing);playing=!playing;play.textContent=playing?'Ⅱ':'▶';play.setAttribute('aria-pressed',String(playing));if(!playing)stopTour();};
         async function runTour(){if(touring||!playing||!queue.size||!state.map)return;const map=state.map,v=++tourVersion;touring=true;camera={center:map.getCenter(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing()};state.userNavigatedDuringSearch=true;state.needsFit=false;
             while(queue.size&&playing&&v===tourVersion&&state.visible){const [key,entry]=queue.entries().next().value;const {p,gain}=entry;queue.delete(key);activeArrival={key,p,gain};arrivalTitle.replaceChildren(document.createTextNode(p.c.name+'  '));const delta=document.createElement('strong');delta.textContent='+'+gain;delta.style.color='#28744d';arrivalTitle.append(delta);arrivalTitle.hidden=false;map.flyTo({center:[p.c.lon,p.c.lat],zoom:Math.max(7,Math.min(10,camera.zoom+1)),pitch:55,duration:500});await delay(520);if(v!==tourVersion)return;arrivalChime();const start=held.get(key)||0,t0=performance.now();await new Promise(resolve=>{function frame(now){if(v!==tourVersion){resolve();return;}const target=state.columns?.find(f=>f.properties.key===key)?.properties.totalHeight||0,t=Math.min(1,(now-t0)/320);held.set(key,start+(target-start)*(1-Math.pow(1-t,3)));paintColumns();scheduleColumnLabels();if(t<1)requestAnimationFrame(frame);else resolve();}requestAnimationFrame(frame);});if(v!==tourVersion)return;if(!queue.has(key))held.delete(key);paintColumns();await delay(100);}
             if(v!==tourVersion)return;stopTour();
@@ -728,10 +728,10 @@
             const active=places.filter(p=>p.branchCounts?.size);
             const signature=JSON.stringify([branchSelect.value,...active.map(p=>[p.c.lon,p.c.lat,[...p.branchCounts].sort((a,b)=>a[0]-b[0])])]);
             if(signature===territoryCacheKey)return territoryCache;
-            const step=.0015,radius=6,decay=1.65,rows=new Map();
+            const step=.0015,radius=6,decay=1.65,rows=new Map(),localAnchors=new Map();
             for(const p of active){
                 const lat=p.c.lat,lon=p.c.lon,cos=Math.max(.08,Math.cos(lat*Math.PI/180)),dy=radius/111.2,dx=dy/cos;
-                const weights=[...p.branchCounts],minY=Math.floor((lat-dy)/step),maxY=Math.floor((lat+dy)/step),minX=Math.floor((lon-dx)/step),maxX=Math.floor((lon+dx)/step);
+                const weights=[...p.branchCounts];const ax=Math.floor(lon/step),ay=Math.floor(lat/step),anchorKey=ax+','+ay;let anchor=localAnchors.get(anchorKey);if(!anchor)localAnchors.set(anchorKey,anchor=new Float32Array(8));for(const [slot,count] of weights)anchor[slot]+=count;const minY=Math.floor((lat-dy)/step),maxY=Math.floor((lat+dy)/step),minX=Math.floor((lon-dx)/step),maxX=Math.floor((lon+dx)/step);
                 for(let y=minY;y<=maxY;y++){
                     const north=((y+.5)*step-lat)*111.2;if(Math.abs(north)>radius)continue;
                     let row=rows.get(y);if(!row)rows.set(y,row=new Map());
@@ -750,9 +750,9 @@
                 const starts=Array(8).fill(null),ends=Array(8).fill(null);
                 function flush(slot){if(starts[slot]===null)return;const a=starts[slot]*step,b=y*step,c=(ends[slot]+1)*step,d=(y+1)*step;polygons[slot].push([[[a,b],[c,b],[c,d],[a,d],[a,b]]]);starts[slot]=null;ends[slot]=null;}
                 for(const [x,scores] of [...row].sort((a,b)=>a[0]-b[0])){
-                    const best=Math.max(...scores);
+                    let local=localAnchors.get(x+','+y);if(!local){let nearest=Infinity;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const d=dx*dx+dy*dy;if(d>4||d>=nearest)continue;const candidate=localAnchors.get((x+dx)+','+(y+dy));if(candidate){local=candidate;nearest=d;}}}const localBest=local?Math.max(...local):0,best=Math.max(...scores);
                     for(let slot=0;slot<8;slot++){
-                        const included=best>=.08&&scores[slot]>=.08&&scores[slot]>=best*.8;
+                        const included=localBest>0?local[slot]>=localBest*.8:best>=.08&&scores[slot]>=.08&&scores[slot]>=best*.8;
                         if(!included){flush(slot);continue;}
                         if(starts[slot]!==null&&x!==ends[slot]+1)flush(slot);
                         if(starts[slot]===null)starts[slot]=x;ends[slot]=x;
