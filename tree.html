@@ -3,9 +3,14 @@
 <head>
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'">
+<link rel="preconnect" href="https://iehjmgwvdocbtawulduc.supabase.co">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <script src="/facidra-account-security.js"></script>
+<script>if(!window.facidraGuest)window.facidraEditorAuthBoot=Promise.all([window.facidraLoadAuthSdk(),window.facidraGetPublicConfig()]).catch(()=>null);</script>
 <script src="/facidra-guest.js"></script>
-    <script defer src="/first-name-sex.js"></script>
+
 <style>.facidra-guest #design-view-button,.facidra-guest #design-bought-button,.facidra-guest #e-sources-section,.facidra-guest #facidra-sync-status,.facidra-guest #panel-photos>*{display:none!important}</style>
 <link rel="icon" type="image/png" sizes="386x386" href="/favicon.png?v=2">
 
@@ -14,6 +19,7 @@
     <title>Family Tree Editor | Facidra</title>
 <meta name="description" content="Edit and personalize your family tree in Facidra.">
 <link rel="canonical" href="https://www.facidra.com/tree.html">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=EB+Garamond:wght@500;600;700&amp;display=swap">
 <meta name="robots" content="noindex, follow">
     <script>
 /* Shared editor/export typography in original image coordinates. */
@@ -38,11 +44,11 @@ window.facidraDesignTextLayout = (() => {
     };
 })();
 </script>
-<script src="https://d3js.org/d3.v7.min.js"></script>
+<!-- Tree SVG is built with native DOM operations, with no external rendering library. -->
 <!-- Family geography is loaded on demand, not during tree startup. -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
     <style>
-@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=EB+Garamond:wght@400;500;600;700&display=swap');
+
 :root{--primary:#1e293b;--primary-light:#334155;--accent:#d97706;--accent-hover:#b45309;--apple-blue:#007aff;--bg-main:#f1f5f9;--sidebar-bg:#fff;--text-main:#0f172a;--text-muted:#64748b;--border-color:#e2e8f0;--input-bg:#f8fafc;--parchment:#fdfbf7;--font-title:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--font-canvas:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 body{margin:0;font-family:var(--font-body);color:var(--text-main);display:flex;height:100vh;height:100dvh;background:var(--bg-main);overflow:hidden}
 #sidebar{width:370px;min-width:370px;background:var(--sidebar-bg);border-right:1px solid var(--border-color);padding:24px;box-shadow:4px 0 24px rgba(15,23,42,.05);z-index:20;display:flex;flex-direction:column;gap:20px;overflow:hidden;box-sizing:border-box}
@@ -906,16 +912,17 @@ const src='image_assets/loading.gif';
 function loader(label){const w=document.createElement('div');w.className='hydra-wait';w.setAttribute('role','status');w.setAttribute('aria-label',label||'Loading');const img=document.createElement('img');img.src=src;img.alt='';w.append(img);return w}
 window.facidraLoading=loader;
 window.facidraPreview=function(img){const w=document.createElement('div');w.className='hydra-preview';w.setAttribute('role','status');w.setAttribute('aria-label','Loading preview');const a=document.createElement('img');a.src=src;a.alt='';w.append(a);img.insertAdjacentElement('beforebegin',w);img.hidden=true;let done=false;function finish(){if(done)return;done=true;w.remove();img.hidden=false}img.addEventListener('load',finish,{once:true});img.addEventListener('error',finish,{once:true});return finish};
-const overlay=document.createElement('div');overlay.className='hydra-page';overlay.setAttribute('role','status');overlay.setAttribute('aria-label','Loading');const image=document.createElement('img');image.src=src;image.alt='';overlay.append(image);
-let timer=setTimeout(()=>{if(document.readyState!=='complete'){document.body.append(overlay);overlay.classList.add('visible')}},400);
-window.addEventListener('load',()=>{clearTimeout(timer);overlay.remove()},{once:true});
-window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
+const overlay=document.createElement('div');overlay.className='hydra-page';overlay.setAttribute('role','status');overlay.setAttribute('aria-label','Loading');
+let finished=false;
+const timer=setTimeout(()=>{if(finished)return;const image=document.createElement('img');image.src=src;image.alt='';overlay.append(image);document.body.append(overlay);overlay.classList.add('visible');},300);
+window.facidraFinishEditorLoading=()=>{finished=true;clearTimeout(timer);overlay.remove();};
+window.addEventListener('pageshow',event=>{if(event.persisted)window.facidraFinishEditorLoading();});
 })();
 </script>
     <div id="home-screen" class="home-screen">
         <div class="home-shell">
             <header class="home-header">
-                <a class="home-brand" href="index.html" aria-label="Facidra homepage" style="width:fit-content;text-decoration:none"><img src="facidra-icon.png" alt="Facidra" onerror="this.style.display='none'"></a>
+                <a class="home-brand" href="index.html" aria-label="Facidra homepage" style="width:fit-content;text-decoration:none"><img src="facidra-icon.png" loading="lazy" decoding="async" alt="Facidra" onerror="this.style.display='none'"></a>
                 <p class="home-kicker">YOUR FAMILY ARCHIVE</p>
                 <h1>Your family trees</h1>
                 <p class="home-intro">Create separate family trees, continue your research or import an existing GEDCOM file.</p>
@@ -958,7 +965,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
                     <div class="active-person-banner selected-person-panel" id="sidebar-selected-card">
                         <div class="selected-person-layout"><div class="selected-person-photo-column">
                         <button type="button" class="selected-photo-box" id="selected-photo-box" aria-label="Add portrait">
-                            <img id="selected-person-portrait" alt="" aria-label="Portrait" hidden><span id="selected-portrait-loading" hidden role="status" aria-label="Loading portrait"><img src="image_assets/loading.gif" alt=""></span>
+                            <img id="selected-person-portrait" alt="" aria-label="Portrait" hidden><span id="selected-portrait-loading" hidden role="status" aria-label="Loading portrait"><img src="image_assets/loading.gif" loading="lazy" decoding="async" alt=""></span>
                             <span class="selected-photo-plus" aria-hidden="true">+</span>
                             <span class="selected-photo-label">Add image</span>
                         </button>
@@ -1376,18 +1383,19 @@ const Facidra = (() => {
     function rulers() {
         if (mob()) return;
         const T = document.getElementById('top-ruler'), L = document.getElementById('left-ruler');
-        T.innerHTML = ''; L.innerHTML = '';
+        const width=T.clientWidth,height=L.clientHeight,top=document.createDocumentFragment(),left=document.createDocumentFragment();
         for (let i = 0; i <= 1000; i += 5) {
             const x = i * PX * v.scale + v.pX, y = i * PX * v.scale + v.pY;
-            if (x >= 0 && x < T.offsetWidth) {
+            if (x >= 0 && x < width) {
                 const e = document.createElement('div'); e.className = 'ruler-tick';
-                e.style.left = x + 'px'; e.innerText = i % 10 === 0 ? i : ''; T.appendChild(e);
+                e.style.left = x + 'px'; e.innerText = i % 10 === 0 ? i : ''; top.appendChild(e);
             }
-            if (y >= 0 && y < L.offsetHeight) {
+            if (y >= 0 && y < height) {
                 const e = document.createElement('div'); e.className = 'ruler-tick-v';
-                e.style.top = y + 'px'; e.innerText = i % 10 === 0 ? i : ''; L.appendChild(e);
+                e.style.top = y + 'px'; e.innerText = i % 10 === 0 ? i : ''; left.appendChild(e);
             }
         }
+        T.replaceChildren(top);L.replaceChildren(left);
     }
 
     function updateT() {
@@ -1492,9 +1500,10 @@ const Facidra = (() => {
         updateT();
     }
 
+    let textMeasureContext=null;
     function wrapText(text, maxWidth, fs, fontFam, bold = false) {
         if (!text) return [];
-        const ctx = document.createElement('canvas').getContext('2d');
+        const ctx = textMeasureContext||(textMeasureContext=document.createElement('canvas').getContext('2d'));
         ctx.font = `${bold ? '700 ' : '500 '}${fs}px ${fontFam}`;
         const words = text.split(/\s+/), lines = [];
         let cur = '';
@@ -1846,19 +1855,6 @@ const Facidra = (() => {
         let activeAuthUserId = null;
         let authActivationPromise = null;
         const SUPABASE_AUTH_API = 'https://facidra-image-grouping.onrender.com';
-        async function ensureSupabaseSdk() {
-            if (window.supabase && typeof window.supabase.createClient === 'function') return;
-            await new Promise((resolve, reject) => {
-                const script = document.createElement('script');
-                script.src = 'https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js';
-                script.onload = resolve;
-                script.onerror = () => reject(new Error('Supabase-Bibliothek konnte nicht geladen werden. Bitte prüfe deine Internetverbindung oder Content-Blocker.'));
-                document.head.appendChild(script);
-            });
-            if (!window.supabase || typeof window.supabase.createClient !== 'function') {
-                throw new Error('Supabase-Bibliothek wurde geladen, stellt aber keinen gültigen Client bereit.');
-            }
-        }
         /* ---------- Guest mode: everything stays in IndexedDB ---------- */
         const GUEST = window.facidraGuest === true;
         let guestSaveQueue = Promise.resolve();
@@ -1906,8 +1902,8 @@ const Facidra = (() => {
                 guestSignup('Photos and sources are available with a free account.');
             }, true);
             syncViewControls();
-            activateBuilderTab('tree');
-            draw(true);
+            activateBuilderTab('tree',true);
+            draw(true,false);
         }
         async function importGuestTree(snapshot, title) {
             if (Object.keys(people).length > 1 && !await showFacidraDialog({ title:'Replace current tree?', message:'The import replaces the tree saved in this browser.', confirmText:'Replace', cancel:true, danger:true })) return;
@@ -1983,23 +1979,8 @@ const Facidra = (() => {
 
         async function initializeSupabaseAuth() {
             if (GUEST) return startGuest();
-            await ensureSupabaseSdk();
-            const configCacheKey = 'facidraSupabaseConfigV1';
-            let config = null;
-            try {
-                const cached = JSON.parse(localStorage.getItem(configCacheKey) || 'null');
-                if (window.facidraValidPublicConfig(cached)) config = cached;
-            } catch (error) {}
-            if (config) {
-                fetch(SUPABASE_AUTH_API + '/api/config').then(response => response.ok ? response.json() : null)
-                    .then(fresh => { if (window.facidraValidPublicConfig(fresh)) localStorage.setItem(configCacheKey, JSON.stringify(fresh)); })
-                    .catch(() => {});
-            } else {
-                const configResponse = await fetch(SUPABASE_AUTH_API + '/api/config');
-                if (!configResponse.ok) throw new Error('Supabase Auth ist auf dem Server nicht konfiguriert. Prüfe SUPABASE_PUBLISHABLE_KEY in Render.');
-                config = await configResponse.json();
-                localStorage.setItem(configCacheKey, JSON.stringify(config));
-            }
+            const boot=await window.facidraEditorAuthBoot;
+            const [,config]=boot||await Promise.all([window.facidraLoadAuthSdk(),window.facidraGetPublicConfig()]);
             window.__facidraSupabaseUrl = config.supabase_url;
             window.__facidraSupabaseKey = config.supabase_publishable_key;
             if (!window.supabase || !window.facidraValidPublicConfig(config)) throw new Error('Supabase konnte nicht geladen werden.');
@@ -2045,11 +2026,11 @@ const Facidra = (() => {
             $('facidra-account-email').textContent = supabaseUser.email || '';
  window.facidraMountAccountMenu({email:'facidra-account-email',signout:'facidra-signout',getClient:()=>supabaseClient,onPurchases:()=>document.getElementById('design-bought-button').click()});
             $('facidra-auth-error').textContent = '';
+            if (authActivationPromise) return authActivationPromise;
             if (remoteTreeSyncReady) {
                 $('facidra-auth-gate').hidden = true;
                 return;
             }
-            if (authActivationPromise) return authActivationPromise;
             authActivationPromise = (async () => {
                 if(requestedTree&&!await requireTreeLock(requestedTree)){location.replace('main.html');return;}
                 const ownerKey = 'facidraLocalTreeOwnerV1';
@@ -2057,10 +2038,14 @@ const Facidra = (() => {
                 if (previousOwner !== supabaseUser.id) await clearLocalTreeRecords();
                 localStorage.setItem(ownerKey, supabaseUser.id);
                 activeAuthUserId = supabaseUser.id;
-                if (!previousOwner || previousOwner === supabaseUser.id) load();
-                // Load the browser cache first, then render the requested tree before
-                // waiting for photo services or any background synchronization.
-                await initializeTreeLibrary(false);
+                if(requestedTree&&!isClaim&&!isNewTree&&!isImport){
+                    // The dashboard owns the library; restore its small metadata only.
+                    // Only the requested tree's full data is needed in this editor.
+                    restoreTreeCatalogMetadata();
+                }else{
+                    if (!previousOwner || previousOwner === supabaseUser.id) load();
+                    await initializeTreeLibrary(false);
+                }
                 remoteTreeSyncReady = true;
                 let openedRequestedTree = false;
                 if (isClaim) {
@@ -2076,10 +2061,9 @@ const Facidra = (() => {
                 if (requestedTree) {
                     try {
                         await loadRemoteTreeRecords(requestedTree);
-                        await initializeTreeLibrary(false);
                     } catch (error) {
+                        unconfirmedTreeCache.add(requestedTree);
                         console.warn('Using the locally cached tree because cloud refresh failed:', error);
-                        await initializeTreeLibrary(false);
                     }
                     openedRequestedTree = await openFamilyTree(requestedTree);
                     if (!openedRequestedTree) {
@@ -2088,13 +2072,9 @@ const Facidra = (() => {
                         return;
                     }
                 }
-                syncViewControls();
-                draw(true);
-                renderTreeLibrary();
                 $('facidra-auth-gate').hidden = true;
-                // Migrate local-only trees to the account in the background, never blocking the editor.
-                cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(flushPendingTreeSaves);
-                cloudTreeSaveQueue.catch(()=>console.warn('Background tree sync still pending'));
+                // Recovery of pending writes starts after the editor's first paint.
+                schedulePendingTreeRecovery();
                 if (isNewTree) {
                     const pendingTitle = String(sessionStorage.getItem('facidraPendingTreeTitle') || '').trim();
                     sessionStorage.removeItem('facidraPendingTreeTitle');
@@ -2110,6 +2090,7 @@ const Facidra = (() => {
                     sessionStorage.removeItem('facidraPendingGedcom');
                     await importGedcomContents(pendingImport.contents, pendingImport.name, pendingImport.title || '', pendingImport.startPersonId);
                 }
+                remoteTreeSyncReady=true;
                 // Photo archive data is fetched on demand when the Photos tab or face picker is opened.
             })();
             try { await authActivationPromise; }
@@ -2124,6 +2105,46 @@ const Facidra = (() => {
             return fetch(target.href, { ...options, headers });
         }
         const protectedImageCache = new Map();
+        function getProtectedImageUrl(url){
+            let promise=protectedImageCache.get(url);
+            if(!promise){
+                promise=(async()=>{
+                    const response=await apiFetch(url);
+                    if(!response.ok)throw Error('Image request failed ('+response.status+')');
+                    return URL.createObjectURL(await response.blob());
+                })();
+                protectedImageCache.set(url,promise);
+                promise.catch(()=>{if(protectedImageCache.get(url)===promise)protectedImageCache.delete(url);});
+                if(protectedImageCache.size>700)protectedImageCache.delete(protectedImageCache.keys().next().value);
+            }
+            return promise;
+        }
+        let treePortraitActive=0;
+        const treePortraitQueue=[];
+        function pumpTreePortraits(){
+            while(treePortraitActive<4&&treePortraitQueue.length){
+                const element=treePortraitQueue.shift();
+                if(!element.isConnected)continue;
+                const url=element.dataset.treePortraitUrl;if(!url)continue;
+                treePortraitActive++;
+                getProtectedImageUrl(url).then(objectUrl=>{
+                    if(element.isConnected&&element.dataset.treePortraitUrl===url)element.setAttribute('href',objectUrl);
+                }).catch(()=>{}).finally(()=>{treePortraitActive--;pumpTreePortraits();});
+            }
+        }
+        const treePortraitObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{
+            for(const entry of entries){
+                if(!entry.isIntersecting)continue;
+                treePortraitObserver.unobserve(entry.target);
+                treePortraitQueue.push(entry.target);
+            }
+            pumpTreePortraits();
+        },{rootMargin:'180px'}):null;
+        function observeTreePortrait(element,url){
+            element.dataset.treePortraitUrl=url;
+            if(treePortraitObserver)treePortraitObserver.observe(element);
+            else{treePortraitQueue.push(element);pumpTreePortraits();}
+        }
         const protectedImageObserver = 'IntersectionObserver' in window
             ? new IntersectionObserver(entries => entries.forEach(entry => {
                 if (!entry.isIntersecting) return;
@@ -2144,17 +2165,7 @@ const Facidra = (() => {
             if (protectedImageObserver) protectedImageObserver.unobserve(img);
             img.dataset.pendingProtectedUrl = '';
             try {
-                let imagePromise = protectedImageCache.get(url);
-                if (!imagePromise) {
-                    imagePromise = (async () => {
-                        const response = await apiFetch(url);
-                        if (!response.ok) throw new Error('Image request failed (' + response.status + ')');
-                        return URL.createObjectURL(await response.blob());
-                    })();
-                    protectedImageCache.set(url, imagePromise);
-                    if (protectedImageCache.size > 700) protectedImageCache.delete(protectedImageCache.keys().next().value);
-                }
-                const objectUrl = await imagePromise;
+                const objectUrl = await getProtectedImageUrl(url);
                 if (img.dataset.requestedProtectedUrl !== url) return;
                 img.dataset.objectUrl = objectUrl;
                 img.src = objectUrl;
@@ -2193,12 +2204,28 @@ const Facidra = (() => {
             });
         }
 
+        async function getTreeRecord(id) {
+            const db=await openTreeDatabase();
+            return new Promise((resolve,reject)=>{
+                const request=db.transaction('trees','readonly').objectStore('trees').get(id);
+                request.onsuccess=()=>resolve(request.result||null);
+                request.onerror=()=>reject(request.error||new Error('Could not read the cached tree.'));
+            });
+        }
         async function getAllTreeRecords() {
             const db = await openTreeDatabase();
             return new Promise((resolve, reject) => {
                 const request = db.transaction('trees', 'readonly').objectStore('trees').getAll();
                 request.onsuccess = () => resolve(request.result || []);
                 request.onerror = () => reject(request.error || new Error('Could not read family trees.'));
+            });
+        }
+        async function getPendingTreeRecords(ownerId){
+            const db=await openTreeDatabase();
+            return new Promise((resolve,reject)=>{
+                const pending=[],request=db.transaction('trees','readonly').objectStore('trees').openCursor();
+                request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve(pending);return;}const record=cursor.value;if(record.ownerId===ownerId&&record.pendingSync)pending.push(record);cursor.continue();};
+                request.onerror=()=>reject(request.error||new Error('Could not read pending tree changes.'));
             });
         }
         async function clearLocalTreeRecords() {
@@ -2388,7 +2415,7 @@ const Facidra = (() => {
             }
             return familyMapController;
         }
-        function activateBuilderTab(name) {
+        function activateBuilderTab(name,skipTreeDetails=false) {
             const tabs=['tree','view','design','photos','map'];
             if(!tabs.includes(name))name='tree';
             const previous=activeBuilderTab, changed=previous!==name;
@@ -2428,7 +2455,7 @@ const Facidra = (() => {
                 builderTabAnimation?.cancel();
                 if(!document.documentElement.dataset.initialBuilderTab&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const direction=tabs.indexOf(name)>tabs.indexOf(previous)?1:-1;builderTabAnimation=$('panel-'+name).animate([{transform:'translateX('+(direction*18)+'px)',opacity:.55},{transform:'translateX(0)',opacity:1}],{duration:150,easing:'ease-out'});}
             }
-            if(name==='tree'){renderSelectedPersonDetails(people[selectedId]||people[focusId]||people[rootId]);refreshTreePlaceLinks();}
+            if(name==='tree'&&!skipTreeDetails){renderSelectedPersonDetails(people[selectedId]||people[focusId]||people[rootId]);refreshTreePlaceLinks();}
             if (name === 'photos') {
                 if (photoArchive.connected) loadArchivePersons();
                 else connectPhotoArchive();
@@ -2599,14 +2626,24 @@ const Facidra = (() => {
             return designBackendWarmup;
         }
 
+        let designStylesPromise=null;
+        function fetchDesignStyles(lowPriority=false){
+            if(!designStylesPromise)designStylesPromise=(async()=>{
+                const response=await fetch('design-styles.json',lowPriority?{priority:'low'}:{});
+                if(!response.ok)throw Error('Could not load design styles.');
+                const styles=await response.json();
+                if(!Array.isArray(styles)||!styles.length)throw Error('No design styles are available.');
+                return styles;
+            })().catch(error=>{designStylesPromise=null;throw error;});
+            return designStylesPromise;
+        }
         async function loadDesignStyles() {
             if (designStylesLoaded) return;
             designStyleList.replaceChildren(facidraLoading('Loading styles'));
             try {
-                const response = await fetch('design-styles.json');
-                if (!response.ok) throw new Error('Could not load design styles.');
-                designStyles = await response.json();
-                if (!Array.isArray(designStyles) || !designStyles.length) throw new Error('No design styles are available.');
+                const styles=await fetchDesignStyles();
+                if(designStylesLoaded)return;
+                designStyles=styles;
                 designStylesLoaded = true;
                 renderDesignStyles();
             } catch (error) {
@@ -4500,8 +4537,11 @@ const Facidra = (() => {
             }
         }
 
+        let archiveLoadPromise=null;
         async function loadArchivePersons() {
             if (!photoArchive.connected || !photoArchive.user) return;
+            if(archiveLoadPromise)return archiveLoadPromise;
+            archiveLoadPromise=(async()=>{
             try {
                 const [peopleResponse, photosResponse] = await Promise.all([
                     apiFetch(photoApiUrl('/api/persons/' + encodeURIComponent(photoArchive.user))),
@@ -4520,6 +4560,8 @@ const Facidra = (() => {
             } catch (error) {
                 setPhotoStatus(error.message || 'Could not load detected people.', true);
             }
+            })().finally(()=>{archiveLoadPromise=null;});
+            return archiveLoadPromise;
         }
 
         async function showRelationshipGraph() {
@@ -5239,9 +5281,30 @@ const Facidra = (() => {
         }
 
         photoArchive.apiBase = PHOTO_API_DEFAULT;
+        function afterEditorPaint(task){
+            requestAnimationFrame(()=>requestAnimationFrame(()=>{
+                if('requestIdleCallback' in window)requestIdleCallback(task,{timeout:1600});
+                else setTimeout(task,150);
+            }));
+        }
+        function finishTreeStartup(){
+            window.facidraFinishEditorLoading?.();
+            // Cheap metadata can be warmed without loading design imagery, map
+            // libraries, tile requests, the archive, or waking another Render service.
+            afterEditorPaint(()=>{
+                if(!document.hidden&&activeBuilderTab==='tree'&&!navigator.connection?.saveData&&!/2g/.test(navigator.connection?.effectiveType||''))fetchDesignStyles(true).catch(()=>{});
+            });
+        }
+        function schedulePendingTreeRecovery(){
+            afterEditorPaint(()=>{
+                if(!supabaseUser||!supabaseSession||leavingTree)return;
+                cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(flushPendingTreeSaves);
+                cloudTreeSaveQueue.catch(()=>console.warn('Background tree sync still pending'));
+            });
+        }
         async function flushPendingTreeSaves(){
             if(!supabaseUser||!supabaseSession)return;
-            const pending=(await getAllTreeRecords()).filter(r=>r.ownerId===supabaseUser.id&&r.pendingSync);
+            const pending=await getPendingTreeRecords(supabaseUser.id);
             let failed=false;for(const record of pending){try{await syncTreeRecordToCloud(record);}catch(error){failed=true;console.warn('Background tree sync failed:',error.message);}}
             if(failed)throw Error('Some trees still have unsynced local changes.');
         }
@@ -5255,7 +5318,8 @@ const Facidra = (() => {
                 await supabaseClient.auth.signOut();
             }catch(error){await showFacidraDialog({title:'Unsaved changes',message:'Your tree still has unsynced changes. Reconnect and resolve them before signing out.'});}
         });
-        initializeSupabaseAuth().then(()=>{builderTabReady=true;const params=new URLSearchParams(location.search);if(!params.has('new')&&!params.has('import')&&['tree','view','photos','design','map'].includes(restoreBuilderTab)&&(restoreBuilderTab!=='map'||restoreBuilderTree===String(activeTreeId))){activateBuilderTab(restoreBuilderTab);}else{try{sessionStorage.setItem('facidraActiveBuilderTab',activeBuilderTab);sessionStorage.setItem('facidraActiveBuilderTabTree',String(activeTreeId||''));}catch{}}delete document.documentElement.dataset.initialBuilderTab;requestAnimationFrame(()=>requestAnimationFrame(()=>{const canvas=document.getElementById('a4-canvas');if(innerWidth>768){Facidra.fitArtwork();canvas.removeAttribute('data-initializing');return;}const workspace=document.getElementById('workspace');let last='',stable=0,frames=0;function settle(){const size=[workspace.clientWidth,workspace.clientHeight,Facidra.view.sW,Facidra.view.sH].join(':');stable=size===last?stable+1:0;last=size;frames++;if((stable>=3&&workspace.clientWidth>0&&workspace.clientHeight>0)||frames>=45){Facidra.fitArtwork();canvas.removeAttribute('data-initializing');}else requestAnimationFrame(settle);}requestAnimationFrame(settle);}));if(new URLSearchParams(location.search).get('account')==='purchases'){document.getElementById('design-bought-button').click();}}).catch(error => {
+        initializeSupabaseAuth().then(()=>{builderTabReady=true;const params=new URLSearchParams(location.search);if(!params.has('new')&&!params.has('import')&&['tree','view','photos','design','map'].includes(restoreBuilderTab)&&(restoreBuilderTab!=='map'||restoreBuilderTree===String(activeTreeId))){if(restoreBuilderTab!==activeBuilderTab)activateBuilderTab(restoreBuilderTab);}else{try{sessionStorage.setItem('facidraActiveBuilderTab',activeBuilderTab);sessionStorage.setItem('facidraActiveBuilderTabTree',String(activeTreeId||''));}catch{}}delete document.documentElement.dataset.initialBuilderTab;requestAnimationFrame(()=>requestAnimationFrame(()=>{const canvas=document.getElementById('a4-canvas');if(innerWidth>768){Facidra.fitArtwork();canvas.removeAttribute('data-initializing');finishTreeStartup();return;}const workspace=document.getElementById('workspace');let last='',stable=0,frames=0;function settle(){const size=[workspace.clientWidth,workspace.clientHeight,Facidra.view.sW,Facidra.view.sH].join(':');stable=size===last?stable+1:0;last=size;frames++;if((stable>=3&&workspace.clientWidth>0&&workspace.clientHeight>0)||frames>=45){Facidra.fitArtwork();canvas.removeAttribute('data-initializing');finishTreeStartup();}else requestAnimationFrame(settle);}requestAnimationFrame(settle);}));if(new URLSearchParams(location.search).get('account')==='purchases'){document.getElementById('design-bought-button').click();}}).catch(error => {
+            window.facidraFinishEditorLoading?.();
             console.error('Facidra editor initialization failed:', error);
             window.location.replace('login.html?error=' + encodeURIComponent(error.message || 'Could not initialize your account.'));
         });
@@ -5381,7 +5445,7 @@ const Facidra = (() => {
         }
 
         let cloudTreeSaveQueue = Promise.resolve();
-        const treeCloudVersions=new Map();
+        const treeCloudVersions=new Map(),unconfirmedTreeCache=new Set();
         let lastLocalSaveMs=0;
         function nextTreeSaveTime(){lastLocalSaveMs=Math.max(Date.now(),lastLocalSaveMs+1);return new Date(lastLocalSaveMs).toISOString();}
         function showTreeSyncStatus(text){const el=$('facidra-sync-status');if(el)el.textContent=text;}
@@ -5542,26 +5606,42 @@ const Facidra = (() => {
             return fallback;
         }
 
-        function getSpouses(personId) {
+        function buildDrawRelationshipIndex(){
+            const reverseSpouses=new Map(),coParents=new Map(),children=new Map();
+            const add=(map,id,value)=>{let list=map.get(id);if(!list)map.set(id,list=[]);list.push(value);};
+            for(const p of Object.values(people)){
+                for(const spouseId of p.spouseIds||[])add(reverseSpouses,spouseId,p.id);
+                if(p.fatherId!=null)add(children,p.fatherId,p);
+                if(p.motherId!=null&&p.motherId!==p.fatherId)add(children,p.motherId,p);
+                if(p.fatherId&&p.motherId){add(coParents,p.fatherId,p.motherId);add(coParents,p.motherId,p.fatherId);}
+            }
+            return {reverseSpouses,coParents,children};
+        }
+        function getSpouses(personId,index=null) {
             const person = people[personId];
             if (!person) return [];
             const ids = new Set(person.spouseIds || []);
-            Object.values(people).forEach(other => { if ((other.spouseIds || []).includes(personId)) ids.add(other.id); });
-            Object.values(people).forEach(child => {
-                if (child.fatherId === personId && child.motherId) ids.add(child.motherId);
-                if (child.motherId === personId && child.fatherId) ids.add(child.fatherId);
-            });
+            if(index){
+                for(const id of index.reverseSpouses.get(personId)||[])ids.add(id);
+                for(const id of index.coParents.get(personId)||[])ids.add(id);
+            }else{
+                Object.values(people).forEach(other => { if ((other.spouseIds || []).includes(personId)) ids.add(other.id); });
+                Object.values(people).forEach(child => {
+                    if (child.fatherId === personId && child.motherId) ids.add(child.motherId);
+                    if (child.motherId === personId && child.fatherId) ids.add(child.fatherId);
+                });
+            }
             return [...new Map([...ids].map(id => people[id]).filter(p => p && p.id !== personId).map(p => [p.id, p])).values()];
         }
 
         function comparePersonIds(a, b) {
             return Number(a.id) - Number(b.id) || String(a.id).localeCompare(String(b.id));
         }
-        function getPartnership(a, b) {
+        function getPartnership(a, b,index=null) {
             const direct = a.partnerships?.[b.id] || b.partnerships?.[a.id];
             if (direct) return direct;
             // Old trees stored marriage on the person. Only infer the partner when unambiguous.
-            const candidates = [a, b].filter(p => getSpouses(p.id).length === 1 && (p.marriage || p.marriagePlace));
+            const candidates = [a, b].filter(p => getSpouses(p.id,index).length === 1 && (p.marriage || p.marriagePlace));
             const legacy = candidates.sort(comparePersonIds)[0];
             return legacy ? { marriage: legacy.marriage || '', marriagePlace: legacy.marriagePlace || '' } : {};
         }
@@ -5584,7 +5664,7 @@ const Facidra = (() => {
             }
         }
 
-        function getChildren(personId) {
+        function getChildren(personId,index=null) {
             const p = people[personId];
             if (!p) return [];
             const seen = new Set();
@@ -5596,7 +5676,7 @@ const Facidra = (() => {
                     out.push(c);
                 }
             });
-            Object.values(people).forEach(c => {
+            (index?(index.children.get(personId)||[]):Object.values(people)).forEach(c => {
                 if (!seen.has(c.id) && (c.fatherId === personId || c.motherId === personId)) {
                     seen.add(c.id);
                     out.push(c);
@@ -6140,8 +6220,19 @@ const Facidra = (() => {
         }
         function getDetailLines(p,maxWidth,fontFam){return getDetailEntries(p,maxWidth,fontFam).map(line=>line.text);}
 
+        // The editor only needs a compact set of SVG DOM operations.
+        function treeSvgNode(element){
+            return {
+                append(tag){const child=document.createElementNS('http://www.w3.org/2000/svg',tag);element.appendChild(child);return treeSvgNode(child);},
+                node(){return element;},
+                attr(name,value){if(value==null)element.removeAttribute(name);else element.setAttribute(name,String(value));return this;},
+                style(name,value){element.style.setProperty(name,value);return this;},
+                text(value){element.textContent=value??'';return this;},
+                on(type,callback){element.addEventListener(type,callback);return this;}
+            };
+        }
         let lastTreePersonClick = null;
-        function draw(fitAfter = false) {
+        function draw(fitAfter = false,persist=true) {
             if (generatedDesignUrl && !designOverlayActive) clearDesignResult();
             const focusPerson = people[focusId] || people[rootId];
             if (!focusPerson) return;
@@ -6198,12 +6289,12 @@ const Facidra = (() => {
                     if(box)Facidra.centerOn(box.x+box.w/2,box.y+box.h/2);
                     else Facidra.fit();
                 }
-                save();
+                if(persist)save();
                 if(photoArchive.connected && $('panel-photos') && !$('panel-photos').hidden)renderArchivePersons();
                 return;
             }
 
-            const svg = d3.select('#tree-svg');
+            const svgElement=$('tree-svg'),svg=treeSvgNode(svgElement);
             const canvas = $('a4-canvas');
             const fontFam = "'EB Garamond', serif";
             const bw = 224;
@@ -6218,9 +6309,9 @@ const Facidra = (() => {
 
             // 1. Collect stable partner groups and sibling order.
             const siblings = viewOpts.showSiblings !== false ? getSiblings(focusId) : [];
-            const partnerCache = new Map();
+            const relationshipIndex=buildDrawRelationshipIndex(),partnerCache = new Map();
             function partnersOf(p) {
-                if (!partnerCache.has(p.id)) partnerCache.set(p.id, getSpouses(p.id).sort(comparePersonIds));
+                if (!partnerCache.has(p.id)) partnerCache.set(p.id, getSpouses(p.id,relationshipIndex).sort(comparePersonIds));
                 return partnerCache.get(p.id);
             }
             const partnerRank = p => p.sex === 'male' ? 0 : p.sex === 'female' ? 2 : 1;
@@ -6274,7 +6365,7 @@ const Facidra = (() => {
                 const next = [];
                 for (const family of level) {
                     const positions = new Map(family.members.filter(n=>!n.reference).map((n,i) => [n.person.id,i]));
-                    const children = [...new Map(family.members.filter(n=>!n.reference).flatMap(n => getChildren(n.person.id)).map(c => [c.id,c])).values()];
+                    const children = [...new Map(family.members.filter(n=>!n.reference).flatMap(n => getChildren(n.person.id,relationshipIndex)).map(c => [c.id,c])).values()];
                     const childPosition = child => {
                         const indices = [child.fatherId,child.motherId].filter(id => positions.has(id)).map(id => positions.get(id));
                         return indices.length ? indices.reduce((a,b)=>a+b,0)/indices.length : 0;
@@ -6331,11 +6422,17 @@ const Facidra = (() => {
             function collectAnc(t, isRoot) { if (!isRoot) visibleNodes.push(t); t.parents.forEach(p => collectAnc(p, false)); }
             collectAnc(ancRoot, true);
 
+            const labelLayouts=new Map();
+            function personLabelLayout(person,hasPhoto){
+                const key=String(person.id)+'|'+hasPhoto;
+                if(labelLayouts.has(key))return labelLayouts.get(key);
+                const width=hasPhoto?textMaxW-58:textMaxW;
+                const result={nameLines:Facidra.wrapText(getDisplayName(person),width,nameFontSize,fontFam,true).slice(0,2),detailLines:getDetailEntries(person,width,fontFam).slice(0,3)};
+                labelLayouts.set(key,result);return result;
+            }
             let maxContentH = 54;
             visibleNodes.forEach(n => {
-                const nodeTextWidth = n.person.photoFaceId ? textMaxW - 58 : textMaxW;
-                const nLines = Facidra.wrapText(getDisplayName(n.person), nodeTextWidth, nameFontSize, fontFam, true).slice(0, 2);
-                const dLines = getDetailLines(n.person, nodeTextWidth, fontFam).slice(0, 3);
+                const {nameLines:nLines,detailLines:dLines}=personLabelLayout(n.person,Boolean(getPersonPhotoUrl(n.person)));
                 const h = nLines.length * (nameFontSize * 1.28) + (dLines.length ? 6 + dLines.length * (detailFontSize * 1.32) : 0);
                 if (h > maxContentH) maxContentH = h;
             });
@@ -6400,7 +6497,8 @@ const Facidra = (() => {
             canvas.style.width = sW + 'px';
             canvas.style.height = sH + 'px';
 
-            svg.selectAll('*').remove();
+            treePortraitObserver?.disconnect();treePortraitQueue.length=0;
+            svgElement.replaceChildren();
             svg.attr('width', sW).attr('height', sH);
             svg.append('rect').attr('width', sW).attr('height', sH).attr('fill', '#fdfbf7');
 
@@ -6447,7 +6545,7 @@ const Facidra = (() => {
             function pairKey(a,b) { return [String(a),String(b)].sort().join(':'); }
             function drawPartnership(a,b,y,anchorX) {
                 const left = a.x < b.x ? a : b, right = a.x < b.x ? b : a;
-                const record = getPartnership(a.person,b.person);
+                const record = getPartnership(a.person,b.person,relationshipIndex);
                 const divorced = Boolean(record.divorced || record.divorce || record.divorcePlace);
                 drawPath(`M ${left.x+bw/2} ${y} L ${right.x-bw/2} ${y}`)
                     .attr('class','partnership-link').attr('stroke',divorced?'#999999':lineStroke);
@@ -6576,7 +6674,7 @@ const Facidra = (() => {
                     if (n.referenceDirection === 'ancestor') {
                         if (getParentsOrdered(p.id).length) drawContinuation(n,0,dir,'Parents');
                     } else {
-                        if (getChildren(p.id).length) drawContinuation(n,0,-dir,'Children');
+                        if (getChildren(p.id,relationshipIndex).length) drawContinuation(n,0,-dir,'Children');
                         const omittedPartners = partnersOf(p);
                         if (omittedPartners.length) {
                             const first = omittedPartners[0];
@@ -6721,20 +6819,14 @@ const Facidra = (() => {
                             const archivePerson = photoArchive.persons.find(item => item.person_id === p.archivePersonId);
                             if (archivePerson) openPhotoPersonModal(archivePerson.person_id);
                         });
-                    apiFetch(personPhotoUrl).then(async response => {
-                        if (!response.ok) return;
-                        const blob = await response.blob();
-                        svgPhoto.attr('href', URL.createObjectURL(blob));
-                    }).catch(() => {});
+                    observeTreePortrait(svgPhoto.node(),personPhotoUrl);
                     ng.append('rect')
                         .attr('x', photoX).attr('y', photoY)
                         .attr('width', 46).attr('height', 46)
                         .attr('fill', 'none').attr('stroke', '#b9aaa0').attr('stroke-width', 0.8);
                 }
 
-                const nodeTextWidth = hasPhoto ? textMaxW - 58 : textMaxW;
-                const nameLines = Facidra.wrapText(getDisplayName(p), nodeTextWidth, nameFontSize, fontFam, true).slice(0, 2);
-                const detailLines = getDetailEntries(p, nodeTextWidth, fontFam).slice(0, 3);
+                const {nameLines,detailLines}=personLabelLayout(p,hasPhoto);
                 const totalTextH = nameLines.length * (nameFontSize * 1.28)
                     + (detailLines.length ? 6 + detailLines.length * (detailFontSize * 1.32) : 0);
 
@@ -6781,7 +6873,7 @@ const Facidra = (() => {
             const centerNode=visibleNodes.find(n=>!n.reference&&String(n.person.id)===String(selectedId)) || visibleNodes.find(n=>!n.reference&&String(n.person.id)===String(focusId));
             if(centerNode)Facidra.centerOn(centerNode.x+offX,centerNode.y+offY);
             else if(fitAfter)Facidra.fit();
-            save();
+            if(persist)save();
             if (photoArchive.connected && $('panel-photos') && !$('panel-photos').hidden) renderArchivePersons();
         }
 
@@ -6799,8 +6891,75 @@ const Facidra = (() => {
             headers.set('Content-Type', 'application/json');
             return fetch(window.__facidraSupabaseUrl + '/rest/v1/' + path, { ...options, headers });
         }
+        function restoreTreeCatalogMetadata(){
+            try {
+                const stored=JSON.parse(localStorage.getItem(TREES_KEY)||'[]');
+                treeCatalog=Array.isArray(stored)?stored.filter(e=>e&&e.id):[];
+            }catch{treeCatalog=[];}
+        }
+        function rememberTreeRecord(record){
+            const index=treeCatalog.findIndex(e=>e.id===record.id);
+            if(index<0)treeCatalog.push(record);else treeCatalog[index]=record;
+        }
+        function equalCloudVersion(a,b){
+            if(a===b)return a!=null;
+            if(!a||!b||!Number.isFinite(Date.parse(a))||Date.parse(a)!==Date.parse(b))return false;
+            // PostgREST formats UTC as +00:00, whereas local writes use Z.
+            // Compare sub-millisecond digits as well, so distinct SQL versions stay distinct.
+            const fraction=value=>(String(value).match(/\.(\d+)(?:Z|[+-]\d\d(?::?\d\d)?)$/i)?.[1]||'').padEnd(6,'0').slice(0,6);
+            return fraction(a)===fraction(b);
+        }
+        async function refreshRequestedTree(requestedId){
+            const owner=supabaseUser.id;
+            let cached=await getTreeRecord(requestedId);
+            if(cached?.ownerId&&cached.ownerId!==owner)cached=null;
+            // Keep the older localStorage migration compatible with existing accounts.
+            if(!cached){
+                const legacy=treeCatalog.find(e=>e.id===requestedId&&e.data?.people);
+                if(legacy&&(!legacy.ownerId||legacy.ownerId===owner)){
+                    cached={...legacy,ownerId:owner,pendingSync:true,cloudUpdatedAt:legacy.cloudUpdatedAt??null};
+                    await putTreeRecord(cached);
+                }
+            }
+            if(cached?.data?.people)rememberTreeRecord(cached);
+            // Pending edits are already durable locally; the recovery queue will
+            // attempt their version-checked server save after the first paint.
+            if(cached?.data?.people&&cached.pendingSync&&cached.ownerId===owner)return;
+            const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),cached?.data?.people?9000:25000);
+            const path='family_trees?select=',filter='&id=eq.'+encodeURIComponent(requestedId)+'&limit=1';
+            async function fetchRow(columns){
+                const response=await supabaseRest(path+columns+filter,{signal:controller.signal});
+                if(!response.ok)throw Error('Cloud tree could not be loaded ('+response.status+').');
+                const rows=await response.json();return rows[0]||null;
+            }
+            async function removeMissingCache(){
+                if(cached){
+                    const db=await openTreeDatabase();
+                    await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');tx.objectStore('trees').delete(requestedId);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
+                }
+                treeCatalog=treeCatalog.filter(e=>e.id!==requestedId);
+            }
+            try{
+                // With a valid cached snapshot, ask for the version first, not the
+                // potentially multi-megabyte JSON (including legacy map data).
+                if(cached?.data?.people){
+                    const meta=await fetchRow('id,title,people_count,updated_at');
+                    if(supabaseUser?.id!==owner)throw Error('Account changed while opening tree.');
+                    if(meta&&equalCloudVersion(cached.cloudUpdatedAt,meta.updated_at)&&equalCloudVersion(cached.updatedAt,meta.updated_at)){
+                        unconfirmedTreeCache.delete(requestedId);return;
+                    }
+                    if(!meta){await removeMissingCache();return;}
+                }
+                const row=await fetchRow('id,title,people_count,updated_at,data');
+                if(supabaseUser?.id!==owner)throw Error('Account changed while opening tree.');
+                if(!row){await removeMissingCache();return;}
+                const record={id:row.id,ownerId:owner,pendingSync:false,cloudUpdatedAt:row.updated_at,title:row.title,peopleCount:row.people_count||0,updatedAt:row.updated_at,data:row.data};
+                await putTreeRecord(record);rememberTreeRecord(record);treeCloudVersions.set(row.id,row.updated_at);unconfirmedTreeCache.delete(requestedId);
+            }finally{clearTimeout(timer);}
+        }
         async function loadRemoteTreeRecords(requestedId = null) {
             if (!supabaseSession) return;
+            if(requestedId){await refreshRequestedTree(requestedId);return;}
             try {
                 const query = requestedId
                     ? 'family_trees?select=id,title,people_count,updated_at,data&id=eq.' + encodeURIComponent(requestedId) + '&limit=1'
@@ -6953,10 +7112,11 @@ const Facidra = (() => {
         async function openFamilyTree(id) {
             if(!await requireTreeLock(id))return false;
             let entry = treeCatalog.find(item => item.id === id);
-            if (!entry) {
-                const record = (await getAllTreeRecords()).find(item => item.id === id && item.ownerId === supabaseUser?.id);
-                if (!record) return false;
-                entry = record;
+            if(entry?.ownerId&&entry.ownerId!==supabaseUser?.id)entry=null;
+            if (!entry?.data?.people) {
+                const record = await getTreeRecord(id);
+                if (!record || record.ownerId!==supabaseUser?.id) return false;
+                entry = record;rememberTreeRecord(record);
             }
             if (!entry.data || !entry.data.people) return false;
             activeTreeId = id;
@@ -6964,12 +7124,14 @@ const Facidra = (() => {
             activeTreeTitle = entry.title || entry.data.docTitle || 'Family tree';
             $('active-tree-title').textContent = activeTreeTitle;
             localStorage.setItem(ACTIVE_TREE_KEY, id);
+            localStorage.setItem(TREES_KEY,JSON.stringify(treeCatalog.map(item=>({id:item.id,title:item.title,peopleCount:item.peopleCount||0,updatedAt:item.updatedAt}))));
             load(entry.data);
             activeTreeTitle = entry.title || entry.data.docTitle || 'Family tree';
             $('home-screen').hidden = true;
             syncViewControls();
-            activateBuilderTab('tree');
-            draw(true);
+            activateBuilderTab('tree',true);
+            draw(true,false);
+            showTreeSyncStatus(entry.pendingSync?'Not synced':unconfirmedTreeCache.has(id)?'Cached copy':'Cloud saved');
             return true;
         }
 
@@ -6985,14 +7147,14 @@ const Facidra = (() => {
             const snapshot = getTreeSnapshot();
             const record = { id:activeTreeId,ownerId:supabaseUser?.id,pendingSync:true, title:snapshot.docTitle, peopleCount:Object.keys(snapshot.people).length, data:structuredClone(snapshot), updatedAt:nextTreeSaveTime() };
             treeCatalog.push(record);
-            putTreeRecord(record).catch(error => console.error('Could not create family tree:', error));
-            if (supabaseUser && supabaseSession){cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(()=>syncTreeRecordToCloud(record));cloudTreeSaveQueue.catch(error=>console.warn('New tree not yet synced'));}
+            await putTreeRecord(record);
+            if (supabaseUser && supabaseSession){showTreeSyncStatus('Saving…');cloudTreeSaveQueue=cloudTreeSaveQueue.catch(()=>{}).then(()=>syncTreeRecordToCloud(record));cloudTreeSaveQueue.catch(error=>{showTreeSyncStatus('Not synced');console.warn('New tree not yet synced');});}
             localStorage.setItem(ACTIVE_TREE_KEY, activeTreeId);
             localStorage.setItem(TREES_KEY, JSON.stringify(treeCatalog.map(item => ({id:item.id,title:item.title,peopleCount:item.peopleCount,updatedAt:item.updatedAt}))));
             $('home-screen').hidden = true;
             syncViewControls();
-            activateBuilderTab('tree');
-            draw(true);
+            activateBuilderTab('tree',true);
+            draw(true,false);
         }
 
         function parseGedcomDate(value) {
@@ -7105,11 +7267,13 @@ const Facidra = (() => {
             $('active-tree-title').textContent = activeTreeTitle;
             $('home-screen').hidden = true;
             syncViewControls();
-            activateBuilderTab('tree');
-            draw(true);
-            renderArchivePersons();
+            activateBuilderTab('tree',true);
+            draw(true,false);
+            // The import is already durable in IndexedDB. Do not wait for the full
+            // server upload before the authenticated editor becomes interactive.
+            showTreeSyncStatus('Saving…');
             cloudTreeSaveQueue = cloudTreeSaveQueue.catch(()=>{}).then(()=>syncTreeRecordToCloud(record));
-            await cloudTreeSaveQueue;
+            cloudTreeSaveQueue.catch(error=>{showTreeSyncStatus('Not synced');console.warn('Imported tree sync pending:',error.message);});
         }
 
         async function readGedcomFile(file) {
@@ -7549,8 +7713,21 @@ const Facidra = (() => {
 
         // Only suggest a value in this edit session when no existing or manual choice is present.
         $('e-sex').addEventListener('change', () => { editSexManuallySet = Boolean($('e-sex').value); });
-        $('e-first-name').addEventListener('input', () => {
-            if (editId == null || editSexManuallySet || typeof window.FacidraSuggestFirstNameSex !== 'function') return;
+        let firstNameIndexPromise=null,editNameSuggestionVersion=0;
+        function loadFirstNameIndex(){
+            if(typeof window.FacidraSuggestFirstNameSex==='function')return Promise.resolve(true);
+            if(!firstNameIndexPromise)firstNameIndexPromise=new Promise(resolve=>{
+                const script=document.createElement('script');script.async=true;script.src='/first-name-sex.js';
+                script.onload=()=>resolve(typeof window.FacidraSuggestFirstNameSex==='function');
+                script.onerror=()=>{script.remove();resolve(false);};document.head.appendChild(script);
+            }).then(ready=>{if(!ready)firstNameIndexPromise=null;return ready;});
+            return firstNameIndexPromise;
+        }
+        $('e-first-name').addEventListener('input', async () => {
+            const version=++editNameSuggestionVersion,person=editId;
+            if (person == null || editSexManuallySet) return;
+            if(typeof window.FacidraSuggestFirstNameSex!=='function'&&!await loadFirstNameIndex())return;
+            if(version!==editNameSuggestionVersion||editId!==person||editSexManuallySet)return;
             const sex = $('e-sex');
             const suggestion = window.FacidraSuggestFirstNameSex($('e-first-name').value);
             if (sex.value === suggestion) return;
@@ -7725,7 +7902,10 @@ const Facidra = (() => {
         function openEdit(id, returnSelectionId = null) {
             const p = people[id];
             if (!p) return;
+            ++editNameSuggestionVersion;
             editId = id;
+            // The editor opens immediately; the optional name suggestions load alongside it.
+            loadFirstNameIndex();
             editNameTouched = false;
             editSexManuallySet = Boolean(p.sex);
             editReturnSelectionId = returnSelectionId;
@@ -7768,6 +7948,7 @@ const Facidra = (() => {
             $('e-portrait-image').dataset.requestedProtectedUrl = '';
             $('edit-modal').style.display = 'none';
             editPortraitDraft = null;
+            ++editNameSuggestionVersion;
             editId = null;
             editReturnSelectionId = null;
         };
