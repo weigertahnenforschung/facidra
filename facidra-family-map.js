@@ -743,7 +743,7 @@
         const archiveBanner=document.createElement('div');archiveBanner.className='map-archive-banner';archiveBanner.hidden=true;
         const archiveTitle=document.createElement('strong'),returnLive=document.createElement('button');returnLive.type='button';returnLive.className='secondary';returnLive.textContent='Return to current tree';archiveBanner.append(archiveTitle,returnLive);
         saveWrap.append(archiveBanner,saveName,saveView,saveStatus,savedList);
-        let savingView=false,deletePending=null,openedView=null,pendingSnapshot=null,loadingSavedViews=false,loadingOpen=false;
+        let savingView=false,deletePending=null,openedView=null,pendingSnapshot=null,loadingSavedViews=false,loadedSavedViewsTree=null,loadingOpen=false;
         const savedViews=()=>Array.isArray(options.snapshot().savedMaps)?options.snapshot().savedMaps:[];
         function setSaveStatus(message,error=false){saveStatus.textContent=message;saveStatus.style.color=error?'#a43636':'';}
         function refreshSavedViews(){
@@ -802,7 +802,7 @@
             }catch(err){console.warn('Open saved map failed',err);setSaveStatus(err.message||'Could not open this map. Please try again.',true);}
             finally{loadingOpen=false;refreshSavedViews();}
         }
-        async function reloadSavedViews(){if(loadingSavedViews||!options.loadSavedMaps||!state.tree)return;const tree=state.tree;loadingSavedViews=true;refreshSavedViews();try{await options.loadSavedMaps(tree);}catch(error){if(tree===state.tree&&!savingView)setSaveStatus(error.message||'Could not load saved maps.',true);}finally{loadingSavedViews=false;if(tree===state.tree)refreshSavedViews();}}
+        async function reloadSavedViews(){if(loadingSavedViews||!options.loadSavedMaps||!state.tree||loadedSavedViewsTree===state.tree)return;const tree=state.tree;loadingSavedViews=true;refreshSavedViews();try{await options.loadSavedMaps(tree);loadedSavedViewsTree=tree;}catch(error){if(tree===state.tree&&!savingView)setSaveStatus(error.message||'Could not load saved maps.',true);}finally{loadingSavedViews=false;if(tree===state.tree)refreshSavedViews();}}
         returnLive.onclick=()=>{state.archive=null;openedView=null;state.signature='';state.needsFit=true;refreshData();updateMapMode();fit(true);refreshSavedViews();setSaveStatus('Current tree data restored.');};
         const heatWrap=document.createElement('div');heatWrap.className='map-control';heatWrap.hidden=display.value!=='density';const heatLabel=document.createElement('label');heatLabel.textContent='Reduce dominant places';const heatBalance=document.createElement('input');heatBalance.type='range';heatBalance.min='0';heatBalance.max='100';heatBalance.value='0';heatBalance.setAttribute('aria-label','Reduce dominant places');const heatValue=document.createElement('small');heatValue.textContent='Off';const heatPoints=document.createElement('input');heatPoints.type='checkbox';heatPoints.checked=true;const heatPointsLabel=document.createElement('label');heatPointsLabel.append(heatPoints,document.createTextNode(' Show location points'));heatWrap.append(heatLabel,heatBalance,heatValue,heatPointsLabel);function updateHeatPoints(){if(display.value!=='density')return;for(const layer of ['facidra-births','facidra-deaths'])if(state.map?.getLayer(layer))state.map.setLayoutProperty(layer,'visibility',heatPoints.checked?'visible':'none');}heatPoints.onchange=updateHeatPoints;display.closest('.map-control')?.after(heatWrap);if(!heatWrap.isConnected)locate.before(heatWrap);function updateHeatBalance(){const strength=Number(heatBalance.value)/100;heatValue.textContent=strength?heatBalance.value+'% · balanced density':'Off · original density';for(const f of state.heat||[]){const ratio=f.properties.count/Math.max(1,state.heatPeak||1);f.properties.weight=Math.max(.06,Math.pow(ratio,.72-.52*strength));}state.map?.getSource('facidra-density')?.setData(fc(state.heat||[]));}heatBalance.oninput=updateHeatBalance;
         const branchWrap=document.createElement('div');branchWrap.className='map-control';branchWrap.hidden=true;
@@ -958,7 +958,7 @@
             if(state.tree===snapshot.treeId&&state.signature===signature)return false;
             const sameTree=state.tree===snapshot.treeId;
             state.job?.abort();state.job=null;stopInference();state.manualJob?.abort();state.manualJob=null;state.busy=false;state.pick=null;$('map-pick-hint').hidden=true;
-            state.tree=snapshot.treeId;state.signature=signature;state.people=all;state.serverRemainingKeys=null;state.serverResumeNeeded=false;
+            state.tree=snapshot.treeId;state.signature=signature;state.people=all;state.serverRemainingKeys=null;state.serverResumeNeeded=false;state.serverStatusLoaded=false;
             const chosen=sameTree&&all.some(p=>id(p.id)===state.rootKey)?state.rootKey:id(snapshot.rootId);mapRoot.replaceChildren(...all.slice().sort((a,b)=>options.personName(a).localeCompare(options.personName(b))).map(p=>new Option(options.personName(p)+(id(p.id)===id(snapshot.rootId)?' (Tree starting person)':''),id(p.id))));mapRoot.value=chosen;state.rootKey=chosen;state.graph=familyGraph(all,chosen);state.items=[];state.byEvent=new Map();
             state.ancestors=new Set();const queue=[chosen];
             for(let i=0;i<queue.length;i++){const p=state.graph.byId.get(queue[i]);if(!p)continue;for(const parent of [p.fatherId,p.motherId])if(parent!=null&&!state.ancestors.has(id(parent))&&id(parent)!==chosen){state.ancestors.add(id(parent));queue.push(id(parent));}}
@@ -977,12 +977,12 @@
             for(const input of [from,to]){input.min=min;input.max=max;}
             if(!sameTree){mode.value='all';from.value=min;to.value=max;state.selected=null;state.needsFit=true;}
             else if(state.selected&&!state.byEvent.has(state.selected))state.selected=null;
-            if(!state.selected)renderDetail(null);refreshSavedViews();updateGenControls();render();if(!state.archive)infer().then(ok=>{if(ok&&state.visible){render();if(state.needsFit)fit();}});return true;
+            if(!state.selected)renderDetail(null);refreshSavedViews();updateGenControls();render();if(!state.archive)infer().then(ok=>{if(ok){if(state.visible){render();if(state.needsFit)fit();}else state.resumeRender=true;}});return true;
         }
         const serverEnabled=()=>!!options.serverEnabled?.();
         function applyServerJob(data,items=state.items){
             if(items!==state.items||state.archive)return false;
-            state.serverRemainingKeys=Array.isArray(data.remainingKeys)?new Set(data.remainingKeys):null;
+            state.serverStatusLoaded=true;if(!state.visible)state.resumeRender=true;state.serverRemainingKeys=Array.isArray(data.remainingKeys)?new Set(data.remainingKeys):null;
             state.serverResumeNeeded=!!data.exists&&!data.done;
             const changes=[];
             for(const incoming of data.entries||[]){
@@ -1593,7 +1593,7 @@
         }
         organizeMapSidebar();
         return {
-            show(){state.visible=true;viewport.hidden=false;cacheReady.then(()=>{if(!state.visible)return;if(!refreshData()){refreshSavedViews();render();if(serverEnabled()&&!state.archive&&!state.busy)infer().then(ok=>{if(ok&&state.visible)render();});}reloadSavedViews();});ensureMap();requestAnimationFrame(()=>state.map?.resize());},
+            show(){state.visible=true;viewport.hidden=false;cacheReady.then(()=>{if(!state.visible)return;if(!refreshData()){refreshSavedViews();if(state.resumeRender){state.resumeRender=false;render();if(state.needsFit)fit();}if(serverEnabled()&&!state.archive&&!state.busy&&(!state.serverStatusLoaded||state.serverResumeNeeded))infer().then(ok=>{if(ok&&state.visible)render();});}reloadSavedViews();});ensureMap();requestAnimationFrame(()=>state.map?.resize());},
             hide(){state.visible=false;state.job?.abort();state.manualJob?.abort();state.pick=null;$('map-pick-hint').hidden=true;viewport.hidden=true;},
             refresh(){if(state.visible&&cacheLoaded)refreshData();}
         };
