@@ -782,6 +782,12 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 .existing-person-dialog .add-child-actions button{border-radius:10px}
 .existing-person-dialog .add-child-actions button:disabled{opacity:.42;cursor:not-allowed}
 #quick-add-existing{white-space:normal;line-height:1.3;padding:8px}
+.remove-relation-dialog .remove-relation-list{display:flex;flex-direction:column;gap:6px;max-height: min(45vh,340px);overflow:auto;padding:2px;margin:0 0 16px}
+.remove-relation-dialog .remove-relation-item{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;width:100%;padding:10px 12px;border:1px solid #dce3e9;border-radius:10px;background:white;color:#293e5b;font:inherit;cursor:pointer;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
+.remove-relation-dialog .remove-relation-item[aria-pressed=true]{border-color:#8ba1b7;background:#eff4f7}
+.remove-relation-dialog .remove-relation-item:disabled{background:#f7f8f9;color:#81909b;cursor:not-allowed}
+.remove-relation-dialog .remove-relation-item small{font-size:11px;line-height:1.4;color:#738192}
+.remove-relation-dialog .add-child-actions .remove-relation-confirm{background:#914d4d;border-color:#914d4d;color:white}
 </style>
 </head>
 <body><script>
@@ -866,6 +872,7 @@ window.addEventListener('pageshow',()=>{clearTimeout(timer);overlay.remove()});
 <button type="button" class="secondary quick-full" id="quick-add-child">+ Child</button>
 <div class="quick-family-divider" aria-hidden="true"></div>
 <button type="button" class="secondary quick-full" id="quick-add-existing">Add person already on the tree</button>
+<button type="button" class="secondary quick-full" id="quick-remove-relation">Remove relationship</button>
                         </div>
                     </div>
                 </section>
@@ -5786,7 +5793,7 @@ const Facidra = (() => {
                             // A node already in the next row receives the normal rail.
                             // Otherwise put a terminal continuation where the branch repeats.
                             if (next.some(f=>f.members.some(n=>n.person.id===child.id))) continue;
-                            group = {seed:child,members:[{person:child,reference:true,x:0,y:0}],children:[],width:0};
+                            group = {seed:child,members:[{person:child,reference:true,referenceDirection:"descendant",x:0,y:0}],children:[],width:0};
                         }
                         family.children.push(group); next.push(group);
                     }
@@ -5808,7 +5815,7 @@ const Facidra = (() => {
             function buildAncTree(pid, depth, visited) {
                 const person = people[pid];
                 if (depth > 0 && (reservedPeople.has(pid) || visited.has(pid))) {
-                    return {person,reference:true,parents:[],width:bw,x:0,y:0};
+                    return {person,reference:true,referenceDirection:"ancestor",parents:[],width:bw,x:0,y:0};
                 }
                 reservedPeople.add(pid);
                 const nextVisited = new Set(visited);
@@ -5833,7 +5840,6 @@ const Facidra = (() => {
 
             let maxContentH = 54;
             visibleNodes.forEach(n => {
-                if (n.reference) return;
                 const nodeTextWidth = n.person.photoFaceId ? textMaxW - 58 : textMaxW;
                 const nLines = Facidra.wrapText(getDisplayName(n.person), nodeTextWidth, nameFontSize, fontFam, true).slice(0, 2);
                 const dLines = getDetailLines(n.person, nodeTextWidth, fontFam).slice(0, 3);
@@ -5921,7 +5927,7 @@ const Facidra = (() => {
             const offX = padSide - minX;
             const offY = padTop - minY;
             const designRowYs = [...new Set(visibleNodes.map(node => Math.round(node.y * 100) / 100))].sort((a, b) => a - b);
-            designNodes = visibleNodes.filter(node=>!node.reference).map(node => ({
+            designNodes = visibleNodes.map(node => ({
                 personId: node.person.id,
                 svgX: node.x + offX,
                 depth: designRowYs.indexOf(Math.round(node.y * 100) / 100),
@@ -5950,17 +5956,16 @@ const Facidra = (() => {
                 const left = a.x < b.x ? a : b, right = a.x < b.x ? b : a;
                 const record = getPartnership(a.person,b.person);
                 const divorced = Boolean(record.divorced || record.divorce || record.divorcePlace);
-                drawPath(`M ${left.x+(left.reference?0:bw/2)} ${y} L ${right.x-(right.reference?0:bw/2)} ${y}`,left.reference||right.reference)
+                drawPath(`M ${left.x+bw/2} ${y} L ${right.x-bw/2} ${y}`)
                     .attr('class','partnership-link').attr('stroke',divorced?'#999999':lineStroke);
 
             }
-            function drawChildRail(px, startY, railY, children, referenceParent = false) {
+            function drawChildRail(px, startY, railY, children) {
                 if (!children.length) return;
                 const xs = children.map(c=>c.x);
-                const dotted = referenceParent || children.every(c=>c.reference);
-                drawPath(`M ${px} ${startY} L ${px} ${railY}`,dotted);
-                drawPath(`M ${Math.min(px,...xs)} ${railY} L ${Math.max(px,...xs)} ${railY}`,dotted);
-                children.forEach(c => drawPath(`M ${c.x} ${railY} L ${c.x} ${c.y+(c.reference?0:dir*bh/2)}`,referenceParent||c.reference));
+                drawPath(`M ${px} ${startY} L ${px} ${railY}`);
+                drawPath(`M ${Math.min(px,...xs)} ${railY} L ${Math.max(px,...xs)} ${railY}`);
+                children.forEach(c => drawPath(`M ${c.x} ${railY} L ${c.x} ${c.y+dir*bh/2}`));
             }
 
             // 8. Ancestors: only full siblings share the couple's child rail.
@@ -5974,13 +5979,13 @@ const Facidra = (() => {
                     const [a,b] = tree.parents;
                     const x = (a.x+b.x)/2;
                     drawPartnership(a,b,py,x);
-                    drawChildRail(x,py,railY,exact,a.reference&&b.reference);
+                    drawChildRail(x,py,railY,exact);
                 } else {
-                    drawChildRail(tree.parents[0].x,py-(tree.parents[0].reference?0:dir*bh/2),railY,exact,tree.parents[0].reference);
+                    drawChildRail(tree.parents[0].x,py-dir*bh/2,railY,exact);
                 }
                 tree.parents.forEach((p,i) => {
                     const half = children.filter(c => !exact.includes(c) && (c.person.fatherId === p.person.id || c.person.motherId === p.person.id));
-                    drawChildRail(p.x,py-(p.reference?0:dir*bh/2),railY+dir*(i===0?16:-16),half,p.reference);
+                    drawChildRail(p.x,py-dir*bh/2,railY+dir*(i===0?16:-16),half);
                     drawAncLinks(p,false);
                 });
             }
@@ -6053,26 +6058,43 @@ const Facidra = (() => {
                 });
             });
 
-            // 10. Draw Person Boxes and terminal continuations. A continuation
-            // has no second box or export person marker, but can be opened by clicking.
-            visibleNodes.forEach(n => {
+            // The repeated occurrence is a real, clickable person box, not a second
+            // data record. Only the outgoing branches that were cut off end in dots.
+            function drawContinuation(n, dx, dy, relationship) {
+                const horizontal = dx !== 0;
+                const x = n.x + dx*bw/2, y = n.y + dy*bh/2;
+                const ref = overlayLayer.append('g').attr('class','tree-continuation')
+                    .attr('transform',`translate(${x}, ${y})`)
+                    .attr('role','button').attr('tabindex',0)
+                    .attr('aria-label',relationship+' of '+getDisplayName(n.person,'Person')+' — continues elsewhere')
+                    .style('cursor','pointer');
+                const go = () => { selectedId=focusId=n.person.id; draw(true); };
+                ref.on('click',e=>{e.stopPropagation(); if(!Facidra.view.moved)go();})
+                   .on('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});
+                const stem = horizontal ? 4 : 9, spacing = horizontal ? 4 : 6;
+                ref.append('path').attr('d',`M 0 0 L ${dx*stem} ${dy*stem}`).attr('fill','none').attr('stroke',lineStroke).attr('stroke-width',1.8);
+                [1,2,3].forEach(i=>ref.append('circle').attr('cx',dx*(stem+i*spacing)).attr('cy',dy*(stem+i*spacing)).attr('r',horizontal?1.35:1.9).attr('fill',lineStroke));
+                ref.append('title').text(relationship+' of '+getDisplayName(n.person,'Person')+' — click to follow');
+            }
+            // 10. Draw Person Boxes, including terminal copies.
+            visibleNodes.forEach((n,nodeIndex) => {
                 const p = n.person;
                 if (n.reference) {
-                    const label = 'Continues at '+getDisplayName(p,'Person');
-                    const ref = nodesLayer.append('g').attr('class','tree-continuation')
-                        .attr('transform',`translate(${n.x}, ${n.y})`)
-                        .attr('role','button').attr('tabindex',0).attr('aria-label',label)
-                        .style('cursor','pointer');
-                    const go = () => { selectedId=focusId=p.id; draw(true); };
-                    ref.on('click',event=>{event.stopPropagation(); if(!Facidra.view.moved)go();})
-                        .on('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();go();}});
-                    ref.append('rect').attr('x',-21).attr('y',-12).attr('width',42).attr('height',24).attr('rx',8).attr('fill','#fdfbf7');
-                    [-8,0,8].forEach(x=>ref.append('circle').attr('cx',x).attr('cy',0).attr('r',2.2).attr('fill',lineStroke));
-                    ref.append('title').text(label);
-                    return;
+                    if (n.referenceDirection === 'ancestor') {
+                        if (getParentsOrdered(p.id).length) drawContinuation(n,0,dir,'Parents');
+                    } else {
+                        if (getChildren(p.id).length) drawContinuation(n,0,-dir,'Children');
+                        const omittedPartners = partnersOf(p);
+                        if (omittedPartners.length) {
+                            const first = omittedPartners[0];
+                            const side = partnerRank(first)<partnerRank(p) || (partnerRank(first)===partnerRank(p)&&comparePersonIds(first,p)<0) ? -1 : 1;
+                            drawContinuation(n,side,0,'Partners');
+                            if (omittedPartners.length>1) drawContinuation(n,-side,0,'Other partners');
+                        }
+                    }
                 }
-                const isSelected = p.id === selectedId;
-                const isFocused = p.id === focusId;
+                const isSelected = p.id === selectedId && !n.reference;
+                const isFocused = p.id === focusId && !n.reference;
 
                 let boxFill = '#ffffff';
                 let boxStroke = '#6d5d53';
@@ -6087,6 +6109,7 @@ const Facidra = (() => {
                 const ng = nodesLayer.append('g')
                     .attr('class', 'node-g')
                     .attr('data-person-id', String(p.id))
+                    .attr('data-repeated-person', n.reference ? 'true' : null)
                     .attr('transform', `translate(${n.x}, ${n.y})`)
                     .style('cursor', 'pointer')
                     .on('click', (event) => {
@@ -6104,6 +6127,7 @@ const Facidra = (() => {
                     })
                     .on('dblclick', event => { event.preventDefault(); event.stopPropagation(); });
 
+                if (n.reference) ng.append('title').text('Same person shown elsewhere in the tree');
                 if (isSelected) {
                     ng.append('rect')
                         .attr('x', -bw / 2 - 5)
@@ -6189,7 +6213,7 @@ const Facidra = (() => {
                 if (hasPhoto) {
                     const photoX = -bw / 2 + 11;
                     const photoY = -22;
-                    const clipId = 'person-photo-clip-' + p.id;
+                    const clipId = 'person-photo-clip-' + p.id + '-' + nodeIndex;
                     ng.append('defs').append('clipPath').attr('id', clipId)
                         .append('rect').attr('x', photoX).attr('y', photoY).attr('width', 46).attr('height', 46).attr('rx', 2);
                     const svgPhoto = ng.append('image')
@@ -6794,6 +6818,7 @@ const Facidra = (() => {
             });
         }
         $('quick-add-existing').addEventListener('click', () => openExistingPersonDialog(people[selectedId || focusId]));
+        $('quick-remove-relation').addEventListener('click', () => openRemoveRelationshipDialog(people[selectedId || focusId]));
         $('focus-root-pill').addEventListener('click', () => {
             focusId = rootId;
             selectedId = rootId;
@@ -7306,6 +7331,142 @@ const Facidra = (() => {
         $('edit-modal').addEventListener('mousedown', e => {
             if (e.target.id === 'edit-modal') closeEdit();
         });
+
+        /* ---------- Removing Relationships ---------- */
+        function getRelationshipRemovalOptions(p) {
+            const out = [];
+            for (const [role,label] of [['fatherId','Father'],['motherId','Mother']]) {
+                const relative = people[p[role]];
+                if (relative) out.push({kind:'parent',child:p,parent:relative,role,relative,label});
+            }
+            for (const child of getChildren(p.id)) {
+                for (const role of ['fatherId','motherId']) if (child[role] === p.id) {
+                    out.push({kind:'parent',child,parent:p,role,relative:child,label:'Child'});
+                }
+            }
+            for (const relative of getSpouses(p.id)) out.push({kind:'partner',a:p,b:relative,relative,label:'Partner'});
+            for (const relative of getSiblings(p.id)) out.push({kind:'sibling',a:p,b:relative,relative,label:'Sibling'});
+            return out;
+        }
+        // Every inferred sibling or co-parent connection is already represented by
+        // its biological parent edges. Only explicit sibling/partner links and
+        // biological parent edges are needed to determine graph connectivity.
+        function relationshipRemovalReason(option) {
+            const same = (a,b) => String(a) === String(b);
+            const {kind,child,parent,role,a,b} = option;
+            const first = kind==='parent' ? child : a;
+            const second = kind==='parent' ? parent : b;
+            if (!first || !second || people[first.id]!==first || people[second.id]!==second) return 'This relationship no longer exists.';
+            const pairMatches = (x,y) => (same(x,first.id)&&same(y,second.id)) || (same(x,second.id)&&same(y,first.id));
+            const explicit = (field) => (a[field]||[]).some(id=>same(id,b.id)) || (b[field]||[]).some(id=>same(id,a.id));
+            if (kind==='parent') {
+                if (!same(child[role],parent.id)) return 'This relationship no longer exists.';
+            } else if (kind==='sibling') {
+                if (['fatherId','motherId'].some(key=>a[key] && people[a[key]] && same(a[key],b[key]))) return 'They share a biological parent. Remove or correct the relevant parent–child relationship instead.';
+                if (!explicit('siblingIds')) return 'This relationship no longer exists.';
+            } else if (kind==='partner') {
+                if (Object.values(people).some(person=>person.fatherId && person.motherId && pairMatches(person.fatherId,person.motherId))) return 'They have a child together. The biological connection remains until a parent–child relationship is corrected.';
+                if (!explicit('spouseIds')) return 'This relationship no longer exists.';
+            } else return 'This relationship cannot be removed.';
+            // Simulate removing exactly this underlying edge. Its endpoints must
+            // still be reachable from each other through the entire tree, not
+            // just through the currently visible generations.
+            const adjacency = new Map(Object.values(people).map(person=>[String(person.id),new Set()]));
+            function edge(x,y) {
+                if (x==null||y==null) return;
+                const left=String(x),right=String(y);
+                if (left===right||!adjacency.has(left)||!adjacency.has(right)) return;
+                adjacency.get(left).add(right); adjacency.get(right).add(left);
+            }
+            for (const person of Object.values(people)) {
+                for (const key of ['fatherId','motherId']) {
+                    if (kind==='parent' && same(person.id,child.id) && key===role && same(person[key],parent.id)) continue;
+                    edge(person.id,person[key]);
+                }
+                for (const [field,type] of [['siblingIds','sibling'],['spouseIds','partner']]) {
+                    for (const id of person[field]||[]) {
+                        if (kind===type && pairMatches(person.id,id)) continue;
+                        edge(person.id,id);
+                    }
+                }
+            }
+            const start=String(first.id),target=String(second.id),seen=new Set([start]),queue=[start];
+            for (let i=0;i<queue.length;i++) {
+                if (queue[i]===target) return '';
+                for (const id of adjacency.get(queue[i])||[]) if (!seen.has(id)) { seen.add(id);queue.push(id); }
+            }
+            return 'Removing this relationship would split the family tree.';
+        }
+        function removeRelationship(option) {
+            const reason=relationshipRemovalReason(option);
+            if (reason) return reason;
+            const same=(a,b)=>String(a)===String(b);
+            if (option.kind==='parent') {
+                const {child,parent,role}=option;
+                child[role]=null;
+                if (!same(child.fatherId,parent.id)&&!same(child.motherId,parent.id)) {
+                    parent.childrenIds=(parent.childrenIds||[]).filter(id=>!same(id,child.id));
+                    if (same(parent.unnamedParentOf,child.id)) delete parent.unnamedParentOf;
+                }
+            } else {
+                const {a,b,kind}=option;
+                const field=kind==='partner'?'spouseIds':'siblingIds';
+                if (kind==='partner') {
+                    // Convert unambiguous old marriage data before removing only
+                    // the chosen partnership and its marriage/divorce details.
+                    preserveSinglePartnership(a);preserveSinglePartnership(b);
+                    if (a.partnerships) delete a.partnerships[b.id];
+                    if (b.partnerships) delete b.partnerships[a.id];
+                }
+                a[field]=(a[field]||[]).filter(id=>!same(id,b.id));
+                b[field]=(b[field]||[]).filter(id=>!same(id,a.id));
+            }
+            return '';
+        }
+        function openRemoveRelationshipDialog(p) {
+            if (!p) return;
+            if (designOverlayActive||designIsGenerating) { Facidra.toast('Return to the family tree before removing relationships.');return; }
+            const atTree=activeTreeId,dialog=document.createElement('dialog');
+            dialog.className='add-child-dialog existing-person-dialog remove-relation-dialog';
+            dialog.setAttribute('aria-labelledby','remove-relation-heading');
+            dialog.innerHTML='<h2 id="remove-relation-heading">Remove relationship</h2><label>Selected person</label><div class="existing-person-summary"><strong></strong><small>Choose the connection you want to remove.</small></div><div class="remove-relation-list"></div><p class="existing-person-message" role="status" hidden></p><div class="add-child-actions"><button type="button" class="remove-relation-cancel">Cancel</button><button type="button" class="remove-relation-confirm" disabled>Remove</button></div>';
+            dialog.querySelector('.existing-person-summary strong').textContent=[p.firstName,getPersonSurname(p)].filter(Boolean).join(' ')||getDisplayName(p,'Person');
+            const list=dialog.querySelector('.remove-relation-list'),message=dialog.querySelector('.existing-person-message'),confirm=dialog.querySelector('.remove-relation-confirm');
+            let selected=null;
+            function showMessage(value) { message.textContent=value;message.hidden=!value; }
+            const options=getRelationshipRemovalOptions(p);
+            for (const option of options) {
+                const button=document.createElement('button');button.type='button';button.className='remove-relation-item';
+                button.setAttribute('aria-pressed','false');
+                const name=document.createElement('strong');
+                const relative=option.relative;
+                const full=[relative.firstName,getPersonSurname(relative)].filter(Boolean).join(' ')||getDisplayName(relative,'Person');
+                name.textContent=option.label+' · '+full;button.append(name);
+                const details=[relative.birth,relative.birthPlace].filter(Boolean).join(' · ');
+                if (details) { const extra=document.createElement('small');extra.textContent=details;button.append(extra); }
+                const reason=relationshipRemovalReason(option);
+                if (reason) { const hint=document.createElement('small');hint.textContent=reason;button.append(hint);button.disabled=true; }
+                button.onclick=()=>{
+                    selected=option;
+                    list.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+                    const reason=relationshipRemovalReason(option);
+                    showMessage(reason|| (option.kind==='partner'?'The partnership and its marriage/divorce details will be removed. Both people will remain in the tree.':'Only this connection will be removed. Both people will remain in the tree.'));
+                    confirm.disabled=Boolean(reason);
+                };
+                list.append(button);
+            }
+            if (!options.length) showMessage('This person has no relationships to remove.');
+            dialog.querySelector('.remove-relation-cancel').onclick=()=>dialog.close();
+            confirm.onclick=()=>{
+                if (activeTreeId!==atTree||people[p.id]!==p||!selected) { dialog.close();return; }
+                const reason=removeRelationship(selected);
+                if (reason) { showMessage(reason);confirm.disabled=true;return; }
+                selectedId=focusId=p.id;
+                dialog.close();draw(false);
+            };
+            dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+            document.body.append(dialog);dialog.showModal();
+        }
 
         /* ---------- Adding Relatives ---------- */
         // Plan the entire biological relationship before touching the saved model.
