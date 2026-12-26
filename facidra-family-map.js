@@ -333,7 +333,7 @@
     function regionalHubs(previous){
         const clusters=[];
         for(const [key,r] of previous){
-            if(!r?.candidate||r.confidence==='Low')continue;
+            if(!r?.candidate||r.confidence==='Low'||r.spellingVariant)continue;
             const person=key.slice(0,key.lastIndexOf(':'));
             const term=r.term||norm(r.candidate.name);
             let hub=clusters.find(h=>km(h.c,r.candidate)<95);
@@ -347,9 +347,9 @@
     }
     function familyContext(state,event,previous,hubs=regionalHubs(previous)){
         const near=[],p=id(event.person.id),term=norm(event.parsed?.main);
-        const useful=r=>r?.candidate&&r.confidence!=='Low'&&(r.confidence==='Confirmed'||r.term!==term);
+        const useful=r=>r?.candidate&&r.confidence!=='Low'&&!r.spellingVariant&&(r.confidence==='Confirmed'||r.term!==term);
         const other=previous.get(p+':'+(event.kind==='birth'?'death':'birth'));
-        if(useful(other))near.push({c:other.candidate,weight:2.5});
+        if(useful(other))near.push({c:other.candidate,weight:2.5,confidence:other.confidence,person:p});
         const seen=new Set([p]),queue=[{person:p,depth:0}];
         for(let i=0;i<queue.length&&queue.length<180;i++){
             const v=queue[i];if(v.depth>=6)continue;
@@ -359,7 +359,7 @@
                 const results=['birth','death'].map(k=>previous.get(edge.to+':'+k)).filter(useful);
                 for(const result of results){
                     const certainty=result.confidence==='Confirmed'?1.5:result.confidence==='High'?1:.45;
-                    near.push({c:result.candidate,weight:certainty*4/(dep**1.25)/Math.max(1,results.length)/edge.weight});
+                    near.push({c:result.candidate,weight:certainty*4/(dep**1.25)/Math.max(1,results.length)/edge.weight,confidence:result.confidence,person:edge.to});
                 }
             }
         }
@@ -401,8 +401,8 @@
         }
         return items.map(c=>{
             const cname=norm(c.name),matched=norm(c.matched),place=norm(label(c));
-            const exact=cname===base||matched===base||(c.aliases||[]).some(a=>norm(a)===base);
-            let textual=exact?6:3;
+            const exact=!c.spellingVariant&&(cname===base||matched===base||(c.aliases||[]).some(a=>norm(a)===base));
+            let textual=c.spellingVariant?2.5:exact?6:3;
             if(cname===base)textual+=.7;
             const matchCount=qualifiers.filter(q=>(' '+place+' ').includes(' '+q+' ')).length;
             textual+=matchCount*24-(qualifiers.length-matchCount)*2.5;
@@ -421,6 +421,75 @@
             return {candidate:c,score:textual+family.score+region.score,closest,localClosest:family.closest,regionalClosest:region.closest,total:family.total+region.total,matchCount,exact};
         }).sort((a,b)=>b.matchCount-a.matchCount||b.score-a.score||a.closest-b.closest||label(a.candidate).localeCompare(label(b.candidate)));
     }
+    // A one-character spelling difference is only a suggestion, never a
+    // confirmed identification. Index deletion signatures for recorded names
+    // rather than comparing every person with every gazetteer result.
+    function typoSignatures(word){
+        if(word.length<4||word.length>100)return [];
+        const keys=new Set([word]);
+        for(let i=0;i<word.length;i++)keys.add(word.slice(0,i)+word.slice(i+1));
+        return [...keys];
+    }
+    function oneLetterOff(a,b){
+        if(a===b||Math.min(a.length,b.length)<4||Math.abs(a.length-b.length)>1)return false;
+        if(a.length===b.length){
+            const diff=[];for(let i=0;i<a.length;i++)if(a[i]!==b[i])diff.push(i);
+            return diff.length===1||(diff.length===2&&diff[1]===diff[0]+1&&a[diff[0]]===b[diff[1]]&&a[diff[1]]===b[diff[0]]);
+        }
+        if(a.length>b.length)[a,b]=[b,a];
+        let i=0;while(i<a.length&&a[i]===b[i])i++;
+        return a.slice(i)===b.slice(i+1);
+    }
+    function buildTypoOptions(state,eventOptions){
+        const queryIndex=new Map(),options=new Map(),pool=new Map();
+        for(const e of state.items){
+            if(e.override||!e.parsed)continue;
+            for(const word of e.parsed.names.map(norm)){
+                if(options.has(word))continue;
+                options.set(word,new Map());
+                for(const signature of typoSignatures(word)){
+                    if(!queryIndex.has(signature))queryIndex.set(signature,new Set());
+                    queryIndex.get(signature).add(word);
+                }
+            }
+        }
+        const add=c=>{
+            if(!valid(c))return;
+            const key=c.key||[norm(c.name),c.lat,c.lon].join(':');
+            const old=pool.get(key);
+            if(!old)pool.set(key,c);
+            else if(!old.admin&&c.admin)pool.set(key,{...old,...c,aliases:[...new Set([old.name,c.name,...(old.aliases||[]),...(c.aliases||[])])]});
+        };
+        for(const candidates of eventOptions.values())for(const c of candidates)add(c);
+        for(const e of state.items)if(e.override)add(e.override);
+        for(const c of regionalHistoricalPlaces)add(c);
+        for(const {items} of cache.values())for(const c of items)add(c);
+        for(const [key,c] of pool){
+            const names=[...new Set([c.name,...(c.aliases||[])].map(norm).filter(Boolean))];
+            const words=new Set();
+            for(const alias of names)for(const signature of typoSignatures(alias))
+                for(const word of queryIndex.get(signature)||[])if(oneLetterOff(word,alias))words.add(word);
+            for(const word of words){
+                if(names.includes(word))continue;
+                options.get(word)?.set(key,c);
+            }
+        }
+        return options;
+    }
+    function nearbySpellingOptions(e,standard,near,typos){
+        if(!e.parsed)return [];
+        const anchors=near.filter(a=>!a.global);
+        if(!anchors.length)return [];
+        const found=new Map();
+        for(const word of e.parsed.names.map(norm))for(const [key,c] of typos.get(word)||[]){
+            if(found.has(key))continue;
+            if(standard.some(x=>sameLocality(x,c)))continue;
+            const nearby=anchors.filter(a=>km(a.c,c)<=35);
+            if(!nearby.some(a=>a.confidence==='High'||a.confidence==='Confirmed')&&new Set(nearby.map(a=>a.person)).size<2)continue;
+            found.set(key,{...c,spellingVariant:true});
+        }
+        return [...found.values()];
+    }
     function calculateInference(state){
         const groups=new Map(),eventOptions=new Map(),index={regions:new Map(),parents:new Map()};
         for(const [key,value] of cache){
@@ -434,6 +503,7 @@
             const candidates=groups.get(key);
             eventOptions.set(e.key,e.regional?.length?uniqueOptions([...candidates,...e.regional]):candidates);
         }
+        const typos=buildTypoOptions(state,eventOptions);
         let previous=new Map();
         for(let pass=0;pass<5;pass++){
             const next=new Map(),hubs=regionalHubs(previous);
@@ -441,7 +511,16 @@
                 const term=norm(e.parsed?.main);
                 if(e.override){e.ranked=[];next.set(e.key,{candidate:e.override,confidence:'Confirmed',term});continue;}
                 const candidates=eventOptions.get(e.key)||[];
-                const near=pass&&candidates.length?familyContext(state,e,previous,hubs):[],ranked=rank(e,near,candidates);
+                const hasTypos=e.parsed?.names.some(n=>typos.get(norm(n))?.size);
+                const near=pass&&(candidates.length||hasTypos)?familyContext(state,e,previous,hubs):[];
+                let ranked=rank(e,near,candidates);
+                const first=ranked[0],marginBefore=ranked.length>1?first.score-ranked[1].score:Infinity;
+                const reliable=first?.exact&&(!e.parsed.qualifiers.length||first.matchCount>0)&&first.closest<65&&marginBefore>=2.5;
+                const explicitReliable=first?.exact&&first.matchCount>0&&marginBefore>=2;
+                if(pass&&hasTypos&&!reliable&&!explicitReliable){
+                    const alternatives=nearbySpellingOptions(e,candidates,near,typos);
+                    if(alternatives.length)ranked=rank(e,near,[...candidates,...uniqueOptions(alternatives)]);
+                }
                 e.ranked=ranked;
                 if(!ranked.length){next.set(e.key,null);continue;}
                 const best=ranked[0],margin=ranked.length>1?best.score-ranked[1].score:Infinity;
@@ -455,12 +534,13 @@
                 if(margin<1.6)confidence='Low';
                 if(best.candidate.approximate&&confidence==='High')confidence='Medium';
                 if(best.exact&&close&&margin>=4&&(!best.candidate.approximate||best.closest<15))confidence='High';
+                if(best.candidate.spellingVariant)confidence=best.localClosest<=35&&margin>=2.5?'Medium':'Low';
                 const far=pass>0&&best.total&&best.closest>180&&!explicit;
                 // If the only plausible-name match is a distant outlier, keep
                 // the alternatives in the review list instead of drawing a
                 // potentially fictitious migration line across countries.
                 if(far){next.set(e.key,null);continue;}
-                next.set(e.key,{candidate:best.candidate,confidence,margin,term});
+                next.set(e.key,{candidate:best.candidate,confidence,margin,term,spellingVariant:!!best.candidate.spellingVariant});
             }
             previous=next;
         }
@@ -496,8 +576,10 @@
                 const gains=ranking.map(p=>({p,key:p.c.key||norm(label(p.c)),gain:p.people.size-(arrivalCounts.get(p.c.key||norm(label(p.c)))||0)})).filter(x=>x.gain>0).sort((a,b)=>b.gain-a.gain);
                 for(const {p,key,gain} of gains.slice(0,5)){
                     const entry={gain,until:Date.now()+6500};recentGains.set(key,entry);
-                    const toast=document.createElement('div');toast.style.cssText='background:rgba(255,255,255,.97);border:1px solid #dce3e9;border-radius:8px;padding:9px 12px;box-shadow:0 3px 14px #0002;color:#293e5b;font:13px system-ui;transition:opacity .3s,transform .3s;opacity:0;transform:translateY(8px)';
+                    const toast=document.createElement('button');toast.type='button';toast.title='Go to '+p.c.name;toast.setAttribute('aria-label','Go to '+p.c.name+' ('+gain+' new people)');toast.style.cssText='appearance:none;pointer-events:auto;cursor:pointer;text-align:left;background:rgba(255,255,255,.97);border:1px solid #dce3e9;border-radius:8px;padding:9px 12px;box-shadow:0 3px 14px #0002;color:#293e5b;font:13px system-ui;transition:opacity .3s,transform .3s;opacity:0;transform:translateY(8px)';
                     const plus=document.createElement('strong');plus.textContent='+'+gain+' ';plus.style.color='#28744d';toast.append(plus,document.createTextNode(p.c.name));
+                    toast.onpointerdown=ev=>ev.stopPropagation();
+                    toast.onclick=ev=>{ev.stopPropagation();if(state.map){state.needsFit=false;state.userNavigatedDuringSearch=true;state.map.flyTo({center:[p.c.lon,p.c.lat],zoom:Math.max(11,state.map.getZoom()),duration:850});}};
                     arrivals.append(toast);while(arrivals.children.length>5)arrivals.firstElementChild.remove();
                     requestAnimationFrame(()=>{toast.style.opacity='1';toast.style.transform='translateY(0)';});
                     setTimeout(()=>{toast.style.opacity='0';toast.style.transform='translateY(6px)';setTimeout(()=>toast.remove(),300);if(recentGains.get(key)===entry){recentGains.delete(key);updateColumnLeaderboard();}},6500);
@@ -678,7 +760,7 @@
         }
         const contextFor=(event,previous)=>familyContext(state,event,previous);
         const unknown=e=>!e.result;
-        const uncertain=e=>!e.override&&(!e.result||e.result.confidence==='Low'||(e.result.confidence==='Medium'&&e.ranked.length>1));
+        const uncertain=e=>!e.override&&(!e.result||e.result.spellingVariant||e.result.confidence==='Low'||(e.result.confidence==='Medium'&&e.ranked.length>1));
         const personCount=events=>new Set(events.map(e=>id(e.person.id))).size;
         const remainingPeople=()=>personCount(state.items.filter(pending));
         function clearSearchCache(events){
@@ -736,7 +818,7 @@
             const visible=state.items.filter(e=>passes(e.person.id));
             const located=visible.filter(e=>e.result);
             const missing=state.people.filter(p=>passes(p.id)&&!String(p.birthPlace||'').trim()&&!String(p.deathPlace||'').trim());
-            const unresolved=visible.filter(unknown),review=visible.filter(e=>e.result?.confidence==='Low'||(e.result?.confidence==='Medium'&&e.ranked.length>1));
+            const unresolved=visible.filter(unknown),review=visible.filter(e=>e.result?.spellingVariant||e.result?.confidence==='Low'||(e.result?.confidence==='Medium'&&e.ranked.length>1));
             const remaining=lookupNames().length;
             const canRefine=state.items.some(e=>e.parsed&&uncertain(e));
             searchAll.disabled=state.busy||!state.items.some(e=>!e.override&&e.parsed);
@@ -749,7 +831,7 @@
                 $('map-search-note').textContent=remaining?'Press Find places once. The search continues automatically until finished; you can stop at any time.':'Search finished. Recalculate uncertain places to fetch fresh matches, or Search all again to start over. Confirmed locations are kept.';
             }
             $('map-review-count').textContent=review.length;$('map-unresolved-count').textContent=unresolved.length;$('map-missing-count').textContent=missing.length;
-            renderList($('map-review-list'),review,e=>eventText(e)+' · '+badge(e));
+            renderList($('map-review-list'),review,e=>eventText(e)+' · '+badge(e)+(e.result?.spellingVariant?' · Possible spelling error':''));
             renderList($('map-unresolved-list'),unresolved,e=>eventText(e)+' · '+badge(e));
             renderList($('map-missing-list'),missing,p=>[p.birth,p.death].filter(Boolean).join(' – ')||'No birth or death place');
             renderList($('map-all-list'),located,e=>eventText(e));
@@ -826,7 +908,7 @@
             const box=$('map-detail');box.hidden=!e;box.replaceChildren();if(!e)return;
             const title=document.createElement('strong');title.textContent=personCaption(e.person);box.append(title);
             const sub=document.createElement('small');sub.textContent=eventText(e)+(e.date?' · '+e.date:'')+' · '+(e.generation===undefined?'Unknown generation':'Generation '+e.generation);box.append(sub);
-            const result=document.createElement('p');result.textContent=e.result?label(e.result.candidate)+(placeType(e.result.candidate)?' · '+placeType(e.result.candidate):'')+' — '+badge(e)+' confidence':'No reliable location selected.';box.append(result);
+            const result=document.createElement('p');result.textContent=e.result?label(e.result.candidate)+(placeType(e.result.candidate)?' · '+placeType(e.result.candidate):'')+' — '+badge(e)+' confidence'+(e.result.spellingVariant?' · Possible spelling error; please confirm':''):'No reliable location selected.';box.append(result);
             const current=e.result?.candidate;
             if(current)for(const record of current.sources||[{name:current.source,url:current.sourceUrl,license:current.license}]){
                 const source=document.createElement(record.url?'a':'small');
@@ -839,7 +921,7 @@
             if(candidates.length){const heading=document.createElement('strong');heading.textContent='Possible locations — select to confirm';box.append(heading);}
             for(const c of candidates.slice(0,12)){
                 const b=document.createElement('button');b.type='button';b.className='map-list-item';const text=document.createElement('strong');text.textContent=label(c);
-                const hint=document.createElement('small');hint.textContent=(e.override&&km(c,e.override)<.01?'Confirmed · ':e.result&&km(c,e.result.candidate)<.01?'Current suggestion · ':'Use this place · ')+(c.sources?.length>1?c.sources.length+' matching sources':c.source||'Manual');b.append(text,hint);
+                const hint=document.createElement('small');hint.textContent=(e.override&&km(c,e.override)<.01?'Confirmed · ':e.result&&km(c,e.result.candidate)<.01?'Current suggestion · ':'Use this place · ')+(c.spellingVariant?'Possible spelling error · ':'')+(c.sources?.length>1?c.sources.length+' matching sources':c.source||'Manual');b.append(text,hint);
                 b.onclick=()=>confirmLocation(e,c);box.append(b);
             }
             const search=document.createElement('input');search.type='text';search.placeholder='Town / district or Meyers ID / link';search.value=e.parsed?[e.parsed.main,...e.parsed.qualifiers].join(', '):'';search.setAttribute('aria-label','Refine locality search');
@@ -887,7 +969,8 @@
         }
         function confirmLocation(e,c){
             if(state.byEvent.get(e.key)!==e||!valid(c))return;
-            options.setLocation(e.person.id,e.kind,e.raw,c);
+            const {spellingVariant,...confirmed}=c;
+            options.setLocation(e.person.id,e.kind,e.raw,confirmed);
             refreshData();selectEvent(e.key,true);
         }
         function selectEvent(key,move){
@@ -912,7 +995,7 @@
             }
             const names=lookupNames();
             if(!names.length&&!state.items.some(e=>e.parsed&&uncertain(e)))return;
-            state.busy=true;const job=new AbortController();state.job=job;render();
+            state.busy=true;state.userNavigatedDuringSearch=false;const job=new AbortController();state.job=job;render();
             const failures=new Set();let govFailed=false,wikiFailed=false,needsInference=true;
             try{
                 if(scope!=='pending'){
@@ -985,7 +1068,7 @@
                     state.busy=false;render();
                     if(failures.size)$('map-search-note').textContent='Some searches could not finish. You can use the mapped results now and retry the remaining names later. '+[...failures].join(' ');
                     else if(job.signal.aborted)$('map-search-note').textContent='Search paused. Press Find places to continue.';
-                    if(state.points?.length)fit();
+                    if(state.points?.length&&!state.userNavigatedDuringSearch)fit();
                 }
             }
         }
