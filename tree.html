@@ -2214,7 +2214,9 @@ const Facidra = (() => {
         function getFamilyMapController(){
             if(!familyMapController&&window.FacidraFamilyMap){
                 familyMapController=window.FacidraFamilyMap.create({
-                    snapshot:()=>({treeId:activeTreeId,rootId,people}),
+                    snapshot:()=>({treeId:activeTreeId,rootId,people,savedMaps:viewOpts.familyMapViews||[]}),
+                    saveMapResults:(treeId,entries)=>{if(treeId!==activeTreeId)return;let changed=false;for(const e of entries){const p=people[e.personId];if(!p||String(p[e.kind+'Place']||'').trim()!==e.raw)continue;p.mapResults ||= {};const value={raw:e.raw,date:e.date,result:e.result,ranked:e.ranked};if(JSON.stringify(p.mapResults[e.kind])!==JSON.stringify(value)){p.mapResults[e.kind]=value;changed=true;}}if(changed)return save();},
+                    saveMapViews:(treeId,views)=>{if(treeId!==activeTreeId)return;viewOpts.familyMapViews=views;return save();},
                     personName:p=>[p.firstName,getPersonSurname(p)].filter(Boolean).join(' ')||getDisplayName(p,'Person'),
                     setLocation:(personId,kind,raw,candidate)=>{
                         const p=people[personId];
