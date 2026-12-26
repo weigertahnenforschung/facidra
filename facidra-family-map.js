@@ -735,10 +735,12 @@
         const state={map:null,lib:null,visible:false,tree:null,signature:'',items:[],people:[],byEvent:new Map(),graph:null,selected:null,style:'light',busy:false,job:null,pick:null,needsFit:true,manualJob:null};
         const panel=$('panel-map'), mapEl=$('family-map'), viewport=$('family-map-viewport');
         const leaderboard=document.createElement('div'), columnLabels=document.createElement('div');
-        let exportPreview=false;
+        let exportPreview=false,lastAutoFit=null;
+        const EXPORT_WIDTH=1440,EXPORT_HEIGHT=900,EXPORT_SCALE=2,EXPORT_HEADER=86;
         const previewFlag=(key,normal)=>exportPreview?!!exportChecks[key]?.checked:normal;
         leaderboard.className='map-column-ranking';
         leaderboard.style.cssText='position:absolute;right:12px;bottom:32px;z-index:5;width:min(220px,46%);max-height:42%;overflow:auto;background:rgba(255,255,255,.96);border:1px solid #dce3e9;border-radius:10px;padding:12px;color:#293e5b;font:12px system-ui;box-shadow:0 3px 14px #00000012';
+        columnLabels.className='map-column-labels';
         columnLabels.style.cssText='position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4';
         leaderboard.hidden=true;columnLabels.hidden=true;
         const columnLabelWrap=document.createElement('label'),columnLabelToggle=document.createElement('input');
@@ -1160,7 +1162,7 @@
         const exportChecks={};for(const [key,title,checked] of [['columns','3D columns',true],['territories','Territories',true],['labels','Place names and counts',true],['numbers','Branch population numbers',false],['legend','Branch legend',true],['ranking','Top places ranking',true],['people','Selected place – people list',false],['info','Map title and information',true]]){
             const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=checked;exportChecks[key]=c;l.style.cssText='display:flex;align-items:center;gap:6px';l.append(c,document.createTextNode(title));exportPanel.append(l);c.onchange=()=>{if(exportPreview)refreshExportPreview();};
         }
-        const exportPeopleNote=document.createElement('small');exportPeopleNote.textContent='Select a column to include its people list. The visible section of the list is exported.';exportPanel.append(exportPeopleNote);
+        const exportPeopleNote=document.createElement('small');exportPeopleNote.textContent='Select a column to include its people list. The first rows that fit in the fixed-size export are included.';exportPanel.append(exportPeopleNote);
         const exportInfo=document.createElement('div'),exportInfoTitle=document.createElement('strong'),exportInfoMeta=document.createElement('small');
         exportInfo.hidden=true;exportInfo.className='map-export-info';exportInfo.style.cssText='position:absolute;left:12px;top:12px;z-index:6;box-sizing:border-box;max-width:min(320px,47%);background:#fffffff5;border:1px solid #dce3e9;border-top:2px solid #344d68;border-radius:3px;padding:7px 9px;color:#293e5b;pointer-events:none';
         exportInfoTitle.style.cssText='display:block;font:600 15px/1.2 Georgia,serif';exportInfoMeta.style.cssText='display:block;margin-top:3px;color:#526376;font:10px/1.25 system-ui';
@@ -1174,7 +1176,7 @@
             teamStats.style.top=peopleVisible&&infoVisible?(24+exportInfo.offsetHeight)+'px':'12px';
         }
         function updateExportInfo(){
-            exportInfo.hidden=!exportPreview||!exportChecks.info.checked;if(!exportInfo.hidden){
+            exportInfo.hidden=!exportPreview||!exportChecks.info.checked||!!mapEl.dataset.exportCapture;if(!exportInfo.hidden){
                 const root=state.graph?.byId.get(state.rootKey),events=state.items.filter(e=>passes(e.person.id)&&e.result&&valid(e.result.candidate));
                 exportInfoTitle.textContent=exportTitles[display.value]||'Family map';
                 exportInfoMeta.textContent=[root?name(root):null,new Set(events.map(e=>id(e.person.id))).size.toLocaleString('en-US')+' geocoded individuals'].filter(Boolean).join(' · ');
@@ -1203,15 +1205,70 @@
             exportPreview=open;exportPanel.hidden=!open;exportPanel.style.display=open?'grid':'none';exportButton.textContent=open?'Close export preview':'Export map (PNG)';
             refreshExportPreview();
         }
-        const download=document.createElement('button');download.type='button';download.textContent='Download PNG';exportPanel.append(download);exportButton.onclick=()=>setExportPreview(!exportPreview);
+        const download=document.createElement('button');download.type='button';download.textContent='Download PNG · 2880 × 1800';exportPanel.append(download);exportButton.onclick=()=>setExportPreview(!exportPreview);
+        // Export at fixed logical dimensions, not the responsive viewer size.
+        // Reuse the existing WebGL renderer rather than creating a second context.
+        const exportCss=document.createElement('style');exportCss.textContent=`
+#family-map[data-export-capture] .map-column-ranking,#family-map[data-export-capture] .map-team-stats{box-sizing:border-box!important;width:204px!important;max-width:204px!important;padding:7px 8px!important;border-radius:4px!important;font:10px/1.2 system-ui!important;box-shadow:none!important;}
+#family-map[data-export-capture] .map-column-ranking>strong{font:600 11px/1.2 system-ui!important;margin-bottom:4px!important;}
+#family-map[data-export-capture] .map-column-ranking>div{padding:3px 0!important;gap:4px!important;}
+#family-map[data-export-capture] .map-column-ranking>div>*{font-size:10px!important;}
+#family-map[data-export-capture] .map-team-stats>strong{font:600 11px/1.2 system-ui!important;}
+#family-map[data-export-capture] .map-team-stats>div{margin-top:4px!important;padding-top:3px!important;}
+#family-map[data-export-capture] .map-team-stats>div>div{font-size:10px!important;margin-top:1px!important;}
+#family-map[data-export-capture] .map-team-stats>small{font:9px/1.2 system-ui!important;margin-top:4px!important;}
+#family-map[data-export-capture] .map-column-labels>div{font:600 10px/1.2 system-ui!important;padding:2px 5px!important;border-radius:3px!important;}
+#family-map[data-export-capture] .map-column-people{width:230px!important;max-width:230px!important;padding:5px 7px!important;font:10px/1.2 system-ui!important;box-shadow:none!important;}
+#family-map[data-export-capture] .map-column-people strong{font:600 10px/1.2 system-ui!important;}
+#family-map[data-export-capture] .map-column-people>div:first-child>strong{font:600 12px/1.2 Georgia,serif!important;}
+#family-map[data-export-capture] .map-column-people small{font:9px/1.2 system-ui!important;}
+#family-map[data-export-capture] .map-column-people button{padding:2px 0!important;font-size:10px!important;min-height:0!important;}
+#family-map[data-export-capture] .map-column-people>div:first-child>button,#family-map[data-export-capture] .map-column-selection button{display:none!important;}
+#family-map[data-export-capture] .map-column-selection{font:10px system-ui!important;padding:4px 6px!important;max-width:190px!important;box-shadow:none!important;}
+#family-map[data-export-capture] .map-column-selection>strong{font:600 12px/1.2 Georgia,serif!important;}
+#family-map[data-export-capture] .map-column-selection span{font:10px system-ui!important;}
+`;document.head.append(exportCss);
+        function exportAutoCamera(map,w,h,camera){
+            const auto=lastAutoFit;
+            if(!auto||auto.tree!==state.tree||Math.abs(auto.zoom-camera.zoom)>.001||Math.abs(auto.center.lng-camera.center.lng)>.00001||Math.abs(auto.center.lat-camera.center.lat)>.00001)return camera;
+            if(auto.kind==='ancestors'){
+                const view=ancestorFitCamera(w,h);
+                return view?{...camera,...view}:camera;
+            }
+            if(auto.kind==='all'&&state.points?.length){
+                const bounds=new state.lib.LngLatBounds();for(const p of state.points)bounds.extend(p.geometry.coordinates);
+                const view=map.cameraForBounds(bounds,{padding:48,maxZoom:12,bearing:camera.bearing});
+                if(view)return {...camera,center:view.center,zoom:view.zoom};
+            }
+            return camera;
+        }
         download.onclick=async()=>{
             const map=state.map;if(!map||!exportPreview)return;download.disabled=true;
+            const originalStyle=mapEl.getAttribute('style'),originalRatio=map.getPixelRatio?.()||window.devicePixelRatio||1;
+            const originalScroll=columnPeopleList.scrollTop,rankingScroll=leaderboard.scrollTop,legendScroll=teamStats.scrollTop;
+            map.stop();const camera={center:map.getCenter(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing(),padding:map.getPadding?.()};
+            const w=EXPORT_WIDTH,h=EXPORT_HEIGHT-(exportChecks.info.checked?EXPORT_HEADER:0),scale=EXPORT_SCALE;
+            const shield=document.createElement('div');shield.setAttribute('role','status');shield.textContent='Preparing high-resolution export…';shield.style.cssText='position:fixed;inset:0;z-index:99999;background:#ffffffd9;display:grid;place-items:center;color:#293e5b;font:600 14px system-ui;cursor:wait';document.body.append(shield);
             try{
-                applyPreviewLayers();updateColumnLabels();updateColumnPeople();updateExportInfo();
-                await new Promise(resolve=>{let settled=false;const finish=()=>{if(settled)return;settled=true;clearTimeout(timer);map.off('render',finish);resolve();};const timer=setTimeout(finish,1500);map.once('render',finish);map.triggerRepaint();});
+                mapEl.dataset.exportCapture='true';
+                Object.assign(mapEl.style,{position:'fixed',left:'-20000px',top:'0',right:'auto',bottom:'auto',width:w+'px',height:h+'px',minWidth:w+'px',minHeight:h+'px',maxWidth:'none',maxHeight:'none',transform:'none'});
+                map.resize();map.setPixelRatio?.(scale);
+                map.jumpTo({...exportAutoCamera(map,w,h,camera),padding:{top:0,bottom:0,left:0,right:0}});
+                applyPreviewLayers();
+                if((exportChecks.territories.checked||exportChecks.numbers.checked)&&Number(branchSelect.value))applyTerritories(state.columnRanking||[],false);
+                updateColumnLabels();updateColumnPeople();updateExportInfo();
+                leaderboard.scrollTop=0;teamStats.scrollTop=0;columnPeopleList.scrollTop=0;
+                // Wait for the newly visible map tiles and data layers, not just
+                // the first frame after resize. Never export an empty loading frame.
+                await new Promise((resolve,reject)=>{
+                    let settled=false;const finish=error=>{if(settled)return;settled=true;clearTimeout(timer);map.off('idle',idle);error?reject(error):resolve();};
+                    const idle=()=>finish();const timer=setTimeout(()=>map.areTilesLoaded?.()?finish():finish(Error('Map tiles are still loading. Please retry export.')),12000);
+                    map.once('idle',idle);map.triggerRepaint();
+                });
                 if(!exportPreview||state.map!==map)return;
-                const base=map.getCanvas(),out=document.createElement('canvas');out.width=base.width;out.height=base.height;const ctx=out.getContext('2d');ctx.drawImage(base,0,0);
-                const w=mapEl.clientWidth,h=mapEl.clientHeight,scale=base.width/w,mapBox=mapEl.getBoundingClientRect();ctx.scale(scale,scale);
+                updateColumnLabels();updateColumnPeople();updateExportInfo();
+                const base=map.getCanvas(),out=document.createElement('canvas');out.width=w*scale;out.height=h*scale;const ctx=out.getContext('2d');ctx.drawImage(base,0,0,out.width,out.height);
+                const mapBox=mapEl.getBoundingClientRect();ctx.scale(scale,scale);
                 const bounds=el=>{const r=el.getBoundingClientRect();return {x:r.left-mapBox.left,y:r.top-mapBox.top,w:r.width,h:r.height};};
                 function clipRect(r){ctx.beginPath();ctx.rect(r.x,r.y,r.w,r.h);ctx.clip();}
                 function drawBox(el){const b=bounds(el),style=getComputedStyle(el);ctx.beginPath();ctx.roundRect(b.x,b.y,b.w,b.h,Math.max(0,parseFloat(style.borderRadius)||0));ctx.fillStyle=style.backgroundColor||'#fff';ctx.fill();ctx.strokeStyle=style.borderTopColor||'#dce3e9';ctx.lineWidth=1;ctx.stroke();ctx.clip();if(parseFloat(style.borderTopWidth)>1){ctx.fillStyle=style.borderTopColor;ctx.fillRect(b.x,b.y,b.w,parseFloat(style.borderTopWidth));}return b;}
@@ -1228,7 +1285,7 @@
                 function drawLabels(){
                     if(columnLabels.hidden)return;
                     const svg=columnLabels.querySelector('svg');if(svg)for(const line of svg.querySelectorAll('line')){ctx.strokeStyle=line.getAttribute('stroke')||'#657080';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(Number(line.getAttribute('x1')),Number(line.getAttribute('y1')));ctx.lineTo(Number(line.getAttribute('x2')),Number(line.getAttribute('y2')));ctx.stroke();}
-                    for(const tag of columnLabels.querySelectorAll(':scope > div')){ctx.save();drawBox(tag);const b=bounds(tag);ctx.font='600 12px system-ui';ctx.fillStyle='#293e5b';ctx.textBaseline='middle';ctx.fillText(tag.textContent,b.x+7,b.y+b.h/2,b.w-14);ctx.restore();}
+                    for(const tag of columnLabels.querySelectorAll(':scope > div')){ctx.save();drawBox(tag);const b=bounds(tag);ctx.font='600 10px system-ui';ctx.fillStyle='#293e5b';ctx.textBaseline='middle';ctx.fillText(tag.textContent,b.x+5,b.y+b.h/2,b.w-10);ctx.restore();}
                 }
                 function drawRanking(){
                     if(leaderboard.hidden)return;ctx.save();drawBox(leaderboard);drawText(leaderboard.firstElementChild);
@@ -1263,17 +1320,23 @@
             if(exportChecks.info.checked){
                 const titles={points:'Spatial distribution of vital events',density:'Spatial concentration of family origins',individual:'Geographic distribution of individuals',columns:'Geographic distribution of family population',territories:'Estimated spatial influence of family branches',spider:'Intergenerational geographic connections',surnames:'Geographic distribution of patrilineal descent'};
                 const methods={points:'Mapped birth and death locations; connecting lines indicate recorded endpoints, not documented travel routes.',density:'Relative spatial concentration of geocoded individuals; intensity depends on the selected weighting settings.',individual:'Individual markers represent geocoded genealogical records.',columns:'Column height represents the number of distinct individuals associated with each locality through recorded birth or death events.',territories:'Coloured areas represent distance-weighted clusters of recorded family locations, not historical territorial boundaries.',spider:'Connections represent inferred geographic links between successive generations, not documented migration routes.',surnames:'Colour-coded lines trace recorded father–child relationships within selected patrilineal branches.'};
-                const kind=display.value, pad=20, output=document.createElement('canvas'),g=output.getContext('2d'),maxWidth=Math.max(40,w-2*pad);
-                function wrap(t,font){g.font=font;const lines=[];let line='';for(const word of t.split(/\s+/)){const next=line?line+' '+word:word;if(line&&g.measureText(next).width>maxWidth){lines.push(line);line=word;}else line=next;}if(line)lines.push(line);return lines;}
-                const titleFont='600 21px Georgia, serif',bodyFont='12px system-ui',metaFont='11px system-ui';
-                const blocks=[{text:'FACIDRA  /  GENEALOGICAL CARTOGRAPHY',font:'600 10px system-ui',color:'#647383',step:15,gap:5},{text:titles[kind]||exportMode,font:titleFont,color:'#20334a',step:26,gap:3},{text:'Reference individual: '+exportName+'  |  '+extra,font:bodyFont,color:'#34465a',step:17,gap:5},{text:methods[kind]||'',font:bodyFont,color:'#34465a',step:17,gap:5},{text:'Dataset: '+peopleCount+' geocoded individuals · '+placeCount+' distinct coordinate locations · '+new Date().toISOString().slice(0,10),font:metaFont,color:'#647383',step:15,gap:0},{text:'Source: family tree records; geocoding may be approximate. Counts refer to the filtered dataset.',font:metaFont,color:'#647383',step:15,gap:0}];
-                if(kind==='columns'&&exportChecks.territories.checked)blocks[3].text+=' Shaded areas indicate estimated branch concentrations.';
-                const layout=blocks.map(b=>({...b,lines:wrap(b.text,b.font)})),header=24+layout.reduce((n,b)=>n+b.lines.length*b.step+b.gap,0);
-                output.width=out.width;output.height=out.height+Math.round(header*scale);g.scale(scale,scale);g.fillStyle='#fff';g.fillRect(0,0,w,header);g.textBaseline='top';let y=12;
-                for(const b of layout){g.font=b.font;g.fillStyle=b.color;for(const line of b.lines){g.fillText(line,pad,y,maxWidth);y+=b.step;}y+=b.gap;}
-                g.fillStyle='#d5dce3';g.fillRect(pad,header-6,maxWidth,1);g.drawImage(out,0,header,w,h);a.href=output.toDataURL('image/png');
+                const kind=display.value,pad=14,header=EXPORT_HEADER,output=document.createElement('canvas');
+                output.width=w*scale;output.height=EXPORT_HEIGHT*scale;const g=output.getContext('2d');g.scale(scale,scale);
+                g.fillStyle='#fff';g.fillRect(0,0,w,header);g.textBaseline='top';
+                const maxWidth=w-2*pad;
+                function line(value,font,color,y){g.font=font;g.fillStyle=color;let text=String(value);if(g.measureText(text).width>maxWidth){while(text.length&&g.measureText(text+'…').width>maxWidth)text=text.slice(0,-1);text+='…';}g.fillText(text,pad,y,maxWidth);}
+                line('FACIDRA  /  GENEALOGICAL CARTOGRAPHY','600 8px system-ui','#647383',5);
+                line(titles[kind]||exportMode,'600 16px Georgia, serif','#20334a',17);
+                line('Reference individual: '+exportName+'  |  '+extra,'10px system-ui','#34465a',37);
+                line((methods[kind]||'')+(kind==='columns'&&exportChecks.territories.checked?' Shaded areas indicate estimated branch concentrations.':''),'10px system-ui','#34465a',51);
+                line('Dataset: '+peopleCount+' geocoded individuals · '+placeCount+' distinct coordinate locations · '+new Date().toISOString().slice(0,10)+'  |  Source: family tree records; geocoding may be approximate. Counts refer to filtered data.','9px system-ui','#647383',65);
+                g.fillStyle='#d5dce3';g.fillRect(pad,header-5,maxWidth,1);g.drawImage(out,0,header,w,h);a.href=output.toDataURL('image/png');
             }else a.href=out.toDataURL('image/png');
-            a.download=[exportName,exportMode,branchLabel,generationLabel].filter(Boolean).join(' - ')+'.png';a.click();}catch{status.textContent='Map export unavailable.';}finally{download.disabled=false;}};
+            a.download=[exportName,exportMode,branchLabel,generationLabel].filter(Boolean).join(' - ')+'.png';a.click();}catch(error){status.textContent=error?.message||'Map export unavailable.';}finally{
+                delete mapEl.dataset.exportCapture;if(originalStyle===null)mapEl.removeAttribute('style');else mapEl.setAttribute('style',originalStyle);
+                try{if(state.map===map){map.setPixelRatio?.(originalRatio);map.resize();map.jumpTo(camera);updateColumnLabels();updateColumnPeople();updateExportInfo();columnPeopleList.scrollTop=originalScroll;leaderboard.scrollTop=rankingScroll;teamStats.scrollTop=legendScroll;}}catch(error){console.warn('Could not restore map viewport',error);}
+                shield.remove();download.disabled=false;
+            }};
         const fc=features=>({type:'FeatureCollection',features});
         function name(p){return options.personName(p)||'Unnamed person';}
         function personCaption(p){
@@ -1606,23 +1669,26 @@
             state.map.getSource('facidra-lives')?.setData(fc(lines));
             state.map.getSource('facidra-density')?.setData(fc(heat));
         }
+        function ancestorFitCamera(width,height){
+            const people=new Map();for(const e of state.items){const k=id(e.person.id),c=e.result?.candidate;if(!state.ancestors?.has(k)||!valid(c)||e.result.confidence==='Low')continue;if(!people.has(k)||e.kind==='birth')people.set(k,c);}
+            const points=[...people.values()];if(!points.length)return null;
+            let x=0,y=0,z=0;for(const c of points){const a=c.lat*Math.PI/180,b=c.lon*Math.PI/180;x+=Math.cos(a)*Math.cos(b);y+=Math.cos(a)*Math.sin(b);z+=Math.sin(a);}
+            const center=[Math.atan2(y,x)*180/Math.PI,Math.atan2(z,Math.hypot(x,y))*180/Math.PI];
+            const merc=lat=>Math.log(Math.tan(Math.PI/4+Math.max(-85,Math.min(85,lat))*Math.PI/360))/(2*Math.PI);
+            width=Math.max(40,width-96);height=Math.max(40,height-96);
+            const required=points.map(c=>Math.max(Math.abs(((c.lon-center[0]+540)%360)-180)/360*1024/width,Math.abs(merc(c.lat)-merc(center[1]))*1024/height)).sort((a,b)=>a-b);
+            const ratio=required[Math.ceil(points.length*.8)-1],zoom=Math.max(1,Math.min(12,ratio>0?-Math.log2(ratio):12));
+            return {center,zoom};
+        }
         function fit(allPlaces=false){
-            if(touring||!state.map||!state.points?.length)return;
+            if(touring||!state.map||!state.points?.length||mapEl.dataset.exportCapture)return;
             if(allPlaces!==true&&state.needsFit){
-                const people=new Map();for(const e of state.items){const k=id(e.person.id),c=e.result?.candidate;if(!state.ancestors?.has(k)||!valid(c)||e.result.confidence==='Low')continue;if(!people.has(k)||e.kind==='birth')people.set(k,c);}
-                const points=[...people.values()];if(points.length){
-                    let x=0,y=0,z=0;for(const c of points){const a=c.lat*Math.PI/180,b=c.lon*Math.PI/180;x+=Math.cos(a)*Math.cos(b);y+=Math.cos(a)*Math.sin(b);z+=Math.sin(a);}
-                    const center=[Math.atan2(y,x)*180/Math.PI,Math.atan2(z,Math.hypot(x,y))*180/Math.PI],map=state.map;
-                    const merc=lat=>Math.log(Math.tan(Math.PI/4+Math.max(-85,Math.min(85,lat))*Math.PI/360))/(2*Math.PI);
-                    const width=Math.max(40,mapEl.clientWidth-96),height=Math.max(40,mapEl.clientHeight-96);
-                    const required=points.map(c=>Math.max(Math.abs(((c.lon-center[0]+540)%360)-180)/360*1024/width,Math.abs(merc(c.lat)-merc(center[1]))*1024/height)).sort((a,b)=>a-b);
-                    const ratio=required[Math.ceil(points.length*.8)-1],zoom=Math.max(1,Math.min(12,ratio>0?-Math.log2(ratio):12));
-                    map.easeTo({center,zoom,bearing:0,pitch:0,duration:650});state.needsFit=false;return;
-                }
+                const camera=ancestorFitCamera(mapEl.clientWidth,mapEl.clientHeight);
+                if(camera){state.map.easeTo({...camera,bearing:0,pitch:0,duration:650},{facidraAutoFit:'ancestors'});state.needsFit=false;return;}
             }
             const bounds=new state.lib.LngLatBounds();
             for(const p of state.points)bounds.extend(p.geometry.coordinates);
-            state.map.fitBounds(bounds,{padding:48,maxZoom:12,duration:650});
+            state.map.fitBounds(bounds,{padding:48,maxZoom:12,duration:650},{facidraAutoFit:'all'});
             state.needsFit=false;
         }
         function renderDetail(e){
@@ -1848,7 +1914,7 @@
                 map.addControl(new state.lib.NavigationControl({showCompass:false}),'top-right');
                 map.on('style.load',()=>{clearTimeout(state.styleLoadTimer);$('map-load-message').hidden=true;addLayers();map.resize();});
                 map.on('move',scheduleColumnLabels);
-                map.on('moveend',updateColumnLabels);
+                map.on('moveend',event=>{if(event.facidraAutoFit)lastAutoFit={kind:event.facidraAutoFit,tree:state.tree,center:map.getCenter(),zoom:map.getZoom()};updateColumnLabels();});
                 map.on('error',()=>{if(!map.isStyleLoaded()&&!map.getLayer('facidra-births')){$('map-load-message').hidden=false;$('map-load-message').textContent='Loading map tiles…';}});
                 map.on('load',()=>{$('map-load-message').hidden=true;addLayers();});
                 map.on('click',ev=>{
