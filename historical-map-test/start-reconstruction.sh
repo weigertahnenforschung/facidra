@@ -18,12 +18,9 @@ if ! "$FACIDRA_VLM_PYTHON" -c 'from importlib.metadata import version; assert tu
   "$FACIDRA_VLM_PYTHON" -m pip install --upgrade 'mlx-vlm==0.8.6'
 fi
 "$PY" pipeline.py --private-test
-"$PY" reconstruction.py --geometry-only "$@"
 ai_pid=""
 cleanup(){ if [ -n "$ai_pid" ]; then kill "$ai_pid" 2>/dev/null || true; fi; }
 trap cleanup EXIT
-if [[ " $* " != *" --geometry-only "* ]]; then
-  "$PY" reconstruction.py &
-  ai_pid=$!
-fi
+"$PY" reconstruction.py "$@" &
+ai_pid=$!
 "$PY" serve-reconstruction.py
