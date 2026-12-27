@@ -126,9 +126,10 @@ def refine_buildings(meta,parcels):
         if g.area>=7:regions.append((g,p))
     with rasterio.open(SOURCE/"terrain.tif") as ds:terrain=ds.read(1)
     import math
-    output=[];changed=0;rejected=[]
+    output=[];changed=0;rejected=[];removed_shapes=[]
     if not regions:raise RuntimeError('Keine verwertbaren Grenzflächen; Gebäude bleiben unverändert.')
     def reject(b,fp,reason):
+        if not fp.is_empty:removed_shapes.append(fp)
         rect=fp.minimum_rotated_rectangle
         dims=[math.dist(a,c) for a,c in zip(list(rect.exterior.coords),list(rect.exterior.coords)[1:])] if rect.geom_type=='Polygon' else [0]
         rejected.append({'id':b['id'],'width':round(min(dims),2),'length':round(max(dims),2),'area':round(fp.area,2),'reason':reason})
@@ -168,9 +169,26 @@ def refine_buildings(meta,parcels):
                 width,length=min(dims),max(dims)
                 effective=fp.area/max(length,.01)
                 if length>=12 and length/max(width,.01)>=7 and effective<2.2:
-                    rejected.append({"id":b["id"],"width":round(width,2),"length":round(length,2),"area":round(fp.area,2),"reason":"Extrem schmaler, langgezogener Grundriss"})
+                    reject(b,fp,"Extrem schmaler, langgezogener Grundriss")
                     continue
         clean.append(b)
+    from PIL import Image,ImageDraw
+    import io
+    base=Image.open(OUT/"registered.png").convert("RGBA")
+    w,h=base.size
+    overlay=Image.new("RGBA",base.size)
+    def pixels(ring):
+        return [((x/size+.5)*w,(z/size+.5)*h) for x,z in ring.coords]
+    for shape in removed_shapes:
+        for poly in parts(shape):
+            layer=Image.new("RGBA",base.size)
+            draw=ImageDraw.Draw(layer)
+            draw.polygon(pixels(poly.exterior),fill=(255,0,0,125),outline=(200,0,0,255),width=3)
+            for hole in poly.interiors:draw.polygon(pixels(hole),fill=(0,0,0,0))
+            overlay=Image.alpha_composite(overlay,layer)
+    buf=io.BytesIO()
+    Image.alpha_composite(base,overlay).convert("RGB").save(buf,format="PNG")
+    atomic_bytes(OUT/"removed-buildings.png",buf.getvalue())
     scene["building_cleanup"]={"removed":rejected}
     for b in rejected:print(f"Gebäude entfernt: {b['id']} · {b['width']} × {b['length']} m · {b['reason']}",flush=True)
     scene["historical"]=clean
