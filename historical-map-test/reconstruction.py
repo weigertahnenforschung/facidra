@@ -1,4 +1,4 @@
-"""Stages 4–8: private Kallmünz reconstruction; GIS and local MLX photographic refinement."""
+"""Stages 4–8: private Kallmünz reconstruction; GIS, local MLX semantic grounding and photographic patch completion."""
 from pathlib import Path
 import argparse, io, json, math, os, shutil, sys, fcntl, hashlib, time
 import xml.etree.ElementTree as ET
@@ -15,7 +15,7 @@ from shapely.strtree import STRtree
 from urllib.parse import urlencode
 import pipeline as p
 
-OUT=p.CACHE/p.PLACE/("reconstruction-castle-v5" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v5")
+OUT=p.CACHE/p.PLACE/("reconstruction-castle-v6" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v6")
 SOURCE=p.OUT
 S=p.SIZE_M/p.N
 A=p.BBOX
@@ -383,6 +383,8 @@ def prepare():
     if not modern:raise RuntimeError("Keine heutigen Gebäude verfügbar; keine belastbare Differenzmaske möglich. Netzwerk/LoD2 prüfen.")
     log(f"2/4 – historische Konturen, {len(modern)} moderne Gebäude")
     hist=building_candidates(original,old,modern,terrain,mask_of(waters)>0)
+    from local_map_vlm import screen
+    hist,forest=screen(original,hist,modern,terrain,mask_of(waters)>0,OUT,log)
     if not hist:raise RuntimeError("Keine historischen Gebäudeumrisse erkannt.")
     dx,dy,anchors=register(hist,modern)
     hist=[(score,translate(g,dx,dy).intersection(BOUNDS)) for score,g in hist]
@@ -394,6 +396,8 @@ def prepare():
     Image.fromarray(historic_img).save(OUT/"registered.png")
     # The old labels collapse to actionable ground classes. Unknown is never counted as a change by itself.
     labels=np.take(np.array([6,1,2,3,4,2,5,5,5,6],np.uint8),old)
+    forest=cv2.warpAffine(forest.astype(np.uint8),np.float32([[1,0,dx/S],[0,1,-dy/S]]),(N,N),flags=cv2.INTER_NEAREST,borderValue=0)>0
+    labels[forest & (labels!=1) & (labels!=5)]=4
     labels[mask_of([g for _,g in hist])>0]=0
     Image.fromarray(PALETTE[labels]).save(OUT/"mask.png")
     # Current roads with no historical counterpart, modern footprints without a historical match.
@@ -491,11 +495,12 @@ def prepare():
     return info,photo,labels,change
 
 def ai_ground(photo,labels,change,info):
-    from ai_ground_v5 import polish
+    from patchmatch_ground import erase
     def read(name):return np.asarray(Image.open(OUT/name).convert("L"))>0
-    def progress(done,total):
+    def progress(done,total,preview):
+        tmp=OUT/"ground-preview-tmp.png";Image.fromarray(preview).save(tmp,compress_level=1);tmp.replace(OUT/"ground.png")
         info["progress"]=[done,total];info["preview_revision"]=str(time.time_ns());write_json(OUT/"manifest.json",info)
-    return polish(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,OUT,log,progress)
+    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress)
 
 def vendor():
     for name,url in [("three.module.js","https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"),("OrbitControls.js","https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js")]:
@@ -530,7 +535,7 @@ def main():
         try:
             result=ai_ground(photo,labels,change,info)
             Image.fromarray(result).save(OUT/"ground-tmp.png"); (OUT/"ground-tmp.png").replace(OUT/"ground.png")
-            info["status"]="complete";info["model"]="FLUX.2 Klein 4B Q4 MLX + photograph-guided masked refinement v5"
+            info["status"]="complete";info["model"]="Qwen3-VL 8B Q4 (local semantic grounding) + class-constrained PatchMatch-style completion v6"
             log("4/4 – Rekonstruktion gespeichert")
         except Exception as exc:
             info["status"]="ai_error";info["error"]=str(exc)
