@@ -1,7 +1,7 @@
 """Private loopback web server for reconstruction and prior diagnostic page."""
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-import mimetypes,webbrowser,os,json,sys
+import mimetypes,webbrowser,os,json,sys,threading,subprocess
 from urllib.parse import urlparse,parse_qs
 ROOT=Path(__file__).resolve().parent
 BASE=ROOT/".local"
@@ -10,6 +10,8 @@ import pipeline as p
 from reconstruction import OUT,GEMINI
 OLD=p.OUT
 DASHBOARD=None
+JOB_LOCK=threading.Lock()
+JOB={'running':False,'error':'','logs':[]}
 if "--dashboard" in sys.argv:
     from auto_reconstruction import Dashboard
     DASHBOARD=Dashboard()
@@ -21,19 +23,52 @@ class Handler(BaseHTTPRequestHandler):
     def safe_host(self):
         return self.headers.get("Host") in ("127.0.0.1:8765","localhost:8765")
     def do_POST(self):
-        if self.path not in ("/api/select","/api/solar","/api/publish") or (self.path=="/api/select" and not DASHBOARD):self.send_error(404);return
+        if self.path not in ("/api/select","/api/solar","/api/publish","/api/rebuild") or (self.path=="/api/select" and not DASHBOARD):self.send_error(404);return
         if not self.safe_host() or self.headers.get("Origin") not in ("http://127.0.0.1:8765","http://localhost:8765") or self.headers.get("X-Facidra-Local")!="1":
             self.send_error(403);return
         try:
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<=16384:raise ValueError("Ungültige Eingabe.")
             body=json.loads(self.rfile.read(n))
+            if JOB["running"]:raise ValueError("Berechnung läuft bereits.")
             if self.path=="/api/select":
                 DASHBOARD.select(body);self.json_response(DASHBOARD.status());return
             slug=DASHBOARD.active if DASHBOARD else p.PLACE
             out=DASHBOARD.folders()[1] if DASHBOARD else OUT
             if body.get("place")!=slug:raise ValueError("Ort hat gewechselt. Bitte neu laden.")
             if DASHBOARD and DASHBOARD.running:raise ValueError("Berechnung läuft noch.")
+            if self.path=="/api/rebuild":
+                actions={"parcels":["parcel_grid.py"],"boundaries":["parcel_grid.py","--refresh"],"ocr":["parcel_grid.py","--refresh-ocr"],"model":["reconstruction.py","--rebuild"]}
+                action=body.get("action")
+                if action not in actions:raise ValueError("Unbekannte Aktion.")
+                if not body.get("consent"):raise ValueError("Bitte Berechnung bestätigen.")
+                if not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
+                key=(DASHBOARD.gemini if DASHBOARD else "") or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or str(body.get("key") or "").strip()
+                if not key and (action!="parcels" or not (out/"parcel-grid-raw.png").exists()):self.json_response({"needsKey":True});return
+                if not JOB_LOCK.acquire(blocking=False):raise ValueError("Berechnung läuft bereits.")
+                JOB.update(running=True,error="",logs=[])
+                if DASHBOARD:DASHBOARD.running=True
+                def run():
+                    try:
+                        env={**os.environ,"FACIDRA_PLACE":slug,"FACIDRA_EXTENT":"castle","FACIDRA_RECONSTRUCTION":"gemini","GEMINI_API_KEY":key,"PYTHONUNBUFFERED":"1"}
+                        if action=="model":
+                            (out/"scene-before-grid.json").unlink(missing_ok=True)
+                        with subprocess.Popen([sys.executable,*actions[action]],cwd=ROOT,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) as proc:
+                            try:proc.stdin.write("j\n");proc.stdin.close()
+                            except BrokenPipeError:pass
+                            for line in proc.stdout:
+                                line=line.rstrip()
+                                if key:line=line.replace(key,"[Schlüssel entfernt]")
+                                JOB["logs"]=(JOB["logs"]+[line])[-30:]
+                                print(line,flush=True)
+                            if proc.wait():raise RuntimeError("Berechnung fehlgeschlagen. Protokoll prüfen.")
+                    except Exception as exc:JOB["error"]=str(exc)
+                    finally:
+                        JOB["running"]=False
+                        if DASHBOARD:DASHBOARD.running=False
+                        JOB_LOCK.release()
+                threading.Thread(target=run,daemon=True).start()
+                self.json_response({"started":True});return
             if self.path=="/api/solar":
                 az=float(body["azimuth"]);el=float(body["elevation"])
                 if not 0<=az<=360 or not 0<=el<=85:raise ValueError("Ungültiger Sonnenwinkel.")
@@ -65,6 +100,8 @@ class Handler(BaseHTTPRequestHandler):
             OLD,OUT,TITLE=DASHBOARD.folders()
         else:
             OLD,OUT,TITLE=p.OUT,globals()["OUT"],p.TITLE
+        if path=="/api/rebuild":
+            self.json_response({**JOB,"hasGrid":(OUT/"parcel-grid-raw.png").exists()});return
         if path=="/api/solar":
             try:solar=json.loads((OUT/"solar.json").read_text())
             except (OSError,ValueError):solar={"azimuth":305,"elevation":47}
