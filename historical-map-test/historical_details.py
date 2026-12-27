@@ -43,7 +43,7 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":6,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":7,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -100,6 +100,26 @@ def build_details(path, scene=None, meta=None):
             q=g.representative_point();details[i]["point"]=[round(q.x,3),round(q.y,3)]
     from shapely.geometry import box
     bounds=box(-size/2,-size/2,size/2,size/2)
+    from PIL import Image
+    import numpy as np
+    from rasterio.features import geometry_mask
+    from rasterio.transform import from_bounds
+    mask_path=path/"mask.png"
+    land=np.asarray(Image.open(mask_path).convert("RGB")) if mask_path.exists() else None
+    palette=[(0,0,0),(0,0,255),(86,169,66),(255,255,0),(64,100,60),(139,69,19),(255,0,255),(142,135,125)]
+    def classify(g):
+        if land is None:return "unknown"
+        h,w=land.shape[:2]; x0,z0,x1,z1=g.bounds
+        a=max(0,int((x0/size+.5)*w));b=min(w,int((x1/size+.5)*w)+1)
+        c=max(0,int((z0/size+.5)*h));d=min(h,int((z1/size+.5)*h)+1)
+        if a>=b or c>=d:return "unknown"
+        from affine import Affine
+        t=Affine(size/w,0,-size/2+a*size/w,0,size/h,-size/2+c*size/h)
+        pixels=land[c:d,a:b][geometry_mask([g],out_shape=(d-c,b-a),transform=t,invert=True)]
+        if not len(pixels):return "unknown"
+        counts=[int(np.all(pixels==color,axis=1).sum()) for color in palette]
+        k=int(np.argmax(counts))
+        return ["building","water","vegetation","field","forest","road","unknown","yard"][k] if counts[k]>=len(pixels)*.45 else "unknown"
     for p in raw.get("parcels",[]):
         try:
             g=Polygon([point(v) for v in p["boundary"]],[[point(v) for v in ring] for ring in p.get("holes",[])])
@@ -118,6 +138,11 @@ def build_details(path, scene=None, meta=None):
                 if clipped.area<(0.01 if grid_valid else 3):continue
                 result["parcels"].append({"number":number,"label_kind":p.get("label_kind"),"region_id":p.get("region_id"),"number_conflict":bool(p.get("number_conflict")),"readings":p.get("readings",[]),"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"holes":[[[round(x,3),round(z,3)] for x,z in ring.coords] for ring in clipped.interiors],"label_point":[round(clipped.representative_point().x,3),round(clipped.representative_point().y,3)],"boundary_source":p.get("boundary_source","gemini-estimate"),"ink_support":p.get("ink_support"),"seam_uncertain":bool(p.get("seam_uncertain")),"boundary_uncertain":bool(p.get("boundary_uncertain")),"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
         except (ValueError,TypeError,KeyError):continue
+    for p in result["parcels"]:
+        g=Polygon(p["ring"],p["holes"])
+        if not g.is_valid:continue
+        p["land_use"]=classify(g)
+        p["adjacent_buildings"]=[i for i,f in enumerate(outlines) if not f.is_empty and f.distance(g)<=2.0] if p["number"] or p["house_number"] else []
     result["annotated"]=True
     result["parcel_geometry_source"]="gemini-line-grid" if grid_valid else "original-ink" if ink_verified else "gemini-estimate"
     result["parcel_grid_ocr_complete"]=grid.get("ocr_complete") if grid_valid else None
@@ -137,7 +162,7 @@ def load_details(path):
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==6 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==7 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
