@@ -14,7 +14,7 @@ BUCKET="historical-places"
 # not a claim that the original sheet is exactly dated to that year.
 PLACES={"kallmuenz":("Kallmünz",11.955,49.1612),
         "hohenfels":("Hohenfels",11.84778,49.20361),
-        "burglengenfeld":("Burglengenfeld",12.04452,49.20379),
+        "burglengenfeld":("Burglengenfeld",12.0400,49.2065),
         "regensburg":("Regensburg",12.097,49.020)}
 
 def json_bytes(obj):return json.dumps(obj,ensure_ascii=False,separators=(",",":")).encode()
