@@ -6,14 +6,14 @@ from urllib.parse import urlparse
 ROOT=Path(__file__).resolve().parent
 BASE=ROOT/".local"
 OLD=BASE/"kallmuenz"/("phase1-3-castle-v3" if os.getenv("FACIDRA_EXTENT")=="castle" else "phase1-3-v1")
-OUT=BASE/"kallmuenz"/("reconstruction-castle-v6" if os.getenv("FACIDRA_EXTENT")=="castle" else "reconstruction-eraser-v6")
+OUT=BASE/"kallmuenz"/("reconstruction-castle-v7" if os.getenv("FACIDRA_EXTENT")=="castle" else "reconstruction-eraser-v7")
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlparse(self.path).path
         if path in ("/","/reconstruction.html"):f=ROOT/"reconstruction.html"
         elif path=="/historical-map-test.html":f=ROOT/"historical-map-test.html"
         elif path.startswith("/data/") and path[6:] in {"manifest.json","historic.png","dop.png","terrain.png","terrain.tif","mask.png","vectors.geojson","mask.tif","mask.pgw"}:f=OLD/path[6:]
-        elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson"}:f=OUT/path[16:]
+        elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png"}:f=OUT/path[16:]
         elif path.startswith("/vendor/") and path[8:] in {"three.module.js","OrbitControls.js"}:f=BASE/"raw"/"vendor"/path[8:]
         else:self.send_error(404);return
         if not f.is_file():self.send_error(404);return
