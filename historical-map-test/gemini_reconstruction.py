@@ -1,0 +1,92 @@
+"""One full historical sheet to Nano Banana; only a color mask is returned."""
+import base64, hashlib, io, json, os
+from urllib.request import Request,urlopen
+from urllib.error import HTTPError,URLError
+import numpy as np
+from PIL import Image
+CLASSES=[('building','Gebäude','#000000'),('water','Wasser','#0000FF'),('meadow','Wiese','#00FF00'),('field','Acker','#FFFF00'),('forest','Wald','#006400'),('garden','Garten','#90EE90'),('road','Weg','#8B4513'),('bridge','Brücke','#FF8000'),('courtyard','Hof/Platz','#808080')]
+MODEL="gemini-nano-banana-3"
+def nano_prompt():
+    prompt="""Perform pixel-aligned dense semantic segmentation of the FIRST image, a historical Bavarian cadastral map. Return ONLY a lossless PNG semantic label map of exactly the same entire square geographic extent; no crop, zoom, translation, rotation, margins, legend, borders, handwriting or original texture. Subsequent reference images, if present, are pages of the historical symbol legend, not targets. Inspect them for authentic map notation. Preserve original object positions, scale, boundaries and shapes, including tiny or irregular buildings. Do not invent objects or use modern geography. Paint all pixels with the following EXACT solid RGB colors, no antialiasing, shades, labels or gradients:
+""" + '\n'.join(f'{name}: {hexcolor}' for name,_,hexcolor in CLASSES) + """
+unknown/ambiguous: #FF00FF. Black is ONLY actual building footprints (including solid black churches). Do not label numerals, text, mountain hachures, waterfalls, individual tree marks or parcel borders as buildings. Distinguish water from road and terrain. Keep each footprint precisely where it exists; preserve narrow roads and actual river banks. If a land class cannot reliably be inferred, use magenta. No regularized geometric approximations. Return the colored mask only, aligned to the first image."""
+    prompt += "\nHistorical legend rules (Bavarian survey drawing instructions): Distinguish plain arable fields from meadow/pasture patterns, dense woodland (leaf or conifer symbols), brushwood and gardens. Repeated vegetation symbols inside a parcel are significant: do not flatten them into a plain field automatically. Use garden for clearly identifiable orchards, tree gardens, vineyards or hop gardens; use forest only for actually wooded land, not every tree mark; open grass or pasture with sparse trees remains meadow unless the legend indicates another use. Do not invent a class for uncertain symbols; preserve unknown areas. A church can be a compact dark, filled or hatched architectural footprint, sometimes inside a separately outlined churchyard; only the building itself belongs to building. A clearly depicted chapel footprint or ruined building footprint is also building, not its surrounding plot; a standalone chapel map symbol without a visible footprint must not become an invented building polygon. Ordinary red, yellow, pale or hatched architectural footprints, including farm outbuildings, count too. True roads have their own mapped corridor; coloured cadastral boundaries, fences, parcel lines and height hachures are not roads, buildings or water. Follow the historical legend. Buildings and land use are equally important. Cover the entire first image with confidently identifiable regions, including fields, meadows, forest, gardens, courtyards, roads and water wherever present. Do not stop after buildings. Use economical polygons for large regions and preserve genuinely uncertain areas."
+    prompt += """
+AUTHORITATIVE TEXT GUIDE TO THE BAVARIAN URAUFNAHME (three-page historical drawing legend, including 1808 instructions). Source-map ink colors are NOT semantic output colors. Interpret geometry, line style, symbols and surrounding context together.
+
+BOUNDARIES AND ENCLOSURES (critical): A pale blue band along a thin line is a Flurgrenze (subdivision of a tax municipality), NOT a river. Blue/cyan also denotes fishing-right boundaries. Such lines may cross villages, roads, buildings or fields without any physical watercourse. Pink/red bands denote state, district, court or tax-municipality boundaries, with different black dash/bar patterns. Thin brown/orange denotes house boundaries; yellow denotes disputed boundaries; turquoise denotes town-quarter or street delimitation; green denotes main-field or hunting boundaries; orange denotes Gewann boundaries; ochre denotes tithe boundaries; yellow-green denotes alpine grazing boundaries. Do not paint these administrative lines as water, road, building or forest. Continue the underlying land class across them where identifiable. Boundaries cutting parcels may be elongated dotted lines; lithographic versions may omit colored bands. Fences, park fences, pickets, hedges, plank fences and walls around gardens/yards have characteristic ticks, dots or double strokes; they are not roads.
+
+ROADS AND PATHS (critical): Recognize the complete connected network, especially narrow lanes between houses, village streets, junctions and paths continuing into fields. Chaussee: prominent paired parallel edges, often with milestones or signposts. Vicinal roads and communication roads: paired lines of varying weight. Allees may have rows of tree symbols alongside a road. Field and woodland tracks may be thin paired or broken/dotted lines; footpaths may be very fine discontinuous lines; corduroy roads have textured sections; sunken roads have shaded/hatched sides. Follow actual visible corridors and their width; for a single-line footpath use a narrow mask centered on the trace. Do not require brown ink or a filled surface. At village junctions trace the connected open corridor between building footprints, including short links and narrow alleys; do not classify entire yards as roads. A parcel boundary or fence alone is insufficient evidence of a path. Railway tracks are not ordinary roads. Turquoise street delimitation can support road recognition only when actual street geometry is present.
+
+WATER: Rivers and streams have coherent channels, banks, often pale blue wash within the channel, meanders and connections to other water features. Narrow genuine streams can be single traces; distinguish them from blue administrative lines by hydrological continuity and channel evidence. Ponds have enclosed water surfaces; canals have defined channels. Old abandoned channels, dried ponds, underground canals, dams, embankments, weirs, fascine works, bank protection and water-control structures are not automatically open water. Bridges (wood, stone, iron, chain, pontoon and footbridges) cross actual channels; label only the crossing structure as bridge. Mills and sawmills may have separate building footprints and wheel symbols; a wheel symbol is not a pond or building by itself.
+
+BUILDINGS: In the monochrome legend inhabited and uninhabited buildings have distinct solid or shaded footprint symbols. In the colored legend residential buildings can be pale, agricultural/outbuildings yellow, public buildings hatched reddish, ruins yellow outlines, burned sites diagonally marked. Churches may be dark or hatched footprints within a separate churchyard. Preserve each visible footprint, including small outbuildings, not whole parcels. Geometric survey points, wells, mining symbols, standalone field chapels, crosses, boundary stones, trees, milestones and lettering are not building footprints. Do not fill the empty interior of a ruin unless the mapped footprint supports it.
+
+LAND USE: Blank agricultural parcels denote fields; deciduous and coniferous woodland have distinct repeated tree patterns; brushwood has shrub symbols. Meadows, marshy meadows, pastures/waste ground and bogs have distinct sparse or dense vegetation marks; use meadow for clearly grassy land, forest for actual woodland, and unknown for ambiguous bog/waste surfaces. Gardens have bounded patterned beds; vineyards and hop gardens have repeated specialized plant/support symbols. Use garden for these identifiable cultivated plots. Courtyards are actual open domestic or farmyard surfaces, not entire settlements. Quarry, clay pit, sand pit, rock hachures, lime kiln and charcoal-site symbols do not by themselves imply any of the target land classes.
+
+Before returning the mask, visually recheck every blue line crossing a settlement and every connected village lane. Preserve the exact source alignment. Use the specified output palette only; genuinely uncertain pixels remain magenta. This text guide applies even when no PDF reference is uploaded.
+"""
+    prompt += "\nSTRICT IMAGE EDIT, NOT A REDRAW: Use the first image as an immutable spatial template. Output a single flat RGB PNG raster mask, not SVG, JSON, polygons or text. Keep the original square 1:1 aspect ratio, all four corners, exact geographic extent, orientation and relative coordinates. Recolor the existing pixels in place. No shifting, stretching, perspective correction, cropping, padding, rotation, mirroring, or simplification of footprints. At any output resolution every normalized pixel coordinate must refer to the identical location in the original full-resolution map. Use only the exact solid class colors, with no gradients or antialiasing. Preserve narrow paths and tiny buildings. The output will be used as pixel-aligned supervision for a segmentation neural network."
+    return prompt
+
+
+def whole_mask(source,out,n,log):
+    raw_path=out/"gemini-raw.png"
+    meta_path=out/"gemini-meta.json"
+    status=out/"gemini-status.json"
+    def save_status(stage):
+        tmp=status.with_suffix(".tmp");tmp.write_text(json.dumps({"stage":stage}));tmp.replace(status)
+    data=source.read_bytes()
+    digest=hashlib.sha256(data).hexdigest()
+    try:
+        if raw_path.exists():
+            meta=json.loads(meta_path.read_text()) if meta_path.exists() else {}
+            if meta.get("source_sha256")!=digest:
+                raise RuntimeError("Die gespeicherte Gemini-Maske gehört nicht nachweislich zu dieser Karte. Cache manuell sichern und entfernen.")
+            log("Gespeicherte 2K-Gemini-Maske wird verwendet (keine API-Kosten).")
+            raw=raw_path.read_bytes()
+        else:
+            key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+            if not key:raise RuntimeError("GEMINI_API_KEY fehlt; Startskript verwenden.")
+            save_status("Nano Banana: kompletter historischer Plan wird einmalig in 2K verarbeitet …")
+            log("Nano Banana: eine Anfrage, 2K, vollständige Karte; kein Satellitenbild wird gesendet.")
+            payload={"model":MODEL,"input":[{"type":"image","mime_type":"image/png","data":base64.b64encode(data).decode()},{"type":"text","text":nano_prompt()}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"2K","aspect_ratio":"1:1"}}
+            req=Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"x-goog-api-key":key,"Content-Type":"application/json","Api-Revision":"2026-05-20"},method="POST")
+            try:
+                with urlopen(req,timeout=300) as f:response=json.load(f)
+            except HTTPError as exc:
+                raise RuntimeError(f"Gemini HTTP {exc.code}: Modellzugriff, Kontingent oder Abrechnung prüfen. Kein automatischer Neuversuch.") from None
+            except (URLError,TimeoutError) as exc:
+                raise RuntimeError("Gemini-Verbindung/Timeout; kein automatischer Neuversuch.") from None
+            images=[c for step in response.get("steps",[]) if step.get("type")=="model_output" for c in step.get("content",[]) if c.get("type")=="image" and c.get("data")]
+            if len(images)!=1:raise RuntimeError(f"Gemini lieferte {len(images)} statt einer Bildmaske; kein Neuversuch.")
+            raw=base64.b64decode(images[0]["data"],validate=True)
+            meta={"model":MODEL,"requested_size":"2K","source_sha256":digest,"usage":response.get("usage",{})}
+            meta_path.write_text(json.dumps(meta))
+            tmp=raw_path.with_suffix(".tmp");tmp.write_bytes(raw);tmp.replace(raw_path)
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.format!="PNG" or im.width!=im.height or not 1800<=im.width<=2304:
+                raise ValueError(f"Erwartet quadratische 2K-PNG-Maske; erhalten: {im.format} {im.size}. Keine erneute Anfrage.")
+            if "A" in im.getbands() or "transparency" in im.info:
+                rgba=im.convert("RGBA");rgb=Image.new("RGB",im.size,(255,0,255));rgb.paste(rgba,mask=rgba.getchannel("A"))
+            else:rgb=im.convert("RGB")
+            meta["actual_size"]=list(im.size)
+            a=np.asarray(rgb.resize((n,n),Image.Resampling.NEAREST))
+        colors=np.array([[int(c[i:i+2],16) for i in (1,3,5)] for _,_,c in CLASSES]+[[255,0,255]],np.int32)
+        # Exact palette plus a small tolerance for imperfect model colors. Unknown is never inferred as a class.
+        ids=np.full((n,n),9,np.uint8)
+        for y in range(0,n,128):
+            block=a[y:y+128].astype(np.int32)
+            best=np.full(block.shape[:2],45**2+1,np.int32);index=np.full(block.shape[:2],9,np.uint8)
+            for i,c in enumerate(colors):
+                dist=((block-c)**2).sum(axis=2);sel=dist<best;index[sel]=i;best[sel]=dist[sel]
+            ids[y:y+128]=index
+        coverage=float((ids!=9).mean())
+        if coverage<.01:raise ValueError("Keine verwertbare Farbmaske erhalten.")
+        meta["coverage"]=coverage;meta_path.write_text(json.dumps(meta))
+        save_status("2K-Maske gespeichert. Gebäude und Flächengrenzen werden lokal vektorisiert …")
+        log(f"Gemini-Maske: {coverage:.1%} zugeordnete Pixel. Lokale Weiterverarbeitung.")
+        return ids,meta
+    except Exception as exc:
+        save_status("Fehler: "+str(exc)[:280])
+        raise
