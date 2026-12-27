@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 from PIL import Image
 import numpy as np
-from dataset import DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy
+from dataset import DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium
 
 HERE=Path(__file__).parent
 LOCK=threading.RLock()
@@ -39,6 +39,8 @@ def collect(o):
     key=o.get('key') or os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
     if not key:raise ValueError('Gemini API-Key fehlt.')
     if o.get('rights') is not True:raise ValueError('Erlaubnis zur Übermittlung und Nutzung als Trainingsdaten bestätigen.')
+    teacher=o.get('teacher',MODEL)
+    if teacher not in TEACHERS:raise ValueError('Modell nicht verfügbar; Gemini 2.5 Flash wird zu Flash-Lite umgeleitet.')
     total=int(o.get('count',50));budget=float(o.get('budget',2))
     bounds=list(map(float,o.get('bounds',[9,47.2,13.85,50.6])))
     if len(bounds)!=4 or not (8<=bounds[0]<bounds[2]<=15 and 46<=bounds[1]<bounds[3]<=52):raise ValueError('Ungültiger Ausschnitt in Bayern (West, Süd, Ost, Nord).')
@@ -58,42 +60,45 @@ def collect(o):
     if chosen:
         row=next((r for r in records() if r['id']==chosen),None)
         if not row:raise ValueError('Bitte eine gespeicherte Originalkachel auswählen.')
-        if row.get('status') in ('annotated','reviewed'):raise ValueError('Kachel bereits annotiert; bitte eine noch offene Kachel wählen.')
+        if candidate_exists(sample_dir(chosen),teacher):raise ValueError('Dieses Modell hat die Kachel bereits annotiert. Ergebnis in der Vorschau auswählen.')
         xset=[(row['x'],row['y'])]
     else:
         xset=sample_positions(bounds,o.get('mode','random'),int(o.get('seed',2027)))
     cost=0.;done=0;skips=0;errors=0;attempts=0
-    valid=sum(r.get('status') in ('annotated','reviewed') for r in records())
+    valid=sum(candidate_exists(sample_dir(r['id']),teacher) for r in records())
     if chosen:total=valid+1
     url=None if chosen else template()
-    emit(phase='collect',target=total,completed=valid,spent=0,budget=budget,current_id=None,attempts=0,cache_status='Nano Banana 3: direkte Bildreferenz; kein expliziter Cache',cached_tokens=0)
+    emit(phase='collect',target=total,completed=valid,spent=0,budget=budget,current_id=None,attempts=0,cache_status=teacher+': direkte Bildreferenz; kein expliziter Cache',cached_tokens=0)
     try:
         for x,y in xset:
             if STOP.is_set() or valid>=total:break
             if attempts>=max(100,total*8):log('Versuchslimit erreicht.');break
             if cost+.06>budget:log('Geschätztes Budget erreicht; keine neue Anfrage.');break
             sid=f'z{Z}-{x}-{y}';d=sample_dir(sid);meta=read_meta(d)
-            if meta.get('status') in ('annotated','reviewed') and (d/'mask.png').exists():continue
+            if candidate_exists(d,teacher):continue
             attempts+=1;emit(attempts=attempts)
             try:
                 if not (d/'map.png').exists():
                     im=mosaic(url,x,y)
                     if im is None:skips+=1;emit(skipped=skips);continue
                     write_png(d/'map.png',im)
-                meta.update(x=x,y=y,z=Z,created=meta.get('created',time.time()),status='pending')
+                meta.update(x=x,y=y,z=Z,created=meta.get('created',time.time()))
+                if meta.get('status') not in ('annotated','reviewed'):meta['status']='pending'
                 atomic_json(d/'meta.json',meta)
             except Exception:
                 errors+=1;skips+=1;emit(skipped=skips)
                 if errors>=10:raise RuntimeError('Kachelquelle wiederholt nicht erreichbar.')
                 continue
-            emit(current_id=sid,message=f'Gemini annotiert {valid+1}/{total} – {sid}')
+            emit(current_id=sid,message=f'{teacher} annotiert {valid+1}/{total} – {sid}')
             before=float(meta.get('cost_usd',0))
             try:
-                annotate(key,d,pages)
+                (annotate if teacher==MODEL else annotate_helium)(key,d,pages)
                 valid+=1;done+=1;errors=0
                 log(f'Maske {valid}/{total} gespeichert: {sid}')
             except Exception as exc:
-                info=read_meta(d);info.update(status='failed',error=type(exc).__name__);atomic_json(d/'meta.json',info)
+                info=read_meta(d);info['error']=type(exc).__name__
+                if info.get('status') not in ('annotated','reviewed'):info['status']='failed'
+                atomic_json(d/'meta.json',info)
                 errors+=1;log(f'{sid}: Annotation fehlgeschlagen: {str(exc)[:200] if isinstance(exc,(ValueError,RuntimeError)) else type(exc).__name__}')
             finally:
                 cost+=max(0,float(read_meta(d).get('cost_usd',0))-before)
@@ -162,7 +167,8 @@ class HTTP(BaseHTTPRequestHandler):
                     item['has_sam']=(d/'sam.png').exists()
                     item['sam_rev']=(d/'sam.png').stat().st_mtime_ns if item['has_sam'] else 0
                     item['has_gemini_backup']=(d/'gemini-colors.png').exists()
-                    item['has_gemini_raw']=(d/'gemini-raw.png').exists()
+                    item['has_gemini_raw']=(d/'gemini-raw.png','nano-colors.png','helium-colors.png').exists()
+                    item['teachers']=[m for m in TEACHERS if candidate_exists(d,m)]
                 s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')))
                 return self.send(s)
             if path.path=='/api/mask':
@@ -188,6 +194,13 @@ class HTTP(BaseHTTPRequestHandler):
                 STOP.set();log('Stop angefordert – laufender Schritt wird beendet.');return self.send({'ok':True})
             with LOCK:
                 if STATE['running']:raise ValueError('Es läuft bereits ein Auftrag.')
+                if self.path=='/api/approve-teacher':
+                    d=sample_dir(o['id']);teacher=o.get('teacher')
+                    if teacher not in TEACHERS or not candidate_exists(d,teacher):raise ValueError('Keine fertige Kandidatenmaske.')
+                    a=np.array(Image.open(d/(TEACHERS[teacher]+'-mask.png')),dtype=np.uint8)
+                    save_mask(d,a,reviewed=True);meta=read_meta(d);meta.update(active_teacher_model=teacher,sam_approved=False);atomic_json(d/'meta.json',meta)
+                    log(f'Geprüfte Maske übernommen: {teacher}')
+                    return self.send({'ok':True})
                 if self.path=='/api/approve-sam':
                     d=sample_dir(o['id']);meta=read_meta(d)
                     if not meta.get('sam_complete'):raise ValueError('SAM-Kandidat ist noch nicht fertig.')
@@ -214,6 +227,7 @@ class HTTP(BaseHTTPRequestHandler):
 if __name__=='__main__':
     DATA.mkdir(parents=True,exist_ok=True)
     removed=reset_legacy()
+    migrate_nano_candidates()
     if removed:log(f'{removed} alte Gemini-Masken entfernt; Originalkarten und SAM bleiben erhalten.')
     port=int(os.environ.get('HISTORICAL_TRAINING_PORT','8766'))
     server=ThreadingHTTPServer(('127.0.0.1',port),HTTP)
