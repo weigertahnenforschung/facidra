@@ -99,19 +99,26 @@ def save_mask(folder,mask,reviewed=False):
     write_png(folder/'colors.png',palette_mask(mask))
     meta=json.loads((folder/'meta.json').read_text());meta.update(status='reviewed' if reviewed else 'annotated',reviewed=reviewed,coverage=float((mask!=IGNORE).mean()),updated=time.time());atomic_json(folder/'meta.json',meta)
 
-def annotate(client,folder,legend=None):
+def legend_context(legend):
     from google.genai import types
     contents=[PROMPT]
     if legend:
-        contents[0]+=" The first image is the reference legend; annotate ONLY the final image."
+        contents[0]+=" The reference legend precedes the final map image. Annotate ONLY the final map image."
         contents.append(types.Part.from_bytes(data=legend[0],mime_type=legend[1]))
+    return contents
+
+def annotate(client,folder,legend=None,cache=None):
+    from google.genai import types
+    contents=[] if cache else legend_context(legend)
     contents.append(types.Part.from_bytes(data=(folder/'map.png').read_bytes(),mime_type='image/png'))
-    response=client.models.generate_content(model=MODEL,contents=contents,config=types.GenerateContentConfig(response_mime_type='application/json',response_schema=Annotation,max_output_tokens=MAX_OUTPUT,temperature=0.1))
+    response=client.models.generate_content(model=MODEL,contents=contents,config=types.GenerateContentConfig(response_mime_type='application/json',response_schema=Annotation,max_output_tokens=MAX_OUTPUT,temperature=0.1,cached_content=cache))
     usage=response.usage_metadata
     ins=int(getattr(usage,'prompt_token_count',0) or 0);outs=int(getattr(usage,'candidates_token_count',0) or 0)+int(getattr(usage,'thoughts_token_count',0) or 0)
+    cached=int(getattr(usage,'cached_content_token_count',0) or 0)
+    # Conservative estimate: cached input charged at full input rate here.
     cost=(ins*IN_RATE+outs*OUT_RATE)/1e6
     # Persist actual token usage even if the response proves unusable.
-    meta=json.loads((folder/'meta.json').read_text());meta['input_tokens']=meta.get('input_tokens',0)+ins;meta['output_tokens']=meta.get('output_tokens',0)+outs;meta['cost_usd']=meta.get('cost_usd',0)+cost;atomic_json(folder/'meta.json',meta)
+    meta=json.loads((folder/'meta.json').read_text());meta['cached_tokens']=meta.get('cached_tokens',0)+cached;meta['input_tokens']=meta.get('input_tokens',0)+ins;meta['output_tokens']=meta.get('output_tokens',0)+outs;meta['cost_usd']=meta.get('cost_usd',0)+cost;atomic_json(folder/'meta.json',meta)
     raw=response.text or '';(folder/'teacher.json').write_text(raw,encoding='utf-8')
     ann=Annotation.model_validate_json(raw)
     mask=Image.new('L',(SIZE,SIZE),IGNORE)
