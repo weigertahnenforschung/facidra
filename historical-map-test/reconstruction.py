@@ -491,7 +491,7 @@ def prepare():
     if heritage:protected|=mask_of([g.buffer(3) for g in heritage])>0
     lu=osm_landuse(osm)
     modern_cls,urban=photo_classes(photo,modern_buildings,modern_road,modern_water,lu["urban"],lu["meadow"],lu["field"],lu["forest"],S)
-    target,change=difference(labels,semantic,classical,modern_cls,urban,modern_buildings,modern_road,modern_water,modern_unmatched,changed_surface,retained,protected,S,bridges=modern_bridge,historical_bridges=historic_bridge)
+    target,change=difference(labels,semantic,classical,modern_cls,urban,modern_buildings,modern_road,modern_water,modern_unmatched,changed_surface,retained,protected,S,bridges=modern_bridge,historical_bridges=historic_bridge,trust_semantic_water=GEMINI)
     # Include edge pixels of real modern infrastructure, but never expand
     # into preserved roofs, castle, or matching natural water.
     fringe=dilate(change&(~modern_water),1.2,S)&(target!=6)&~modern_water
