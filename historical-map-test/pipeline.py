@@ -18,7 +18,7 @@ from pyproj import Transformer
 
 ROOT = Path(__file__).resolve().parent
 CACHE = ROOT / ".local"
-PLACE = "kallmuenz"
+PLACE = os.getenv("FACIDRA_PLACE","kallmuenz").lower()
 # Fixed public village-center coordinates, not a residential address.
 LON, LAT = 11.957, 49.160
 CRS = "EPSG:25832"
@@ -33,6 +33,19 @@ if os.getenv("FACIDRA_EXTENT")=="castle":
     LON,LAT=11.955,49.1612
     SIZE_M,N=840,2048
     VERSION="phase1-3-castle-v3"
+# Public village/city centres; one square map per place, independent caches.
+PLACES={
+ "kallmuenz":("Kallmünz",11.955,49.1612,840),
+ "burglengenfeld":("Burglengenfeld",12.04452,49.20379,1000),
+ "regensburg":("Regensburg",12.097,49.020,1400),
+ "hohenfels":("Hohenfels",11.84778,49.20361,840),
+}
+if PLACE not in PLACES:raise ValueError("Unbekannter Ort: "+PLACE)
+TITLE=PLACES[PLACE][0]
+if PLACE!="kallmuenz":
+    TITLE,LON,LAT,SIZE_M=PLACES[PLACE]
+    N=2048
+    VERSION="phase1-3-centre-v1"
 CLASSES = [
  ("building","Gebäude","#000000"), ("water","Wasser","#0000FF"),
  ("meadow","Wiese","#00FF00"), ("field","Acker","#FFFF00"),
@@ -325,7 +338,7 @@ def main():
     vectors=geojson(mask)
     (OUT/"vectors.geojson").write_text(json.dumps(vectors,separators=(",",":")),encoding="utf-8")
     stats=np.bincount(mask.ravel(),minlength=len(CLASSES))
-    info={"version":VERSION,"place":PLACE,"title":"Kallmünz","phase":3,"private_only":True,"crs":CRS,"bbox":BBOX,"width":N,"height":N,"pixel_m":SIZE_M/N,"attribution":ATTR,"source":{"historical":history,"dop20":{"url":dop_url,"license":"CC BY 4.0"},"terrain":{"license":"CC BY 4.0",**terrain}},"corners":[LL.transform(x,y) for x,y in [(BBOX[0],BBOX[3]),(BBOX[2],BBOX[3]),(BBOX[2],BBOX[1]),(BBOX[0],BBOX[1])]],"classes":[{"id":i,"class":k,"label":label,"color":c,"pixels":int(count),"area_m2":float(count)*(SIZE_M/N)**2} for i,((k,label,c),count) in enumerate(zip(CLASSES,stats))],"feature_count":len(vectors["features"]),"status":"Unreviewed classification; no alignment correction or reconstruction yet."}
+    info={"version":VERSION,"place":PLACE,"title":TITLE,"phase":3,"private_only":True,"crs":CRS,"bbox":BBOX,"width":N,"height":N,"pixel_m":SIZE_M/N,"attribution":ATTR,"source":{"historical":history,"dop20":{"url":dop_url,"license":"CC BY 4.0"},"terrain":{"license":"CC BY 4.0",**terrain}},"corners":[LL.transform(x,y) for x,y in [(BBOX[0],BBOX[3]),(BBOX[2],BBOX[3]),(BBOX[2],BBOX[1]),(BBOX[0],BBOX[1])]],"classes":[{"id":i,"class":k,"label":label,"color":c,"pixels":int(count),"area_m2":float(count)*(SIZE_M/N)**2} for i,((k,label,c),count) in enumerate(zip(CLASSES,stats))],"feature_count":len(vectors["features"]),"status":"Unreviewed classification; no alignment correction or reconstruction yet."}
     tmp=manifest.with_suffix(".tmp"); tmp.write_text(json.dumps(info,indent=2,ensure_ascii=False),encoding="utf-8");os.replace(tmp,manifest)
     print(f"Complete: {OUT}")
 if __name__=="__main__":
