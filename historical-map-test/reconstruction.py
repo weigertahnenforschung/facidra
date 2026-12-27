@@ -574,19 +574,42 @@ def ai_ground(photo,labels,change,info):
     modern_rgb=np.asarray(Image.open(OUT/"modern-land.png").convert("RGB"))
     modern_cls=np.full((N,N),6,np.uint8)
     for i,c in enumerate(PALETTE):modern_cls[np.all(modern_rgb==c,axis=2)]=i
-    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress,modern_cls,cache_root=p.CACHE)
+    historical_rgb=np.asarray(Image.open(OUT/"mask.png").convert("RGB"))
+    historical_buildings=np.all(historical_rgb==PALETTE[0],axis=2)
+    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress,modern_cls,cache_root=p.CACHE,historic_buildings=historical_buildings)
 
 def vendor():
     for name,url in [("three.module.js","https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"),("OrbitControls.js","https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js")]:
         p.fetch(url,"vendor/"+name)
 
 def main():
-    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--geometry-only",action="store_true");args=args.parse_args()
+    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args=args.parse_args()
     OUT.mkdir(parents=True,exist_ok=True)
     with (OUT/"run.lock").open("w") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         vendor()
         manifest=OUT/"manifest.json"
+        if args.refresh_roads:
+            from patchmatch_ground import road_surfaces,ROAD_SURFACE_VERSION
+            if not manifest.exists() or not all((OUT/n).exists() for n in ("ground.png","target.png","mask.png","difference.png")):
+                raise SystemExit("Zuerst eine vollständige Rekonstruktion erstellen.")
+            info=json.loads(manifest.read_text())
+            if info.get("status")!="complete":raise SystemExit("Erst die vollständige Bodenberechnung abschließen.")
+            if info.get("road_surface_version")==ROAD_SURFACE_VERSION:
+                log("Historische Wegoberflächen sind bereits aktuell.");return
+            photo=np.asarray(Image.open(OUT/"ground.png").convert("RGB"))
+            mask=np.asarray(Image.open(OUT/"target.png").convert("RGB"))
+            labels=np.full(mask.shape[:2],6,np.uint8)
+            for i,c in enumerate(PALETTE):labels[np.all(mask==c,axis=2)]=i
+            historical=np.asarray(Image.open(OUT/"mask.png").convert("RGB"))
+            hist_buildings=np.all(historical==PALETTE[0],axis=2)
+            change=np.asarray(Image.open(OUT/"difference.png").convert("L"))>0
+            backup=OUT/"ground-before-road-surface.png"
+            if not backup.exists():shutil.copy2(OUT/"ground.png",backup)
+            result=road_surfaces(photo,labels,change,hist_buildings,S,log)
+            Image.fromarray(result).save(OUT/"ground-tmp.png");(OUT/"ground-tmp.png").replace(OUT/"ground.png")
+            info["road_surface_version"]=ROAD_SURFACE_VERSION;info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
+            log("Wege und Höfe aktualisiert. Andere Pixel, Geometrie und Kataster unverändert.");return
         if args.rebuild:
             (OUT/"preliminary.png").unlink(missing_ok=True)
         info=None
@@ -609,6 +632,9 @@ def main():
         try:
             result=ai_ground(photo,labels,change,info)
             Image.fromarray(result).save(OUT/"ground-tmp.png"); (OUT/"ground-tmp.png").replace(OUT/"ground.png")
+            from patchmatch_ground import ROAD_SURFACE_VERSION
+            info["road_surface_version"]=ROAD_SURFACE_VERSION
+            (OUT/"ground-before-road-surface.png").unlink(missing_ok=True)
             info["status"]="complete";info["model"]="Nano Banana 3 (2K, ganze Karte) + lokale PatchMatch-Bodenbearbeitung" if GEMINI else "Qwen3-VL 8B Q4 (local semantic grounding) + area-based historical land-use and PatchMatch-style completion v7"
             log("4/4 – Rekonstruktion gespeichert")
         except Exception as exc:

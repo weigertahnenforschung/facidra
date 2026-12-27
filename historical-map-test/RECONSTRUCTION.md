@@ -151,3 +151,6 @@ unbekannt.
 - `bash historical-map-test/start-parcels.sh --place hohenfels --parcel-tiles --repair-only` verbindet überlappende gespeicherte Kachelantworten neu (Standard 3×3, Zoom 20; bei anderen Einstellungen dieselben Optionen wie beim ursprünglichen Lauf angeben). Fehlen Antwortdateien, stoppt der Befehl ohne API-Aufruf.
 - Optional `--wide-overlap` statt `--repair-only` für neue, breiter überlappende Kartenausschnitte. Diese Option nutzt einen separaten Cache und fragt vor kostenpflichtigen Aufrufen nach.
 - Gestrichelte Grenzen im Gemini-Kataster sind unsicher. Nicht erkennbare Grenzen werden nicht automatisch geschlossen oder als sichere historische Grundstücksgrenzen behandelt.
+
+### Historische Wege und Höfe nachbearbeiten
+`bash historical-map-test/start-reconstruction.sh --place hohenfels --refresh-roads` aktualisiert ausschließlich die rekonstruierten Wege und Hofflächen im bestehenden Bodenbild. Das Wegmaterial wird aus der historischen Bebauungsdichte und Hofnähe angenähert: außerhalb Erd-/Fahrweg, in dichten Ortsbereichen bzw. Hofzugängen plausibles, unregelmäßiges Pflaster. Keine neue KI-Anfrage oder PatchMatch-Neuberechnung; unveränderte Pixel, Gebäude und Kataster bleiben bestehen. Die Pflasterung ist eine visuelle Annahme, keine belegte historische Oberfläche.

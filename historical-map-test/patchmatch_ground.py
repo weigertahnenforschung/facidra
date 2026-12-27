@@ -54,7 +54,76 @@ def water_fallback(photo,target,cache_root,log):
     out[target]=np.clip(sample+texture+low[ys,xs,None],0,255).astype(np.uint8)
     return out
 
-def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None):
+ROAD_SURFACE_VERSION="earth-cobbles-v1"
+
+def road_surfaces(photo,labels,change,historic_buildings,meters_per_px,log,reference=True):
+    """Make only reconstructed road/yard pixels look like historical surfaces.
+    Paving is inferred from historical building density and nearby courtyards,
+    not claimed as a surveyed material. The texture is deterministic and
+    scaled in metres; individual cobbles are often subpixel at DOP20 scale.
+    """
+    road=(labels==5);yard=(labels==7);target=change&(road|yard)
+    if not target.any():return photo
+    h,w=target.shape
+    rng=np.random.default_rng(59183)
+    m=max(float(meters_per_px),.01)
+    def noise(scale):
+        # Continuous, irregular texture in physical metres, not repeating tiles.
+        a=rng.standard_normal((max(2,round(h*m/scale)),max(2,round(w*m/scale)))).astype(np.float32)
+        a=cv2.resize(a,(w,h),interpolation=cv2.INTER_CUBIC)
+        return np.clip(a,-2.5,2.5)
+    def smoothstep(x,a,b):
+        u=np.clip((x-a)/(b-a),0,1)
+        return u*u*(3-2*u)
+    hist=historic_buildings.astype(np.float32)
+    # Typical village core: several roofs within about 35m. Isolated houses
+    # alone should not turn surrounding country tracks into paved roads.
+    radius=max(3,round(34/m))|1
+    density=cv2.blur(hist,(radius,radius))
+    house_near=cv2.distanceTransform((~historic_buildings).astype(np.uint8),cv2.DIST_L2,5)*m
+    paved=smoothstep(density,.065,.19)* (1-smoothstep(house_near,9,24))
+    if yard.any():
+        yard_dist=cv2.distanceTransform((~yard).astype(np.uint8),cv2.DIST_L2,5)*m
+        # Courtyard access and the adjacent street get the same material.
+        paved=np.maximum(paved,(1-smoothstep(yard_dist,2,10))*.88)
+    paved[yard]=np.maximum(paved[yard],.86)
+    paved=np.clip(cv2.GaussianBlur(paved,(0,0),max(.65,1.3/m)),0,1)
+    # Dark damp patches and slightly lighter dry ground, with real-looking
+    # low-frequency variation rather than a single bright sand colour.
+    moisture=smoothstep(noise(5.5)*.8+noise(17)*.65,-.65,1.1)
+    fine=noise(max(.22,m))
+    medium=noise(1.7)
+    edge=cv2.distanceTransform(road.astype(np.uint8),cv2.DIST_L2,5)*m
+    edge_light=1-smoothstep(edge,.15,.95)
+    yd,xd=np.where(target)
+    wet=moisture[yd,xd];pv=paved[yd,xd]
+    dirt=np.array([139,119,94],np.float32)[None,:]*(1-wet[:,None])+np.array([98,84,66],np.float32)[None,:]*wet[:,None]
+    dirt+=((medium[yd,xd]*5.5+fine[yd,xd]*4.0+edge_light[yd,xd]*2.8)[:,None])
+    # Small irregular stone aggregate and joints. At coarse map resolution,
+    # avoid a giant checkerboard: the fine component is aerial-scale grain.
+    stone=noise(max(.16,m))
+    joint=np.minimum(stone[yd,xd]+.5,0)*5.0
+    stone_tone=medium[yd,xd]*4.5+fine[yd,xd]*3.1+stone[yd,xd]*5.0+joint
+    cobble=np.array([126,121,110],np.float32)[None,:]+stone_tone[:,None]
+    cobble+=((wet-.5)*8)[:,None]*np.array([-1,-1,-.8],np.float32)
+    out=dirt*(1-pv[:,None])+cobble*pv[:,None]
+    if reference:
+        # Keep a modest amount of the PatchMatch donor's genuine photo
+        # variation, but don't preserve its uniform bright sand hue.
+        lum=cv2.cvtColor(photo,cv2.COLOR_RGB2GRAY).astype(np.float32)
+        low=cv2.GaussianBlur(lum,(0,0),max(.9,1.8/m))
+        detail=np.clip(lum[yd,xd]-low[yd,xd],-23,23)
+        out+=detail[:,None]*.20
+    # Make the road transition subtle at mask edges without washing the
+    # texture out; unchanged pixels remain bit-identical.
+    alpha=np.minimum(cv2.distanceTransform(target.astype(np.uint8),cv2.DIST_L2,5)[yd,xd]/max(1,.75/m),1)
+    alpha=.65+.35*alpha
+    result=photo.copy()
+    result[yd,xd]=np.clip(np.rint(out*alpha[:,None]+photo[yd,xd]*(1-alpha[:,None])),0,255).astype(np.uint8)
+    log(f"Wege/Höfe: {int((pv>=.55).sum())} Pixel mit historisch angenäherter Pflasterung, {int((pv<.55).sum())} Pixel Erd-/Fahrweg.")
+    return result
+
+def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None,historic_buildings=None):
     if not change.any():return photo.copy()
     hsv=cv2.cvtColor(photo,cv2.COLOR_RGB2HSV);lab=cv2.cvtColor(photo,cv2.COLOR_RGB2LAB)
     H,S,V=cv2.split(hsv);L,A,B=cv2.split(lab)
@@ -97,7 +166,7 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
     meadow_target=land&~forest_target&~field_target
     # Missing appropriate donors must not manufacture gravel or blue water.
     if not wooded.any():meadow_target|=forest_target;forest_target[:]=False
-    if not dirt.any():meadow_target|=road_target|yard_target;road_target[:]=False;yard_target[:]=False
+    # A missing dirt donor is handled by procedural earthen road material, never grass.
     jobs=[(n,t,d) for n,t,d in [('Wiese',meadow_target,grassy),('Acker',field_target,field),('Wald',forest_target,wooded),('Historischer Weg',road_target,dirt),('Hof / Platz',yard_target,dirt),('Wasser',target_water,water_donor)] if t.any()]
     output=photo.copy();alpha=np.minimum(cv2.distanceTransform(change.astype(np.uint8),cv2.DIST_L2,5)/3,1)
     # Do not blend the former bridge deck into the reconstructed river.
@@ -122,6 +191,7 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
                     progress(i,len(jobs),output)
         finally:
             cv2.setNumThreads(previous_threads)
+    output=road_surfaces(output,labels,change,(labels==0) if historic_buildings is None else historic_buildings,meters_per_px,log,reference=bool(dirt.any()))
     output[~change]=photo[~change]
     return output
 
