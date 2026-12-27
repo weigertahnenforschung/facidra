@@ -14,27 +14,55 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {cadastrePreview} from '/cadastre-preview.js';
 import {terrain,makeBuildings,installBuildingPicker} from '/historical-scene.js';
+
+// Lightweight atmospheric sky: one sphere, no postprocessing passes or assets.
+function atmosphere(scene,size){
+ const sky=new THREE.Mesh(new THREE.SphereGeometry(1,24,12),new THREE.ShaderMaterial({
+  uniforms:{sunDirection:{value:new THREE.Vector3(0,1,0)},warmth:{value:0}},
+  vertexShader:`varying vec3 vDir;void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader:`varying vec3 vDir;uniform vec3 sunDirection;uniform float warmth;
+  void main(){vec3 d=normalize(vDir);float h=smoothstep(-0.15,0.82,d.y);
+   vec3 horizon=mix(vec3(.64,.74,.77),vec3(.88,.71,.55),warmth*.55);
+   vec3 c=mix(horizon,vec3(.29,.50,.70),h);
+   float glow=pow(max(dot(d,normalize(sunDirection)),0.0),12.0);
+   c+=vec3(.24,.15,.065)*glow;gl_FragColor=vec4(c,1.0);
+   #include <colorspace_fragment>
+  }`,side:THREE.BackSide,depthWrite:false,depthTest:false,toneMapped:false}));
+ sky.frustumCulled=false;sky.renderOrder=-1000;scene.add(sky);
+ scene.background=null;scene.fog=new THREE.Fog(0xc8d7dc,size*.55,size*2.15);
+ const base=new THREE.Color(0xc8d7dc),dawn=new THREE.Color(0xe4cdb0);
+ return {sky,update(sun,ambient,enabled=true){
+  const e=Math.max(0,sun.position.y/sun.position.length()),warm=1-THREE.MathUtils.smoothstep(e,.08,.72);
+  sky.material.uniforms.sunDirection.value.copy(sun.position).normalize();sky.material.uniforms.warmth.value=warm;
+  scene.fog.color.copy(base).lerp(dawn,warm*.45);
+  sun.color.set(0xfff0cf).lerp(new THREE.Color(0xffc28d),warm*.75);
+  ambient.color.set(0xe2edff);ambient.groundColor.set(0x909088);
+  sun.intensity=enabled?2.45*(.40+.60*THREE.MathUtils.smoothstep(e,.02,.40)):0;
+  ambient.intensity=enabled?1.12-.25*warm:2.5;
+ },draw(camera){sky.position.copy(camera.position);sky.scale.setScalar(camera.far*.75);}};
+}
+
 const $=id=>document.getElementById(id);
 let picker,cadastreData;let data,info,renderer,scene,camera,controls,terrainMesh,groups={},maps={},mode='historical',view='3d',zoom=1,tx=0,ty=0;
 const noCache={cache:'no-store'};
 const loader=new THREE.TextureLoader();
 const groundSession=Date.now();
 function groundURL(meta){return '/reconstruction/ground.png?r='+encodeURIComponent(groundSession+'-'+(meta?.preview_revision||'initial')+'-'+(meta?.status||'pending'))}
-let sun,ambient;let shadeEnabled=true;
-function updateShading(){if(sun){sun.castShadow=shadeEnabled;sun.intensity=shadeEnabled?2.0:0;ambient.intensity=shadeEnabled?1.45:3.0;renderer.shadowMap.enabled=shadeEnabled;renderer.shadowMap.needsUpdate=true;scene.traverse(o=>{if(o.isMesh)o.material.needsUpdate=true})}$('shade').hidden=false;$('shade').textContent='Sonne & Schatten: '+(shadeEnabled?'An':'Aus')}
+let sun,ambient,air;let shadeEnabled=true;
+function updateShading(){if(sun){sun.castShadow=shadeEnabled;sun.intensity=shadeEnabled?2.0:0;ambient.intensity=shadeEnabled?1.45:3.0;air?.update(sun,ambient,shadeEnabled);renderer.shadowMap.enabled=shadeEnabled;renderer.shadowMap.needsUpdate=true;scene.traverse(o=>{if(o.isMesh)o.material.needsUpdate=true})}$('shade').hidden=false;$('shade').textContent='Sonne & Schatten: '+(shadeEnabled?'An':'Aus')}
 $('shade').onclick=()=>{shadeEnabled=!shadeEnabled;updateShading()};
 function mapTexture(url){return new Promise((ok,fail)=>loader.load(url,t=>{t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());ok(t)},undefined,fail))}
 function resetCamera(){if(!camera)return;const s=data?.size||840;camera.position.set(s*.78,s*.71,s*.82);controls.target.set(0,20,0);controls.update()}
 function resize(){if(!renderer||$('scene').hidden)return;let w=$('scene').clientWidth,h=$('scene').clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
 async function init3D(){
  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;$('scene').prepend(renderer.domElement);
- scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);ambient=new THREE.HemisphereLight(0xfff9e9,0x9ca99e,1.45);scene.add(ambient);sun=new THREE.DirectionalLight(0xfff7e8,2.0);const extent=data.size;sun.position.set(-extent*.65,extent*.85,-extent*.45);
+ scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);ambient=new THREE.HemisphereLight(0xfff9e9,0x9ca99e,1.45);scene.add(ambient);sun=new THREE.DirectionalLight(0xfff7e8,2.0);const extent=data.size;sun.position.set(-extent*.65,extent*.85,-extent*.45);air=atmosphere(scene,extent);air.update(sun,ambient);
  const removed=data.building_cleanup?.removed||[];
  if(removed.length){const report=document.createElement('details');report.style.cssText='padding:8px;background:#fff;border:1px solid #ddd;border-radius:6px;max-width:400px';const summary=document.createElement('summary');summary.textContent=removed.length+' fehlerhafte Gebäude entfernt';report.append(summary);for(const b of removed){const row=document.createElement('div');row.textContent=b.id+' · '+b.width+' × '+b.length+' m · '+b.area+' m² · '+b.reason;report.append(row)}document.getElementById('shade')?.after(report)}
  const solar=document.createElement('span');solar.style.cssText='display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap';
  const az=document.createElement('input'),el=document.createElement('input');
  for(const [input,min,max,value,label] of [[az,0,360,305,'Sonnenrichtung'],[el,10,85,47,'Sonnenhöhe']]){input.type='range';input.min=min;input.max=max;input.value=value;input.style.width='90px';const wrap=document.createElement('label');wrap.textContent=label+' ';wrap.append(input);solar.append(wrap)}
- const moveSun=()=>{const a=Number(az.value)*Math.PI/180,e=Number(el.value)*Math.PI/180;sun.position.set(extent*Math.sin(a)*Math.cos(e),extent*Math.sin(e),-extent*Math.cos(a)*Math.cos(e));renderer.shadowMap.needsUpdate=true;az.title=az.value+'°';el.title=el.value+'°'};
+ const moveSun=()=>{const a=Number(az.value)*Math.PI/180,e=Number(el.value)*Math.PI/180;sun.position.set(extent*Math.sin(a)*Math.cos(e),extent*Math.sin(e),-extent*Math.cos(a)*Math.cos(e));air.update(sun,ambient,shadeEnabled);renderer.shadowMap.needsUpdate=true;az.title=az.value+'°';el.title=el.value+'°'};
  let solarPlace=null,saveQueue=Promise.resolve();
  const post=async(path,body)=>{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Facidra-Local':'1'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||'Fehler');return d};
  const saveSolar=()=>{if(!solarPlace)return Promise.reject(Error('Ort noch nicht geladen'));const body={place:solarPlace,azimuth:Number(az.value),elevation:Number(el.value)};saveQueue=saveQueue.catch(()=>{}).then(()=>post('/api/solar',body));return saveQueue};
@@ -45,7 +73,7 @@ async function init3D(){
  const jobStatus=document.createElement('div');jobStatus.style.cssText='width:100%;white-space:pre-wrap;font-size:12px;max-height:160px;overflow:auto';
  const actionButtons=[];let waiting=false;
  async function pollJob(){try{const d=await fetch('/api/rebuild',{cache:'no-store'}).then(r=>r.json());for(const b of actionButtons)b.disabled=d.running;publish.disabled=d.running;actionButtons[0].textContent=d.hasGrid?'Gebäude und Flurstücke neu berechnen':'Grenzbild und Hausnummern erstmals erstellen';jobStatus.textContent=d.running?(d.logs||[]).slice(-8).join('\n')||'Berechnung läuft …':d.error|| (waiting?'Berechnung abgeschlossen.':'');if(waiting&&!d.running){waiting=false;if(!d.error)location.reload()}}catch(e){jobStatus.textContent=e.message}}
- for(const [action,label,warning] of [['parcels','Gebäude und Flurstücke neu berechnen','Vorhandener Cache wird verwendet. Fehlende Gemini-Daten können Kosten verursachen.'],['boundaries','Gemini-Umrisse neu generieren','Kostenpflichtige neue Bild- und OCR-Anfrage.'],['ocr','Hausnummern erneut auslesen','Kostenpflichtige OCR-Anfrage.'],['model','Historisches Modell neu bauen','Modell wird neu berechnet. Fehlende Gemini-Daten können Kosten verursachen. Danach Flurstücke erneut berechnen.']]){
+ for(const [action,label,warning] of [['parcels','Gebäude und Flurstücke neu berechnen','Bei vorhandenem Grenzbild rein lokale Neuberechnung. Nur beim erstmaligen Erstellen fallen API-Kosten an.'],['boundaries','Gemini-Umrisse neu generieren','Eine neue Bildanfrage und vier OCR-Ausschnitte (kostenpflichtig).'],['ocr','Hausnummern erneut auslesen','Vier kostenpflichtige OCR-Ausschnitte; vorhandenes Grenzbild bleibt erhalten.'],['model','Historisches Modell neu bauen','Modell wird neu berechnet. Fehlende Gemini-Daten können Kosten verursachen. Danach Flurstücke erneut berechnen.']]){
  const b=document.createElement('button');b.textContent=label;actionButtons.push(b);actions.append(b);b.onclick=async()=>{if(!solarPlace||!confirm(warning+' Fortfahren?'))return;for(const x of actionButtons)x.disabled=true;publish.disabled=true;try{let d=await post('/api/rebuild',{place:solarPlace,action,consent:true});if(d.needsKey){const key=prompt('Gemini API-Key (nur lokal)');if(!key)return;d=await post('/api/rebuild',{place:solarPlace,action,consent:true,key})}waiting=!!d.started;await pollJob()}catch(e){jobStatus.textContent=e.message}finally{if(!waiting){for(const x of actionButtons)x.disabled=false;publish.disabled=false}}};
  }
  actions.append(jobStatus);document.querySelector('.tabs').after(actions);pollJob();setInterval(pollJob,1500);
@@ -57,7 +85,7 @@ async function init3D(){
  picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>groups[mode],ground:terrainMesh,container:$('scene'),isHistorical:()=>mode==='historical'});
  fetch('/reconstruction/details.json',noCache).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(d=>{cadastreData=d;picker.setDetails(d);if(view==='parcels')show('parcels');$('cadastreStatus').textContent=d.annotated?'Kataster geladen: '+d.buildings.filter(b=>b.number).length+' Hausnummern · '+d.parcels.length+' Flurstücke.':'Keine gespeicherte Katasterauswertung für diesen Ort.'}).catch(e=>{$('cadastreStatus').textContent='Kataster konnte nicht geladen werden: '+e.message;$('cadastreStatus').classList.add('bad');console.error(e)});
  new ResizeObserver(resize).observe($('scene'));resize();
- renderer.setAnimationLoop(()=>{if(view==='3d'){controls.update();renderer.render(scene,camera)}});
+ renderer.setAnimationLoop(()=>{if(view==='3d'){controls.update();air.draw(camera);renderer.render(scene,camera)}});
 }
 function selectMode(m){if(mode!==m)picker?.clear();mode=m;picker?.updateMode();updateShading();$('now').classList.toggle('active',m==='today');$('historic').classList.toggle('active',m==='historical');if(terrainMesh){terrainMesh.material.map=maps[m];terrainMesh.material.map.needsUpdate=true;terrainMesh.material.needsUpdate=true;renderer.shadowMap.needsUpdate=true;groups.today.visible=m==='today';groups.historical.visible=m==='historical'}if(view==='ground')show('ground')}
 const sources={removed:[['/reconstruction/removed-buildings.png','Rot = entfernte Gebäude · historische Karte'],['/reconstruction/registered.png','Historische Karte ohne Markierung']],linegrid:[['/data/historic.png','Original – unverändert'],['/reconstruction/parcel-grid-raw.png','Gemini – Schwarz-Weiß-Grenzbild (2K)']],parcels:[['/reconstruction/registered.png','Historische Karte'],['/reconstruction/parcel-boundaries.png','Erkannte Flurstücksgrenzen']],compare:[['/data/historic.png','Uraufnahme'],['/reconstruction/mask.png','Historische Klassen']],landuse:[['/reconstruction/modern-land.png','Heutige Flächennutzung'],['/reconstruction/target.png','Historischer Sollzustand']],difference:[['/reconstruction/difference.png','Weiß = vollständig neu zu gestalten']],registered:[['/reconstruction/registered.png','Korrigierte Uraufnahme'],['/data/dop.png','Heute']]};
