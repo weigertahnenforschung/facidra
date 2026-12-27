@@ -125,17 +125,25 @@ def refine_buildings(meta,parcels):
         g=affine_transform(g,[size/1000,0,0,size/1000,-size/2+dx,-size/2-dy])
         if g.area>=7:regions.append((g,p))
     with rasterio.open(SOURCE/"terrain.tif") as ds:terrain=ds.read(1)
-    output=[];changed=0
+    import math
+    output=[];changed=0;rejected=[]
+    if not regions:raise RuntimeError('Keine verwertbaren Grenzflächen; Gebäude bleiben unverändert.')
+    def reject(b,fp,reason):
+        rect=fp.minimum_rotated_rectangle
+        dims=[math.dist(a,c) for a,c in zip(list(rect.exterior.coords),list(rect.exterior.coords)[1:])] if rect.geom_type=='Polygon' else [0]
+        rejected.append({'id':b['id'],'width':round(min(dims),2),'length':round(max(dims),2),'area':round(fp.area,2),'reason':reason})
     for b in scene["historical"]:
         fp=footprint(b)
-        if fp.is_empty or fp.area<7:output.append(b);continue
+        if fp.is_empty or fp.area<7:reject(b,fp,'Kein verwertbarer Gebäudegrundriss');continue
         candidates=[]
         for g,p in regions:
             overlap=g.intersection(fp).area
             if overlap/g.area>=.75 and overlap>=7:
                 candidates.append((g,p))
         coverage=unary_union([g for g,p in candidates]).intersection(fp).area/fp.area if candidates else 0
-        if coverage<.80 or (len(candidates)==1 and b.get("type")!="estimated"):
+        if coverage<.80:
+            reject(b,fp,'Kein ausreichend übereinstimmender Umriss in Gemini-Grenzkarte');continue
+        if len(candidates)==1 and b.get('type')!='estimated':
             output.append(b);continue
         pieces=[]
         for j,(g,p) in enumerate(candidates):
@@ -148,9 +156,8 @@ def refine_buildings(meta,parcels):
                     item["grid_house_number"]=p["number"]
                 pieces.append(item)
         if pieces:output.extend(pieces);changed+=1
-        else:output.append(b)
-    import math
-    rejected=[];clean=[]
+        else:reject(b,fp,'Kein nutzbarer Umriss nach Glättung')
+    clean=[]
     for b in output:
         fp=footprint(b)
         if b.get("type")=="estimated" and not fp.is_empty:
@@ -168,7 +175,7 @@ def refine_buildings(meta,parcels):
     for b in rejected:print(f"Gebäude entfernt: {b['id']} · {b['width']} × {b['length']} m · {b['reason']}",flush=True)
     scene["historical"]=clean
     write_json(scene_path,scene)
-    print(f"{changed} Gebäudegrundrisse aus Grenzkarte aktualisiert; {len(output)} historische Gebäude.",flush=True)
+    print(f"{changed} Gebäudegrundrisse aus Grenzkarte aktualisiert; {len(clean)} historische Gebäude.",flush=True)
 
 def main():
     parser=argparse.ArgumentParser()
