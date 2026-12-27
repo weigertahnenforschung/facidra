@@ -180,7 +180,7 @@ def verify(path,source,meta,write_json,read):
     # when zero boundaries are trustworthy. Never silently fall back to them.
     write_json(path/"parcel-verified.json",{"bbox":meta["bbox"],"source_sha256":digest,"version":VERSION,
         "parcels":result,"proposal_count":len(items),"independent_count":sum(not p["ocr_matched"] for p in result),"grid":refined.get("grid"),"wide_overlap":refined.get("wide_overlap")})
-    print(f"{len(result)} Flurstücke aus Kartenlinien, davon {sum(not p[\"ocr_matched\"] for p in result)} unabhängig von Gemini. {sum(bool(p[\"number\"]) for p in result)} mit Nummer. Keine API-Kosten.",flush=True)
+    print(f"{len(result)} Flurstücke aus Kartenlinien, davon {sum(not p['ocr_matched'] for p in result)} unabhängig von Gemini. {sum(bool(p['number']) for p in result)} mit Nummer. Keine API-Kosten.",flush=True)
     return result
 
 def main():
