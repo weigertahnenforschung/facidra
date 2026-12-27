@@ -1,7 +1,7 @@
 """Private loopback web server for reconstruction and prior diagnostic page."""
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-import mimetypes,webbrowser,os
+import mimetypes,webbrowser,os,json
 from urllib.parse import urlparse
 ROOT=Path(__file__).resolve().parent
 BASE=ROOT/".local"
@@ -10,7 +10,19 @@ OUT=BASE/"kallmuenz"/("reconstruction-castle-v7" if os.getenv("FACIDRA_EXTENT")=
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlparse(self.path).path
-        if path in ("/","/reconstruction.html"):f=ROOT/"reconstruction.html"
+        if path=="/live-status":
+            tiles=[]
+            for phase,folder in [("Gebäude",OUT.parent/"reconstruction-castle-v6"/"qwen-grounding"),("Gebäude",OUT/"qwen-grounding"),("Flächen",OUT/"qwen-landuse")]:
+                if not folder.exists():continue
+                for img in sorted(folder.glob("*.png"),key=lambda x:x.stat().st_mtime):
+                    result=img.with_suffix(".json")
+                    tiles.append({"phase":phase,"image":"/live-tile/"+str(img.relative_to(BASE)),"done":result.exists(),"result":json.loads(result.read_text()) if result.exists() else None})
+            body=json.dumps({"tiles":tiles,"ready":(OUT/"scene.json").exists() and (OUT/"manifest.json").exists()}).encode()
+            self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body);return
+        if path.startswith("/live-tile/"):
+            f=(BASE/path[len("/live-tile/"):]).resolve()
+            if not f.is_relative_to(BASE.resolve()) or f.suffix!=".png" or f.parent.name not in ("qwen-grounding","qwen-landuse"):self.send_error(404);return
+        elif path in ("/","/reconstruction.html"):f=ROOT/("reconstruction.html" if (OUT/"scene.json").exists() and (OUT/"manifest.json").exists() else "live-preview.html")
         elif path=="/historical-map-test.html":f=ROOT/"historical-map-test.html"
         elif path.startswith("/data/") and path[6:] in {"manifest.json","historic.png","dop.png","terrain.png","terrain.tif","mask.png","vectors.geojson","mask.tif","mask.pgw"}:f=OLD/path[6:]
         elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png"}:f=OUT/path[16:]
