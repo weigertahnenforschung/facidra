@@ -36,7 +36,7 @@ if os.getenv("FACIDRA_EXTENT")=="castle":
 # Public village/city centres; one square map per place, independent caches.
 PLACES={
  "kallmuenz":("Kallmünz",11.955,49.1612,840),
- "burglengenfeld":("Burglengenfeld",12.04452,49.20379,1000),
+ "burglengenfeld":("Burglengenfeld",12.0400,49.2065,1000),
  "regensburg":("Regensburg",12.097,49.020,1400),
  "hohenfels":("Hohenfels",11.84778,49.20361,840),
 }
@@ -45,7 +45,7 @@ TITLE=PLACES[PLACE][0]
 if PLACE!="kallmuenz":
     TITLE,LON,LAT,SIZE_M=PLACES[PLACE]
     N=2048
-    VERSION="phase1-3-centre-v1"
+    VERSION="phase1-3-centre-v2" if PLACE=="burglengenfeld" else "phase1-3-centre-v1"
 CLASSES = [
  ("building","Gebäude","#000000"), ("water","Wasser","#0000FF"),
  ("meadow","Wiese","#00FF00"), ("field","Acker","#FFFF00"),
@@ -122,7 +122,7 @@ def historical():
 def dop():
     params={"SERVICE":"WMS","VERSION":"1.1.1","REQUEST":"GetMap","LAYERS":"by_dop20c","STYLES":"","FORMAT":"image/png","TRANSPARENT":"FALSE","SRS":CRS,"BBOX":",".join(f"{v:.6f}" for v in BBOX),"WIDTH":N,"HEIGHT":N}
     url=DOP+"?"+urlencode(params)
-    a=image_bytes(fetch(url,f"dop/{PLACE}-{N}-{SIZE_M}.png"))
+    a=image_bytes(fetch(url,f"dop/{PLACE}-{N}-{SIZE_M}{'-centre-v2' if PLACE=='burglengenfeld' else ''} .png".replace(" .png",".png")))
     if a.shape!=(N,N,3): raise RuntimeError("DOP20 size mismatch")
     return a, url
 
