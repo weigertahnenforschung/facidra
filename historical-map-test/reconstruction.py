@@ -385,6 +385,10 @@ def prepare():
     original=rgb("historic.png"); photo=rgb("dop.png")
     with rasterio.open(SOURCE/"mask.tif") as d:old=d.read(1)
     with rasterio.open(SOURCE/"terrain.tif") as d:terrain=d.read(1)
+    gemini_meta=None
+    if GEMINI:
+        from gemini_reconstruction import whole_mask
+        ids,gemini_meta=whole_mask(SOURCE/"historic.png",OUT,N,log)
     log("1/4 – LoD2 und OpenStreetMap beziehen")
     modern,urls,errors=lod2()
     osm,osm_url,osm_error=osm_data()
@@ -398,11 +402,8 @@ def prepare():
     if not modern:raise RuntimeError("Keine heutigen Gebäude verfügbar; keine belastbare Differenzmaske möglich. Netzwerk/LoD2 prüfen.")
     log(f"2/4 – historische Konturen, {len(modern)} moderne Gebäude")
     from historical_land import photo_classes,difference,dilate
-    gemini_meta=None
     if GEMINI:
-        from gemini_reconstruction import whole_mask
         from rasterio.features import shapes
-        ids,gemini_meta=whole_mask(SOURCE/"historic.png",OUT,N,log)
         # The model's pixel mask is the sole source of historical building outlines.
         hist=[]
         for gm,value in shapes(ids,mask=ids==0,transform=p.GRID):
