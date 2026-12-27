@@ -129,6 +129,20 @@ def job(o):
             if not 1<=epochs<=200 or batch not in (1,2,4):raise ValueError('Ungültige Trainingsparameter.')
             from model import train
             train(epochs,batch,bool(o.get('resume',True)),emit,STOP)
+        if mode=='sam':
+            all_rows=records()
+            available={r['id'] for r in all_rows}
+            if o.get('id'):
+                if o['id'] not in available:raise ValueError('Bitte eine gespeicherte Originalkachel auswählen.')
+                ids=[o['id']]
+            else:
+                count=max(1,min(200,int(o.get('count',1))))
+                ids=[r['id'] for r in all_rows if not r.get('sam_complete')][:count]
+            if not ids:raise ValueError('Keine passenden Originalkacheln vorhanden; für einen erneuten Test eine Kachel auswählen.')
+            threshold=float(o.get('sam_threshold',.5))
+            if not .1<=threshold<=.95:raise ValueError('SAM-Schwelle 0,1–0,95.')
+            from sam_local import run
+            run(ids,bool(o.get('buildings_only',True)),threshold,emit,STOP)
         if mode=='predict':
             _,im,_=decode_image(o['image']);d=DATA/'inference';write_png(d/'map.png',im)
             for name in ('colors.png','mask.png'):
@@ -157,7 +171,12 @@ class HTTP(BaseHTTPRequestHandler):
             if path.path=='/api/state':
                 with LOCK:s=dict(STATE)
                 r=records()
-                for item in r:item['has_prediction']=(sample_dir(item['id'])/'prediction.png').exists()
+                for item in r:
+                    d=sample_dir(item['id'])
+                    item['has_prediction']=(d/'prediction.png').exists()
+                    item['has_sam']=(d/'sam.png').exists()
+                    item['sam_rev']=(d/'sam.png').stat().st_mtime_ns if item['has_sam'] else 0
+                    item['has_gemini_backup']=(d/'gemini-colors.png').exists()
                 s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')))
                 return self.send(s)
             if path.path=='/api/mask':
@@ -165,7 +184,7 @@ class HTTP(BaseHTTPRequestHandler):
                 return self.send({'data':base64.b64encode(a.tobytes()).decode()})
             if path.path.startswith('/file/'):
                 _,_,sid,name=path.path.split('/')
-                if name not in ('map.png','colors.png','mask.png','prediction.png'):raise ValueError('Datei nicht verfügbar.')
+                if name not in ('map.png','colors.png','mask.png','prediction.png','sam.png','sam-mask.png','gemini-colors.png'):raise ValueError('Datei nicht verfügbar.')
                 return self.send((sample_dir(sid)/name).read_bytes(),'image/png')
             self.send({'error':'Nicht gefunden'},code=404)
         except (OSError,ValueError,KeyError):self.send({'error':'Datei nicht verfügbar'},code=404)
@@ -183,10 +202,23 @@ class HTTP(BaseHTTPRequestHandler):
                 STOP.set();log('Stop angefordert – laufender Schritt wird beendet.');return self.send({'ok':True})
             with LOCK:
                 if STATE['running']:raise ValueError('Es läuft bereits ein Auftrag.')
+                if self.path=='/api/approve-sam':
+                    d=sample_dir(o['id']);meta=read_meta(d)
+                    if not meta.get('sam_complete'):raise ValueError('SAM-Kandidat ist noch nicht fertig.')
+                    a=np.array(Image.open(d/'sam-mask.png'),dtype=np.uint8)
+                    if (a!=IGNORE).mean()<=.01:raise ValueError('SAM hat zu wenig erkannt.')
+                    if (d/'colors.png').exists() and not (d/'gemini-colors.png').exists() and not meta.get('sam_approved'):
+                        import shutil
+                        shutil.copy2(d/'colors.png',d/'gemini-colors.png')
+                        shutil.copy2(d/'mask.png',d/'gemini-mask.png')
+                    save_mask(d,a,reviewed=True)
+                    meta=read_meta(d);meta['sam_approved']=True;atomic_json(d/'meta.json',meta)
+                    log(f"SAM-Maske geprüft und übernommen: {o['id']}")
+                    return self.send({'ok':True})
                 if self.path=='/api/review':
                     d=sample_dir(o['id']);a=np.frombuffer(base64.b64decode(o['mask'],validate=True),dtype=np.uint8).reshape((SIZE,SIZE))
                     save_mask(d,a,reviewed=True);log(f"Maske geprüft: {o['id']}");return self.send({'ok':True})
-                if self.path!='/api/start' or o.get('action') not in ('collect','auto','train','predict'):raise ValueError('Unbekannter Auftrag.')
+                if self.path!='/api/start' or o.get('action') not in ('collect','auto','train','predict','sam'):raise ValueError('Unbekannter Auftrag.')
                 if o['action'] in ('collect','auto') and o.get('rights') is not True:raise ValueError('Bitte zuerst die Nutzungsberechtigung bestätigen.')
                 STOP.clear();STATE.update(running=True,phase='starting',message='Startet …',started=time.time(),current_id=None,preview_id=None,prediction=False,epoch=0,batch=0,batches=0,metrics=None,train_loss=None,spent=0,completed=0,target=0,skipped=0,attempts=0)
                 threading.Thread(target=job,args=(o,),daemon=True).start()
