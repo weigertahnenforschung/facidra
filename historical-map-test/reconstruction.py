@@ -89,26 +89,28 @@ def lod2():
 def osm_data():
     w,s,e,n=p.LL.transform_bounds(*A,densify_pts=21)
     bb=f"{s},{w},{n},{e}"
-    q=f'''[out:json][timeout:35];(way["building"]({bb});way["highway"]({bb});way["railway"]({bb});way["amenity"="parking"]({bb});way["power"="plant"]({bb});way["power"="generator"]({bb});way["man_made"="bridge"]({bb});way["landuse"~"^(industrial|residential|commercial|retail|construction|farmland|meadow|forest|grass)$"]({bb});way["natural"~"^(wood|grassland)$"]({bb});way["natural"="water"]({bb});way["waterway"="riverbank"]({bb});relation["natural"="water"]({bb});way["historic"~"^(castle|ruins|citywalls)$"]({bb});relation["historic"~"^(castle|ruins|citywalls)$"]({bb});way["barrier"="wall"]({bb}););out tags geom;'''
+    q=f'''[out:json][timeout:35];(way["building"]({bb});way["highway"]({bb});way["railway"]({bb});way["amenity"="parking"]({bb});way["power"="plant"]({bb});way["power"="generator"]({bb});way["man_made"="bridge"]({bb});way["landuse"~"^(industrial|residential|commercial|retail|construction|farmland|meadow|forest|grass)$"]({bb});way["natural"~"^(wood|grassland)$"]({bb});way["natural"="water"]({bb});way["waterway"="riverbank"]({bb});relation["natural"="water"]({bb});relation["waterway"="riverbank"]({bb});way["historic"~"^(castle|ruins|citywalls)$"]({bb});relation["historic"~"^(castle|ruins|citywalls)$"]({bb});way["barrier"="wall"]({bb}););out tags geom;'''
     last=None
     for host in ("https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"):
         try:
-            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/kallmuenz-{p.VERSION}-landuse-v7.json"))
+            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/{p.PLACE}-{p.VERSION}-landuse-v8.json"))
             if "elements" not in v or v.get("remark"):raise ValueError(v.get("remark","No elements"))
             return v["elements"],host,None
         except Exception as ex:last=str(ex)
     # Earlier cached OSM data remains a usable fallback if the broader query fails.
-    old=p.CACHE/"raw"/f"osm/kallmuenz-{p.VERSION}-heritage-v4.json"
-    try:
-        v=json.loads(old.read_text());return v["elements"],"cached OSM v4",last
-    except (OSError,ValueError,KeyError):return [],None,last
+    for version in ("landuse-v7","heritage-v4"):
+        old=p.CACHE/"raw"/f"osm/{p.PLACE}-{p.VERSION}-{version}.json"
+        try:
+            v=json.loads(old.read_text());return v["elements"],"cached OSM "+version,last
+        except (OSError,ValueError,KeyError):pass
+    return [],None,last
 
 def osm_geoms(items):
-    bld=[]; roads=[]; changed=[]; waters=[]
+    bld=[]; roads=[]; changed=[]; waters=[]; bridges=[]
     widths={"motorway":22,"trunk":13,"primary":9,"secondary":8,"tertiary":7,"residential":5,"unclassified":5,"service":3,"track":2.5,"path":1.3,"footway":1.5,"cycleway":2}
     for v in items:
         tags=v.get("tags",{}); geom=v.get("geometry",[])
-        if v.get("type")=="relation" and tags.get("natural")=="water":
+        if v.get("type")=="relation" and (tags.get("natural")=="water" or tags.get("waterway")=="riverbank"):
             # Assemble outer/inner rings separately; islands are land, not water.
             members=v.get("members",[])
             def polygons(role):
@@ -134,12 +136,15 @@ def osm_geoms(items):
             except (TypeError,ValueError):pass
             g=LineString(xy).buffer(width/2,cap_style=2,join_style=2)
             roads.append(g)
+            if tags.get("bridge") not in (None,"no","false","0","aqueduct"):
+                bridges.append(g)
             if k in ("motorway","trunk","motorway_link","trunk_link") or "railway" in tags or tags.get("bridge") in ("yes","viaduct","aqueduct"):changed.append(g)
         if poly is not None:
+            if tags.get("man_made")=="bridge":bridges.append(poly)
             if tags.get("amenity")=="parking" or tags.get("power") in ("plant","generator") or tags.get("man_made")=="bridge" or tags.get("landuse")=="industrial":
                 changed.append(poly)
             if tags.get("natural")=="water" or tags.get("waterway")=="riverbank":waters.append(poly)
-    return bld,roads,changed,waters
+    return bld,roads,changed,waters,bridges
 
 def osm_landuse(items):
     groups={"urban":[],"meadow":[],"field":[],"forest":[]}
@@ -392,7 +397,7 @@ def prepare():
     log("1/4 – LoD2 und OpenStreetMap beziehen")
     modern,urls,errors=lod2()
     osm,osm_url,osm_error=osm_data()
-    ob,roads,changed,waters=osm_geoms(osm)
+    ob,roads,changed,waters,bridges=osm_geoms(osm)
     # LoD2 is authoritative; OSM fills gaps rather than creates duplicate walls.
     tree=STRtree([b["poly"] for b in modern]) if modern else None
     for b in ob:
@@ -402,7 +407,9 @@ def prepare():
     if not modern:raise RuntimeError("Keine heutigen Gebäude verfügbar; keine belastbare Differenzmaske möglich. Netzwerk/LoD2 prüfen.")
     log(f"2/4 – historische Konturen, {len(modern)} moderne Gebäude")
     from historical_land import photo_classes,difference,dilate
+    historic_bridge=np.zeros((N,N),bool)
     if GEMINI:
+        historic_bridge=ids==7
         from rasterio.features import shapes
         # The model's pixel mask is the sole source of historical building outlines.
         hist=[]
@@ -438,6 +445,7 @@ def prepare():
     semantic=cv2.warpAffine(semantic,affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=6)
     route=cv2.warpAffine(route.astype(np.uint8),affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=0)>0
     forest=cv2.warpAffine(forest.astype(np.uint8),affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=0)>0
+    historic_bridge=cv2.warpAffine(historic_bridge.astype(np.uint8),affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=0)>0
     labels=np.full_like(classical,6) if GEMINI else classical.copy()
     labels[forest&(labels!=1)&(labels!=5)]=4
     labels[semantic!=6]=semantic[semantic!=6]
@@ -457,13 +465,13 @@ def prepare():
     # noisy road/land segmentation, and explicitly mapped surviving masonry.
     cx,cy=p.XY.transform(11.95185,49.16241)
     castle_center=Point(cx,cy)
-    castle_zone=castle_center.buffer(100).intersection(BOUNDS)
+    castle_zone=castle_center.buffer(100).intersection(BOUNDS) if p.PLACE=="kallmuenz" else Polygon()
     heritage=[];walls=[]
     for item in osm:
         tags=item.get("tags",{})
         is_heritage=tags.get("historic") in ("castle","ruins","citywalls") or tags.get("ruins")=="yes" or tags.get("building")=="ruins"
         is_wall=tags.get("barrier")=="wall" or tags.get("historic")=="citywalls"
-        if not (is_heritage or is_wall):continue
+        if p.PLACE!="kallmuenz" or not (is_heritage or is_wall):continue
         geometries=[item.get("geometry",[])] if item.get("type")!="relation" else [m.get("geometry",[]) for m in item.get("members",[]) if m.get("role")!="inner"]
         for geom in geometries:
             pts=[p.XY.transform(k["lon"],k["lat"]) for k in geom if k and "lon" in k and "lat" in k]
@@ -478,11 +486,12 @@ def prepare():
     castle_kept={j for j,b in enumerate(modern) if not heritage_union.is_empty and b["poly"].intersection(heritage_union.buffer(2)).area/b["poly"].area>.65}
     retained=mask_of([modern[j]["poly"] for j in kept])>0
     modern_water=mask_of(waters)>0
+    modern_bridge=mask_of(bridges)>0
     modern_buildings=mask_of([b["poly"].buffer(1.0) for b in modern])>0
     if heritage:protected|=mask_of([g.buffer(3) for g in heritage])>0
     lu=osm_landuse(osm)
     modern_cls,urban=photo_classes(photo,modern_buildings,modern_road,modern_water,lu["urban"],lu["meadow"],lu["field"],lu["forest"],S)
-    target,change=difference(labels,semantic,classical,modern_cls,urban,modern_buildings,modern_road,modern_water,modern_unmatched,changed_surface,retained,protected,S)
+    target,change=difference(labels,semantic,classical,modern_cls,urban,modern_buildings,modern_road,modern_water,modern_unmatched,changed_surface,retained,protected,S,bridges=modern_bridge,historical_bridges=historic_bridge)
     # Include edge pixels of real modern infrastructure, but never expand
     # into preserved roofs, castle, or matching natural water.
     fringe=dilate(change&(~modern_water),1.2,S)&(target!=6)&~modern_water
@@ -534,10 +543,10 @@ def prepare():
     write_json(OUT/"vectors.geojson",{"type":"FeatureCollection","features":features})
     heights=cv2.resize(terrain,(257,257),interpolation=cv2.INTER_AREA)
     cx,cy=p.XY.transform(11.95185,49.16241)
-    write_json(OUT/"scene.json",{"castle":[cx-p.X,p.Y-cy],"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
+    write_json(OUT/"scene.json",{"castle":[cx-p.X,p.Y-cy] if p.PLACE=="kallmuenz" else None,"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
     # Explicit provisional ground keeps original image available if AI fails; never presented as completed.
     Image.fromarray(photo).save(OUT/"ground.png")
-    info={"phase":8,"private_only":True,"status":"geometry_ready","place":"Kallmünz","size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
+    info={"phase":8,"private_only":True,"status":"geometry_ready","place":p.TITLE,"size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
     if GEMINI:info["segmentation"]=gemini_meta;info["model"]="Nano Banana 3 · 2K (gesamte Uraufnahme); PatchMatch lokal"
     write_json(OUT/"manifest.json",info)
     return info,photo,target,change
