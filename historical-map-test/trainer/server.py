@@ -106,6 +106,49 @@ def collect(o):
         valid=0;total=len(xset)
     url=None if chosen or stored_only else template()
     emit(phase='collect',target=total,completed=valid,spent=0,budget=budget,current_id=None,attempts=0,cache_status=teacher+': direkte Bildreferenz; kein expliziter Cache',cached_tokens=0)
+    if stored_only and not chosen:
+        from concurrent.futures import ThreadPoolExecutor,wait,FIRST_COMPLETED
+        workers=max(1,min(20,int(o.get('parallel',5))))
+        observed=[float(r.get('last_request_cost_usd',0)) for r in records() if r.get('last_request_model')==teacher]
+        reserve=SAM31_RATE*len(sam31_prompts(buildings_only)) if is_meta else .06 if teacher==MODEL else .0075+(max_tokens or 8192)*7.5/1e6
+        reserve=max(reserve,max(observed,default=0))
+        def process_tile(x,y):
+            sid=f'z{Z}-{x}-{y}';d=sample_dir(sid);meta=read_meta(d)
+            before=float(meta.get('cost_usd',0));ok=False;error=None
+            try:
+                if is_meta:ok=bool(annotate_sam31(key,d,buildings_only,threshold,log,STOP))
+                else:
+                    annotate(key,d,pages) if teacher==MODEL else annotate_helium(key,d,pages,teacher,max_tokens)
+                    ok=True
+                if ok and meta.get('reviewed'):
+                    info=read_meta(d);pending=set(info.get('pending_teacher_candidates',[]));pending.add(teacher);info['pending_teacher_candidates']=sorted(pending);atomic_json(d/'meta.json',info)
+            except Exception as exc:
+                error=str(exc)[:200] if isinstance(exc,(ValueError,RuntimeError)) else type(exc).__name__
+                error=error.replace(key,'[API-key]')
+                info=read_meta(d);info['error']=type(exc).__name__
+                if info.get('status') not in ('annotated','reviewed'):info['status']='failed'
+                atomic_json(d/'meta.json',info)
+            return sid,ok,error,max(0,float(read_meta(d).get('cost_usd',0))-before)
+        queue=iter(xset);active=set();exhausted=False;budget_stop=False
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            while active or not exhausted:
+                while not exhausted and not STOP.is_set() and len(active)<workers:
+                    if cost+(len(active)+1)*reserve>budget+1e-9:
+                        budget_stop=True;break
+                    try:x,y=next(queue)
+                    except StopIteration:exhausted=True;break
+                    active.add(pool.submit(process_tile,x,y));attempts+=1;budget_stop=False
+                emit(attempts=attempts,message=f'{len(active)} parallele Anfragen · {done}/{total} fertig · {errors} Fehler')
+                if not active:break
+                finished,active=wait(active,return_when=FIRST_COMPLETED)
+                for future in finished:
+                    sid,ok,error,spent=future.result();cost+=spent
+                    if ok:done+=1;valid+=1;log(f'Maske {done}/{total} gespeichert: {sid}')
+                    else:errors+=1;log(f'{sid}: {error or "Angehalten"} – keine automatische Wiederholung')
+                    emit(current_id=sid,completed=valid,spent=cost,new_samples=done,skipped=errors)
+        reason=' · Budgetreserve erreicht' if budget_stop and attempts<total else ''
+        emit(message=f'{done}/{total} Masken, {errors} Fehler, geschätzt ${cost:.3f}'+reason,phase='stopped' if STOP.is_set() or reason else 'done')
+        return valid
     try:
         for x,y in xset:
             if STOP.is_set() or valid>=total:break
