@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 from PIL import Image
 import numpy as np
-from dataset import likely_buildings,DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,LITE,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium,SAM31,SAM31_RATE,sam31_prompts,annotate_sam31
+from dataset import nano_prompt,store_nano_image,likely_buildings,DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,LITE,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium,SAM31,SAM31_RATE,sam31_prompts,annotate_sam31
 
 HERE=Path(__file__).parent
 LOCK=threading.RLock()
@@ -269,6 +269,7 @@ class HTTP(BaseHTTPRequestHandler):
         path=urlparse(self.path)
         try:
             if path.path=='/':return self.send((HERE/'index.html').read_bytes(),'text/html; charset=utf-8')
+            if path.path=='/api/nano-prompt':return self.send({'prompt':nano_prompt()})
             if path.path=='/api/state':
                 with LOCK:s=dict(STATE)
                 r=records()
@@ -316,6 +317,17 @@ class HTTP(BaseHTTPRequestHandler):
                 STOP.set();log('Stop angefordert – laufender Schritt wird beendet.');return self.send({'ok':True})
             with LOCK:
                 if STATE['running']:raise ValueError('Es läuft bereits ein Auftrag.')
+                if self.path=='/api/import-nano':
+                    sid=o['id'];d=sample_dir(sid)
+                    if sid in ('inference','live-preview') or not (d/'meta.json').is_file() or not (d/'map.png').is_file():
+                        raise ValueError('Bitte eine gespeicherte Originalkachel auswählen.')
+                    if candidate_exists(d,MODEL) and o.get('replace') is not True:
+                        raise ValueError('Für diese Kachel gibt es bereits eine Nano-Banana-Maske.')
+                    raw=base64.b64decode(o['image'].split(',',1)[-1],validate=True)
+                    if len(raw)>15_000_000:raise ValueError('Bildmaske maximal 15 MB.')
+                    coverage=store_nano_image(d,raw,source='gemini-chat')
+                    log(f'{sid}: Bildmaske aus Gemini-Chat importiert ({coverage:.1%} bekannte Pixel). Keine API-Anfrage.')
+                    return self.send({'ok':True,'coverage':coverage})
                 if self.path=='/api/delete-tile':
                     import shutil
                     sid=o['id']
