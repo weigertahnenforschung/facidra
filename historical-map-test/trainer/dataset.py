@@ -20,7 +20,7 @@ HELIUM='gemini-helium'
 LITE='gemini-3.5-flash-lite'
 SAM31='sam-3.1'
 SAM31_RATE=.0025
-SAM31_BUILDINGS=[(0,'building footprint on a historical cadastral map'),(0,'solid black church footprint on a historical cadastral map')]
+SAM31_BUILDINGS=[(0,'red rectangular shapes'),(0,'yellow building polygons'),(0,'solid black building shapes')]
 SAM31_LAND=[(2,'meadow parcel on a historical cadastral map'),(3,'cultivated field parcel on a historical cadastral map'),(4,'woodland parcel on a historical cadastral map'),(5,'garden or orchard parcel on a historical cadastral map'),(8,'village courtyard on a historical cadastral map'),(1,'river or pond on a historical cadastral map'),(6,'road surface on a historical cadastral map'),(7,'bridge on a historical cadastral map')]
 TEACHERS={MODEL:'nano',HELIUM:'helium',SAM31:'sam31'}
 CONTOUR_RATES={HELIUM:(1.50,7.50),LITE:(.30,2.50)}
@@ -497,7 +497,17 @@ def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
 def sam31_prompts(buildings_only=True):
     return SAM31_BUILDINGS if buildings_only else SAM31_LAND+SAM31_BUILDINGS
 
-def annotate_sam31(key,folder,buildings_only,threshold,log,stop):
+def resolve_sam31_prompts(buildings_only,custom=None):
+    if not custom:return sam31_prompts(buildings_only)
+    if not isinstance(custom,list) or not 1<=len(custom)<=30:raise ValueError('1–30 SAM-Prompts erforderlich.')
+    result=[]
+    for label,prompt in custom:
+        if type(label) is not int or not 0<=label<len(CLASSES) or not isinstance(prompt,str) or not 1<=len(prompt.strip())<=200:raise ValueError('Ungültiger SAM-Prompt.')
+        if not buildings_only or label==0:result.append((label,prompt.strip()))
+    if not result:raise ValueError('Keine passenden SAM-Prompts.')
+    return result
+
+def annotate_sam31(key,folder,buildings_only,threshold,log,stop,custom_prompts=None):
     """Meta Responses API: native cropped binary rasters, not generated polygons."""
     from meta_sam_parser import CompletedOutcome,image_segmentation_format,records_of_kind,decode_mask_to_raster
     from urllib.error import URLError
@@ -505,7 +515,7 @@ def annotate_sam31(key,folder,buildings_only,threshold,log,stop):
     with Image.open(folder/'map.png') as im:
         if im.size!=(SIZE,SIZE):raise ValueError('SAM 3.1 benötigt die unveränderte Originalkachel.')
     mask=np.full((SIZE,SIZE),IGNORE,np.uint8)
-    prompts=sam31_prompts(buildings_only)
+    prompts=resolve_sam31_prompts(buildings_only,custom_prompts)
     preview=folder/'sam31-preview.png'
     preview.unlink(missing_ok=True)
     total=0
@@ -564,8 +574,9 @@ def annotate_sam31(key,folder,buildings_only,threshold,log,stop):
         total+=accepted
         write_png(preview,palette_mask(mask))
         meta=json.loads((folder/'meta.json').read_text());meta.update(updated=time.time(),sam31_objects=total);atomic_json(folder/'meta.json',meta)
-        log(f'SAM 3.1 · {CLASSES[label][1]}: {accepted} Masken · {i}/{len(prompts)} abgeschlossen')
+        log(f'SAM 3.1 · {prompt}: {len(matches)} erkannt, {accepted} nach Filter · {i}/{len(prompts)} abgeschlossen')
     meta=json.loads((folder/'meta.json').read_text());meta.update(sam31_buildings_only=buildings_only,sam31_threshold=threshold,sam31_objects=total);atomic_json(folder/'meta.json',meta)
+    if total==0:raise ValueError('SAM 3.1: Keine verwendbaren Masken. Prompts oder Schwelle ändern; keine neue Trainingsmaske gespeichert.')
     save_candidate(folder,mask,SAM31)
     preview.unlink(missing_ok=True)
     return True
