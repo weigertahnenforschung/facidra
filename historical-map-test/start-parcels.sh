@@ -16,7 +16,11 @@ elif [ "${1:-}" = "--parcel-tiles" ]; then
 elif [ "${1:-}" = "--house-numbers" ]; then
   shift
   .venv/bin/python annotate-house-numbers.py "$@"
-else
+elif [ "${1:-}" = "--legacy" ]; then
+  shift
   .venv/bin/python annotate-parcels.py "$@"
+else
+  .venv/bin/python parcel_grid.py "$@"
 fi
+
 

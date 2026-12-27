@@ -87,7 +87,7 @@ def house_pass(scene,meta,source,model,args,digest):
         prev=OUT/"parcel-annotations.json";previous=read(prev) if prev.exists() else {}
     found=list(previous.get("house_numbers",[])) if previous.get("bbox")==meta["bbox"] else []
     schema={"type":"object","properties":{"readings":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"number":{"type":"string"}},"required":["id","number"]}}},"required":["readings"]}
-    prompt="Read the historical house number of ONLY the centered target building in each separate image panel. The B identifiers printed on the outside header are artificial reference IDs, NEVER historical numbers. Use only a legible number actually in or clearly attached to the centered building, not a neighbor or parcel number. Preserve suffixes and fractions, omit unreadable numbers. Return JSON readings with id (the B identifier from the header) and number (historical number). Do not guess or repeat IDs as numbers. Check every panel."
+    prompt="Read the historical house number of ONLY the centered target building in each separate image panel. The B identifiers printed on the outside header are artificial reference IDs, NEVER historical numbers. Use only a legible number actually in or clearly attached to the centered building, not a neighbor or parcel number. Preserve suffixes and fractions, omit unreadable numbers. Return JSON readings with id (the B identifier from the header) and number (historical number). Standalone handwritten g or g. means Gemeinde, NOT 9; never return it as a house number. Do not guess or repeat IDs as numbers. Check every panel."
     for j,(group,path) in enumerate(zip(batches,paths),1):
         lookup={f"B{i}":point for i,point,_ in group}
         if path.exists() and not args.retry_unread:raw=read(path)
@@ -165,3 +165,4 @@ def main():
     details=build_details(OUT);write_json(OUT/"details.json",details)
     print(f'{sum(bool(b.get("number")) for b in details["buildings"])} Hausnummern · {len(details["parcels"])} Flurstücke. Boden unverändert.',flush=True)
 if __name__=="__main__":main()
+

@@ -159,3 +159,9 @@ unbekannt.
 ### Automatische Ortssuche und Veröffentlichung
 
 Ohne Argumente öffnet `bash historical-map-test/start-reconstruction.sh` das lokale Dashboard auf Port 8765. Ort in Bayern suchen (Photon/OSM, gelegentliche Anfragen), Vorschlag auswählen, Gemini- und Supabase-Schlüssel eingeben bzw. vorhandene Sitzungsschlüssel verwenden und kostenpflichtige Analyse sowie öffentliche Veröffentlichung bestätigen. Die Programme laufen nacheinander; es werden keine parallelen Orte und keine automatischen KI-Neuversuche gestartet. Neue Ortskoordinaten werden unter `.local/places.json` abgelegt. Fertige Szenen und vorhandene OCR-Antworten werden wiederverwendet. Der Upload geht über den bisherigen Supabase-Publisher; die Karte erscheint im Katalog erst nach erfolgreichem Upload aller Dateien. Das angezeigte Jahr bleibt eine Näherung (1830). Schlüssel bleiben im Prozessspeicher, nicht in der Registry. Die alten Terminal-Argumente `--place` bleiben verfügbar.
+
+unbekannt.
+
+### Vollständiges Gemini-Grenzbild
+`bash historical-map-test/start-parcels.sh --place hohenfels` erstellt bei Bedarf eine separate 2K-Schwarz-Weiß-Grenzkarte und liest anschließend Bezeichnungen anhand des Originals und der Grenzkarte. Ohne `--refresh` werden beide Antworten wiederverwendet. `--boundaries-only` erzeugt ausschließlich das Grenzbild und die lokalen Flächen; `--refresh-ocr` liest nur die Nummern neu. Die alte Polygon-Methode ist über `--legacy` erreichbar. Der Tab «Gemini-Grenzbild» zeigt Original und unveränderte KI-Antwort. Die Geometrie kommt aus verbundenen Bildregionen mit gemeinsamen Rasterkanten, nicht aus OCR-Polygonen. Das Modell kann Linien auslassen oder verschieben; die Flächen sind keine amtlichen Katastergrenzen. G steht für Gemeinde, nicht 9. Die 3D-Rekonstruktion bleibt unverändert. Die automatische Ortssuche verwendet denselben Ablauf.
+

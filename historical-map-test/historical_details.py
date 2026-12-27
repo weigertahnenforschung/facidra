@@ -1,5 +1,5 @@
 """Historical building lookup and optional cadastral annotations; no AI on viewing."""
-import json, hashlib
+import json, hashlib, re
 from pathlib import Path
 from pyproj import Transformer
 from shapely.geometry import Polygon, Point, shape
@@ -43,7 +43,7 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":5,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":6,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -54,6 +54,10 @@ def build_details(path, scene=None, meta=None):
     verified=read(verified_path) if verified_path.exists() else {}
     ink_verified=verified.get("bbox")==meta["bbox"] and verified.get("version") in (1,2)
     if ink_verified:raw={**raw,"parcels":verified.get("parcels",[])}
+    grid_path=path/"parcel-grid.json"
+    grid=read(grid_path) if grid_path.exists() else {}
+    grid_valid=grid.get("bbox")==meta["bbox"] and grid.get("version")==1
+    if grid_valid:raw={**raw,"parcels":grid.get("parcels",[])}
     house_path=path/"house-annotations.json"
     house_raw=read(house_path) if house_path.exists() else {}
     separate=house_raw.get("bbox")==meta["bbox"]
@@ -64,10 +68,12 @@ def build_details(path, scene=None, meta=None):
         return (v[0]/1000*size-size/2+dx,v[1]/1000*size-size/2-dy)
     fingerprint=hashlib.sha256((path/"scene.json").read_bytes()).hexdigest()[:12] if separate else None
     direct={}
-    for h in (house_raw if separate else raw).get("house_numbers",[]):
+    house_readings=(house_raw if separate else raw).get("house_numbers",[])
+    if grid_valid:house_readings=[*house_readings,*grid.get("house_numbers",[])]
+    for h in house_readings:
         try:
             q=Point(point(h["point"])); number=str(h["number"]).strip()
-            if not number or len(number)>24:continue
+            if not number or len(number)>24 or not re.search(r"\d",number):continue
             diag={"number":number,"point":[round(q.x,3),round(q.y,3)],"building_index":None}
             result["readings"].append(diag)
             bi=h.get("building_index")
@@ -97,20 +103,27 @@ def build_details(path, scene=None, meta=None):
     for p in raw.get("parcels",[]):
         try:
             g=Polygon([point(v) for v in p["boundary"]],[[point(v) for v in ring] for ring in p.get("holes",[])])
-            if not g.is_valid or g.area<3:continue
+            if not g.is_valid or g.area<(0.01 if grid_valid else 3):continue
             clipped=g.intersection(bounds)
-            if clipped.geom_type=="MultiPolygon":clipped=max(clipped.geoms,key=lambda q:q.area)
-            if clipped.geom_type!="Polygon" or clipped.area<3:continue
+            if clipped.geom_type=="MultiPolygon" and not grid_valid:clipped=max(clipped.geoms,key=lambda q:q.area)
+            def polygon_parts(g):
+                if g.geom_type=="Polygon":yield g
+                else:
+                    for part in getattr(g,"geoms",[]):yield from polygon_parts(part)
             number=str(p.get("number") or "").strip()[:40]
+            if re.fullmatch(r"g\s*\.?|gem\s*\.?|gemeinde",number,re.I):number="G"
             owner=str(p.get("house_number") or "").strip()[:24]
             evidence=str(p.get("association_evidence") or "").strip()[:300]
-            result["parcels"].append({"number":number,"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"holes":[[[round(x,3),round(z,3)] for x,z in ring.coords] for ring in clipped.interiors],"label_point":[round(clipped.representative_point().x,3),round(clipped.representative_point().y,3)],"boundary_source":p.get("boundary_source","gemini-estimate"),"ink_support":p.get("ink_support"),"seam_uncertain":bool(p.get("seam_uncertain")),"boundary_uncertain":bool(p.get("boundary_uncertain")),"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
+            for clipped in polygon_parts(clipped):
+                if clipped.area<(0.01 if grid_valid else 3):continue
+                result["parcels"].append({"number":number,"label_kind":p.get("label_kind"),"region_id":p.get("region_id"),"number_conflict":bool(p.get("number_conflict")),"readings":p.get("readings",[]),"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"holes":[[[round(x,3),round(z,3)] for x,z in ring.coords] for ring in clipped.interiors],"label_point":[round(clipped.representative_point().x,3),round(clipped.representative_point().y,3)],"boundary_source":p.get("boundary_source","gemini-estimate"),"ink_support":p.get("ink_support"),"seam_uncertain":bool(p.get("seam_uncertain")),"boundary_uncertain":bool(p.get("boundary_uncertain")),"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
         except (ValueError,TypeError,KeyError):continue
     result["annotated"]=True
-    result["parcel_geometry_source"]="original-ink" if ink_verified else "gemini-estimate"
+    result["parcel_geometry_source"]="gemini-line-grid" if grid_valid else "original-ink" if ink_verified else "gemini-estimate"
+    result["parcel_grid_ocr_complete"]=grid.get("ocr_complete") if grid_valid else None
     result["parcel_proposal_count"]=verified.get("proposal_count") if ink_verified else None
     result["parcel_independent_count"]=verified.get("independent_count") if ink_verified else None
-    result["parcel_grid"]=refined.get("grid") if refined.get("bbox")==meta["bbox"] else None
+    result["parcel_grid"]=refined.get("grid") if not grid_valid and refined.get("bbox")==meta["bbox"] else None
     result["house_grid"]=house_raw.get("grid")
     result["parcel_wide_overlap"]=bool(refined.get("wide_overlap"))
     result["house_number_rule"]="same-number"
@@ -120,12 +133,13 @@ def load_details(path):
     """Serve the exact saved annotation result when the underlying scene has not changed."""
     path=Path(path)
     cached=path/"details.json"
-    inputs=[path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json",path/"house-annotations.json",path/"parcel-refined.json",path/"parcel-verified.json"]
+    inputs=[path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json",path/"house-annotations.json",path/"parcel-refined.json",path/"parcel-verified.json",path/"parcel-grid.json"]
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==5 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==6 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
     return build_details(path)
+

@@ -40,14 +40,14 @@ class Dashboard:
         path=reconstruction_dir(slug)
         marker=path/"auto-published.json"
         if not marker.is_file() or not self.complete(slug):return False
-        return all(not (path/f).exists() or (path/f).stat().st_mtime_ns<=marker.stat().st_mtime_ns for f in ("manifest.json","details.json","scene.json","ground.png","parcel-verified.json","house-annotations.json"))
+        return all(not (path/f).exists() or (path/f).stat().st_mtime_ns<=marker.stat().st_mtime_ns for f in ("manifest.json","details.json","scene.json","ground.png","parcel-verified.json","house-annotations.json","parcel-grid.json"))
 
     def status(self):
         with self.lock:
             old,out,title=self.folders()
             return dict(place=self.active,title=title,running=self.running,stage=self.stage,error=self.error,logs=list(self.logs),
                 ready=self.complete(self.active),preview=(out/"scene.json").exists() and (out/"manifest.json").exists(),
-                original=(old/"historic.png").exists(),mask=(out/"gemini-raw.png").exists(),published=self.published(self.active),
+                original=(old/"historic.png").exists(),mask=(out/"gemini-raw.png").exists(),linegrid=(out/"parcel-grid-raw.png").exists(),published=self.published(self.active),
                 hasGemini=bool(self.gemini),hasSupabase=bool(self.supabase))
 
     def search(self,q):
@@ -123,14 +123,8 @@ class Dashboard:
             def valid_annotation(filename):
                 try:return json.loads((out/filename).read_text()).get("source_sha256")==digest
                 except (OSError,ValueError):return False
-            if valid_annotation("house-annotations.json"):
-                self.log("3/5 · Gespeicherte Hausnummern werden verwendet.")
-            else:
-                step("3/5 · Hausnummern in hoher Auflösung","annotate-house-numbers.py","--zoom","20",approve=True)
-            if valid_annotation("parcel-refined.json"):
-                step("4/5 · Gespeicherte Flurstücke an Kartenlinien prüfen","parcel_verify.py")
-            else:
-                step("4/5 · Flurstücke mit Gemini und Kartenlinien prüfen","refine-cadastre.py","parcels","--wide-overlap",approve=True)
+            step("3/5 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
+            step("4/5 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
             step("5/5 · Historische Karte auf Facidra veröffentlichen","auto_publish.py",slug)
             with self.lock:self.stage="Fertig · veröffentlicht"
         except Exception as exc:
@@ -138,3 +132,4 @@ class Dashboard:
             self.log(str(exc))
         finally:
             with self.lock:self.running=False
+
