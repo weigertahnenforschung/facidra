@@ -197,7 +197,7 @@ def reset_legacy():
         meta['pending_teacher_candidates']=[m for m in meta.get('pending_teacher_candidates',[]) if m!=LITE]
         if flash_active or r.get('teacher_model')==LITE or LITE in r.get('pending_teacher_candidates',[]):atomic_json(d/'meta.json',meta)
         if flash_active or r.get('teacher_model')==LITE:continue
-        if meta.get('teacher_model') in TEACHERS or meta.get('legacy_gemini_removed'):continue
+        if meta.get('teacher_model') in TEACHERS or meta.get('legacy_gemini_removed') or (meta.get('nano_source') and (d/'nano-mask.png').exists()):continue
         old=(d/'teacher.json').exists() or (d/'gemini-colors.png').exists() or (not meta.get('sam_approved') and (d/'mask.png').exists())
         if not old and meta.get('status') not in ('annotated','reviewed','failed'):continue
         for name in ('teacher.json','gemini-colors.png','gemini-mask.png','gemini-raw.png'):
@@ -209,8 +209,7 @@ def reset_legacy():
         atomic_json(d/'meta.json',meta);count+=1
     return count
 
-def annotate(key,folder,legend_pages=None,log=lambda message:None):
-    def part(data,mime):return {'type':'image','mime_type':mime,'data':base64.b64encode(data).decode('ascii')}
+def nano_prompt():
     prompt="""Perform pixel-aligned dense semantic segmentation of the FIRST image, a historical Bavarian cadastral map. Return ONLY a lossless PNG semantic label map of exactly the same entire square geographic extent; no crop, zoom, translation, rotation, margins, legend, borders, handwriting or original texture. Subsequent reference images, if present, are pages of the historical symbol legend, not targets. Inspect them for authentic map notation. Preserve original object positions, scale, boundaries and shapes, including tiny or irregular buildings. Do not invent objects or use modern geography. Paint all pixels with the following EXACT solid RGB colors, no antialiasing, shades, labels or gradients:
 """ + '\n'.join(f'{name}: {hexcolor}' for name,_,hexcolor in CLASSES) + """
 unknown/ambiguous: #FF00FF. Black is ONLY actual building footprints (including solid black churches). Do not label numerals, text, mountain hachures, waterfalls, individual tree marks or parcel borders as buildings. Distinguish water from road and terrain. Keep each footprint precisely where it exists; preserve narrow roads and actual river banks. If a land class cannot reliably be inferred, use magenta. No regularized geometric approximations. Return the colored mask only, aligned to the first image."""
@@ -231,6 +230,11 @@ LAND USE: Blank agricultural parcels denote fields; deciduous and coniferous woo
 Before returning the mask, visually recheck every blue line crossing a settlement and every connected village lane. Preserve the exact source alignment. Use the specified output palette only; genuinely uncertain pixels remain magenta. This text guide applies even when no PDF reference is uploaded.
 """
     prompt += "\nSTRICT IMAGE EDIT, NOT A REDRAW: Use the first image as an immutable spatial template. Output a single flat RGB PNG raster mask, not SVG, JSON, polygons or text. Keep the original square 1:1 aspect ratio, all four corners, exact geographic extent, orientation and relative coordinates. Recolor the existing pixels in place. No shifting, stretching, perspective correction, cropping, padding, rotation, mirroring, or simplification of footprints. At any output resolution every normalized pixel coordinate must refer to the identical location in the original 512 x 512 map. Use only the exact solid class colors, with no gradients or antialiasing. Preserve narrow paths and tiny buildings. The output will be used as pixel-aligned supervision for a segmentation neural network."
+    return prompt
+
+def annotate(key,folder,legend_pages=None,log=lambda message:None):
+    def part(data,mime):return {'type':'image','mime_type':mime,'data':base64.b64encode(data).decode('ascii')}
+    prompt=nano_prompt()
     inputs=[part((folder/'map.png').read_bytes(),'image/png')]
     inputs.extend(part(data,mime) for data,mime in (legend_pages or []))
     inputs.append({'type':'text','text':prompt})
@@ -255,19 +259,36 @@ Before returning the mask, visually recheck every blue line crossing a settlemen
     log(f'Nano Banana: {len(image_parts)} Bildteile, {ins} Eingabe-, {outs} Ausgabe-, {thoughts} Thinking-Tokens; ca. ${cost:.4f}.')
     if len(image_parts)!=1:raise ValueError(f'Nano Banana: {len(image_parts)} statt einer Bildmaske erhalten.')
     raw=base64.b64decode(image_parts[0]['data'],validate=True)
+    store_nano_image(folder,raw,source='api',log=log)
+    return cost
+
+def store_nano_image(folder,raw,source='gemini-chat',log=lambda message:None):
+    """Import a raster mask locally, sharing the API's palette conversion."""
     with Image.open(io.BytesIO(raw)) as im:
-        if im.format!='PNG' or im.width!=im.height or im.width<512 or im.width>4096:
-            raise ValueError('Nano Banana lieferte keine geeignete quadratische PNG-Maske.')
-        write_png(folder/'gemini-raw.png',im.convert('RGB'))
-        a=np.array(im.convert('RGB').resize((SIZE,SIZE),Image.Resampling.NEAREST),dtype=np.int32)
-    # Quantize only close palette colors. Out-of-palette colors stay unknown, never silently classed.
+        formats=('PNG',) if source=='api' else ('PNG','JPEG','WEBP')
+        if im.format not in formats or im.width!=im.height or not SIZE<=im.width<=4096:
+            raise ValueError('Quadratische Bildmaske mit 512–4096 Pixeln erforderlich (PNG empfohlen).')
+        if getattr(im,'is_animated',False):raise ValueError('Nur einzelne Standbilder sind zulässig.')
+        if 'A' in im.getbands() or 'transparency' in im.info:
+            rgba=im.convert('RGBA')
+            rgb=Image.new('RGB',im.size,(255,0,255));rgb.paste(rgba,mask=rgba.getchannel('A'))
+        else:rgb=im.convert('RGB')
+        a=np.array(rgb.resize((SIZE,SIZE),Image.Resampling.NEAREST),dtype=np.int32)
     distances=np.stack([((a-c.astype(np.int32))**2).sum(axis=2) for c in COLORS],axis=0)
     nearest=distances.argmin(0);closest=distances.min(0)
     mask=np.where((closest<=45**2)&(nearest<len(CLASSES)),nearest,IGNORE).astype(np.uint8)
-    if (mask!=IGNORE).mean()<.01:raise ValueError('Nano Banana lieferte nahezu keine verwertbaren Klassen.')
-    log(f'Nano Banana: {(mask!=IGNORE).mean():.1%} verwertbare Pixel; speichere Kandidatenmaske.')
+    coverage=float((mask!=IGNORE).mean())
+    if coverage<.01:raise ValueError('Bildmaske enthält nahezu keine verwertbaren Klassen.')
+    write_png(folder/'gemini-raw.png',rgb)
     save_candidate(folder,mask,MODEL)
-    return cost
+    meta=json.loads((folder/'meta.json').read_text())
+    if meta.get('reviewed'):
+        pending=set(meta.get('pending_teacher_candidates',[]));pending.add(MODEL)
+        meta['pending_teacher_candidates']=sorted(pending)
+    meta.update(nano_source=source,nano_coverage=coverage,updated=time.time())
+    atomic_json(folder/'meta.json',meta)
+    log(f'Nano Banana ({source}): {coverage:.1%} verwertbare Pixel; Kandidatenmaske gespeichert.')
+    return coverage
 
 def candidate_exists(folder,model):
     return (folder/(TEACHERS[model]+'-mask.png')).exists()
@@ -289,7 +310,7 @@ def migrate_nano_candidates():
     import shutil
     for row in records():
         d=DATA/'samples'/row['id']
-        if row.get('teacher_model')==MODEL and not row.get('sam_approved') and (d/'mask.png').exists() and not candidate_exists(d,MODEL):
+        if row.get('teacher_model')==MODEL and row.get('active_teacher_model') in (None,MODEL) and not row.get('sam_approved') and (d/'mask.png').exists() and not candidate_exists(d,MODEL):
             shutil.copy2(d/'mask.png',d/'nano-mask.png')
             shutil.copy2(d/'colors.png',d/'nano-colors.png')
             meta=json.loads((d/'meta.json').read_text());meta['active_teacher_model']=MODEL;atomic_json(d/'meta.json',meta)
