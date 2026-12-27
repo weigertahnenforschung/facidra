@@ -21,15 +21,38 @@ class Handler(BaseHTTPRequestHandler):
     def safe_host(self):
         return self.headers.get("Host") in ("127.0.0.1:8765","localhost:8765")
     def do_POST(self):
-        if not DASHBOARD or self.path!="/api/select":self.send_error(404);return
+        if self.path not in ("/api/select","/api/solar","/api/publish") or (self.path=="/api/select" and not DASHBOARD):self.send_error(404);return
         if not self.safe_host() or self.headers.get("Origin") not in ("http://127.0.0.1:8765","http://localhost:8765") or self.headers.get("X-Facidra-Local")!="1":
             self.send_error(403);return
         try:
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<=16384:raise ValueError("Ungültige Eingabe.")
-            DASHBOARD.select(json.loads(self.rfile.read(n)))
-            self.json_response(DASHBOARD.status())
-        except (ValueError,TypeError,KeyError) as exc:self.json_response({"error":str(exc)},400)
+            body=json.loads(self.rfile.read(n))
+            if self.path=="/api/select":
+                DASHBOARD.select(body);self.json_response(DASHBOARD.status());return
+            slug=DASHBOARD.active if DASHBOARD else p.PLACE
+            out=DASHBOARD.folders()[1] if DASHBOARD else OUT
+            if body.get("place")!=slug:raise ValueError("Ort hat gewechselt. Bitte neu laden.")
+            if DASHBOARD and DASHBOARD.running:raise ValueError("Berechnung läuft noch.")
+            if self.path=="/api/solar":
+                az=float(body["azimuth"]);el=float(body["elevation"])
+                if not 0<=az<=360 or not 0<=el<=85:raise ValueError("Ungültiger Sonnenwinkel.")
+                from reconstruction import write_json
+                write_json(out/"solar.json",{"azimuth":az,"elevation":el})
+                self.json_response({"saved":True});return
+            key=(DASHBOARD.supabase if DASHBOARD else "") or os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY") or str(body.get("key") or "").strip()
+            if not key:self.json_response({"needsKey":True});return
+            import importlib.util
+            spec=importlib.util.spec_from_file_location("publisher",ROOT/"publish-reconstruction.py")
+            publisher=importlib.util.module_from_spec(spec);spec.loader.exec_module(publisher)
+            publisher.ensure_bucket(key);publisher.publish(slug,1830,key,selected=out)
+            if DASHBOARD:DASHBOARD.supabase=key
+            (out/"auto-published.json").write_text(json.dumps({"slug":slug,"published":True}))
+            self.json_response({"published":True})
+        except Exception as exc:
+            self.json_response({"error":str(exc) if isinstance(exc,(ValueError,TypeError,KeyError)) else "Speichern oder Veröffentlichen fehlgeschlagen. Terminal prüfen."},400)
+            return
+
     def do_GET(self):
         if not self.safe_host():self.send_error(403);return
         u=urlparse(self.path);path=u.path
@@ -42,6 +65,10 @@ class Handler(BaseHTTPRequestHandler):
             OLD,OUT,TITLE=DASHBOARD.folders()
         else:
             OLD,OUT,TITLE=p.OUT,globals()["OUT"],p.TITLE
+        if path=="/api/solar":
+            try:solar=json.loads((OUT/"solar.json").read_text())
+            except (OSError,ValueError):solar={"azimuth":305,"elevation":47}
+            self.json_response({**solar,"place":DASHBOARD.active if DASHBOARD else p.PLACE});return
         if path=="/reconstruction/details.json":
             try:
                 from historical_details import load_details
