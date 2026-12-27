@@ -35,8 +35,8 @@ try{
  const picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>houses,ground:groundMesh,container:$('view'),onChange:()=>{dirty=true}});
  json(placeAsset(row,'details.json')).catch(()=>json(placeAsset(row,'vectors.geojson')).then(v=>legacyBuildingDetails(data,v))).then(d=>picker.setDetails(d)).catch(()=>{});
  reset();resize();window.addEventListener('resize',resize);$('status').hidden=true;setOrbit(rotating);signal('ready',{rotating});
- let prev=0;
- renderer.setAnimationLoop(now=>{if(document.hidden){prev=0;return}const dt=prev?Math.min(now-prev,100):16;prev=now;if(rotating){elapsed+=dt;controls.autoRotate=true;controls.autoRotateSpeed=.22+2.55*Math.exp(-elapsed/1700);dirty=true}else controls.autoRotate=false;controls.update(dt/1000);if(dirty){renderer.render(scene,camera);dirty=false}});
+ let prev=0,sunElapsed=0;const solar=data.solar||{azimuth:305,elevation:47},riseDuration=3200;const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;function rise(t){const a=solar.azimuth*Math.PI/180,e=(2+(solar.elevation-2)*t)*Math.PI/180;sun.position.set(size*Math.sin(a)*Math.cos(e),size*Math.sin(e),-size*Math.cos(a)*Math.cos(e));renderer.shadowMap.needsUpdate=true;dirty=true}rise(reduced?1:0);
+ renderer.setAnimationLoop(now=>{if(document.hidden){prev=0;return}const dt=prev?Math.min(now-prev,100):16;prev=now;if(!reduced&&sunElapsed<riseDuration){sunElapsed=Math.min(riseDuration,sunElapsed+dt);rise(1-Math.pow(1-sunElapsed/riseDuration,3))}if(rotating){elapsed+=dt;controls.autoRotate=true;controls.autoRotateSpeed=.22+2.55*Math.exp(-elapsed/1700);dirty=true}else controls.autoRotate=false;controls.update(dt/1000);if(dirty){renderer.render(scene,camera);dirty=false}});
  window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);controls.dispose();renderer.dispose()},{once:true});
 }catch(e){$('status').textContent=e.message;signal('error',{message:e.message})}
 </script></body></html>
