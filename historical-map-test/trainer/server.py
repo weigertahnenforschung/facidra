@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 from PIL import Image
 import numpy as np
-from dataset import DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,LITE,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium
+from dataset import likely_buildings,DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,LITE,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium
 
 HERE=Path(__file__).parent
 LOCK=threading.RLock()
@@ -50,6 +50,7 @@ def download_originals(o):
             if not (d/'map.png').exists():
                 im=mosaic(url,x,y)
                 if im is None:continue
+                if o.get('mode') in ('cities','villages') and not likely_buildings(im):continue
                 write_png(d/'map.png',im)
             meta=read_meta(d);meta.update(x=x,y=y,z=Z,created=meta.get('created',time.time()),status=meta.get('status','pending'))
             atomic_json(d/'meta.json',meta)
@@ -231,6 +232,17 @@ class HTTP(BaseHTTPRequestHandler):
                 STOP.set();log('Stop angefordert – laufender Schritt wird beendet.');return self.send({'ok':True})
             with LOCK:
                 if STATE['running']:raise ValueError('Es läuft bereits ein Auftrag.')
+                if self.path=='/api/delete-tile':
+                    import shutil
+                    sid=o['id']
+                    if sid=='inference':raise ValueError('Keine Originalkachel.')
+                    d=sample_dir(sid)
+                    if not (d/'meta.json').exists():raise ValueError('Kachel nicht gefunden.')
+                    shutil.rmtree(d)
+                    if STATE.get('current_id')==sid:STATE['current_id']=None
+                    if STATE.get('preview_id')==sid:STATE['preview_id']=None
+                    log('Kachel entfernt: '+sid)
+                    return self.send({'ok':True})
                 if self.path=='/api/approve-teacher':
                     d=sample_dir(o['id']);teacher=o.get('teacher')
                     if teacher not in TEACHERS or not candidate_exists(d,teacher):raise ValueError('Keine fertige Kandidatenmaske.')
