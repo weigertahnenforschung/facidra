@@ -4,7 +4,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from rasterio.features import shapes
 from shapely.geometry import shape, Point, Polygon
 from shapely import make_valid
@@ -74,6 +74,67 @@ def normalize_number(value):
     if re.fullmatch(r"g\s*\.?|gem\s*\.?|gemeinde",s,re.I):return "G"
     return s[:40]
 
+# Read exact cropped originals alongside a locally numbered region reference.
+OCR_ID_PROMPT="""Image 1 is the original cadastral scan crop; image 2 is the exact same crop with blue region IDs added by software (R followed by digits). Read ONLY numbers/letters actually printed in image 1. Return number, kind (house, parcel or other), region_id (integer from the R label of the area that actually contains the printed number), and point [x,y] of the actual printed ink in image 1, normalized 0..1000 over THIS crop, x right y down. Inspect the original carefully, not the reference IDs as historical numbers. A number inside a building is house; a number in a garden, courtyard or field is parcel. Never assign a field number to a nearby house. If the ID is illegible return 0; never guess. g/g. means G (Gemeinde), not 9. Preserve real suffixes, no invented numbers. Return one entry per printed identifier. Ignore roads, waterways, names, elevations and decorative marks. Only report ink centers inside the specified central rectangle; margins are context."""
+ID_SCHEMA=json.loads(json.dumps(SCHEMA))
+ID_SCHEMA["properties"]["readings"]["items"]["properties"]["region_id"]={"type":"integer"}
+ID_SCHEMA["properties"]["readings"]["items"]["required"].append("region_id")
+
+def read_tiled(key,model,original,grid,region,osig):
+    h,w=region.shape
+    cache=OUT/"parcel-grid-ocr-tiles"
+    cache.mkdir(exist_ok=True)
+    found=[];usages=[]
+    for row in range(2):
+        for col in range(2):
+            x0,x1=col*w//2,(col+1)*w//2
+            y0,y1=row*h//2,(row+1)*h//2
+            margin=round(w*.065)
+            a,b,c,d=max(0,x0-margin),max(0,y0-margin),min(w,x1+margin),min(h,y1+margin)
+            sig={**osig,"method":"region-ids-v1","tile":[row,col]}
+            file=cache/f"{row}-{col}.json"
+            if cached(file,sig):
+                raw=read(file)
+            else:
+                print(f"Gemini Nummern · Abschnitt {row*2+col+1}/4 (Flächen-IDs)",flush=True)
+                ow,oh=original.size
+                crop=original.crop((round(a/w*ow),round(b/h*oh),round(c/w*ow),round(d/h*oh)))
+                crop=crop.resize((1600,round(1600*(d-b)/(c-a))),Image.Resampling.LANCZOS)
+                ref=grid.crop((a,b,c,d)).resize(crop.size,Image.Resampling.NEAREST)
+                sub=region[b:d,a:c];draw=ImageDraw.Draw(ref)
+                try:font=ImageFont.truetype("DejaVuSans.ttf",15)
+                except OSError:font=ImageFont.load_default()
+                for ident in np.unique(sub):
+                    if ident<=0:continue
+                    mask=(sub==ident).astype(np.uint8)
+                    xx,yy,ww,hh=cv2.boundingRect(mask)
+                    if ww*hh<8:continue
+                    local=np.pad(mask[yy:yy+hh,xx:xx+ww],1)
+                    dist=cv2.distanceTransform(local,cv2.DIST_L2,3)
+                    _,radius,_,(px,py)=cv2.minMaxLoc(dist)
+                    if radius<1.4:continue
+                    u=(xx+px-1)*ref.width/(c-a);v=(yy+py-1)*ref.height/(d-b)
+                    draw.text((u,v),f"R{ident}",font=font,anchor="mm",fill="#0049a9",stroke_width=1,stroke_fill="white")
+                ref.save(cache/f"{row}-{col}-reference.png")
+                core=[(x0-a)/(c-a)*1000,(y0-b)/(d-b)*1000,(x1-a)/(c-a)*1000,(y1-b)/(d-b)*1000]
+                prompt=OCR_ID_PROMPT+f" Central rectangle [xmin,ymin,xmax,ymax]: {core}."
+                content,usage=request(key,{"model":model,"input":[image_input(crop),image_input(ref),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"minimal","max_output_tokens":16384},"response_format":{"type":"text","mime_type":"application/json","schema":ID_SCHEMA}},f"parcel-ocr-{row}-{col}")
+                txt="".join(v.get("text","") for v in content if v.get("type")=="text")
+                atomic_bytes(cache/f"{row}-{col}-response.txt",txt.encode())
+                raw=json.loads(txt)
+                if not isinstance(raw.get("readings"),list):raise ValueError("Keine verwertbare OCR-Antwort.")
+                raw.update(signature=sig,usage=usage);write_json(file,raw)
+            usages.append(raw.get("usage",{}))
+            for r in raw["readings"]:
+                try:
+                    px,py=r["point"]
+                    if not (0<=px<=1000 and 0<=py<=1000):continue
+                    x=a+px/1000*(c-a);y=b+py/1000*(d-b)
+                    if not (x0<=x<x1 and y0<=y<y1):continue
+                    found.append({**r,"point":[x/w*1000,y/h*1000]})
+                except (TypeError,ValueError,KeyError):continue
+    return {"readings":found,"usage":usages,"signature":osig,"method":"region-ids-v1"}
+
 def apply_readings(raw,region,by_region):
     h,w=region.shape
     houses=[];unassigned=[]
@@ -85,7 +146,17 @@ def apply_readings(raw,region,by_region):
             if kind=="house" and not re.search(r"\d",number):continue
             if kind not in ("house","parcel"):continue
             px=min(w-1,int(x*w/1000));py=min(h-1,int(y*h/1000))
-            ident=int(region[py,px]);options=by_region.get(ident,[])
+            ident=int(region[py,px])
+            claimed=r.get("region_id")
+            if raw.get("method")=="region-ids-v1":
+                if not isinstance(claimed,int) or claimed not in by_region:
+                    unassigned.append(r);continue
+                if claimed!=ident:
+                    q=Point(x,y)
+                    if min(Polygon(p["boundary"],p["holes"]).distance(q) for p in by_region[claimed])>5:
+                        unassigned.append(r);continue
+                ident=claimed
+            options=by_region.get(ident,[])
             if len(options)>1:
                 q=Point(x,y)
                 options=[p for p in options if Polygon(p["boundary"],p["holes"]).covers(q)]
@@ -94,7 +165,7 @@ def apply_readings(raw,region,by_region):
             p=options[0]
             entry={"number":number,"kind":kind,"point":[x,y]}
             if entry not in p.setdefault("readings",[]):p["readings"].append(entry)
-            if kind=="house":houses.append({"number":number,"point":[x,y]})
+            if kind=="house":houses.append({"number":number,"point":[x,y],"region_id":ident})
         except (KeyError,TypeError,ValueError):continue
     for options in by_region.values():
         for p in options:
@@ -174,8 +245,6 @@ def refine_buildings(meta,parcels):
             output.append(b);continue
         if b.get('type')!='estimated':
             # Preserve original detailed roof, tower and wall geometry.
-            numbers={str(p["number"]) for g,p in candidates if p.get("label_kind")=="house" and p.get("number") and not p.get("number_conflict")}
-            if len(numbers)==1:b["grid_house_number"]=next(iter(numbers))
             output.append(b);continue
         pieces=[]
         for j,(g,p) in enumerate(candidates):
@@ -184,8 +253,6 @@ def refine_buildings(meta,parcels):
                 if q.area<7:continue
                 world=affine_transform(q,[1,0,0,-1,cx,cy])
                 item=model_building(world,terrain,str(b["id"])+"-grid-"+str(j)+"-"+str(k))
-                if p.get("label_kind")=="house" and p.get("number") and not p.get("number_conflict"):
-                    item["grid_house_number"]=p["number"]
                 pieces.append(item)
         if pieces:output.extend(pieces);changed+=1
         else:output.append(b)
@@ -222,12 +289,32 @@ def refine_buildings(meta,parcels):
     atomic_bytes(OUT/"removed-buildings.png",buf.getvalue())
     scene["building_cleanup"]={"removed":rejected}
     for b in rejected:print(f"Gebäude entfernt: {b['id']} · {b['width']} × {b['length']} m · {b['reason']}",flush=True)
+    # Match each numbered building region to one final footprint.
+    final_fps=[footprint(b) for b in clean]
+    final_index=STRtree(final_fps)
+    assignments={}
+    for g,p in regions:
+        if p.get("label_kind")!="house" or not p.get("number") or p.get("number_conflict"):continue
+        matches=[]
+        for i in final_index.query(g):
+            i=int(i);fp=final_fps[i]
+            overlap=g.intersection(fp).area
+            if fp.area and overlap/g.area>=.55 and overlap/fp.area>=.45:
+                matches.append((overlap/(g.area+fp.area-overlap),i))
+        matches.sort(reverse=True)
+        if not matches or (len(matches)>1 and matches[0][0]-matches[1][0]<.20):continue
+        assignments.setdefault(matches[0][1],set()).add(str(p["number"]))
+    for i,b in enumerate(clean):
+        b.pop("grid_house_number",None)
+        ns=assignments.get(i,set())
+        if len(ns)==1:b["grid_house_number"]=next(iter(ns))
     scene["historical"]=clean
     write_json(scene_path,scene)
     print(f"{changed} Gebäudegrundrisse aus Grenzkarte aktualisiert; {len(clean)} historische Gebäude.",flush=True)
 
 def main():
     parser=argparse.ArgumentParser()
+    parser.add_argument("--local-only",action="store_true",help="Nur vorhandene Daten verwenden; niemals API aufrufen")
     parser.add_argument("--refresh",action="store_true",help="Grenzbild und OCR neu abrufen (kostenpflichtig)")
     parser.add_argument("--refresh-ocr",action="store_true",help="Nur Nummern neu lesen")
     parser.add_argument("--boundaries-only",action="store_true",help="Nur Grenzbild erzeugen, keine OCR-Anfrage")
@@ -241,11 +328,15 @@ def main():
     raw_path=OUT/"parcel-grid-raw.png";raw_meta=OUT/"parcel-grid-meta.json";ocr_path=OUT/"parcel-grid-ocr.json"
     sig={"version":VERSION,"source":sd,"model":image_model}
     need_image=args.refresh or not raw_path.exists() or not cached(raw_meta,sig)
+    if args.refresh_ocr and not args.refresh and need_image:
+        raise SystemExit("Passendes Grenzbild fehlt. Bitte zuerst Grenzbild erstellen; keine API-Kosten.")
     def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":text_model}
     need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or not cached(ocr_path,ocr_signature()))
+    if args.local_only and (need_image or need_ocr):
+        raise SystemExit("Gespeicherte Grenz- oder OCR-Daten fehlen bzw. passen nicht. Für neue Daten bitte die separate Gemini-Aktion verwenden. Keine API-Kosten.")
     key=None
     if need_image or need_ocr:
-        print(f"Kostenpflichtig: {int(need_image)} Nano-Banana-2K-Bildanfrage + {int(need_ocr)} Gemini-Leseanfrage. Keine automatischen Wiederholungen.",flush=True)
+        print(f"Kostenpflichtig: {int(need_image)} Nano-Banana-2K-Bildanfrage + {4*int(need_ocr)} Gemini-Leseanfragen (Abschnitte). Keine automatischen Wiederholungen.",flush=True)
         if input("Fortfahren? [j/N] ").strip().lower() not in ("j","y"):return
         key=os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or getpass.getpass("Gemini API-Key: ")
     if need_image:
@@ -265,14 +356,11 @@ def main():
     print(f"{len(parcels)} Flächen aus zusammenhängenden Bildregionen — einschließlich kleiner und unnummerierter Flächen.",flush=True)
     osig=ocr_signature()
     if need_ocr:
-        print("Gemini liest Nummern im Original mit Grenzbild als Referenz …",flush=True)
-        content,usage=request(key,{"model":text_model,"input":[image_input(original),image_input(grid),{"type":"text","text":OCR_PROMPT}],"generation_config":{"thinking_level":"minimal","max_output_tokens":32768},"response_format":{"type":"text","mime_type":"application/json","schema":SCHEMA}},"parcel-grid-ocr")
-        text="".join(c.get("text","") for c in content if c.get("type")=="text")
-        atomic_bytes(OUT/"parcel-grid-ocr-response.txt",text.encode())
-        raw=json.loads(text)
-        if not isinstance(raw.get("readings"),list):raise ValueError("Keine verwertbare OCR-Antwort.")
-        raw.update(signature=osig,usage=usage);write_json(ocr_path,raw)
-        print("Gemini-Verbrauch:",json.dumps(usage),flush=True)
+        if args.refresh_ocr or args.refresh:
+            for f in (OUT/"parcel-grid-ocr-tiles").glob("*.json"):f.unlink()
+        raw=read_tiled(key,text_model,original,grid,region,osig)
+        write_json(ocr_path,raw)
+        print("Gemini-Verbrauch je Abschnitt:",json.dumps(raw.get("usage",[])),flush=True)
     raw=read(ocr_path) if cached(ocr_path,osig) else {}
     houses,unassigned=apply_readings(raw,region,by_region)
     from collections import Counter
