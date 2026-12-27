@@ -149,7 +149,24 @@ def refine_buildings(meta,parcels):
                 pieces.append(item)
         if pieces:output.extend(pieces);changed+=1
         else:output.append(b)
-    scene["historical"]=output
+    import math
+    rejected=[];clean=[]
+    for b in output:
+        fp=footprint(b)
+        if b.get("type")=="estimated" and not fp.is_empty:
+            rect=fp.minimum_rotated_rectangle
+            if rect.geom_type=="Polygon":
+                c=list(rect.exterior.coords)
+                dims=[math.dist(c[i],c[i+1]) for i in range(4)]
+                width,length=min(dims),max(dims)
+                effective=fp.area/max(length,.01)
+                if length>=12 and length/max(width,.01)>=7 and effective<2.2:
+                    rejected.append({"id":b["id"],"width":round(width,2),"length":round(length,2),"area":round(fp.area,2),"reason":"Extrem schmaler, langgezogener Grundriss"})
+                    continue
+        clean.append(b)
+    scene["building_cleanup"]={"removed":rejected}
+    for b in rejected:print(f"Gebäude entfernt: {b['id']} · {b['width']} × {b['length']} m · {b['reason']}",flush=True)
+    scene["historical"]=clean
     write_json(scene_path,scene)
     print(f"{changed} Gebäudegrundrisse aus Grenzkarte aktualisiert; {len(output)} historische Gebäude.",flush=True)
 
