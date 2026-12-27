@@ -71,11 +71,28 @@ def photo_classes(photo,buildings,roads,water,urban_osm,meadow_osm,field_osm,for
     classes[urban]=7;classes[roads]=5;classes[buildings]=0;classes[water]=1
     return classes,urban
 
-def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unmatched,special,retained,protected,s,bridges=None,historical_bridges=None,trust_semantic_water=False):
+def matching_bridges(bridges,historical_bridges,semantic,water,s):
+    # Compare registered footprints, not place names. Allow small raster errors.
+    preserved=np.zeros_like(bridges)
+    _,components,stats,_=cv2.connectedComponentsWithStats(bridges.astype(np.uint8),8)
+    historic=historical_bridges|((semantic==5)&dilate(water,2,s))
+    nearby=dilate(historic,1.5,s)
+    for i in range(1,len(stats)):
+        component=components==i
+        wet=component&dilate(water,2,s)
+        if not wet.any():continue
+        if nearby[wet].mean()>=.80 and historic[wet].mean()>=.45 and nearby[component].mean()>=.65:
+            preserved|=component&nearby
+    return preserved
+
+def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unmatched,special,retained,protected,s,bridges=None,historical_bridges=None,trust_semantic_water=False,preserved_bridges=None):
     """Historical target classes dominate the entire affected land-use region."""
     target=labels.copy()
     bridges=np.zeros_like(water) if bridges is None else bridges
     historical_bridges=np.zeros_like(water) if historical_bridges is None else historical_bridges
+    preserved_bridges=np.zeros_like(water) if preserved_bridges is None else preserved_bridges
+    obsolete=bridges&~preserved_bridges&~historical_bridges
+    retained=retained&~obsolete
     # Rebuild all modern urban fabric: unknown urban land defaults to meadow,
     # but the historically recognised roads, fields, woodland and yards win.
     infrastructure=urban|dilate(unmatched|special,3,s)|roads|buildings|bridges
@@ -102,6 +119,7 @@ def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unma
     # Require old water or modern river continuity; preserve mapped historic
     # islands/land and explicitly mapped historical bridge crossings.
     bridge_water=historic_water_on_bridge|(bridges&~historical_bridges&water&~land_evidence)
+    bridge_water |= obsolete&((semantic==1)|(water&~np.isin(semantic,[2,3,4,7])))
     target[bridge_water]=1
     target[historical_bridges]=5
     # Historic roads on land are material changes even if the modern road is
@@ -116,5 +134,7 @@ def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unma
     # Natural matching water remains unchanged unless infrastructure lies on it.
     change[water&(target==1)&~(roads|buildings|special|bridges)]=False
     change|=bridge_water&~retained
-    change &= ~protected
+    change |= obsolete&~protected
+    change &= ~(protected|preserved_bridges)
+    target[preserved_bridges]=5
     return target,change
