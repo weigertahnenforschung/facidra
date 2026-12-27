@@ -308,6 +308,32 @@ class HTTP(BaseHTTPRequestHandler):
                     if STATE.get('preview_id')==sid:STATE['preview_id']=None
                     log('Kachel entfernt: '+sid)
                     return self.send({'ok':True})
+                if self.path=='/api/transform-helium':
+                    from dataset import save_candidate
+                    d=sample_dir(o['id']);meta=read_meta(d)
+                    if not candidate_exists(d,HELIUM):raise ValueError('Keine Helium-Maske.')
+                    active=meta.get('reviewed') and meta.get('active_teacher_model')==HELIUM and not meta.get('sam_approved') and HELIUM not in meta.get('pending_teacher_candidates',[])
+                    a=np.array(Image.open(d/('mask.png' if active else 'helium-mask.png')),dtype=np.uint8)
+                    op=o.get('operation')
+                    if op=='left':a=np.rot90(a,1)
+                    elif op=='right':a=np.rot90(a,-1)
+                    elif op=='horizontal':a=np.fliplr(a)
+                    elif op=='vertical':a=np.flipud(a)
+                    else:raise ValueError('Unbekannte Transformation.')
+                    if active:save_mask(d,a.copy(),reviewed=False)
+                    save_candidate(d,a.copy(),HELIUM)
+                    meta=read_meta(d)
+                    wheels=meta.get('helium_mill_wheels',[])
+                    for w in wheels:
+                        x,y=w['x'],w['y']
+                        w['x'],w['y']={'left':(y,1000-x),'right':(1000-y,x),'horizontal':(1000-x,y),'vertical':(x,1000-y)}[op]
+                        w['reviewed']=False
+                    if wheels:
+                        atomic_json(d/'helium-mill-wheels.json',{'coordinate_system':'xy_normalized_1000','features':wheels})
+                    meta['helium_mill_wheels']=wheels
+                    if active:meta['reviewed']=False
+                    meta['updated']=time.time();atomic_json(d/'meta.json',meta)
+                    return self.send({'ok':True})
                 if self.path=='/api/approve-teacher':
                     d=sample_dir(o['id']);teacher=o.get('teacher')
                     if teacher not in TEACHERS or not candidate_exists(d,teacher):raise ValueError('Keine fertige Kandidatenmaske.')
