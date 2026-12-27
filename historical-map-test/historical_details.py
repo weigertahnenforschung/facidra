@@ -1,5 +1,5 @@
 """Historical building lookup and optional cadastral annotations; no AI on viewing."""
-import json
+import json, hashlib
 from pathlib import Path
 from pyproj import Transformer
 from shapely.geometry import Polygon, Point, shape
@@ -43,10 +43,13 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         outlines.append(g)
-    result={"buildings":details,"parcels":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":2,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
+    refined_path=path/"parcel-refined.json"
+    refined=read(refined_path) if refined_path.exists() else {}
+    if refined.get("bbox")==meta["bbox"]:raw={**raw,"parcels":refined.get("parcels",[])}
     house_path=path/"house-annotations.json"
     house_raw=read(house_path) if house_path.exists() else {}
     separate=house_raw.get("bbox")==meta["bbox"]
@@ -55,10 +58,17 @@ def build_details(path, scene=None, meta=None):
     def point(v):
         if not isinstance(v,list) or len(v)!=2 or not all(isinstance(n,(int,float)) and 0<=n<=1000 for n in v):raise ValueError("invalid point")
         return (v[0]/1000*size-size/2+dx,v[1]/1000*size-size/2-dy)
+    fingerprint=hashlib.sha256((path/"scene.json").read_bytes()).hexdigest()[:12] if separate else None
+    direct={}
     for h in (house_raw if separate else raw).get("house_numbers",[]):
         try:
             q=Point(point(h["point"])); number=str(h["number"]).strip()
             if not number or len(number)>24:continue
+            diag={"number":number,"point":[round(q.x,3),round(q.y,3)],"building_index":None}
+            result["readings"].append(diag)
+            bi=h.get("building_index")
+            if separate and isinstance(bi,int) and 0<=bi<len(outlines) and h.get("scene_fingerprint")==fingerprint:
+                diag["building_index"]=bi;direct.setdefault(bi,set()).add(number);continue
             hits=[i for i,g in enumerate(outlines) if not g.is_empty and g.covers(q)]
             if separate and not hits:
                 # Small residual OCR/registration error: only accept an isolated
@@ -66,12 +76,18 @@ def build_details(path, scene=None, meta=None):
                 near=sorted((g.distance(q),i) for i,g in enumerate(outlines) if not g.is_empty and g.distance(q)<=2.5)
                 if len(near)==1:hits=[near[0][1]]
             if len(hits)!=1:continue
-            d=details[hits[0]]
+            diag["building_index"]=hits[0];d=details[hits[0]]
             if d.get("number") and d["number"]!=number:d["number_conflict"]=True
             else:d["number"]=number;d["number_source"]="house-ocr" if separate else "parcel-ocr"
         except (ValueError,TypeError,KeyError):continue
     for d in details:
         if d.pop("number_conflict",False):d.pop("number",None)
+    for i,ns in direct.items():
+        if len(ns)==1:details[i]["number"]=next(iter(ns));details[i]["number_source"]="target-ocr"
+        else:details[i].pop("number",None)
+    for i,g in enumerate(outlines):
+        if not g.is_empty:
+            q=g.representative_point();details[i]["point"]=[round(q.x,3),round(q.y,3)]
     from shapely.geometry import box
     bounds=box(-size/2,-size/2,size/2,size/2)
     for p in raw.get("parcels",[]):
@@ -86,17 +102,20 @@ def build_details(path, scene=None, meta=None):
             result["parcels"].append({"number":number,"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
         except (ValueError,TypeError,KeyError):continue
     result["annotated"]=True
+    result["parcel_grid"]=refined.get("grid") if refined.get("bbox")==meta["bbox"] else None
+    result["house_grid"]=house_raw.get("grid")
+    result["house_number_rule"]="same-number"
     return result
 
 def load_details(path):
     """Serve the exact saved annotation result when the underlying scene has not changed."""
     path=Path(path)
     cached=path/"details.json"
-    inputs=[path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json",path/"house-annotations.json"]
+    inputs=[path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json",path/"house-annotations.json",path/"parcel-refined.json"]
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==2 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass

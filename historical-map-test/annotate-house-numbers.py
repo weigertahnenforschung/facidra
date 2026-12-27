@@ -146,7 +146,7 @@ def main():
                 found.append({"number":h["number"].strip(),"point":[round(u*1000,4),round(v*1000,4)]})
             except (TypeError,KeyError,ValueError):continue
         print(f"OCR {i}/{len(jobs)}: bisher {len(found)} gelesene Nummern.",flush=True)
-    write_json(OUT/"house-annotations.json",{"bbox":meta["bbox"],"source_sha256":digest,"model":model,"requested_zoom":args.zoom,"house_numbers":found})
+    write_json(OUT/"house-annotations.json",{"bbox":meta["bbox"],"source_sha256":digest,"model":model,"requested_zoom":args.zoom,"grid":grid,"house_numbers":found})
     details=build_details(OUT);write_json(OUT/"details.json",details)
     print(f'{len(found)} Lesungen, {sum(bool(b.get("number")) for b in details["buildings"])} eindeutig Gebäuden zugeordnet; {len(details["parcels"])} Flurstücke unverändert.',flush=True)
 

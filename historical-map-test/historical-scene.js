@@ -138,6 +138,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   updateMode();
  }
  function area(b){let a=0;for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;const r=f.rings?.[0]||[];let sum=0;for(let i=0;i<r.length;i++){let p=r[i],q=r[(i+1)%r.length];sum+=p[0]*q[2]-q[0]*p[2]}a+=Math.abs(sum)/2}return a||null}
+ function normNumber(v){return String(v??"").trim().toLowerCase().replace(/\s+/g,"")}
  function selectHouse(i){
   clear();const b=getGroup()?.userData.items[i];if(!b)return;selected={kind:'house',i};
   const d=isHistorical()?details?.buildings?.[i]:null;if(d?.number!=null)housesList.value=String(i);
@@ -149,18 +150,19 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    row('Heutiger Bestand',d?.modern_match===true?'Ähnlicher Grundriss am selben Ort gefunden':d?.modern_match===false?'Kein passender heutiger Grundriss erkannt':'Nicht sicher zugeordnet');
    if(!d?.number)row('Hausnummer',details?.annotated?'Nicht eindeutig gelesen':'Noch nicht ausgewertet');
    if(d?.number){
-    const related=(details?.parcels||[]).filter(p=>p.house_number===d.number&&p.evidence);
-    const same=(details?.parcels||[]).filter(p=>!p.house_number&&p.number===d.number);
-    related.forEach(p=>plotOutline(p,0xffd24b));same.forEach(p=>plotOutline(p,0x68d8f6));
+    const related=(details?.parcels||[]).filter(p=>normNumber(p.house_number)===normNumber(d.number)&&p.evidence);
+    const same=(details?.parcels||[]).filter(p=>normNumber(p.number)===normNumber(d.number)&&!related.includes(p));
+    related.forEach(p=>plotOutline(p,0xffd24b));same.forEach(p=>plotOutline(p,0xffd24b));
+    const total=[...related,...same];if(total.length)row('Zugeordnete Flurstücke',total.length+' · '+format(total.reduce((a,p)=>a+p.area_m2,0)));
     if(related.length){row('Mögliche Zuordnung',related.length+' Flurstücke · '+format(related.reduce((a,p)=>a+p.area_m2,0)));related.forEach(p=>row('Flurstück '+(p.number||'–'),format(p.area_m2)+(p.clipped?' (Ausschnitt)':'')+' · '+p.evidence))}
-    if(same.length){row('Gleiche Nummer (blau)',same.length+' Flurstücke · '+format(same.reduce((a,p)=>a+p.area_m2,0)));same.forEach(p=>row('Flurstück '+p.number,format(p.area_m2)+(p.clipped?' (Ausschnitt)':'')))}
+    if(same.length){row('Automatisch nach Nummer zugeordnet',same.length+' Flurstücke · '+format(same.reduce((a,p)=>a+p.area_m2,0)));same.forEach(p=>row('Flurstück '+p.number,format(p.area_m2)+(p.clipped?' (Ausschnitt)':'')))}
     if(!related.length&&!same.length)row('Flurstücke','Keine Zuordnung erkannt');
    }
    const note=document.createElement('small');note.style.cssText='display:block;margin-top:8px;color:#66736a';note.textContent='KI-Lesung und Flächen sind Näherungen. Ähnliche Grundrisse beweisen keinen erhaltenen Baukörper; gleiche Nummern oder gelesene Verweise beweisen kein Eigentum.';panel.append(note);
   }
   onChange();
  }
- function selectParcel(i){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title('Flurstück '+(p.number||'ohne lesbare Nummer'));row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));row('Hausbezug',p.house_number?'Möglicher Verweis auf Haus '+p.house_number:'Nicht belegt');if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
+ function selectParcel(i){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title('Flurstück '+(p.number||'ohne lesbare Nummer'));row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));const matches=(details?.buildings||[]).map((b,j)=>[b,j]).filter(([b])=>b.number&&normNumber(b.number)===normNumber(p.number));row('Hausbezug',matches.length?'Haus '+p.number+' (Nummernübereinstimmung)':p.house_number?'Gelesener Verweis auf Haus '+p.house_number:'Nicht belegt');if(matches.length===1){const btn=document.createElement('button');btn.textContent='Zu Haus '+matches[0][0].number;btn.onclick=()=>selectHouse(matches[0][1]);btn.style.marginTop='8px';panel.append(btn)}if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
  function contains(r,x,z){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
  canvas.addEventListener('pointerdown',e=>{pointers.add(e.pointerId);if(pointers.size===1&&e.button===0){down=[e.clientX,e.clientY,e.pointerId];moved=false}else moved=true});
  canvas.addEventListener('pointermove',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>7)moved=true});
@@ -174,7 +176,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   if(land&&isHistorical()){const {x,z}=land.point;let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)){best=i;min=p.area_m2}});if(best>=0){selectParcel(best);return}}
   clear();
  });
- return {clear,updateMode,setDetails(value){details=value;refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
+ return {clear,selectHouse,selectParcel,updateMode,setDetails(value){details=value;refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
 
 }
 // Published revisions without details.json can still show the old footprint/match attributes.

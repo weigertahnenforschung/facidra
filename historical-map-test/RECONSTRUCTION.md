@@ -141,3 +141,8 @@ berechnet. Mit `--refresh` werden sie ausdrücklich neu gelesen; mit
 Flurstücksdaten und der fertige Boden bleiben erhalten. Unklare Lesungen
 werden nicht geraten; bei mehrdeutiger Gebäudezuordnung bleibt die Nummer
 unbekannt.
+
+### Nachscan fehlender Gebäude und dichterer Flurstücke
+- `bash historical-map-test/start-parcels.sh --place hohenfels --missing-houses`: nur bislang nicht zugeordnete Gebäude, Bildtafeln mit einzelnen Zielgebäuden.
+- `bash historical-map-test/start-parcels.sh --place hohenfels --parcel-tiles`: neun überlappende Kartenausschnitte (optional `--grid 4` für 16); Flurstücke werden aus lokalen Antworten zusammengeführt. Jede Anfrage wird vorab angekündigt und erfolgreiche Antworten gespeichert.
+- Neuer Tab Gemini-Kataster: Originalkarte mit erkannten Flurstücken, Hausnummern, fehlenden Nummern und unzugeordneten Lesungen. Flurstück und Haus mit gleicher Nummer werden automatisch zusammen angezeigt; dies ist eine Näherung, kein historischer Eigentumsbeleg.
