@@ -19,3 +19,8 @@ Beim ersten Start dieser Version werden alte Gemini-Polygonmasken gelöscht, Ori
 
 ## Modellauswahl
 Nano Banana 3 liefert PNG-Masken. Gemini Helium nutzt die aktuell dokumentierte JSON-Kontursegmentierung und kann mit demselben Original verglichen werden; beide Kandidaten bleiben getrennt gespeichert. Gemini 2.5 Flash wurde am 1.12.2026 eingestellt und wird von Google automatisch auf 3.5 Flash-Lite umgeleitet; kein Aufruf dieses Endpunkts. Das frühere Flash-Lite-Modell bleibt entfernt. Nur ausdrücklich geprüfte Kandidaten fließen ins Training ein.
+
+
+
+## SAM 3.1 (Meta Model API)
+Zusätzliche Auswahl, unabhängig vom lokalen SAM 3 und Gemini. Konto unter https://dev.meta.ai/products/meta-model-api erstellen, Abrechnung einrichten, API-Key erstellen. Schlüssel im lokalen Eingabefeld oder als MODEL_API_KEY setzen. Das Startskript installiert lediglich den offiziellen Python-Parser, keine Modellgewichte. Die API erhält die Originalkachel, keine PDF-Legende. Standardmäßig zwei Suchbegriffe (Gebäude, schwarze Kirchen); optional zehn Suchbegriffe einschließlich Bodenklassen. Native Masken werden anhand der gemeldeten Pixelkoordinaten in die unveränderte 512er-Kachel eingesetzt. Magenta = nicht erkannt. Kandidaten werden separat gespeichert und müssen vor dem Training geprüft werden. Keine automatischen Wiederholungen; Stop wirkt spätestens nach der laufenden Anfrage. API-Kosten geschätzt $0.0025 je Anfrage, $0.005 pro Kachel bei zwei Suchbegriffen bzw. $0.025 bei zehn. Keine Garantie für Kartengenauigkeit; Meta-Nutzungsbedingungen insbesondere für Trainingsdaten prüfen.
