@@ -370,6 +370,11 @@ class HTTP(BaseHTTPRequestHandler):
                     raw=base64.b64decode(o['image'].split(',',1)[-1],validate=True)
                     if len(raw)>15_000_000:raise ValueError('Bildmaske maximal 15 MB.')
                     coverage=store_nano_image(d,raw,source='gemini-chat')
+                    a=np.array(Image.open(d/'nano-mask.png'),dtype=np.uint8)
+                    save_mask(d,a,reviewed=True)
+                    meta=read_meta(d);meta.update(active_teacher_model=MODEL,sam_approved=False)
+                    meta['pending_teacher_candidates']=[v for v in meta.get('pending_teacher_candidates',[]) if v!=MODEL]
+                    atomic_json(d/'meta.json',meta)
                     log(f'{sid}: Bildmaske aus Gemini-Chat importiert ({coverage:.1%} bekannte Pixel). Keine API-Anfrage.')
                     return self.send({'ok':True,'coverage':coverage})
                 if self.path=='/api/delete-tile':
