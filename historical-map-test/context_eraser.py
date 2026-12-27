@@ -17,7 +17,7 @@ def nearest(mask):
     lookup_y[idx[yy,xx]]=yy;lookup_x[idx[yy,xx]]=xx
     return d,idx,lookup_y,lookup_x
 
-def fill_patches(photo,target,donors,log,name):
+def fill_patches(photo,target,donors,log,name,propagate=False):
     """Large, irregularly placed photographic patches, with varied donors and
     context matching. Work in a small set of patch scales and blend only inside
     the mask. No independently repeated 24px texture tiles.
@@ -58,9 +58,10 @@ def fill_patches(photo,target,donors,log,name):
     for pw,(distance,ids,ey,ex) in maps.items():
         half=pw//2;step=max(5,int(pw*.59))
         ramp=np.maximum(.035,np.hanning(pw).astype(np.float32));win=ramp[:,None]*ramp[None,:]
+        field={}
         # Jittered staggered lattice (only placement; never a repeated tile).
         for row,y0 in enumerate(range(0,h,step)):
-            for x0 in range(-step//2 if row%2 else 0,w,step):
+            for gridcol,x0 in enumerate(range(-step//2 if row%2 else 0,w,step)):
                 cy=int(np.clip(y0+step//2+rng.integers(-step//4,step//4+1),0,h-1))
                 cx=int(np.clip(x0+step//2+rng.integers(-step//4,step//4+1),0,w-1))
                 y,x=max(0,cy-half),max(0,cx-half);y1,x1=min(h,cy+half),min(w,cx+half)
@@ -84,6 +85,18 @@ def fill_patches(photo,target,donors,log,name):
                     radius=0 if n==0 else max(30,int(pw*(.65+n/18)))
                     qy=int(np.clip(cy+rng.integers(-radius,radius+1),0,h-1));qx=int(np.clip(cx+rng.integers(-radius,radius+1),0,w-1))
                     j=ids[qy,qx];candidates.add((int(ey[j]),int(ex[j])))
+                if propagate:
+                    # PatchMatch-style nearest-neighbour propagation: inherit
+                    # translation offsets from adjacent patches, then search at
+                    # exponentially smaller radii around those matches. Every
+                    # proposal is snapped to the same-class donor set.
+                    for key in ((row,gridcol-1),(row-1,gridcol),(row-1,gridcol-1),(row-1,gridcol+1)):
+                        if key not in field:continue
+                        py,px,sy,sx=field[key]
+                        qy=int(np.clip(sy+cy-py,0,h-1));qx=int(np.clip(sx+cx-px,0,w-1))
+                        for radius in (0,pw, max(3,pw//2),max(2,pw//4),max(1,pw//8)):
+                            ry=int(np.clip(qy+rng.integers(-radius,radius+1),0,h-1));rx=int(np.clip(qx+rng.integers(-radius,radius+1),0,w-1))
+                            j=ids[ry,rx];candidates.add((int(ey[j]),int(ex[j])))
                 best=None;best_score=float('inf')
                 for dy,dx in sorted(candidates):
                     patch=photo[dy-half:dy+half,dx-half:dx+half]
@@ -98,6 +111,7 @@ def fill_patches(photo,target,donors,log,name):
                     if score<best_score:best_score=score;best=(dy,dx,np.clip(patch+shift,0,255))
                 if best is None:continue
                 dy,dx,patch=best
+                field[(row,gridcol)]=(cy,cx,dy,dx)
                 by,bx=dy//16,dx//16
                 reuse[max(0,by-1):by+2,max(0,bx-1):bx+2]+=.7
                 wt=win[crop]*m
