@@ -80,8 +80,8 @@ def checkpoint(path,model,epoch,score):
     path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix('.tmp');torch.save({'state_dict':{k:v.detach().cpu() for k,v in model.state_dict().items()},'epoch':epoch,'miou':score,'classes':[c[0] for c in CLASSES]},tmp);tmp.replace(path)
 
 def train(epochs,batch,resume,emit,stop):
-    items=[r for r in records() if r.get('status') in ('annotated','reviewed') and r.get('coverage',0)>.01 and (DATA/'samples'/r['id']/'mask.png').exists()]
-    if len(items)<5:raise ValueError('Mindestens 5 gültige Masken benötigt; empfohlen 50–100.')
+    items=[r for r in records() if r.get('reviewed') is True and r.get('status')=='reviewed' and r.get('coverage',0)>.01 and (DATA/'samples'/r['id']/'mask.png').exists()]
+    if len(items)<5:raise ValueError('Mindestens 5 geprüfte Masken benötigt; ungeprüfte Gemini- und SAM-Masken werden nicht trainiert.')
     tr,va,method=split(items)
     device=choose_device();torch.manual_seed(42);random.seed(42)
     last=DATA/'models'/'last.pt';best=DATA/'models'/'best.pt'
