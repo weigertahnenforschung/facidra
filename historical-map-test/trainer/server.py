@@ -85,7 +85,7 @@ def collect(o):
             raw,im,fmt=decode_image(o['legend'],5_000_000)
             if fmt not in ('PNG','JPEG'):raise ValueError('Legende als PDF, PNG oder JPEG.')
             legend=(raw,'image/png' if fmt=='PNG' else 'image/jpeg')
-    pages=[] if is_meta else prepare_legend(legend,bool(o.get('compact_legend',False)))
+    pages=[] if is_meta else prepare_legend(legend,False)
     max_tokens=int(o.get('max_tokens',4096))
     if max_tokens not in (4096,8192):raise ValueError('Ungültiges Ausgabelimit.')
     chosen=o.get('id');stored_only=o.get('action')=='process';force=bool(chosen and o.get('force'))
@@ -242,7 +242,7 @@ class HTTP(BaseHTTPRequestHandler):
                     _,_,fmt=decode_image(o['legend'],5_000_000)
                     if fmt not in ('PNG','JPEG'):raise ValueError('Legende als PDF, PNG oder JPEG.')
                     mime='image/png' if fmt=='PNG' else 'image/jpeg'
-                pages=prepare_legend((raw,mime),bool(o.get('compact_legend')))
+                pages=prepare_legend((raw,mime),False)
                 return self.send({'images':['data:'+m+';base64,'+base64.b64encode(b).decode('ascii') for b,m in pages]})
             if self.path=='/api/stop':
                 STOP.set();log('Stop angefordert – laufender Schritt wird beendet.');return self.send({'ok':True})
