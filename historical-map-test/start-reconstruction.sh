@@ -11,23 +11,19 @@ if [ ! -x .venv/bin/python ]; then
 fi
 PY=.venv/bin/python
 if ! "$PY" -c 'import cv2,numpy,PIL,rasterio,shapely,pyproj' 2>/dev/null; then "$PY" -m pip install -r requirements.txt; fi
-# Cache from your successful first version remains valid and is reused.
+# Qwen runs in its own virtual environment; the previous MFLUX installation is untouched.
+if [ ! -x .venv-vlm/bin/python ]; then "$PY" -m venv .venv-vlm; fi
+export FACIDRA_VLM_PYTHON="$PWD/.venv-vlm/bin/python"
+if ! "$FACIDRA_VLM_PYTHON" -c 'import mlx_vlm' 2>/dev/null; then
+  "$FACIDRA_VLM_PYTHON" -m pip install 'mlx-vlm==0.3.4'
+fi
 "$PY" pipeline.py --private-test
 "$PY" reconstruction.py --geometry-only "$@"
 ai_pid=""
 cleanup(){ if [ -n "$ai_pid" ]; then kill "$ai_pid" 2>/dev/null || true; fi; }
 trap cleanup EXIT
 if [[ " $* " != *" --geometry-only "* ]]; then
-  (
-    # Same MFLUX version and architecture as the successful v2 local test.
-    if ! "$PY" -c 'import importlib.metadata as m; assert m.version("mflux")=="0.25.0"' 2>/dev/null; then
-      echo "Installiere MFLUX 0.25.0 (einmalig) …"
-      if ! "$PY" -m pip install 'mflux==0.25.0'; then
-        "$PY" -c 'import json,pathlib;p=pathlib.Path(".local/kallmuenz/reconstruction-castle-v5/manifest.json");d=json.loads(p.read_text());d.update(status="ai_error",error="MFLUX-Installation fehlgeschlagen; Terminal prüfen");p.write_text(json.dumps(d))'; exit 1
-      fi
-    fi
-    exec "$PY" reconstruction.py
-  ) &
+  "$PY" reconstruction.py &
   ai_pid=$!
 fi
 "$PY" serve-reconstruction.py
