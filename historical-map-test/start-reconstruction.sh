@@ -3,7 +3,23 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export FACIDRA_EXTENT=castle
 export FACIDRA_RECONSTRUCTION=gemini
-if [ "${1:-}" = "--local" ]; then export FACIDRA_RECONSTRUCTION=local; shift; fi
+export FACIDRA_PLACE="${FACIDRA_PLACE:-}"
+args=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --local) export FACIDRA_RECONSTRUCTION=local; shift ;;
+    --place) export FACIDRA_PLACE="${2:?Ort fehlt}"; shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+if [ -z "$FACIDRA_PLACE" ]; then
+  printf '%s\n' "Ort auswählen:" "1) Kallmünz (Standard)" "2) Burglengenfeld" "3) Regensburg (Altstadt)" "4) Hohenfels"
+  read -r -p "Auswahl [1–4]: " choice
+  case "$choice" in ""|1) FACIDRA_PLACE=kallmuenz;; 2) FACIDRA_PLACE=burglengenfeld;; 3) FACIDRA_PLACE=regensburg;; 4) FACIDRA_PLACE=hohenfels;; *) echo "Ungültige Auswahl"; exit 1;; esac
+fi
+case "$FACIDRA_PLACE" in kallmuenz|burglengenfeld|regensburg|hohenfels) ;; *) echo "Unbekannter Ort: $FACIDRA_PLACE"; exit 1;; esac
+export FACIDRA_PLACE
+
 PYTHON="${PYTHON:-python3}"
 if [ ! -x .venv/bin/python ]; then
   if command -v python3.12 >/dev/null 2>&1; then PYTHON=python3.12
@@ -21,7 +37,7 @@ if ! "$FACIDRA_VLM_PYTHON" -c 'from importlib.metadata import version; assert tu
   "$FACIDRA_VLM_PYTHON" -m pip install --upgrade 'mlx-vlm==0.8.6'
 fi
 else
-  OUT=.local/kallmuenz/reconstruction-castle-gemini-v1
+  OUT="$("$PY" -c 'from reconstruction import OUT; print(OUT)')"
   if [ ! -f "$OUT/gemini-raw.png" ] && [ ! -f "$OUT/manifest.json" ]; then
     echo "Eine kostenpflichtige Nano-Banana-Anfrage (2K), nur der historische Plan. Kein automatischer Neuversuch."
     read -r -p "Fortfahren? [j/N] " answer
@@ -36,6 +52,6 @@ fi
 ai_pid=""
 cleanup(){ if [ -n "$ai_pid" ]; then kill "$ai_pid" 2>/dev/null || true; fi; }
 trap cleanup EXIT
-"$PY" reconstruction.py "$@" &
+"$PY" reconstruction.py ${args[@]+"${args[@]}"} &
 ai_pid=$!
 "$PY" serve-reconstruction.py
