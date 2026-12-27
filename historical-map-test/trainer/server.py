@@ -234,6 +234,16 @@ class HTTP(BaseHTTPRequestHandler):
             n=int(self.headers.get('Content-Length',0))
             if not 0<n<=25_000_000:raise ValueError('Anfrage zu groß.')
             o=json.loads(self.rfile.read(n))
+            if self.path=='/api/legend-preview':
+                raw=base64.b64decode(o['legend'].split(',',1)[-1],validate=True)
+                if len(raw)>5_000_000:raise ValueError('Legende maximal 5 MB.')
+                if raw.startswith(b'%PDF-'):mime='application/pdf'
+                else:
+                    _,_,fmt=decode_image(o['legend'],5_000_000)
+                    if fmt not in ('PNG','JPEG'):raise ValueError('Legende als PDF, PNG oder JPEG.')
+                    mime='image/png' if fmt=='PNG' else 'image/jpeg'
+                pages=prepare_legend((raw,mime),bool(o.get('compact_legend')))
+                return self.send({'images':['data:'+m+';base64,'+base64.b64encode(b).decode('ascii') for b,m in pages]})
             if self.path=='/api/stop':
                 STOP.set();log('Stop angefordert – laufender Schritt wird beendet.');return self.send({'ok':True})
             with LOCK:
