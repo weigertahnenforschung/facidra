@@ -152,11 +152,18 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    if(d?.number){
     const related=(details?.parcels||[]).filter(p=>normNumber(p.house_number)===normNumber(d.number)&&p.evidence);
     const same=(details?.parcels||[]).filter(p=>normNumber(p.number)===normNumber(d.number)&&!related.includes(p));
-    related.forEach(p=>plotOutline(p,0xffd24b));same.forEach(p=>plotOutline(p,0xffd24b));
-    const total=[...related,...same];if(total.length)row('Zugeordnete Flurstücke',total.length+' · '+format(total.reduce((a,p)=>a+p.area_m2,0)));
-    if(related.length){row('Mögliche Zuordnung',related.length+' Flurstücke · '+format(related.reduce((a,p)=>a+p.area_m2,0)));related.forEach(p=>row('Flurstück '+(p.number||'–'),format(p.area_m2)+(p.clipped?' (Ausschnitt)':'')+' · '+p.evidence))}
-    if(same.length){row('Automatisch nach Nummer zugeordnet',same.length+' Flurstücke · '+format(same.reduce((a,p)=>a+p.area_m2,0)));same.forEach(p=>row('Flurstück '+p.number,format(p.area_m2)+(p.clipped?' (Ausschnitt)':'')))}
-    if(!related.length&&!same.length)row('Flurstücke','Keine Zuordnung erkannt');
+    const total=[...related,...same].filter(p=>p.label_kind!=='house'&&p.land_use!=='building');
+    const gardens=total.filter(p=>['vegetation','field','forest'].includes(p.land_use)&&p.adjacent_buildings?.includes(i));
+    const fields=total.filter(p=>p.land_use==='field'&&!gardens.includes(p));
+    const other=total.filter(p=>!gardens.includes(p)&&!fields.includes(p));
+    const sum=ps=>ps.reduce((a,p)=>a+(Number(p.area_m2)||0),0);
+    for(const [ps,color] of [[gardens,0x66ee77],[fields,0xffcf55],[other,0xffd24b]])for(const p of ps)for(const ring of [p.ring,...(p.holes||[])])line(plotPoints({ring}),color,true);
+    if(gardens.length)row('Gartenfläche',format(sum(gardens)));
+    if(fields.length)row('Ackerland',format(sum(fields)));
+    if(other.length)row('Weitere Flächen',format(sum(other)));
+    if(total.length){row('Zugeordnete Flurstücke',total.length+' · '+format(sum(total)));row('Gesamtfläche inkl. Haus',format(sum(total)+(d.area_m2??area(b)??0)))}
+    else row('Flurstücke','Keine Zuordnung erkannt');
+
    }
    const note=document.createElement('small');note.style.cssText='display:block;margin-top:8px;color:#66736a';note.textContent='KI-Lesung und Flächen sind Näherungen. Ähnliche Grundrisse beweisen keinen erhaltenen Baukörper; gleiche Nummern oder gelesene Verweise beweisen kein Eigentum.';panel.append(note);
   }
