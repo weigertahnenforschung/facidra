@@ -16,6 +16,8 @@ IGNORE=255
 COLORS=np.array([[int(c[i:i+2],16) for i in (1,3,5)] for _,_,c in CLASSES]+[[255,0,255]],np.uint8)
 META='https://services.atlas.bayern.de/georesources/byId/historisch'
 MODEL='gemini-nano-banana-3'
+HELIUM='gemini-helium'
+TEACHERS={MODEL:'nano',HELIUM:'helium'}
 MAX_OUTPUT=8192
 # Current published Flash-Lite rates, USD per million tokens; estimate only.
 IN_RATE=.25;OUT_RATE=1.50
@@ -128,7 +130,7 @@ def reset_legacy():
     count=0
     for r in records():
         d=DATA/'samples'/r['id'];meta=json.loads((d/'meta.json').read_text())
-        if meta.get('teacher_model')==MODEL or meta.get('legacy_gemini_removed'):continue
+        if meta.get('teacher_model') in TEACHERS or meta.get('legacy_gemini_removed'):continue
         old=(d/'teacher.json').exists() or (d/'gemini-colors.png').exists() or (not meta.get('sam_approved') and (d/'mask.png').exists())
         if not old and meta.get('status') not in ('annotated','reviewed','failed'):continue
         for name in ('teacher.json','gemini-colors.png','gemini-mask.png','gemini-raw.png'):
@@ -176,5 +178,68 @@ unknown/ambiguous: #FF00FF. Black is ONLY actual building footprints (including 
     nearest=distances.argmin(0);closest=distances.min(0)
     mask=np.where((closest<=45**2)&(nearest<len(CLASSES)),nearest,IGNORE).astype(np.uint8)
     if (mask!=IGNORE).mean()<.01:raise ValueError('Nano Banana lieferte nahezu keine verwertbaren Klassen.')
-    save_mask(folder,mask,reviewed=False)
+    save_candidate(folder,mask,MODEL)
+    return cost
+
+def candidate_exists(folder,model):
+    return (folder/(TEACHERS[model]+'-mask.png')).exists()
+
+def save_candidate(folder,mask,model):
+    prefix=TEACHERS[model]
+    write_png(folder/(prefix+'-mask.png'),Image.fromarray(mask,'L'))
+    write_png(folder/(prefix+'-colors.png'),palette_mask(mask))
+    meta=json.loads((folder/'meta.json').read_text())
+    # Never overwrite reviewed labels until the user expressly approves a candidate.
+    if not meta.get('reviewed'):
+        save_mask(folder,mask,reviewed=False)
+        meta=json.loads((folder/'meta.json').read_text())
+        meta['active_teacher_model']=model
+    meta['updated']=time.time()
+    atomic_json(folder/'meta.json',meta)
+
+def migrate_nano_candidates():
+    import shutil
+    for row in records():
+        d=DATA/'samples'/row['id']
+        if row.get('teacher_model')==MODEL and not row.get('sam_approved') and (d/'mask.png').exists() and not candidate_exists(d,MODEL):
+            shutil.copy2(d/'mask.png',d/'nano-mask.png')
+            shutil.copy2(d/'colors.png',d/'nano-colors.png')
+            meta=json.loads((d/'meta.json').read_text());meta['active_teacher_model']=MODEL;atomic_json(d/'meta.json',meta)
+
+def annotate_helium(key,folder,legend_pages=None):
+    """Documented structured segmentation format, not a native RGB image."""
+    def part(data,mime):return {'type':'image','mime_type':mime,'data':base64.b64encode(data).decode('ascii')}
+    prompt="""Give segmentation masks for objects and land-use regions in the FIRST image, a historical Bavarian cadastral map. Subsequent reference images are the map legend, not targets. Output JSON boxes with box_2d [ymin,xmin,ymax,xmax] and mask as a closed contour polygon of [x,y] in FULL IMAGE coordinates (both normalized 0..1000), label exactly one of: """+', '.join(c[0] for c in CLASSES)+""". Trace true outlines, not bounding rectangles. Every real building footprint separately; solid black churches count as buildings, but letters, mountain hachures, waterfalls, field boundaries and tree symbols never do. Preserve irregular outlines. Identify true water, roads and bridges. Do not invent objects. Leave uncertain areas unlabeled. Add no explanatory text."""
+    inputs=[part((folder/'map.png').read_bytes(),'image/png')]
+    inputs.extend(part(data,mime) for data,mime in (legend_pages or []))
+    inputs.append({'type':'text','text':prompt})
+    schema={'type':'object','properties':{'boxes':{'type':'array','items':{'type':'object','properties':{'box_2d':{'type':'array','items':{'type':'integer'}},'mask':{'type':'array','items':{'type':'array','items':{'type':'integer'}}},'label':{'type':'string'}},'required':['box_2d','mask','label']}}},'required':['boxes']}
+    payload={'model':HELIUM,'input':inputs,'generation_config':{'thinking_level':'low','max_output_tokens':8192},'response_format':{'type':'text','mime_type':'application/json','schema':schema}}
+    req=Request('https://generativelanguage.googleapis.com/v1beta/interactions',data=json.dumps(payload).encode(),headers={'x-goog-api-key':key,'Content-Type':'application/json','Api-Revision':'2026-05-20'},method='POST')
+    try:
+        with urlopen(req,timeout=300) as f:response=json.load(f)
+    except HTTPError as exc:
+        raise RuntimeError(f'Gemini Helium API HTTP {exc.code}: Modellzugriff, Abrechnung oder Kontingent prüfen.') from None
+    usage=response.get('usage') or {};ins=int(usage.get('total_input_tokens') or 0);outs=int(usage.get('total_output_tokens') or 0)+int(usage.get('total_thought_tokens') or 0)
+    cost=(ins*1.50+outs*7.50)/1e6
+    meta=json.loads((folder/'meta.json').read_text());meta.update(teacher_model=HELIUM,input_tokens=meta.get('input_tokens',0)+ins,output_tokens=meta.get('output_tokens',0)+outs,cost_usd=meta.get('cost_usd',0)+cost);atomic_json(folder/'meta.json',meta)
+    raw=''.join(c.get('text','') for step in response.get('steps',[]) if step.get('type')=='model_output' for c in step.get('content',[]) if c.get('type')=='text')
+    (folder/'helium-response.json').write_text(raw,encoding='utf-8')
+    data=json.loads(raw)
+    mask=Image.new('L',(SIZE,SIZE),IGNORE);draw=ImageDraw.Draw(mask)
+    lookup={name:i for i,(name,_,_) in enumerate(CLASSES)}
+    order={name:i for i,name in enumerate(('meadow','field','forest','garden','courtyard','water','road','building','bridge'))}
+    for obj in sorted(data['boxes'],key=lambda x:order.get(x.get('label'),-1)):
+        label=obj.get('label');pts=obj.get('mask');box=obj.get('box_2d')
+        if label not in lookup or not isinstance(pts,list) or not 3<=len(pts)<=1000 or not isinstance(box,list) or len(box)!=4:continue
+        if not all(isinstance(p,list) and len(p)==2 and all(isinstance(v,int) and 0<=v<=1000 for v in p) for p in pts):continue
+        if not all(isinstance(v,int) and 0<=v<=1000 for v in box):continue
+        y0,x0,y1,x1=box
+        if y1<=y0 or x1<=x0:continue
+        # Reject contours grossly inconsistent with their bounding box.
+        if any(not (x0-20<=x<=x1+20 and y0-20<=y<=y1+20) for x,y in pts):continue
+        draw.polygon([(round(x*(SIZE-1)/1000),round(y*(SIZE-1)/1000)) for x,y in pts],fill=lookup[label])
+    a=np.asarray(mask)
+    if (a!=IGNORE).mean()<.01:raise ValueError('Helium lieferte nahezu keine verwertbaren Konturen.')
+    save_candidate(folder,a,HELIUM)
     return cost
