@@ -120,15 +120,17 @@ def polygons(g):
     return [p for child in getattr(g,"geoms",[]) for p in polygons(child)]
 
 def parcel_pass(scene,meta,source,model,args,digest):
-    grid=args.grid;size=scene["size"];margin=min(.08,35/size)
-    folder=OUT/"parcel-tile-ocr"/f"{model}-{args.zoom}-{grid}-{digest[:12]}"
+    grid=args.grid;size=scene["size"];margin=min(.16,80/size) if args.wide_overlap else min(.08,35/size)
+    from parcel_stitch import candidate,stitch
+    folder=OUT/"parcel-tile-ocr"/(f"{model}-{args.zoom}-{grid}-{digest[:12]}"+("-wide" if args.wide_overlap else ""))
     folder.mkdir(parents=True,exist_ok=True)
     jobs=[(x,y) for y in range(grid) for x in range(grid)]
+    if args.repair_only and any(not (folder/f"{x}-{y}.json").exists() for x,y in jobs):raise SystemExit("Nicht alle Kachelantworten gespeichert; --repair-only löst keine API-Anfrage aus.")
     key=approve(sum(not (folder/f"{x}-{y}.json").exists() for x,y in jobs),model)
     crop=crop_reader(meta,source,args.zoom) if key else None
     point={"type":"array","items":{"type":"number"}}
     schema={"type":"object","properties":{"parcels":{"type":"array","items":{"type":"object","properties":{"number":{"type":"string"},"boundary":{"type":"array","items":point},"house_number":{"type":"string"},"association_evidence":{"type":"string"},"open_at_edge":{"type":"boolean"}},"required":["boundary","open_at_edge"]}}},"required":["parcels"]}
-    prompt="""Trace ALL individual cadastral parcels visible in this historical Bavarian cadastral map crop, including small yards, gardens, fields, woodland plots, and unnumbered parcels. Do not group nearby parcels into a big polygon. Follow the actual visible dividing lines, not land-use colors. Return one polygon per plot with its printed parcel number when readable, otherwise omit number. Coordinates [x,y] 0..1000 across the entire crop, x from left to right, y from top to bottom. Trace precisely; mark open_at_edge true when a plot runs beyond crop. Include optional house_number and quote association_evidence only if explicitly printed; do not infer ownership. Ignore house numbers as parcel numbers. Return JSON parcels. Do not invent boundaries, do not stop after the largest plots."""
+    prompt="""Trace ALL individual cadastral parcels visible in this historical Bavarian cadastral map crop, including small yards, gardens, fields, woodland plots, and unnumbered parcels. Do not group nearby parcels into a big polygon. Follow the actual visible dividing lines, not land-use colors. Return one polygon per plot with its printed parcel number when readable, otherwise omit number. Coordinates [x,y] 0..1000 across the entire crop, x from left to right, y from top to bottom. Trace precisely; mark open_at_edge true when a plot runs beyond crop. Never stop tracing at the central cell or an imaginary tile division; use the complete context of the image. Entire visible long narrow fields should be traced to their visible ends. Return the visible fragment if a genuine field continues outside this image; do not invent its missing far boundary. Include optional house_number and quote association_evidence only if explicitly printed; do not infer ownership. Ignore house numbers as parcel numbers. Return JSON parcels. Do not invent boundaries, do not stop after the largest plots."""
     collected=[]
     for j,(x,y) in enumerate(jobs,1):
         a,b,c,d=x/grid,y/grid,(x+1)/grid,(y+1)/grid
@@ -144,40 +146,16 @@ def parcel_pass(scene,meta,source,model,args,digest):
                 geom=make_valid(Polygon([(u0+px/1000*(u1-u0),v0+py/1000*(v1-v0)) for px,py in pts])).intersection(box(0,0,1,1))
                 for g in polygons(geom):
                     if g.area*size*size<3:continue
-                    collected.append((g,dict(item)))
+                    collected.append(candidate(g,item,(u0,v0,u1,v1),box(a,b,c,d),(x,y),size))
             except (TypeError,ValueError,KeyError):continue
         print(f"Flurstücke: Ausschnitt {j}/{len(jobs)} · {len(collected)} Konturen vor Zusammenführung.",flush=True)
-    # Merge overlapping fragments of the same numbered plot conservatively.
-    # Prefer refined polygons over older coarse polygons, but retain old isolated ones.
     old=OUT/"parcel-annotations.json";old_raw=read(old) if old.exists() else {}
-    merged=[]
-    for g,item in sorted(collected,key=lambda pair:pair[0].area,reverse=True):
-        number=str(item.get("number") or "").strip()
-        match=None;duplicate=False
-        for k,(h,other) in enumerate(merged):
-            overlap=g.intersection(h).area/min(g.area,h.area)
-            same=number and number==str(other.get("number") or "").strip()
-            if same and overlap>=.12:
-                ug=g.union(h)
-                if ug.geom_type=="Polygon":match=(k,ug);break
-            if overlap>=.65 and (not number or not other.get("number") or same):duplicate=True;break
-        if match:
-            k,ug=match;prior=merged[k][1];merged[k]=(ug,{**item,**prior,"open_at_edge":bool(prior.get("open_at_edge") or item.get("open_at_edge"))})
-        elif not duplicate:merged.append((g,item))
-    for item in old_raw.get("parcels",[]) if old_raw.get("bbox")==meta["bbox"] else []:
-        try:
-            g=Polygon([(x/1000,y/1000) for x,y in item["boundary"]])
-            if not g.is_valid or g.area<=0:continue
-            if all(g.intersection(h).area/min(g.area,h.area)<.25 for h,_ in merged):merged.append((g,item))
-        except (TypeError,ValueError,KeyError):continue
-    result=[]
-    for g,item in merged:
-        result.append({**item,"boundary":[[round(x*1000,4),round(y*1000,4)] for x,y in g.exterior.coords]})
-    write_json(OUT/"parcel-refined.json",{"bbox":meta["bbox"],"source_sha256":digest,"parcels":result,"grid":grid,"model":model})
+    result=stitch(collected,old_raw.get("parcels",[]) if old_raw.get("bbox")==meta["bbox"] else [],size)
+    write_json(OUT/"parcel-refined.json",{"bbox":meta["bbox"],"source_sha256":digest,"parcels":result,"grid":grid,"model":model,"stitch_version":2,"wide_overlap":args.wide_overlap})
     print(f"{len(result)} Flurstückskonturen nach Zusammenführung.",flush=True)
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument("mode",choices=["houses","parcels"]);parser.add_argument("--zoom",type=int,choices=[18,19,20],default=20);parser.add_argument("--grid",type=int,choices=[2,3,4,5],default=3);parser.add_argument("--retry-unread",action="store_true");args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument("mode",choices=["houses","parcels"]);parser.add_argument("--zoom",type=int,choices=[18,19,20],default=20);parser.add_argument("--grid",type=int,choices=[2,3,4,5],default=3);parser.add_argument("--retry-unread",action="store_true");parser.add_argument("--repair-only",action="store_true");parser.add_argument("--wide-overlap",action="store_true");args=parser.parse_args()
     if not (OUT/"scene.json").exists():raise SystemExit("Zuerst die Rekonstruktion abschließen.")
     scene=read(OUT/"scene.json");meta=read(OUT/"manifest.json");source=SOURCE/"historic.png";digest=hashlib.sha256(source.read_bytes()).hexdigest()
     model=os.getenv("FACIDRA_HOUSE_MODEL" if args.mode=="houses" else "FACIDRA_PARCEL_MODEL","gemini-helium")

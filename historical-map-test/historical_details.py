@@ -43,7 +43,7 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":2,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":3,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -92,18 +92,20 @@ def build_details(path, scene=None, meta=None):
     bounds=box(-size/2,-size/2,size/2,size/2)
     for p in raw.get("parcels",[]):
         try:
-            g=Polygon([point(v) for v in p["boundary"]])
+            g=Polygon([point(v) for v in p["boundary"]],[[point(v) for v in ring] for ring in p.get("holes",[])])
             if not g.is_valid or g.area<3:continue
             clipped=g.intersection(bounds)
+            if clipped.geom_type=="MultiPolygon":clipped=max(clipped.geoms,key=lambda q:q.area)
             if clipped.geom_type!="Polygon" or clipped.area<3:continue
             number=str(p.get("number") or "").strip()[:40]
             owner=str(p.get("house_number") or "").strip()[:24]
             evidence=str(p.get("association_evidence") or "").strip()[:300]
-            result["parcels"].append({"number":number,"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
+            result["parcels"].append({"number":number,"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"holes":[[[round(x,3),round(z,3)] for x,z in ring.coords] for ring in clipped.interiors],"label_point":[round(clipped.representative_point().x,3),round(clipped.representative_point().y,3)],"seam_uncertain":bool(p.get("seam_uncertain")),"boundary_uncertain":bool(p.get("boundary_uncertain")),"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
         except (ValueError,TypeError,KeyError):continue
     result["annotated"]=True
     result["parcel_grid"]=refined.get("grid") if refined.get("bbox")==meta["bbox"] else None
     result["house_grid"]=house_raw.get("grid")
+    result["parcel_wide_overlap"]=bool(refined.get("wide_overlap"))
     result["house_number_rule"]="same-number"
     return result
 
@@ -115,7 +117,7 @@ def load_details(path):
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==2 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==3 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass

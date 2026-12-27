@@ -146,3 +146,8 @@ unbekannt.
 - `bash historical-map-test/start-parcels.sh --place hohenfels --missing-houses`: nur bislang nicht zugeordnete Gebäude, Bildtafeln mit einzelnen Zielgebäuden.
 - `bash historical-map-test/start-parcels.sh --place hohenfels --parcel-tiles`: neun überlappende Kartenausschnitte (optional `--grid 4` für 16); Flurstücke werden aus lokalen Antworten zusammengeführt. Jede Anfrage wird vorab angekündigt und erfolgreiche Antworten gespeichert.
 - Neuer Tab Gemini-Kataster: Originalkarte mit erkannten Flurstücken, Hausnummern, fehlenden Nummern und unzugeordneten Lesungen. Flurstück und Haus mit gleicher Nummer werden automatisch zusammen angezeigt; dies ist eine Näherung, kein historischer Eigentumsbeleg.
+
+### Flurstücksnähte korrigieren (ohne neue KI-Anfrage)
+- `bash historical-map-test/start-parcels.sh --place hohenfels --parcel-tiles --repair-only` verbindet überlappende gespeicherte Kachelantworten neu (Standard 3×3, Zoom 20; bei anderen Einstellungen dieselben Optionen wie beim ursprünglichen Lauf angeben). Fehlen Antwortdateien, stoppt der Befehl ohne API-Aufruf.
+- Optional `--wide-overlap` statt `--repair-only` für neue, breiter überlappende Kartenausschnitte. Diese Option nutzt einen separaten Cache und fragt vor kostenpflichtigen Aufrufen nach.
+- Gestrichelte Grenzen im Gemini-Kataster sind unsicher. Nicht erkennbare Grenzen werden nicht automatisch geschlossen oder als sichere historische Grundstücksgrenzen behandelt.
