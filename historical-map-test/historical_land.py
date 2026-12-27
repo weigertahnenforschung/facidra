@@ -53,6 +53,23 @@ def ground_map(image,folder,meters_per_px,log):
 def dilate(mask,metres,s):
     k=max(1,round(metres/s));return cv2.dilate(mask.astype(np.uint8),cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(2*k+1,2*k+1)))>0
 
+def refine_water(photo,water,semantic,bridges,roads,buildings,s):
+    # Grow only from mapped hydrology using nearby compatible aerial pixels.
+    lab=cv2.cvtColor(photo,cv2.COLOR_RGB2LAB).astype(np.float32)
+    seed=water&~roads&~buildings
+    if seed.sum()>50:
+        sample=lab[seed]
+        tone=np.median(sample,axis=0)
+        delta=np.linalg.norm(lab-tone,axis=2)
+        allowed=(delta<27)&~buildings&~roads&dilate(water,24,s)
+        count,ids,_,_=cv2.connectedComponentsWithStats((allowed|seed).astype(np.uint8),8)
+        linked=np.unique(ids[seed]);linked=linked[linked!=0]
+        water=water|np.isin(ids,linked)
+    # Close short gaps only at mapped bridge decks, not entire islands.
+    k=max(3,round(12/s)|1)
+    closed=cv2.morphologyEx(water.astype(np.uint8),cv2.MORPH_CLOSE,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(k,k)))>0
+    return (water|(closed&bridges)|((semantic==1)&dilate(water,5,s)&~buildings&~roads))
+
 def photo_classes(photo,buildings,roads,water,urban_osm,meadow_osm,field_osm,forest_osm,s):
     hsv=cv2.cvtColor(photo,cv2.COLOR_RGB2HSV);lab=cv2.cvtColor(photo,cv2.COLOR_RGB2LAB)
     H,S,V=cv2.split(hsv);L,A,B=cv2.split(lab);lum=L.astype(np.float32)
@@ -91,7 +108,7 @@ def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unma
     # Explicit historical land at today's river is only trusted when both the
     # raster and semantic map agree; otherwise do not erase a river/island edge.
     land_evidence=np.isin(semantic,[2,3,4,7])&np.isin(classical,[2,3,4,7])
-    reshape_bank=water&land_evidence&dilate(~water,5,s)
+    reshape_bank=water&land_evidence&~dilate(~land_evidence,4,s)&dilate(~water,18,s)
     target[water&~reshape_bank]=1
     # A mapped modern bridge is a surface above the river, not land use.
     # Require old water or modern river continuity; preserve mapped historic
@@ -99,6 +116,8 @@ def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unma
     bridge_water=historic_water_on_bridge|(bridges&~historical_bridges&water&~land_evidence)
     target[bridge_water]=1
     target[historical_bridges]=5
+    # Preserve the original aerial water beneath surviving historical crossings.
+    surviving_crossing=historical_bridges&bridges&water
     # Historic roads on land are material changes even if the modern road is
     # aligned. Old routes over actual water are handled separately as bridges.
     historical_road=(target==5)&~water
@@ -109,7 +128,8 @@ def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unma
     different &= (modern!=6)|infrastructure|((semantic==target)&(semantic!=6))|((target==1)&trusted_water)
     change=(different|infrastructure|historical_road|unmatched|special)&~retained
     # Natural matching water remains unchanged unless infrastructure lies on it.
-    change[water&(target==1)&~(roads|buildings|special|bridges)]=False
+    change[water&(target==1)&~(buildings|bridges)]=False
     change|=bridge_water&~retained
+    change[surviving_crossing]=False
     change &= ~protected
     return target,change
