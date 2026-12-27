@@ -7,7 +7,7 @@
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {terrain,makeBuildings} from './historical-scene.js';
+import {terrain,makeBuildings,installBuildingPicker,legacyBuildingDetails} from './historical-scene.js';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),embedded=params.get('embed')==='1';
 if(embedded)document.body.classList.add('embed');
@@ -30,10 +30,14 @@ try{
  const sun=new THREE.DirectionalLight(0xfff7e8,2);sun.position.set(-size*.65,size*.85,-size*.45);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-size*.85,right:size*.85,top:size*.85,bottom:-size*.85,near:1,far:size*3});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00015;sun.shadow.normalBias=.35;scene.add(sun,sun.target);
  camera=new THREE.PerspectiveCamera(43,1,1,Math.max(4500,size*5));controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=40;controls.maxDistance=size*3;controls.maxPolarAngle=Math.PI/2-.025;controls.addEventListener('start',()=>setOrbit(false));controls.addEventListener('change',()=>dirty=true);
  const [ground,roofs]=await Promise.all([texture(placeAsset(row,'ground.webp')),texture(placeAsset(row,'roof.webp'))]);
- scene.add(terrain(data,ground),makeBuildings(data,data.historical,roofs));renderer.shadowMap.needsUpdate=true;
+ const groundMesh=terrain(data,ground),houses=makeBuildings(data,data.historical,roofs);
+ scene.add(groundMesh,houses);renderer.shadowMap.needsUpdate=true;
+ const picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>houses,ground:groundMesh,container:$('view'),onChange:()=>{dirty=true}});
+ json(placeAsset(row,'details.json')).catch(()=>json(placeAsset(row,'vectors.geojson')).then(v=>legacyBuildingDetails(data,v))).then(d=>picker.setDetails(d)).catch(()=>{});
  reset();resize();window.addEventListener('resize',resize);$('status').hidden=true;setOrbit(rotating);signal('ready',{rotating});
  let prev=0;
  renderer.setAnimationLoop(now=>{if(document.hidden){prev=0;return}const dt=prev?Math.min(now-prev,100):16;prev=now;if(rotating){elapsed+=dt;controls.autoRotate=true;controls.autoRotateSpeed=.22+2.55*Math.exp(-elapsed/1700);dirty=true}else controls.autoRotate=false;controls.update(dt/1000);if(dirty){renderer.render(scene,camera);dirty=false}});
  window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);controls.dispose();renderer.dispose()},{once:true});
 }catch(e){$('status').textContent=e.message;signal('error',{message:e.message})}
 </script></body></html>
+
