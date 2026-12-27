@@ -105,6 +105,54 @@ def apply_readings(raw,region,by_region):
             p["label_kind"]="house" if readings and all(r["kind"]=="house" for r in readings) else "parcel" if readings else ""
     return houses,unassigned
 
+def refine_buildings(meta,parcels):
+    import rasterio
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    from shapely.affinity import affine_transform
+    from reconstruction import model_building, parts
+    from historical_details import footprint
+    scene_path=OUT/"scene.json"
+    backup=OUT/"scene-before-grid.json"
+    if not backup.exists():atomic_bytes(backup,scene_path.read_bytes())
+    scene=read(backup)
+    size=scene["size"];dx,dy=meta.get("shift_m",[0,0])
+    west,south,east,north=meta["bbox"];cx=(west+east)/2;cy=(south+north)/2
+    regions=[]
+    for p in parcels:
+        g=Polygon(p["boundary"],p.get("holes",[]))
+        if not g.is_valid:continue
+        g=affine_transform(g,[size/1000,0,0,size/1000,-size/2+dx,-size/2-dy])
+        if g.area>=7:regions.append((g,p))
+    with rasterio.open(SOURCE/"terrain.tif") as ds:terrain=ds.read(1)
+    output=[];changed=0
+    for b in scene["historical"]:
+        fp=footprint(b)
+        if fp.is_empty or fp.area<7:output.append(b);continue
+        candidates=[]
+        for g,p in regions:
+            overlap=g.intersection(fp).area
+            if overlap/g.area>=.75 and overlap>=7:
+                candidates.append((g,p))
+        coverage=unary_union([g for g,p in candidates]).intersection(fp).area/fp.area if candidates else 0
+        if coverage<.80 or (len(candidates)==1 and b.get("type")!="estimated"):
+            output.append(b);continue
+        pieces=[]
+        for j,(g,p) in enumerate(candidates):
+            smooth=g.simplify(max(.30,size/2048*1.5),preserve_topology=True)
+            for k,q in enumerate(parts(smooth)):
+                if q.area<7:continue
+                world=affine_transform(q,[1,0,0,-1,cx,cy])
+                item=model_building(world,terrain,str(b["id"])+"-grid-"+str(j)+"-"+str(k))
+                if p.get("label_kind")=="house" and p.get("number") and not p.get("number_conflict"):
+                    item["grid_house_number"]=p["number"]
+                pieces.append(item)
+        if pieces:output.extend(pieces);changed+=1
+        else:output.append(b)
+    scene["historical"]=output
+    write_json(scene_path,scene)
+    print(f"{changed} Gebäudegrundrisse aus Grenzkarte aktualisiert; {len(output)} historische Gebäude.",flush=True)
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--refresh",action="store_true",help="Grenzbild und OCR neu abrufen (kostenpflichtig)")
@@ -155,6 +203,7 @@ def main():
     raw=read(ocr_path) if cached(ocr_path,osig) else {}
     houses,unassigned=apply_readings(raw,region,by_region)
     write_json(OUT/"parcel-grid.json",{"version":VERSION,"bbox":meta["bbox"],"source_sha256":sd,"grid_sha256":osig["grid"],"ocr_complete":bool(raw),"parcels":parcels,"house_numbers":houses,"unassigned":unassigned})
+    refine_buildings(meta,parcels)
     details=build_details(OUT);write_json(OUT/"details.json",details)
-    print(f"{len(parcels)} Flächen · {sum(bool(p.get('number')) for p in parcels)} mit Nummer/Buchstabe · {len(houses)} gelesene Hausnummern. Boden und 3D-Geometrie bleiben unverändert.",flush=True)
+    print(f"{len(parcels)} Flächen · {sum(bool(p.get('number')) for p in parcels)} mit Nummer/Buchstabe · {len(houses)} gelesene Hausnummern. Bodentextur bleibt unverändert.",flush=True)
 if __name__=="__main__":main()
