@@ -209,7 +209,7 @@ def reset_legacy():
         atomic_json(d/'meta.json',meta);count+=1
     return count
 
-def annotate(key,folder,legend_pages=None):
+def annotate(key,folder,legend_pages=None,log=lambda message:None):
     def part(data,mime):return {'type':'image','mime_type':mime,'data':base64.b64encode(data).decode('ascii')}
     prompt="""Perform pixel-aligned dense semantic segmentation of the FIRST image, a historical Bavarian cadastral map. Return ONLY a lossless PNG semantic label map of exactly the same entire square geographic extent; no crop, zoom, translation, rotation, margins, legend, borders, handwriting or original texture. Subsequent reference images, if present, are pages of the historical symbol legend, not targets. Inspect them for authentic map notation. Preserve original object positions, scale, boundaries and shapes, including tiny or irregular buildings. Do not invent objects or use modern geography. Paint all pixels with the following EXACT solid RGB colors, no antialiasing, shades, labels or gradients:
 """ + '\n'.join(f'{name}: {hexcolor}' for name,_,hexcolor in CLASSES) + """
@@ -218,6 +218,7 @@ unknown/ambiguous: #FF00FF. Black is ONLY actual building footprints (including 
     inputs=[part((folder/'map.png').read_bytes(),'image/png')]
     inputs.extend(part(data,mime) for data,mime in (legend_pages or []))
     inputs.append({'type':'text','text':prompt})
+    log(f'Nano Banana: Anfrage wird gesendet ({len(inputs)-1} Referenzbilder, Timeout 300 s).')
     payload={'model':MODEL,'input':inputs,'generation_config':{'thinking_level':'high'},'response_format':{'type':'image','mime_type':'image/png','image_size':'1K','aspect_ratio':'1:1'}}
     req=Request('https://generativelanguage.googleapis.com/v1beta/interactions',data=json.dumps(payload).encode(),headers={'x-goog-api-key':key,'Content-Type':'application/json','Api-Revision':'2026-05-20'},method='POST')
     try:
@@ -225,6 +226,7 @@ unknown/ambiguous: #FF00FF. Black is ONLY actual building footprints (including 
     except HTTPError as exc:
         # No retry: image calls can incur charges. Never print key or uploaded bytes.
         raise RuntimeError(f'Nano Banana 3 API HTTP {exc.code}: Modellzugriff, Abrechnung oder Kontingent prüfen.') from None
+    log('Nano Banana: API-Antwort erhalten; Bildmaske wird extrahiert.')
     usage=response.get('usage') or {}
     ins=int(usage.get('total_input_tokens') or 0)
     thoughts=int(usage.get('total_thought_tokens') or 0)
@@ -234,7 +236,8 @@ unknown/ambiguous: #FF00FF. Black is ONLY actual building footprints (including 
     cost=(ins*1.50+thoughts*7.50+max(0,outs-1120*len(image_parts))*7.50)/1e6+.0336*len(image_parts)
     meta=json.loads((folder/'meta.json').read_text());meta.update(teacher_model=MODEL,last_request_cost_usd=cost,last_request_model=MODEL,last_request_input_tokens=ins,last_request_output_tokens=outs+thoughts,input_tokens=meta.get('input_tokens',0)+ins,output_tokens=meta.get('output_tokens',0)+outs+thoughts,cost_usd=meta.get('cost_usd',0)+cost)
     atomic_json(folder/'meta.json',meta)
-    if len(image_parts)!=1:raise ValueError('Gemini hat nicht genau eine Bildmaske geliefert.')
+    log(f'Nano Banana: {len(image_parts)} Bildteile, {ins} Eingabe-, {outs} Ausgabe-, {thoughts} Thinking-Tokens; ca. ${cost:.4f}.')
+    if len(image_parts)!=1:raise ValueError(f'Nano Banana: {len(image_parts)} statt einer Bildmaske erhalten.')
     raw=base64.b64decode(image_parts[0]['data'],validate=True)
     with Image.open(io.BytesIO(raw)) as im:
         if im.format!='PNG' or im.width!=im.height or im.width<512 or im.width>4096:
@@ -246,6 +249,7 @@ unknown/ambiguous: #FF00FF. Black is ONLY actual building footprints (including 
     nearest=distances.argmin(0);closest=distances.min(0)
     mask=np.where((closest<=45**2)&(nearest<len(CLASSES)),nearest,IGNORE).astype(np.uint8)
     if (mask!=IGNORE).mean()<.01:raise ValueError('Nano Banana lieferte nahezu keine verwertbaren Klassen.')
+    log(f'Nano Banana: {(mask!=IGNORE).mean():.1%} verwertbare Pixel; speichere Kandidatenmaske.')
     save_candidate(folder,mask,MODEL)
     return cost
 
