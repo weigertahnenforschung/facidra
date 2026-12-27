@@ -43,7 +43,7 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":4,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":5,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -52,7 +52,7 @@ def build_details(path, scene=None, meta=None):
     if refined.get("bbox")==meta["bbox"]:raw={**raw,"parcels":refined.get("parcels",[])}
     verified_path=path/"parcel-verified.json"
     verified=read(verified_path) if verified_path.exists() else {}
-    ink_verified=verified.get("bbox")==meta["bbox"] and verified.get("version")==1
+    ink_verified=verified.get("bbox")==meta["bbox"] and verified.get("version") in (1,2)
     if ink_verified:raw={**raw,"parcels":verified.get("parcels",[])}
     house_path=path/"house-annotations.json"
     house_raw=read(house_path) if house_path.exists() else {}
@@ -109,6 +109,7 @@ def build_details(path, scene=None, meta=None):
     result["annotated"]=True
     result["parcel_geometry_source"]="original-ink" if ink_verified else "gemini-estimate"
     result["parcel_proposal_count"]=verified.get("proposal_count") if ink_verified else None
+    result["parcel_independent_count"]=verified.get("independent_count") if ink_verified else None
     result["parcel_grid"]=refined.get("grid") if refined.get("bbox")==meta["bbox"] else None
     result["house_grid"]=house_raw.get("grid")
     result["parcel_wide_overlap"]=bool(refined.get("wide_overlap"))
@@ -123,7 +124,7 @@ def load_details(path):
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==4 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==5 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
