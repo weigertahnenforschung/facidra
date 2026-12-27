@@ -279,6 +279,7 @@ def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
     if model==LITE:
         schema={'type':'object','properties':{'boxes':{'type':'array','items':{'type':'object','properties':{'mask':{'type':'array','items':{'type':'integer','minimum':0,'maximum':1000}},'label':{'type':'string','enum':[c[0] for c in CLASSES]}},'required':['mask','label']}}},'required':['boxes']}
     payload={'model':model,'input':inputs,'generation_config':{'thinking_level':'minimal','max_output_tokens':max_tokens},'response_format':{'type':'text','mime_type':'application/json','schema':schema}}
+    if not max_tokens:payload['generation_config'].pop('max_output_tokens',None)
     req=Request('https://generativelanguage.googleapis.com/v1beta/interactions',data=json.dumps(payload).encode(),headers={'x-goog-api-key':key,'Content-Type':'application/json','Api-Revision':'2026-05-20'},method='POST')
     try:
         with urlopen(req,timeout=300) as f:response=json.load(f)
@@ -296,6 +297,17 @@ def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
     from collections import Counter
     supplied=Counter(obj.get('label') for obj in data['boxes'])
     accepted=Counter()
+    # Infer a consistent axis convention from the response bounding boxes.
+    axis_votes=[0,0]
+    for obj in data['boxes']:
+        p=obj.get('mask'); b=obj.get('box_2d')
+        if not isinstance(b,list) or len(b)!=4 or not all(isinstance(v,int) for v in b) or not isinstance(p,list) or not p or not all(isinstance(q,list) and len(q)==2 and all(isinstance(v,int) for v in q) for q in p):continue
+        x0,x1=min(q[0] for q in p),max(q[0] for q in p)
+        y0,y1=min(q[1] for q in p),max(q[1] for q in p)
+        e0=sum(abs(u-v) for u,v in zip(b,[y0,x0,y1,x1]))
+        e1=sum(abs(u-v) for u,v in zip(b,[x0,y0,x1,y1]))
+        if abs(e0-e1)>20:axis_votes[int(e1<e0)]+=1
+    swap_axes=model==HELIUM and axis_votes[1]>axis_votes[0]
     for obj in sorted(data['boxes'],key=lambda x:order.get(x.get('label'),-1)):
         label=obj.get('label');pts=obj.get('mask');box=obj.get('box_2d')
         if model==LITE:
@@ -309,6 +321,7 @@ def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
         if not all(isinstance(p,list) and len(p)==2 and all(isinstance(v,int) and 0<=v<=1000 for v in p) for p in pts):continue
         if len(set(map(tuple,pts)))<3:continue
         if not abs(sum(x*v-u*y for (x,y),(u,v) in zip(pts,pts[1:]+pts[:1]))):continue
+        if swap_axes:pts=[[y,x] for x,y in pts]
         # The polygon is authoritative; redundant model bounding boxes are not.
         accepted[label]+=1
         draw.polygon([(round(x*(SIZE-1)/1000),round(y*(SIZE-1)/1000)) for x,y in pts],fill=lookup[label])
