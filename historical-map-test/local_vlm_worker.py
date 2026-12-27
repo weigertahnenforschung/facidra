@@ -26,12 +26,20 @@ def main():
     if hasattr(mx,'set_cache_limit'):mx.set_cache_limit(512*1024*1024)
     for i,j in enumerate(jobs,1):
         print(f'Lokale Kartenerkennung: Kachel {i}/{len(jobs)}',flush=True)
-        prompt=apply_chat_template(processor,model.config,j['prompt'],num_images=1)
-        result=generate(model,processor,prompt,image=[j['image']],max_tokens=2600,temperature=0.0,verbose=False)
+        prompt=apply_chat_template(processor,model.config,j['prompt']+' Output only the required JSON, no reasoning. Keep lists concise.',num_images=1)
+        result=generate(model,processor,prompt,image=[j['image']],max_tokens=1200,temperature=0.0,verbose=False)
         text=result.text if hasattr(result,'text') else str(result)
         try: data=parse(text,j.get("kind","buildings"))
         except ValueError:
-            Path(j['output']+'.error.txt').write_text(text,encoding='utf-8');raise
+            Path(j['output']+'.error.txt').write_text(text,encoding='utf-8')
+            print('Ungültiges JSON; Kachel wird als unsicher markiert, Verarbeitung läuft weiter.',flush=True)
+            import re
+            if j.get('kind')=='landuse':
+                data={k:[] for k in ('meadow','field','forest','water','yard','roads')}
+            else:
+                ids=j['prompt'].rsplit('Candidate IDs on this tile: ',1)[-1]
+                data={'keep':[int(v) for v in re.findall(r'\d+',ids)],'reject':[],'new':[],'forest':[]}
+            data['_fallback']=True
         tmp=Path(j['output']+'.tmp');tmp.write_text(json.dumps(data),encoding='utf-8');tmp.replace(j['output'])
         del result
         if hasattr(mx,'clear_cache'):mx.clear_cache()
