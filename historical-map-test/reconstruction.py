@@ -15,7 +15,8 @@ from shapely.strtree import STRtree
 from urllib.parse import urlencode
 import pipeline as p
 
-OUT=p.CACHE/p.PLACE/("reconstruction-castle-v7" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v7")
+GEMINI=os.getenv("FACIDRA_RECONSTRUCTION")=="gemini"
+OUT=p.CACHE/p.PLACE/(("reconstruction-castle-gemini-v1" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-gemini-v1") if GEMINI else ("reconstruction-castle-v7" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v7"))
 SOURCE=p.OUT
 S=p.SIZE_M/p.N
 A=p.BBOX
@@ -396,13 +397,30 @@ def prepare():
     if osm_error:log("OSM nicht erreichbar: Wege und weitere moderne Flächen können fehlen.")
     if not modern:raise RuntimeError("Keine heutigen Gebäude verfügbar; keine belastbare Differenzmaske möglich. Netzwerk/LoD2 prüfen.")
     log(f"2/4 – historische Konturen, {len(modern)} moderne Gebäude")
-    hist=building_candidates(original,old,modern,terrain,mask_of(waters)>0)
-    from local_map_vlm import screen
-    # Reuse completed V6 building-grounding responses, if present.
-    old_cache=OUT.parent/("reconstruction-castle-v6" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v6")
-    hist,forest=screen(original,hist,modern,terrain,mask_of(waters)>0,old_cache if (old_cache/"qwen-grounding").exists() else OUT,log)
-    from historical_land import ground_map,photo_classes,difference,dilate
-    semantic,route=ground_map(original,OUT,S,log)
+    from historical_land import photo_classes,difference,dilate
+    gemini_meta=None
+    if GEMINI:
+        from gemini_reconstruction import whole_mask
+        from rasterio.features import shapes
+        ids,gemini_meta=whole_mask(SOURCE/"historic.png",OUT,N,log)
+        # The model's pixel mask is the sole source of historical building outlines.
+        hist=[]
+        for gm,value in shapes(ids,mask=ids==0,transform=p.GRID):
+            for g in parts(make_valid(shape(gm))):
+                if g.area>=7:
+                    for part in parts(g.simplify(max(.18,S*.65),preserve_topology=True)):
+                        if part.area>=7:hist.append((.7,part))
+        semantic=np.take(np.array([6,1,2,3,4,2,5,5,7,6],np.uint8),ids)
+        route=(ids==6)|(ids==7)
+        forest=ids==4
+        log(f"{len(hist)} Gebäudeumrisse aus Gemini-Maske; keine Qwen-Anfrage.")
+    else:
+        hist=building_candidates(original,old,modern,terrain,mask_of(waters)>0)
+        from local_map_vlm import screen
+        old_cache=OUT.parent/("reconstruction-castle-v6" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v6")
+        hist,forest=screen(original,hist,modern,terrain,mask_of(waters)>0,old_cache if (old_cache/"qwen-grounding").exists() else OUT,log)
+        from historical_land import ground_map
+        semantic,route=ground_map(original,OUT,S,log)
     if not hist:raise RuntimeError("Keine historischen Gebäudeumrisse erkannt.")
     dx,dy,anchors=register(hist,modern)
     hist=[(score,translate(g,dx,dy).intersection(BOUNDS)) for score,g in hist]
@@ -419,7 +437,7 @@ def prepare():
     semantic=cv2.warpAffine(semantic,affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=6)
     route=cv2.warpAffine(route.astype(np.uint8),affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=0)>0
     forest=cv2.warpAffine(forest.astype(np.uint8),affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=0)>0
-    labels=classical.copy()
+    labels=np.full_like(classical,6) if GEMINI else classical.copy()
     labels[forest&(labels!=1)&(labels!=5)]=4
     labels[semantic!=6]=semantic[semantic!=6]
     # Broad old road blobs are not assumed to be accurate. Keep unconfirmed
@@ -489,7 +507,7 @@ def prepare():
                 if part==max(parts(g),key=lambda q:q.area):reconstructed.append(record)
             else:
                 reconstructed.append(model_building(part,terrain,ident))
-            features.append(feature(part,{"class":"building","id":ident,"area_m2":round(part.area,2),"confidence_score":round(score,3),"matched":i in pairs,"modern_id":modern[pairs[i]]["id"] if i in pairs else None,"status":"candidate"}))
+            features.append(feature(part,{"class":"building","id":ident,"area_m2":round(part.area,2),"confidence_score":None if GEMINI else round(score,3),"matched":i in pairs,"modern_id":modern[pairs[i]]["id"] if i in pairs else None,"status":"candidate"}))
     # Keep only explicitly documented, unmixed modern castle geometry; preserve
     # surviving mapped walls as provisional roofless masonry, never a gabled house.
     for j in sorted(castle_kept-kept):
@@ -519,6 +537,7 @@ def prepare():
     # Explicit provisional ground keeps original image available if AI fails; never presented as completed.
     Image.fromarray(photo).save(OUT/"ground.png")
     info={"phase":8,"private_only":True,"status":"geometry_ready","place":"Kallmünz","size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
+    if GEMINI:info["segmentation"]=gemini_meta;info["model"]="Nano Banana 3 · 2K (gesamte Uraufnahme); PatchMatch lokal"
     write_json(OUT/"manifest.json",info)
     return info,photo,target,change
 
@@ -566,7 +585,7 @@ def main():
         try:
             result=ai_ground(photo,labels,change,info)
             Image.fromarray(result).save(OUT/"ground-tmp.png"); (OUT/"ground-tmp.png").replace(OUT/"ground.png")
-            info["status"]="complete";info["model"]="Qwen3-VL 8B Q4 (local semantic grounding) + area-based historical land-use and PatchMatch-style completion v7"
+            info["status"]="complete";info["model"]="Nano Banana 3 (2K, ganze Karte) + lokale PatchMatch-Bodenbearbeitung" if GEMINI else "Qwen3-VL 8B Q4 (local semantic grounding) + area-based historical land-use and PatchMatch-style completion v7"
             log("4/4 – Rekonstruktion gespeichert")
         except Exception as exc:
             info["status"]="ai_error";info["error"]=str(exc)
