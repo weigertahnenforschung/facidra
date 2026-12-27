@@ -19,12 +19,74 @@ def footprint(b):
                 if g.area>0:rings.append(g)
     return unary_union(rings)
 
+def fetch_modern_names(path,meta):
+    """One optional free OSM request during preparation, never during viewing."""
+    path=Path(path); file=path/"modern-names.json"
+    if file.exists():return
+    try:
+        from urllib.request import Request,urlopen
+        from urllib.parse import urlencode
+        west,south,east,north=Transformer.from_crs(meta["crs"],"EPSG:4326",always_xy=True).transform_bounds(*meta["bbox"])
+        bb=f"{south},{west},{north},{east}"
+        query=f'[out:json][timeout:12];(nwr["name"]["amenity"="place_of_worship"]({bb});nwr["name"]["historic"]({bb});way["name"]["building"]({bb});way["name"]["highway"]({bb});way["name"]["waterway"]({bb});way["name"]["landuse"]({bb});way["name"]["natural"]({bb}););out tags geom;'
+        req=Request("https://overpass-api.de/api/interpreter?"+urlencode({"data":query}),headers={"User-Agent":"Facidra historical reconstruction"})
+        with urlopen(req,timeout=18) as response:raw=json.load(response)
+        if isinstance(raw.get("elements"),list) and not raw.get("remark"):
+            file.write_text(json.dumps(raw,ensure_ascii=False))
+    except Exception as exc:print(f"Zusätzliche OSM-Namen nicht verfügbar: {exc}",flush=True)
+
+def modern_named_features(path,proj,cx,cy):
+    from shapely.geometry import LineString
+    from shapely.strtree import STRtree
+    root=path.parent.parent/"raw"/"osm"
+    files=list(root.glob(path.parent.name+"-*.json")) if root.exists() else []
+    files.sort(key=lambda f:f.stat().st_mtime,reverse=True)
+    files.insert(0,path/"modern-names.json")
+    found={}
+    for file in files:
+        try:items=read(file).get("elements",[])
+        except (OSError,ValueError):continue
+        for item in items:
+            t=item.get("tags",{});name=t.get("name")
+            if not name or not isinstance(name,str):continue
+            key=(item.get("type"),item.get("id"))
+            if key in found:continue
+            try:
+                def xy(v):
+                    x,y=proj(v["lon"],v["lat"]);return (x-cx,cy-y)
+                pts=[xy(v) for v in item.get("geometry",[]) if v]
+                if not pts and item.get("type")=="relation":continue
+                if len(pts)>=4 and pts[0]==pts[-1]:g=make_valid(Polygon(pts))
+                elif len(pts)>=2:g=LineString(pts)
+                elif "lat" in item:g=Point(xy(item))
+                else:continue
+                if g.is_empty:continue
+                kind="church" if t.get("amenity")=="place_of_worship" or t.get("building") in ("church","chapel","cathedral") else "castle" if t.get("historic") in ("castle","ruins") else "building" if t.get("building") else "road" if t.get("highway") else "water" if t.get("waterway") or t.get("natural")=="water" else "forest" if t.get("landuse")=="forest" or t.get("natural")=="wood" else "field" if t.get("landuse")=="farmland" else "vegetation" if t.get("landuse") in ("meadow","grass") else "garden" if t.get("landuse") in ("orchard","allotments","vineyard") else "other"
+                found[key]=(g,{"modern_name":name[:150],"name_source":"OpenStreetMap (heute)","modern_kind":kind,"osm_id":str(item.get("type"))+"/"+str(item.get("id"))})
+            except (ValueError,TypeError,KeyError):continue
+    values=list(found.values());tree=STRtree([g for g,_ in values])
+    def match(g,allowed):
+        if g.is_empty or not g.area:return {}
+        candidates=[]
+        for i in tree.query(g):
+            q,info=values[int(i)]
+            if info["modern_kind"] not in allowed:continue
+            if q.geom_type=="Point":score=.55 if g.contains(q) else 0
+            elif q.area:score=g.intersection(q).area/g.area
+            else:score=min(1,g.intersection(q).length/max(1,g.area**.5))
+            if score>=.5:candidates.append((score,info))
+        candidates.sort(key=lambda v:v[0],reverse=True)
+        if not candidates or any(v[0]>=candidates[0][0]-.12 and v[1]["modern_name"]!=candidates[0][1]["modern_name"] for v in candidates[1:]):return {}
+        return candidates[0][1]
+    return match
+
 def build_details(path, scene=None, meta=None):
     path=Path(path)
     scene=scene or read(path/"scene.json")
     meta=meta or read(path/"manifest.json")
     west,south,east,north=meta["bbox"]; cx=(west+east)/2; cy=(south+north)/2
     proj=Transformer.from_crs("EPSG:4326",meta["crs"],always_xy=True).transform
+    named=modern_named_features(path,proj,cx,cy)
     candidates={}
     for f in read(path/"vectors.geojson")["features"]:
         pr=f["properties"]
@@ -42,8 +104,9 @@ def build_details(path, scene=None, meta=None):
         if chosen is not None and not fp.is_empty and chosen[0].intersection(fp).area<=0:chosen=None
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
+        details[-1].update(named(fp,{"church","castle","building"}))
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":10,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":11,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -115,6 +178,8 @@ def build_details(path, scene=None, meta=None):
     from rasterio.transform import from_bounds
     mask_path=path/"mask.png"
     land=np.asarray(Image.open(mask_path).convert("RGB")) if mask_path.exists() else None
+    raw_mask=path/"gemini-raw.png"
+    raw_land=np.asarray(Image.open(raw_mask).convert("RGB")) if raw_mask.exists() else None
     palette=[(0,0,0),(0,0,255),(86,169,66),(255,255,0),(64,100,60),(139,69,19),(255,0,255),(142,135,125)]
     def classify(g):
         if land is None:return "unknown"
@@ -129,6 +194,18 @@ def build_details(path, scene=None, meta=None):
         counts=[int(np.all(pixels==color,axis=1).sum()) for color in palette]
         k=int(np.argmax(counts))
         return ["building","water","vegetation","field","forest","road","unknown","yard"][k] if counts[k]>=len(pixels)*.45 else "unknown"
+    def garden_from_raw(g):
+        if raw_land is None:return False
+        from shapely.affinity import translate
+        from affine import Affine
+        q=translate(g,xoff=-dx,yoff=dy)
+        h,w=raw_land.shape[:2];x0,z0,x1,z1=q.bounds
+        a=max(0,int((x0/size+.5)*w));b=min(w,int((x1/size+.5)*w)+1)
+        c=max(0,int((z0/size+.5)*h));d=min(h,int((z1/size+.5)*h)+1)
+        if a>=b or c>=d:return False
+        t=Affine(size/w,0,-size/2+a*size/w,0,size/h,-size/2+c*size/h)
+        pix=raw_land[c:d,a:b][geometry_mask([q],out_shape=(d-c,b-a),transform=t,invert=True)].astype(np.int32)
+        return bool(len(pix) and (((pix-[144,238,144])**2).sum(axis=1)<=45**2).mean()>=.55)
     for p in raw.get("parcels",[]):
         try:
             g=Polygon([point(v) for v in p["boundary"]],[[point(v) for v in ring] for ring in p.get("holes",[])])
@@ -145,12 +222,22 @@ def build_details(path, scene=None, meta=None):
             evidence=str(p.get("association_evidence") or "").strip()[:300]
             for clipped in polygon_parts(clipped):
                 if clipped.area<(0.01 if grid_valid else 3):continue
-                result["parcels"].append({"number":number,"label_kind":p.get("label_kind"),"region_id":p.get("region_id"),"number_conflict":bool(p.get("number_conflict")),"readings":p.get("readings",[]),"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"holes":[[[round(x,3),round(z,3)] for x,z in ring.coords] for ring in clipped.interiors],"label_point":[round(clipped.representative_point().x,3),round(clipped.representative_point().y,3)],"boundary_source":p.get("boundary_source","gemini-estimate"),"ink_support":p.get("ink_support"),"seam_uncertain":bool(p.get("seam_uncertain")),"boundary_uncertain":bool(p.get("boundary_uncertain")),"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
+                result["parcels"].append({"number":number,"historical_names":p.get("historical_names",[]),"label_kind":p.get("label_kind"),"region_id":p.get("region_id"),"number_conflict":bool(p.get("number_conflict")),"readings":p.get("readings",[]),"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"holes":[[[round(x,3),round(z,3)] for x,z in ring.coords] for ring in clipped.interiors],"label_point":[round(clipped.representative_point().x,3),round(clipped.representative_point().y,3)],"boundary_source":p.get("boundary_source","gemini-estimate"),"ink_support":p.get("ink_support"),"seam_uncertain":bool(p.get("seam_uncertain")),"boundary_uncertain":bool(p.get("boundary_uncertain")),"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
         except (ValueError,TypeError,KeyError):continue
     for p in result["parcels"]:
         g=Polygon(p["ring"],p["holes"])
         if not g.is_valid:continue
         p["land_use"]=classify(g)
+        if p["land_use"] in ("vegetation","unknown","field") and garden_from_raw(g):p["land_use"]="garden"
+        if p["land_use"]=="garden" and 8<=g.area<=3500 and not p.get("clipped"):
+            simple=g.simplify(.45,preserve_topology=True)
+            if simple.geom_type=="Polygon":p["fence_ring"]=[[round(x,3),round(z,3)] for x,z in simple.exterior.coords]
+        p.update(named(g,{p["land_use"]}))
+        if p.get("historical_names"):
+            p["historical_name"]=" / ".join(p["historical_names"][:3])
+            # Transfer a printed building name only on substantial unique overlap.
+            hits=[i for i,f in enumerate(outlines) if not f.is_empty and f.intersection(g).area>=.55*g.area and f.intersection(g).area>=.5*f.area]
+            if len(hits)==1:details[hits[0]]["historical_name"]=p["historical_name"]
         if p["land_use"] in ("road","water"):
             p.update(number="",house_number=None,evidence="",label_kind="",readings=[],number_conflict=False,ownership_excluded=True,adjacent_buildings=[])
             continue
@@ -170,11 +257,11 @@ def load_details(path):
     """Serve the exact saved annotation result when the underlying scene has not changed."""
     path=Path(path)
     cached=path/"details.json"
-    inputs=[path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json",path/"house-annotations.json",path/"parcel-refined.json",path/"parcel-verified.json",path/"parcel-grid.json"]
+    inputs=[path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json",path/"house-annotations.json",path/"parcel-refined.json",path/"parcel-verified.json",path/"parcel-grid.json",path/"modern-names.json"]
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==10 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==11 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
