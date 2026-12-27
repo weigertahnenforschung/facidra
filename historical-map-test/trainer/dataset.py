@@ -269,7 +269,7 @@ def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
     """Documented structured segmentation format, not a native RGB image."""
     def part(data,mime):return {'type':'image','mime_type':mime,'data':base64.b64encode(data).decode('ascii')}
     prompt="""Give segmentation masks for objects and land-use regions in the FIRST image, a historical Bavarian cadastral map. Subsequent reference images are the map legend, not targets. Output JSON boxes with box_2d [ymin,xmin,ymax,xmax] and mask as a closed contour polygon of [x,y] in FULL IMAGE coordinates (both normalized 0..1000), label exactly one of: """+', '.join(c[0] for c in CLASSES)+""". Trace true outlines, not bounding rectangles. Every real building footprint separately; solid black churches count as buildings, but letters, mountain hachures, waterfalls, field boundaries and tree symbols never do. Preserve irregular outlines. Identify true water, roads and bridges. Do not invent objects. Leave uncertain areas unlabeled. Use the fewest contour vertices that preserve shape, especially for large simple areas. Add no explanatory text."""
-    prompt += "\nHistorical legend rules (Bavarian survey drawing instructions): Distinguish plain arable fields from meadow/pasture patterns, dense woodland (leaf or conifer symbols), brushwood and gardens. Repeated vegetation symbols inside a parcel are significant: do not flatten them into a plain field automatically. Use garden for clearly identifiable orchards, tree gardens, vineyards or hop gardens; use forest only for actually wooded land, not every tree mark; open grass or pasture with sparse trees remains meadow unless the legend indicates another use. Do not invent a class for uncertain symbols; preserve unknown areas. A church can be a compact dark, filled or hatched architectural footprint, sometimes inside a separately outlined churchyard; only the building itself belongs to building. A clearly depicted chapel footprint or ruined building footprint is also building, not its surrounding plot; a standalone chapel map symbol without a visible footprint must not become an invented building polygon. Ordinary red, yellow, pale or hatched architectural footprints, including farm outbuildings, count too. True roads have their own mapped corridor; coloured cadastral boundaries, fences, parcel lines and height hachures are not roads, buildings or water. Follow the historical legend when supplied and prioritize building outlines, then land use."
+    prompt += "\nHistorical legend rules (Bavarian survey drawing instructions): Distinguish plain arable fields from meadow/pasture patterns, dense woodland (leaf or conifer symbols), brushwood and gardens. Repeated vegetation symbols inside a parcel are significant: do not flatten them into a plain field automatically. Use garden for clearly identifiable orchards, tree gardens, vineyards or hop gardens; use forest only for actually wooded land, not every tree mark; open grass or pasture with sparse trees remains meadow unless the legend indicates another use. Do not invent a class for uncertain symbols; preserve unknown areas. A church can be a compact dark, filled or hatched architectural footprint, sometimes inside a separately outlined churchyard; only the building itself belongs to building. A clearly depicted chapel footprint or ruined building footprint is also building, not its surrounding plot; a standalone chapel map symbol without a visible footprint must not become an invented building polygon. Ordinary red, yellow, pale or hatched architectural footprints, including farm outbuildings, count too. True roads have their own mapped corridor; coloured cadastral boundaries, fences, parcel lines and height hachures are not roads, buildings or water. Follow the full historical legend. FIRST output broad land-use polygons covering the map from top to bottom, including parcels touching image edges. Blank agricultural parcels are field when supported by the legend; patterned grass parcels are meadow. Trace the full width of roads as corridors, not centerlines. Include gardens, courtyards, forest and water wherever evidenced. THEN output individual buildings and bridges. Broad background polygons may underlie smaller objects; the renderer overlays buildings and roads. Do not trace elaborate holes around buildings or repeat shared boundaries unnecessarily. Use compact contours for broad parcels, retaining precise building outlines. Do not leave recognizable land blank merely because it lacks a discrete object. Unknown is reserved for genuinely ambiguous regions."
     if model==LITE:
         prompt="""Segment the FIRST image, a historical Bavarian cadastral map. Other images are reference legends only. Identify both individual building footprints and land-use regions with equal priority. Return boxes with label and mask. Each mask is a FLAT list of alternating x,y coordinates normalized to 0..1000 relative to the entire first image. Example of a four-corner polygon: [120,200,160,200,160,240,120,240]. Use at least three distinct vertices, tracing actual outlines, not bounding boxes. Never repeat a rectangle's four bounds as vertices. Include all confidently identified land-use regions; do not stop after buildings. Labels: """+', '.join(c[0] for c in CLASSES)+""". Buildings may be red, yellow, pale, black or hatched. Ignore text, vegetation symbols, fences and parcel boundaries. Leave uncertain areas unlabeled."""
     inputs=[part((folder/'map.png').read_bytes(),'image/png')]
@@ -293,6 +293,9 @@ def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
     mask=Image.new('L',(SIZE,SIZE),IGNORE);draw=ImageDraw.Draw(mask)
     lookup={name:i for i,(name,_,_) in enumerate(CLASSES)}
     order={name:i for i,name in enumerate(('meadow','field','forest','garden','courtyard','water','road','building','bridge'))}
+    from collections import Counter
+    supplied=Counter(obj.get('label') for obj in data['boxes'])
+    accepted=Counter()
     for obj in sorted(data['boxes'],key=lambda x:order.get(x.get('label'),-1)):
         label=obj.get('label');pts=obj.get('mask');box=obj.get('box_2d')
         if model==LITE:
@@ -302,16 +305,16 @@ def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
             area=abs(sum(x*v-u*y for (x,y),(u,v) in zip(pts,pts[1:]+pts[:1])))
             if area==0:continue
             box=[min(p[1] for p in pts),min(p[0] for p in pts),max(p[1] for p in pts),max(p[0] for p in pts)]
-        if label not in lookup or not isinstance(pts,list) or not 3<=len(pts)<=1000 or not isinstance(box,list) or len(box)!=4:continue
+        if label not in lookup or not isinstance(pts,list) or len(pts)<3:continue
         if not all(isinstance(p,list) and len(p)==2 and all(isinstance(v,int) and 0<=v<=1000 for v in p) for p in pts):continue
-        if not all(isinstance(v,int) and 0<=v<=1000 for v in box):continue
-        y0,x0,y1,x1=box
-        if y1<=y0 or x1<=x0:continue
-        # Reject contours grossly inconsistent with their bounding box.
-        if any(not (x0-20<=x<=x1+20 and y0-20<=y<=y1+20) for x,y in pts):continue
+        if len(set(map(tuple,pts)))<3:continue
+        if not abs(sum(x*v-u*y for (x,y),(u,v) in zip(pts,pts[1:]+pts[:1]))):continue
+        # The polygon is authoritative; redundant model bounding boxes are not.
+        accepted[label]+=1
         draw.polygon([(round(x*(SIZE-1)/1000),round(y*(SIZE-1)/1000)) for x,y in pts],fill=lookup[label])
     a=np.asarray(mask)
     if (a!=IGNORE).mean()<(.001 if model==LITE else .01):raise ValueError('Modell lieferte nahezu keine verwertbaren Konturen.')
+    meta=json.loads((folder/'meta.json').read_text());meta['contour_diagnostics']={name:{'received':supplied[name],'accepted':accepted[name],'pixels':int((a==idx).sum())} for name,idx in lookup.items()};atomic_json(folder/'meta.json',meta)
     save_candidate(folder,a,model)
     return cost
 
