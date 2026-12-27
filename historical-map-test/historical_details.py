@@ -43,7 +43,7 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":9,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":10,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -69,13 +69,18 @@ def build_details(path, scene=None, meta=None):
     fingerprint=hashlib.sha256((path/"scene.json").read_bytes()).hexdigest()[:12] if separate else None
     direct={}
     house_readings=(house_raw if separate else raw).get("house_numbers",[])
-    if grid_valid:house_readings=[*house_readings,*grid.get("house_numbers",[])]
+    if grid_valid:house_readings=grid.get("house_numbers",[])
     for h in house_readings:
         try:
             q=Point(point(h["point"])); number=str(h["number"]).strip()
             if not number or len(number)>24 or not re.search(r"\d",number):continue
             diag={"number":number,"point":[round(q.x,3),round(q.y,3)],"building_index":None}
             result["readings"].append(diag)
+            if grid_valid:
+                # A free OCR point must not override the unique region match.
+                hits=[i for i,b in enumerate(scene["historical"]) if str(b.get("grid_house_number") or "")==number and not outlines[i].is_empty and outlines[i].distance(q)<=max(3,size*.005)]
+                if len(hits)==1:diag["building_index"]=hits[0]
+                continue
             bi=h.get("building_index")
             if separate and isinstance(bi,int) and 0<=bi<len(outlines) and h.get("scene_fingerprint")==fingerprint:
                 diag["building_index"]=bi;direct.setdefault(bi,set()).add(number);continue
@@ -169,7 +174,7 @@ def load_details(path):
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==9 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==10 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
