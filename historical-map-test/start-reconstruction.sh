@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export FACIDRA_EXTENT=castle
+export FACIDRA_RECONSTRUCTION=gemini
+if [ "${1:-}" = "--local" ]; then export FACIDRA_RECONSTRUCTION=local; shift; fi
 PYTHON="${PYTHON:-python3}"
 if [ ! -x .venv/bin/python ]; then
   if command -v python3.12 >/dev/null 2>&1; then PYTHON=python3.12
@@ -11,11 +13,24 @@ if [ ! -x .venv/bin/python ]; then
 fi
 PY=.venv/bin/python
 if ! "$PY" -c 'import cv2,numpy,PIL,rasterio,shapely,pyproj' 2>/dev/null; then "$PY" -m pip install -r requirements.txt; fi
+if [ "$FACIDRA_RECONSTRUCTION" = "local" ]; then
 # Qwen runs in its own virtual environment; the previous MFLUX installation is untouched.
 if [ ! -x .venv-vlm/bin/python ]; then "$PY" -m venv .venv-vlm; fi
 export FACIDRA_VLM_PYTHON="$PWD/.venv-vlm/bin/python"
 if ! "$FACIDRA_VLM_PYTHON" -c 'from importlib.metadata import version; assert tuple(map(int,version("mlx-vlm").split(".")[:3])) >= (0,8,6)' 2>/dev/null; then
   "$FACIDRA_VLM_PYTHON" -m pip install --upgrade 'mlx-vlm==0.8.6'
+fi
+else
+  OUT=.local/kallmuenz/reconstruction-castle-gemini-v1
+  if [ ! -f "$OUT/gemini-raw.png" ] && [ ! -f "$OUT/manifest.json" ]; then
+    echo "Eine kostenpflichtige Nano-Banana-Anfrage (2K), nur der historische Plan. Kein automatischer Neuversuch."
+    read -r -p "Fortfahren? [j/N] " answer
+    case "$answer" in j|J|y|Y) ;; *) exit 0;; esac
+    if [ -z "${GEMINI_API_KEY:-${GOOGLE_API_KEY:-}}" ]; then
+      read -r -s -p "Gemini API-Key: " GEMINI_API_KEY; echo
+      export GEMINI_API_KEY
+    fi
+  fi
 fi
 "$PY" pipeline.py --private-test
 ai_pid=""
