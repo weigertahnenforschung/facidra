@@ -128,3 +128,16 @@ liegen auf main; die lokale Rekonstruktion bleibt auf historical-map-test.
 Bereits berechnete Orte können ohne erneute Bodenerstellung ergänzt werden:
 `bash historical-map-test/start-parcels.sh --place hohenfels`.
 Nach einer ausdrücklichen Bestätigung wird eine einzelne kostenpflichtige Gemini-Helium-Textanfrage an die Originalkarte gesendet; Standardmodell `gemini-helium` (überschreibbar per `FACIDRA_PARCEL_MODEL`). Keine automatische Wiederholung. Rohantwort und normalisierte Kartendaten werden lokal gespeichert. `--refresh` erzwingt bewusst eine neue Anfrage. Nach Neuladen der 3D-Seite sind Hausnummern, Flurstücksflächen und Grenzansicht verfügbar, soweit erkannt. Gelbe Flurgrenzen markieren vom Modell gelesene Zuordnungshinweise, blaue nur gleiche Nummern. Beides ist kein Eigentumsnachweis; dazu wären historische Katasterregister erforderlich. Die Flächen sind Schätzungen, abgeschnittene Flurstücke nur sichtbare Teilflächen. Erneutes Veröffentlichen exportiert die Zusatzdaten ohne neue KI-Anfrage.
+
+### Hausnummern separat neu lesen
+`bash historical-map-test/start-parcels.sh --place hohenfels --house-numbers`
+analysiert nur Ausschnitte mit rekonstruierten Gebäuden. Standard: 4 × 4 Raster,
+native Uraufnahme-Kacheln nach Möglichkeit Zoom 19; falls nicht verfügbar,
+werden die vorhandenen Originalausschnitte vergrößert. Die Anzahl der
+kostenpflichtigen Anfragen wird vor der Bestätigung angezeigt. Erfolgreiche
+Ausschnitte werden einzeln gespeichert und beim Wiederholen nicht erneut
+berechnet. Mit `--refresh` werden sie ausdrücklich neu gelesen; mit
+`--zoom 20` wird eine höhere native Stufe versucht. Die bestehenden
+Flurstücksdaten und der fertige Boden bleiben erhalten. Unklare Lesungen
+werden nicht geraten; bei mehrdeutiger Gebäudezuordnung bleibt die Nummer
+unbekannt.
