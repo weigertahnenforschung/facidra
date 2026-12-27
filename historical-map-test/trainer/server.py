@@ -118,7 +118,7 @@ def collect(o):
             try:
                 if is_meta:ok=bool(annotate_sam31(key,d,buildings_only,threshold,log,STOP))
                 else:
-                    annotate(key,d,pages) if teacher==MODEL else annotate_helium(key,d,pages,teacher,max_tokens)
+                    annotate(key,d,pages,lambda msg:log(f'{sid}: {msg}')) if teacher==MODEL else annotate_helium(key,d,pages,teacher,max_tokens)
                     ok=True
                 if ok and meta.get('reviewed'):
                     info=read_meta(d);pending=set(info.get('pending_teacher_candidates',[]));pending.add(teacher);info['pending_teacher_candidates']=sorted(pending);atomic_json(d/'meta.json',info)
@@ -175,7 +175,7 @@ def collect(o):
                 if is_meta:
                     if not annotate_sam31(key,d,buildings_only,threshold,log,STOP):break
                 else:
-                    annotate(key,d,pages) if teacher==MODEL else annotate_helium(key,d,pages,teacher,max_tokens)
+                    annotate(key,d,pages,lambda msg:log(f'{sid}: {msg}')) if teacher==MODEL else annotate_helium(key,d,pages,teacher,max_tokens)
                     if teacher in (HELIUM,LITE):
                         diag=read_meta(d).get('contour_diagnostics',{})
                         for name,display,_ in CLASSES:
