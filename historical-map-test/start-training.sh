@@ -25,6 +25,11 @@ if [[ ! -f .venv-trainer/.facidra-sam31-parser-v1 ]]; then
   .venv-trainer/bin/python -m pip install meta-sam-parser
   touch .venv-trainer/.facidra-sam31-parser-v1
 fi
+if [[ ! -f .venv-trainer/.facidra-segformer-v1 ]]; then
+  .venv-trainer/bin/python -m pip install 'transformers>=4.48,<6' 'safetensors>=0.5'
+  touch .venv-trainer/.facidra-segformer-v1
+fi
+export HF_HOME="$PWD/.local/segmentation-training/hf-cache"
 export TORCH_HOME="$PWD/.local/segmentation-training/torch-cache"
 export PYTORCH_ENABLE_MPS_FALLBACK=1
 exec .venv-trainer/bin/python trainer/server.py
