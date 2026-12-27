@@ -406,7 +406,7 @@ def prepare():
     if osm_error:log("OSM nicht erreichbar: Wege und weitere moderne Flächen können fehlen.")
     if not modern:raise RuntimeError("Keine heutigen Gebäude verfügbar; keine belastbare Differenzmaske möglich. Netzwerk/LoD2 prüfen.")
     log(f"2/4 – historische Konturen, {len(modern)} moderne Gebäude")
-    from historical_land import photo_classes,difference,dilate,matching_bridges
+    from historical_land import photo_classes,difference,dilate,matching_bridges,photographed_water
     historic_bridge=np.zeros((N,N),bool)
     if GEMINI:
         historic_bridge=ids==7
@@ -498,13 +498,21 @@ def prepare():
     # into preserved roofs, castle, or matching natural water.
     fringe=dilate(change&(~modern_water),1.2,S)&(target!=6)&~modern_water
     change=(change|fringe)&~retained&~protected&~preserved_bridges
+    visible_water=photographed_water(photo,modern_water,modern_buildings,modern_road,modern_bridge,S)
+    # A mapped historic stream must be restored even if the modern channel
+    # is buried, paved or no longer present in the DOP. Known old bridges win.
+    restore_water=(target==1)&~visible_water&~historic_bridge&~preserved_bridges&~protected
+    change|=restore_water
+    if restore_water.any():log(f"Historisches Wasser wiederherstellen: {int(restore_water.sum())} Pixel.")
+    modern_cls[modern_water&~visible_water]=6
+    modern_cls[modern_road]=5;modern_cls[modern_buildings]=0
     modern_cls[modern_bridge]=5
     Image.fromarray(np.uint8(change)*255).save(OUT/"difference.png")
     Image.fromarray(PALETTE[target]).save(OUT/"target.png")
     Image.fromarray(PALETTE[modern_cls]).save(OUT/"modern-land.png")
     Image.fromarray(np.uint8(modern_buildings)*255).save(OUT/"modern-buildings.png")
     Image.fromarray(np.uint8(modern_road)*255).save(OUT/"modern-roads.png")
-    Image.fromarray(np.uint8(modern_water)*255).save(OUT/"modern-water.png")
+    Image.fromarray(np.uint8(visible_water)*255).save(OUT/"modern-water.png")
     log(f"Flächendifferenz: {100*change.mean():.1f}% der Karte, einschließlich moderner Zwischenflächen und historischer Wege.")
 
     # Historical 3D buildings: exact current geometry only where a historic footprint independently matches it.
@@ -563,7 +571,7 @@ def ai_ground(photo,labels,change,info):
     modern_rgb=np.asarray(Image.open(OUT/"modern-land.png").convert("RGB"))
     modern_cls=np.full((N,N),6,np.uint8)
     for i,c in enumerate(PALETTE):modern_cls[np.all(modern_rgb==c,axis=2)]=i
-    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress,modern_cls)
+    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress,modern_cls,cache_root=p.CACHE)
 
 def vendor():
     for name,url in [("three.module.js","https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"),("OrbitControls.js","https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js")]:
@@ -605,3 +613,4 @@ def main():
             log(f"Bodenbearbeitung fehlgeschlagen: {exc}. 3D-Geometrie und Debug-Ansichten bleiben verfügbar; Letzte verfügbare Vorschau bleibt erhalten.")
         write_json(manifest,info)
 if __name__=="__main__":main()
+

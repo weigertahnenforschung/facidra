@@ -32,6 +32,7 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_relative_to(BASE.resolve()) or f.suffix!=".png" or f.parent.name not in ("qwen-grounding","qwen-landuse"):self.send_error(404);return
         elif path in ("/","/reconstruction.html"):f=ROOT/("reconstruction.html" if (OUT/"scene.json").exists() and (OUT/"manifest.json").exists() else "live-preview.html")
         elif path=="/historical-map-test.html":f=ROOT/"historical-map-test.html"
+        elif path=="/historical-scene.js":f=ROOT/"historical-scene.js"
         elif path.startswith("/data/") and path[6:] in {"manifest.json","historic.png","dop.png","terrain.png","terrain.tif","mask.png","vectors.geojson","mask.tif","mask.pgw"}:f=OLD/path[6:]
         elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png","gemini-raw.png","gemini-meta.json"}:f=OUT/path[16:]
         elif path.startswith("/vendor/") and path[8:] in {"three.module.js","OrbitControls.js"}:f=BASE/"raw"/"vendor"/path[8:]
@@ -48,3 +49,4 @@ if __name__=="__main__":
     server=ThreadingHTTPServer(("127.0.0.1",8765),Handler)
     print("Private 3D-Rekonstruktion: http://127.0.0.1:8765",flush=True)
     webbrowser.open("http://127.0.0.1:8765");server.serve_forever()
+

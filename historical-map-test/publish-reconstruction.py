@@ -1,0 +1,107 @@
+"""Publish only completed, explicitly approved historical reconstruction assets.
+No AI calls; never upload credentials, scans, or training data."""
+import argparse, getpass, hashlib, io, json, os, sys
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from PIL import Image
+
+ROOT=Path(__file__).resolve().parent
+BASE="https://iehjmgwvdocbtawulduc.supabase.co"
+BUCKET="historical-places"
+# Extents used by pipeline.py. The model's year is a display approximation,
+# not a claim that the original sheet is exactly dated to that year.
+PLACES={"kallmuenz":("Kallmünz",11.955,49.1612),
+        "hohenfels":("Hohenfels",11.84778,49.20361),
+        "burglengenfeld":("Burglengenfeld",12.04452,49.20379),
+        "regensburg":("Regensburg",12.097,49.020)}
+
+def json_bytes(obj):return json.dumps(obj,ensure_ascii=False,separators=(",",":")).encode()
+def request(path,key,body=None,content_type="application/json",method=None,extra=None):
+    headers={"apikey":key,"Content-Type":content_type}
+    if not key.startswith("sb_secret_"):headers["Authorization"]="Bearer "+key
+    headers.update(extra or {})
+    req=Request(BASE+path,data=body,headers=headers,method=method)
+    try:
+        with urlopen(req,timeout=180) as r:return r.read()
+    except HTTPError as e:
+        detail=e.read(1000).decode(errors="replace").replace(key,"[redacted]")
+        raise RuntimeError(f"Supabase HTTP {e.code}: {detail}") from None
+
+def ensure_bucket(key):
+    try:
+        result=json.loads(request("/storage/v1/bucket/"+BUCKET,key))
+        if not result.get("public"):raise RuntimeError("Der Modell-Bucket muss öffentlich lesbar sein.")
+    except RuntimeError as e:
+        if "HTTP 404" not in str(e) and "not found" not in str(e).lower():raise
+        request("/storage/v1/bucket",key,json_bytes({"id":BUCKET,"name":BUCKET,"public":True,"file_size_limit":50000000,"allowed_mime_types":["application/json","application/geo+json","image/webp"]}),method="POST")
+        print("Öffentlichen Modell-Bucket angelegt.")
+
+def find_model(slug):
+    folder=ROOT/".local"/slug
+    candidates=[]
+    for f in folder.glob("reconstruction-*/manifest.json"):
+        try:
+            meta=json.loads(f.read_text())
+            if meta.get("status")=="complete" and all((f.parent/n).is_file() for n in ("ground.png","scene.json","vectors.geojson")):candidates.append((f,meta))
+        except (OSError,ValueError):continue
+    if not candidates:raise RuntimeError(f"{slug}: keine abgeschlossene Rekonstruktion gefunden.")
+    f,meta=max(candidates,key=lambda x:x[0].stat().st_mtime)
+    # The source raster must match the reconstructed extent exactly.
+    scene=json.loads((f.parent/"scene.json").read_text())
+    for source in sorted(folder.glob("phase1-3-*/manifest.json"),key=lambda x:x.stat().st_mtime,reverse=True):
+        src=json.loads(source.read_text())
+        if src.get("bbox")==meta.get("bbox") and (source.parent/"dop.png").is_file():return f.parent,meta,scene,source.parent/"dop.png"
+    raise RuntimeError(f"{slug}: passendes originales Dachbild nicht gefunden.")
+
+def webp(path):
+    out=io.BytesIO()
+    with Image.open(path) as im:im.convert("RGB").save(out,"WEBP",quality=88,method=4)
+    return out.getvalue()
+
+def publish(slug,year,key):
+    path,meta,scene,dop=find_model(slug)
+    print(f"{slug}: {path.name} – exportiere …",flush=True)
+    name,lon,lat=PLACES[slug]
+    # Only historical model data is needed on mobile. No duplicate today's geometry.
+    data={k:scene[k] for k in ("size","elevation","minElevation","historical")}
+    data["castle"]=scene.get("castle")
+    files={"scene.json":(json_bytes(data),"application/json"),
+           "ground.webp":(webp(path/"ground.png"),"image/webp"),
+           "roof.webp":(webp(dop),"image/webp"),
+           "vectors.geojson":((path/"vectors.geojson").read_bytes(),"application/geo+json")}
+    sources={"name":name,"year":year,"year_is_approximate":True,"bbox":meta.get("bbox"),"crs":meta.get("crs"),
+             "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)"],
+             "note":"Rekonstruierte historische Näherung, Gebäudehöhen, Dachformen und Boden teilweise modelliert."}
+    files["sources.json"]=(json_bytes(sources),"application/json")
+    h=hashlib.sha256()
+    for filename,(data,mime) in files.items():
+        h.update(filename.encode());h.update(data)
+        if len(data)>50_000_000:raise RuntimeError(f"{filename} überschreitet das 50-MB-Uploadlimit.")
+    revision=h.hexdigest()[:16]
+    for filename,(data,mime) in files.items():
+        print(f"  {filename} · {len(data)/1e6:.2f} MB",flush=True)
+        request(f"/storage/v1/object/{BUCKET}/{slug}/{revision}/{filename}",key,data,mime,method="POST",extra={"x-upsert":"true","cache-control":"31536000"})
+    row={"slug":slug,"name":name,"year":year,"longitude":lon,"latitude":lat,"size_m":round(scene["size"]),"revision":revision,
+         "updated_at":datetime.now(timezone.utc).isoformat()}
+    # Publish catalog entry only after every file has uploaded successfully.
+    request("/rest/v1/historical_places?on_conflict=slug",key,json_bytes(row),method="POST",extra={"Prefer":"resolution=merge-duplicates,return=minimal"})
+    print(f"Fertig: https://facidra.com/historical-view.html?place={slug}",flush=True)
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("places",nargs="+",choices=list(PLACES))
+    parser.add_argument("--year",type=int,default=1830)
+    args=parser.parse_args()
+    if not 1808<=args.year<=1864:parser.error("Jahr muss zwischen 1808 und 1864 liegen.")
+    if input("Fertige historische Modelle öffentlich auf Facidra bereitstellen? Nutzungsrechte der Ableitungen müssen geklärt sein. [j/N] ").strip().lower() not in ("j","y","ja"):return
+    key=os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY") or getpass.getpass("Supabase Secret / service_role key (bleibt lokal): ")
+    if not key:parser.error("Kein Schlüssel eingegeben.")
+    ensure_bucket(key)
+    failed=[]
+    for slug in args.places:
+        try:publish(slug,args.year,key)
+        except Exception as e:print(f"{slug}: {e}",file=sys.stderr);failed.append(slug)
+    if failed:sys.exit(1)
+if __name__=="__main__":main()

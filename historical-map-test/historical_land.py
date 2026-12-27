@@ -71,6 +71,17 @@ def photo_classes(photo,buildings,roads,water,urban_osm,meadow_osm,field_osm,for
     classes[urban]=7;classes[roads]=5;classes[buildings]=0;classes[water]=1
     return classes,urban
 
+def photographed_water(photo,water,buildings,roads,bridges,s):
+    """Mapped water is not necessarily exposed water (culverts, decks, infill).
+    Reject only strong land evidence; retain uncertain dark water and weirs."""
+    hsv=cv2.cvtColor(photo,cv2.COLOR_RGB2HSV);lab=cv2.cvtColor(photo,cv2.COLOR_RGB2LAB)
+    h,sat,v=cv2.split(hsv);_,a,b=cv2.split(lab)
+    green=((h>=25)&(h<=85)&(sat>38)&(a<123)&(v>95))
+    dense_green=cv2.blur(green.astype(np.float32),(5,5))>.72
+    # Asphalt/bright concrete evidence must sit on mapped infrastructure.
+    covered=buildings|roads|bridges
+    return water&~dense_green&~covered
+
 def matching_bridges(bridges,historical_bridges,semantic,water,s):
     # Compare registered footprints, not place names. Allow small raster errors.
     preserved=np.zeros_like(bridges)
@@ -138,3 +149,4 @@ def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unma
     change &= ~(protected|preserved_bridges)
     target[preserved_bridges]=5
     return target,change
+

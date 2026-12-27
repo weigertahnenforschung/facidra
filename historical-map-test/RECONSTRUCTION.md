@@ -98,3 +98,29 @@ take priority. Natural matches and retained roofs/castle are preserved. Historic
 water changes are conservative near mapped water and require corroboration;
 bridges and shoreline changes remain approximate. New debug views show modern
 land use and effective historical target. No FLUX/Gemini. No runtime tests.
+
+
+## Öffentliche historische 3D-Ansicht (optional)
+
+Fertige lokale Modelle lassen sich ohne erneute KI-Anfrage veröffentlichen.
+Nach Abschluss der Berechnung:
+
+```bash
+bash historical-map-test/publish-reconstruction.sh kallmuenz hohenfels --year 1830
+```
+
+Der lokale Upload fragt nach der ausdrücklichen Veröffentlichungsfreigabe
+und einem Supabase Secret-/Service-Role-Key. Der Schlüssel wird nicht
+gespeichert, nicht ins Repository geschrieben und nicht an die Website
+weitergegeben. Alternativ kann er lokal als SUPABASE_SECRET_KEY oder
+SUPABASE_SERVICE_ROLE_KEY gesetzt sein. Nur veröffentlichungsfähige
+Ableitungen hochladen; die Roh-Uraufnahmescans werden nicht übertragen.
+Das Skript legt bei Bedarf den öffentlichen Bucket historical-places an,
+exportiert die historische Geometrie, zwei WebP-Texturen, GeoJSON und
+Quelleninformationen und registriert den Ort erst nach erfolgreichem Upload.
+Der öffentliche Ortskatalog ist für Besucher schreibgeschützt.
+Das angezeigte Jahr ist eine ungefähre zeitliche Einordnung (um 1830).
+
+Facidra zeigt die zusätzliche historische 3D-Ansicht für veröffentlichte
+Orte mit passender Lage und passendem Ortsnamen an. Die Viewer-Dateien
+liegen auf main; die lokale Rekonstruktion bleibt auf historical-map-test.
