@@ -172,9 +172,10 @@ def refine_buildings(meta,parcels):
             if coverage<.15 and b.get('type')=='estimated' and length>=15 and ((length/max(min(dims),.01)>=5 and effective<4) or (compactness<.18 and strip_width<4)):
                 reject(b,fp,'Wegverdacht: schmaler oder gekrümmter Streifen ohne passenden Grenzumriss');continue
             output.append(b);continue
-        if len(candidates)==1 and b.get('type')!='estimated':
-            p=candidates[0][1]
-            if p.get('label_kind')=='house' and p.get('number') and not p.get('number_conflict'):b['grid_house_number']=p['number']
+        if b.get('type')!='estimated':
+            # Preserve original detailed roof, tower and wall geometry.
+            numbers={str(p["number"]) for g,p in candidates if p.get("label_kind")=="house" and p.get("number") and not p.get("number_conflict")}
+            if len(numbers)==1:b["grid_house_number"]=next(iter(numbers))
             output.append(b);continue
         pieces=[]
         for j,(g,p) in enumerate(candidates):
