@@ -154,3 +154,8 @@ unbekannt.
 
 ### Historische Wege und Höfe nachbearbeiten
 `bash historical-map-test/start-reconstruction.sh --place hohenfels --refresh-roads` aktualisiert ausschließlich die rekonstruierten Wege und Hofflächen im bestehenden Bodenbild. Das Wegmaterial wird aus der historischen Bebauungsdichte und Hofnähe angenähert: außerhalb Erd-/Fahrweg, in dichten Ortsbereichen bzw. Hofzugängen plausibles, unregelmäßiges Pflaster. Keine neue KI-Anfrage oder PatchMatch-Neuberechnung; unveränderte Pixel, Gebäude und Kataster bleiben bestehen. Die Pflasterung ist eine visuelle Annahme, keine belegte historische Oberfläche.
+
+
+### Automatische Ortssuche und Veröffentlichung
+
+Ohne Argumente öffnet `bash historical-map-test/start-reconstruction.sh` das lokale Dashboard auf Port 8765. Ort in Bayern suchen (Photon/OSM, gelegentliche Anfragen), Vorschlag auswählen, Gemini- und Supabase-Schlüssel eingeben bzw. vorhandene Sitzungsschlüssel verwenden und kostenpflichtige Analyse sowie öffentliche Veröffentlichung bestätigen. Die Programme laufen nacheinander; es werden keine parallelen Orte und keine automatischen KI-Neuversuche gestartet. Neue Ortskoordinaten werden unter `.local/places.json` abgelegt. Fertige Szenen und vorhandene OCR-Antworten werden wiederverwendet. Der Upload geht über den bisherigen Supabase-Publisher; die Karte erscheint im Katalog erst nach erfolgreichem Upload aller Dateien. Das angezeigte Jahr bleibt eine Näherung (1830). Schlüssel bleiben im Prozessspeicher, nicht in der Registry. Die alten Terminal-Argumente `--place` bleiben verfügbar.

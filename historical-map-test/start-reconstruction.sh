@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 export FACIDRA_EXTENT=castle
 export FACIDRA_RECONSTRUCTION=gemini
 export FACIDRA_PLACE="${FACIDRA_PLACE:-}"
+arg_count=$#
 args=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -12,13 +13,11 @@ while [ "$#" -gt 0 ]; do
     *) args+=("$1"); shift ;;
   esac
 done
-if [ -z "$FACIDRA_PLACE" ]; then
-  printf '%s\n' "Ort auswählen:" "1) Kallmünz (Standard)" "2) Burglengenfeld" "3) Regensburg (Altstadt)" "4) Hohenfels"
-  read -r -p "Auswahl [1–4]: " choice
-  case "$choice" in ""|1) FACIDRA_PLACE=kallmuenz;; 2) FACIDRA_PLACE=burglengenfeld;; 3) FACIDRA_PLACE=regensburg;; 4) FACIDRA_PLACE=hohenfels;; *) echo "Ungültige Auswahl"; exit 1;; esac
+dashboard=0
+if [ -z "$FACIDRA_PLACE" ] && [ "$arg_count" -eq 0 ] && [ "$FACIDRA_RECONSTRUCTION" = "gemini" ]; then
+  dashboard=1
 fi
-case "$FACIDRA_PLACE" in kallmuenz|burglengenfeld|regensburg|hohenfels) ;; *) echo "Unbekannter Ort: $FACIDRA_PLACE"; exit 1;; esac
-export FACIDRA_PLACE
+export FACIDRA_PLACE="${FACIDRA_PLACE:-kallmuenz}"
 
 PYTHON="${PYTHON:-python3}"
 if [ ! -x .venv/bin/python ]; then
@@ -29,6 +28,10 @@ if [ ! -x .venv/bin/python ]; then
 fi
 PY=.venv/bin/python
 if ! "$PY" -c 'import cv2,numpy,PIL,rasterio,shapely,pyproj' 2>/dev/null; then "$PY" -m pip install -r requirements.txt; fi
+if [ "$dashboard" = "1" ]; then
+  exec "$PY" serve-reconstruction.py --dashboard
+fi
+"$PY" -c 'from place_registry import places; import os; assert os.environ["FACIDRA_PLACE"] in places(), "Unbekannter Ort"'
 if [ "$FACIDRA_RECONSTRUCTION" = "local" ]; then
 # Qwen runs in its own virtual environment; the previous MFLUX installation is untouched.
 if [ ! -x .venv-vlm/bin/python ]; then "$PY" -m venv .venv-vlm; fi
@@ -55,3 +58,4 @@ trap cleanup EXIT
 "$PY" reconstruction.py ${args[@]+"${args[@]}"} &
 ai_pid=$!
 "$PY" serve-reconstruction.py
+

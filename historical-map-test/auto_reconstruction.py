@@ -1,0 +1,140 @@
+"""One local, sequential reconstruction job. Keys live only in process memory."""
+import hashlib, json, os, subprocess, sys, threading
+from collections import deque
+from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import Request,urlopen
+from place_registry import ROOT,BASE,BUILTIN,places,register,source_version,reconstruction_dir
+
+class Dashboard:
+    def __init__(self):
+        self.lock=threading.RLock()
+        self.active="kallmuenz"
+        self.running=False
+        self.stage="Bereit"
+        self.error=""
+        self.logs=deque(maxlen=150)
+        self.suggestions={}
+        self.search_cache={}
+        self.gemini=os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
+        self.supabase=os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
+
+    def folders(self):
+        slug=self.active
+        return BASE/slug/source_version(slug),reconstruction_dir(slug),places()[slug][0]
+
+    def log(self,line):
+        with self.lock:
+            for secret in (self.gemini,self.supabase):
+                if secret:line=line.replace(secret,"[Schlüssel entfernt]")
+            self.logs.append(line.rstrip()[:1000])
+            print(line.rstrip(),flush=True)
+
+    def complete(self,slug):
+        path=reconstruction_dir(slug)
+        try:
+            return json.loads((path/"manifest.json").read_text()).get("status")=="complete" and all((path/f).is_file() for f in ("ground.png","scene.json","vectors.geojson"))
+        except (OSError,ValueError):return False
+
+    def published(self,slug):
+        path=reconstruction_dir(slug)
+        marker=path/"auto-published.json"
+        if not marker.is_file() or not self.complete(slug):return False
+        return all(not (path/f).exists() or (path/f).stat().st_mtime_ns<=marker.stat().st_mtime_ns for f in ("manifest.json","details.json","scene.json","ground.png","parcel-verified.json","house-annotations.json"))
+
+    def status(self):
+        with self.lock:
+            old,out,title=self.folders()
+            return dict(place=self.active,title=title,running=self.running,stage=self.stage,error=self.error,logs=list(self.logs),
+                ready=self.complete(self.active),preview=(out/"scene.json").exists() and (out/"manifest.json").exists(),
+                original=(old/"historic.png").exists(),mask=(out/"gemini-raw.png").exists(),published=self.published(self.active),
+                hasGemini=bool(self.gemini),hasSupabase=bool(self.supabase))
+
+    def search(self,q):
+        q=q.strip()[:100]
+        if len(q)<2:return []
+        with self.lock:
+            local=[dict(id=s,name=v[0],label=v[0]+" · Bayern",size=v[3],ready=self.complete(s),published=self.published(s)) for s,v in places().items() if q.casefold().replace("ü","u") in v[0].casefold().replace("ü","u") or q.casefold() in s]
+            if q.casefold() in self.search_cache:return local+self.search_cache[q.casefold()]
+        query=urlencode({"q":q,"limit":12,"lang":"de","bbox":"8.97,47.26,13.85,50.57"})
+        req=Request("https://photon.komoot.io/api/?"+query,headers={"User-Agent":"Facidra private historical reconstruction/1.0"})
+        remote=[]
+        try:
+            with urlopen(req,timeout=10) as r:data=json.load(r)
+            for f in data.get("features",[]):
+                prop=f.get("properties",{}); name=prop.get("name"); kind=prop.get("osm_value"); typ=prop.get("type")
+                if not name or prop.get("state") not in ("Bayern","Bavaria") or prop.get("countrycode")!="DE":continue
+                if kind not in ("city","town","village","hamlet","suburb","quarter","neighbourhood","isolated_dwelling") and typ not in ("city","district","locality"):continue
+                lon,lat=f["geometry"]["coordinates"][:2]
+                if not 8.97<=lon<=13.85 or not 47.26<=lat<=50.57:continue
+                if any(v[0].casefold()==name.casefold() and abs(v[1]-lon)<.06 and abs(v[2]-lat)<.04 for v in places().values()):continue
+                oid=str(prop.get("osm_id","")); ot=str(prop.get("osm_type","")).lower()
+                if not oid.isdigit() or ot not in ("n","w","r","node","way","relation"):continue
+                slug="osm-"+ot[0]+"-"+oid
+                size=1400 if kind=="city" else 1000 if kind=="town" else 840
+                label=" · ".join(dict.fromkeys(str(x) for x in (name,prop.get("city"),prop.get("county"),"Bayern") if x))
+                item=dict(id=slug,name=name,label=label,size=size,ready=self.complete(slug),published=self.published(slug))
+                with self.lock:self.suggestions[slug]=(name,lon,lat,size)
+                if not any(x["id"]==slug for x in remote):remote.append(item)
+        except Exception:
+            if not local:raise RuntimeError("Ortssuche momentan nicht erreichbar. Bitte später erneut versuchen.")
+            return local
+        with self.lock:
+            if len(self.search_cache)>100:self.search_cache.clear()
+            self.search_cache[q.casefold()]=remote
+        return (local+remote)[:12]
+
+    def select(self,body):
+        slug=body.get("id")
+        with self.lock:
+            if self.running:raise ValueError("Eine Rekonstruktion läuft bereits.")
+            if slug not in places():
+                if slug not in self.suggestions:raise ValueError("Bitte einen Ort aus der Vorschlagsliste auswählen.")
+                register(slug,self.suggestions[slug])
+            if body.get("viewOnly"):
+                if not self.complete(slug):raise ValueError("Noch keine fertige Karte vorhanden.")
+                self.active=slug;self.error="";self.stage="Gespeicherte Karte";self.logs.clear();return
+            if not body.get("consent"):raise ValueError("KI-Aufrufe und Veröffentlichung müssen bestätigt werden.")
+            gemini=str(body.get("gemini") or self.gemini).strip()
+            supabase=str(body.get("supabase") or self.supabase).strip()
+            if not gemini or not supabase:raise ValueError("Bitte beide API-Schlüssel eingeben.")
+            self.gemini,self.supabase=gemini,supabase
+            self.active=slug;self.logs.clear();self.error="";self.stage="Vorbereitung";self.running=True
+            threading.Thread(target=self.run,args=(slug,gemini,supabase),daemon=True).start()
+
+    def run(self,slug,gemini,supabase):
+        env={**os.environ,"FACIDRA_PLACE":slug,"FACIDRA_EXTENT":"castle","FACIDRA_RECONSTRUCTION":"gemini","GEMINI_API_KEY":gemini,"SUPABASE_SECRET_KEY":supabase,"PYTHONUNBUFFERED":"1"}
+        out=reconstruction_dir(slug)
+        def step(label,*args,approve=False):
+            with self.lock:self.stage=label
+            self.log(label)
+            with subprocess.Popen([sys.executable,*args],cwd=ROOT,env=env,stdin=subprocess.PIPE if approve else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1) as proc:
+                if approve:
+                    try:proc.stdin.write("j\n");proc.stdin.close()
+                    except BrokenPipeError:pass
+                for line in proc.stdout:self.log(line)
+                if proc.wait():raise RuntimeError(label+" fehlgeschlagen. Details im Live-Protokoll.")
+        try:
+            step("1/5 · Uraufnahme, Satellitenbild und Gelände","pipeline.py","--private-test")
+            step("2/5 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
+            if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig. Upload gestoppt.")
+            source=BASE/slug/source_version(slug)/"historic.png"
+            digest=hashlib.sha256(source.read_bytes()).hexdigest()
+            def valid_annotation(filename):
+                try:return json.loads((out/filename).read_text()).get("source_sha256")==digest
+                except (OSError,ValueError):return False
+            if valid_annotation("house-annotations.json"):
+                self.log("3/5 · Gespeicherte Hausnummern werden verwendet.")
+            else:
+                step("3/5 · Hausnummern in hoher Auflösung","annotate-house-numbers.py","--zoom","20",approve=True)
+            if valid_annotation("parcel-refined.json"):
+                step("4/5 · Gespeicherte Flurstücke an Kartenlinien prüfen","parcel_verify.py")
+            else:
+                step("4/5 · Flurstücke mit Gemini und Kartenlinien prüfen","refine-cadastre.py","parcels","--wide-overlap",approve=True)
+            step("5/5 · Historische Karte auf Facidra veröffentlichen","auto_publish.py",slug)
+            with self.lock:self.stage="Fertig · veröffentlicht"
+        except Exception as exc:
+            with self.lock:self.error=str(exc);self.stage="Gestoppt"
+            self.log(str(exc))
+        finally:
+            with self.lock:self.running=False

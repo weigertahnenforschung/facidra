@@ -1,22 +1,52 @@
 """Private loopback web server for reconstruction and prior diagnostic page."""
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-import mimetypes,webbrowser,os,json
-from urllib.parse import urlparse
+import mimetypes,webbrowser,os,json,sys
+from urllib.parse import urlparse,parse_qs
 ROOT=Path(__file__).resolve().parent
 BASE=ROOT/".local"
 # The renderer and worker must use exactly the same per-place cache.
 import pipeline as p
 from reconstruction import OUT,GEMINI
 OLD=p.OUT
+DASHBOARD=None
+if "--dashboard" in sys.argv:
+    from auto_reconstruction import Dashboard
+    DASHBOARD=Dashboard()
+
 class Handler(BaseHTTPRequestHandler):
+    def json_response(self,data,status=200):
+        body=json.dumps(data,ensure_ascii=False).encode()
+        self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body)
+    def safe_host(self):
+        return self.headers.get("Host") in ("127.0.0.1:8765","localhost:8765")
+    def do_POST(self):
+        if not DASHBOARD or self.path!="/api/select":self.send_error(404);return
+        if not self.safe_host() or self.headers.get("Origin") not in ("http://127.0.0.1:8765","http://localhost:8765") or self.headers.get("X-Facidra-Local")!="1":
+            self.send_error(403);return
+        try:
+            n=int(self.headers.get("Content-Length","0"))
+            if not 0<n<=16384:raise ValueError("Ungültige Eingabe.")
+            DASHBOARD.select(json.loads(self.rfile.read(n)))
+            self.json_response(DASHBOARD.status())
+        except (ValueError,TypeError,KeyError) as exc:self.json_response({"error":str(exc)},400)
     def do_GET(self):
-        path=urlparse(self.path).path
+        if not self.safe_host():self.send_error(403);return
+        u=urlparse(self.path);path=u.path
+        if DASHBOARD:
+            if path=="/api/status":self.json_response(DASHBOARD.status());return
+            if path=="/api/search":
+                try:self.json_response({"places":DASHBOARD.search(parse_qs(u.query).get("q",[""])[0])})
+                except Exception as exc:self.json_response({"error":str(exc)},503)
+                return
+            OLD,OUT,TITLE=DASHBOARD.folders()
+        else:
+            OLD,OUT,TITLE=p.OUT,globals()["OUT"],p.TITLE
         if path=="/reconstruction/details.json":
             try:
                 from historical_details import load_details
                 details=load_details(OUT)
-                print(f"Kataster ({p.PLACE}): {sum(bool(b.get('number')) for b in details['buildings'])} Hausnummern, {len(details['parcels'])} Flurstücke an Browser gesendet.",flush=True)
+                print(f"Kataster ({TITLE}): {sum(bool(b.get('number')) for b in details['buildings'])} Hausnummern, {len(details['parcels'])} Flurstücke an Browser gesendet.",flush=True)
                 body=json.dumps(details,ensure_ascii=False).encode()
             except Exception as exc:
                 print(f"Kataster konnte nicht geladen werden: {exc}",flush=True)
@@ -27,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
                 stage="Vorbereitung: moderne Geodaten werden geladen …"
                 try:stage=json.loads((OUT/"gemini-status.json").read_text())["stage"]
                 except (OSError,ValueError,KeyError):pass
-                body=json.dumps({"mode":"gemini","place":p.TITLE,"stage":stage,"mask":(OUT/"gemini-raw.png").exists(),"ready":(OUT/"scene.json").exists() and (OUT/"manifest.json").exists()}).encode()
+                body=json.dumps({"mode":"gemini","place":TITLE,"stage":stage,"mask":(OUT/"gemini-raw.png").exists(),"ready":(OUT/"scene.json").exists() and (OUT/"manifest.json").exists()}).encode()
                 self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body);return
             tiles=[]
             for phase,folder in [("Gebäude",OUT.parent/"reconstruction-castle-v6"/"qwen-grounding"),("Gebäude",OUT/"qwen-grounding"),("Flächen",OUT/"qwen-landuse")]:
@@ -40,6 +70,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/live-tile/"):
             f=(BASE/path[len("/live-tile/"):]).resolve()
             if not f.is_relative_to(BASE.resolve()) or f.suffix!=".png" or f.parent.name not in ("qwen-grounding","qwen-landuse"):self.send_error(404);return
+        elif path=="/" and DASHBOARD:f=ROOT/"reconstruction-dashboard.html"
         elif path in ("/","/reconstruction.html"):f=ROOT/("reconstruction.html" if (OUT/"scene.json").exists() and (OUT/"manifest.json").exists() else "live-preview.html")
         elif path=="/historical-map-test.html":f=ROOT/"historical-map-test.html"
         elif path in ("/historical-scene.js","/cadastre-preview.js"):f=ROOT/path[1:]
@@ -58,6 +89,10 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=="__main__":
     server=ThreadingHTTPServer(("127.0.0.1",8765),Handler)
     print("Private 3D-Rekonstruktion: http://127.0.0.1:8765",flush=True)
-    webbrowser.open("http://127.0.0.1:8765");server.serve_forever()
+    webbrowser.open("http://127.0.0.1:8765")
+    try:server.serve_forever()
+    except KeyboardInterrupt:pass
+    finally:server.server_close()
+
 
 

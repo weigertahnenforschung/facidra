@@ -34,18 +34,14 @@ if os.getenv("FACIDRA_EXTENT")=="castle":
     SIZE_M,N=840,2048
     VERSION="phase1-3-castle-v3"
 # Public village/city centres; one square map per place, independent caches.
-PLACES={
- "kallmuenz":("Kallmünz",11.955,49.1612,840),
- "burglengenfeld":("Burglengenfeld",12.0400,49.2065,1000),
- "regensburg":("Regensburg",12.097,49.020,1400),
- "hohenfels":("Hohenfels",11.84778,49.20361,840),
-}
+from place_registry import places, source_version
+PLACES=places()
 if PLACE not in PLACES:raise ValueError("Unbekannter Ort: "+PLACE)
 TITLE=PLACES[PLACE][0]
 if PLACE!="kallmuenz":
     TITLE,LON,LAT,SIZE_M=PLACES[PLACE]
     N=2048
-    VERSION="phase1-3-centre-v2" if PLACE=="burglengenfeld" else "phase1-3-centre-v1"
+    VERSION=source_version(PLACE)
 CLASSES = [
  ("building","Gebäude","#000000"), ("water","Wasser","#0000FF"),
  ("meadow","Wiese","#00FF00"), ("field","Acker","#FFFF00"),
@@ -346,4 +342,5 @@ if __name__=="__main__":
     with (CACHE/"pipeline.lock").open("w") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         main()
+
 

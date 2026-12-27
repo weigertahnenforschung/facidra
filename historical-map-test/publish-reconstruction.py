@@ -12,10 +12,8 @@ BASE="https://iehjmgwvdocbtawulduc.supabase.co"
 BUCKET="historical-places"
 # Extents used by pipeline.py. The model's year is a display approximation,
 # not a claim that the original sheet is exactly dated to that year.
-PLACES={"kallmuenz":("Kallmünz",11.955,49.1612),
-        "hohenfels":("Hohenfels",11.84778,49.20361),
-        "burglengenfeld":("Burglengenfeld",12.0400,49.2065),
-        "regensburg":("Regensburg",12.097,49.020)}
+from place_registry import places
+PLACES={slug:tuple(item[:3]) for slug,item in places().items()}
 
 def json_bytes(obj):return json.dumps(obj,ensure_ascii=False,separators=(",",":")).encode()
 def request(path,key,body=None,content_type="application/json",method=None,extra=None):
@@ -38,10 +36,10 @@ def ensure_bucket(key):
         request("/storage/v1/bucket",key,json_bytes({"id":BUCKET,"name":BUCKET,"public":True,"file_size_limit":50000000,"allowed_mime_types":["application/json","application/geo+json","image/webp"]}),method="POST")
         print("Öffentlichen Modell-Bucket angelegt.")
 
-def find_model(slug):
+def find_model(slug,selected=None):
     folder=ROOT/".local"/slug
     candidates=[]
-    for f in folder.glob("reconstruction-*/manifest.json"):
+    for f in ([selected/"manifest.json"] if selected else folder.glob("reconstruction-*/manifest.json")):
         try:
             meta=json.loads(f.read_text())
             if meta.get("status")=="complete" and all((f.parent/n).is_file() for n in ("ground.png","scene.json","vectors.geojson")):candidates.append((f,meta))
@@ -60,8 +58,8 @@ def webp(path):
     with Image.open(path) as im:im.convert("RGB").save(out,"WEBP",quality=88,method=4)
     return out.getvalue()
 
-def publish(slug,year,key):
-    path,meta,scene,dop=find_model(slug)
+def publish(slug,year,key,selected=None):
+    path,meta,scene,dop=find_model(slug,selected)
     print(f"{slug}: {path.name} – exportiere …",flush=True)
     name,lon,lat=PLACES[slug]
     # Only historical model data is needed on mobile. No duplicate today's geometry.
@@ -107,4 +105,5 @@ def main():
         except Exception as e:print(f"{slug}: {e}",file=sys.stderr);failed.append(slug)
     if failed:sys.exit(1)
 if __name__=="__main__":main()
+
 
