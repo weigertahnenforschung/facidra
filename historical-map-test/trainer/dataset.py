@@ -230,6 +230,7 @@ LAND USE: Blank agricultural parcels denote fields; deciduous and coniferous woo
 
 Before returning the mask, visually recheck every blue line crossing a settlement and every connected village lane. Preserve the exact source alignment. Use the specified output palette only; genuinely uncertain pixels remain magenta. This text guide applies even when no PDF reference is uploaded.
 """
+    prompt += "\nSTRICT IMAGE EDIT, NOT A REDRAW: Use the first image as an immutable spatial template. Output a single flat RGB PNG raster mask, not SVG, JSON, polygons or text. Keep the original square 1:1 aspect ratio, all four corners, exact geographic extent, orientation and relative coordinates. Recolor the existing pixels in place. No shifting, stretching, perspective correction, cropping, padding, rotation, mirroring, or simplification of footprints. At any output resolution every normalized pixel coordinate must refer to the identical location in the original 512 x 512 map. Use only the exact solid class colors, with no gradients or antialiasing. Preserve narrow paths and tiny buildings. The output will be used as pixel-aligned supervision for a segmentation neural network."
     inputs=[part((folder/'map.png').read_bytes(),'image/png')]
     inputs.extend(part(data,mime) for data,mime in (legend_pages or []))
     inputs.append({'type':'text','text':prompt})
