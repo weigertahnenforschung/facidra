@@ -46,16 +46,37 @@ def whole_mask(source,out,n,log):
             log("Gespeicherte 2K-Gemini-Maske wird verwendet (keine API-Kosten).")
             raw=raw_path.read_bytes()
         else:
-            key=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+            key=(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
             if not key:raise RuntimeError("GEMINI_API_KEY fehlt; Startskript verwenden.")
             save_status("Nano Banana: kompletter historischer Plan wird einmalig in 2K verarbeitet …")
-            log("Nano Banana: eine Anfrage, 2K, vollständige Karte; kein Satellitenbild wird gesendet.")
-            payload={"model":MODEL,"input":[{"type":"image","mime_type":"image/png","data":base64.b64encode(data).decode()},{"type":"text","text":nano_prompt()}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"2K","aspect_ratio":"1:1"}}
+            # Keep full pixel dimensions and use a standard RGB PNG.
+            with Image.open(io.BytesIO(data)) as original:
+                image=original.convert("RGB")
+                buf=io.BytesIO();image.save(buf,format="PNG",optimize=True)
+                payload_image=buf.getvalue();mime="image/png"
+                if len(payload_image)>6*1024*1024:
+                    buf=io.BytesIO();image.save(buf,format="JPEG",quality=97,subsampling=0)
+                    payload_image=buf.getvalue();mime="image/jpeg"
+                log(f"Nano Banana: eine Anfrage, 2K, vollständige Karte ({image.width} × {image.height}, {len(payload_image)/1024/1024:.2f} MiB {mime}); kein Satellitenbild.")
+            payload={"model":MODEL,"input":[{"type":"image","mime_type":mime,"data":base64.b64encode(payload_image).decode()},{"type":"text","text":nano_prompt()}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"2K","aspect_ratio":"1:1"}}
             req=Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"x-goog-api-key":key,"Content-Type":"application/json","Api-Revision":"2026-05-20"},method="POST")
             try:
                 with urlopen(req,timeout=300) as f:response=json.load(f)
             except HTTPError as exc:
-                raise RuntimeError(f"Gemini HTTP {exc.code}: Modellzugriff, Kontingent oder Abrechnung prüfen. Kein automatischer Neuversuch.") from None
+                # Read only provider error fields, never echo the request or the API key.
+                detail="Keine zusätzliche Fehlermeldung."
+                error_status=""
+                try:
+                    error=json.loads(exc.read(65536)).get("error",{})
+                    detail=str(error.get("message",detail)).replace(key,"[API-Key]")
+                    error_status=str(error.get("status","")).replace(key,"[API-Key]")
+                except (ValueError,TypeError,AttributeError,OSError):pass
+                import re
+                detail=re.sub(r"[A-Za-z0-9+/=_-]{100,}","[Daten entfernt]",detail)[:1500]
+                error_status=re.sub(r"[^A-Za-z0-9_-]","",error_status)[:80]
+                (out/"gemini-error.json").write_text(json.dumps({"http":exc.code,"status":error_status,"message":detail},ensure_ascii=False))
+                log(f"Gemini HTTP {exc.code} {error_status}: {detail}")
+                raise RuntimeError(f"Gemini HTTP {exc.code} {error_status}: {detail}. Kein automatischer Neuversuch.") from None
             except (URLError,TimeoutError) as exc:
                 raise RuntimeError("Gemini-Verbindung/Timeout; kein automatischer Neuversuch.") from None
             images=[c for step in response.get("steps",[]) if step.get("type")=="model_output" for c in step.get("content",[]) if c.get("type")=="image" and c.get("data")]
