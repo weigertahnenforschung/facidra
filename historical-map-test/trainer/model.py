@@ -116,12 +116,13 @@ def new_maps(options,stop,known):
 def train(epochs,batch,resume,emit,stop,options=None):
     options=options or {}
     source=options.get('training_source','reviewed')
-    if source not in ('reviewed','nano','helium','prefer_nano'):raise ValueError('Ungültige Maskenauswahl.')
+    if source not in ('reviewed','nano_reviewed','nano','helium','prefer_nano'):raise ValueError('Ungültige Maskenauswahl.')
     items=[]
     for r in records():
         d=DATA/'samples'/r['id']
-        if source=='reviewed':
+        if source in ('reviewed','nano_reviewed'):
             if not r.get('reviewed'):continue
+            if source=='nano_reviewed' and (r.get('active_teacher_model')!='gemini-nano-banana-3' or r.get('sam_approved') or 'gemini-nano-banana-3' in r.get('pending_teacher_candidates',[])):continue
             names=['mask.png']
         else:names={'nano':['nano-mask.png'],'helium':['helium-mask.png'],'prefer_nano':['nano-mask.png','helium-mask.png']}[source]
         for name in names:
