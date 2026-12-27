@@ -22,7 +22,7 @@ SAM31='sam-3.1'
 SAM31_RATE=.0025
 SAM31_BUILDINGS=[(0,'building footprint on a historical cadastral map'),(0,'solid black church footprint on a historical cadastral map')]
 SAM31_LAND=[(2,'meadow parcel on a historical cadastral map'),(3,'cultivated field parcel on a historical cadastral map'),(4,'woodland parcel on a historical cadastral map'),(5,'garden or orchard parcel on a historical cadastral map'),(8,'village courtyard on a historical cadastral map'),(1,'river or pond on a historical cadastral map'),(6,'road surface on a historical cadastral map'),(7,'bridge on a historical cadastral map')]
-TEACHERS={MODEL:'nano',HELIUM:'helium',LITE:'lite',SAM31:'sam31'}
+TEACHERS={MODEL:'nano',HELIUM:'helium',SAM31:'sam31'}
 CONTOUR_RATES={HELIUM:(1.50,7.50),LITE:(.30,2.50)}
 MAX_OUTPUT=8192
 # Current published Flash-Lite rates, USD per million tokens; estimate only.
@@ -188,6 +188,15 @@ def reset_legacy():
     count=0
     for r in records():
         d=DATA/'samples'/r['id'];meta=json.loads((d/'meta.json').read_text())
+        flash_active=meta.get('active_teacher_model')==LITE or (not meta.get('active_teacher_model') and meta.get('teacher_model')==LITE and not meta.get('sam_approved'))
+        for p in d.glob('lite-*'):p.unlink(missing_ok=True)
+        if flash_active:
+            for name in ('mask.png','colors.png','prediction.png'):(d/name).unlink(missing_ok=True)
+            meta.update(status='pending',reviewed=False,coverage=0,active_teacher_model=None,updated=time.time())
+        if meta.get('teacher_model')==LITE:meta['teacher_model']=meta.get('active_teacher_model')
+        meta['pending_teacher_candidates']=[m for m in meta.get('pending_teacher_candidates',[]) if m!=LITE]
+        if flash_active or r.get('teacher_model')==LITE or LITE in r.get('pending_teacher_candidates',[]):atomic_json(d/'meta.json',meta)
+        if flash_active or r.get('teacher_model')==LITE:continue
         if meta.get('teacher_model') in TEACHERS or meta.get('legacy_gemini_removed'):continue
         old=(d/'teacher.json').exists() or (d/'gemini-colors.png').exists() or (not meta.get('sam_approved') and (d/'mask.png').exists())
         if not old and meta.get('status') not in ('annotated','reviewed','failed'):continue
@@ -269,13 +278,15 @@ def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
     """Documented structured segmentation format, not a native RGB image."""
     def part(data,mime):return {'type':'image','mime_type':mime,'data':base64.b64encode(data).decode('ascii')}
     prompt="""Give segmentation masks for objects and land-use regions in the FIRST image, a historical Bavarian cadastral map. Subsequent reference images are the map legend, not targets. Output JSON boxes with box_2d [ymin,xmin,ymax,xmax] and mask as a closed contour polygon of [x,y] in FULL IMAGE coordinates (both normalized 0..1000), label exactly one of: """+', '.join(c[0] for c in CLASSES)+""". Trace true outlines, not bounding rectangles. Every real building footprint separately; solid black churches count as buildings, but letters, mountain hachures, waterfalls, field boundaries and tree symbols never do. Preserve irregular outlines. Identify true water, roads and bridges. Do not invent objects. Leave uncertain areas unlabeled. Use the fewest contour vertices that preserve shape, especially for large simple areas. Add no explanatory text."""
-    prompt += "\nHistorical legend rules (Bavarian survey drawing instructions): Distinguish plain arable fields from meadow/pasture patterns, dense woodland (leaf or conifer symbols), brushwood and gardens. Repeated vegetation symbols inside a parcel are significant: do not flatten them into a plain field automatically. Use garden for clearly identifiable orchards, tree gardens, vineyards or hop gardens; use forest only for actually wooded land, not every tree mark; open grass or pasture with sparse trees remains meadow unless the legend indicates another use. Do not invent a class for uncertain symbols; preserve unknown areas. A church can be a compact dark, filled or hatched architectural footprint, sometimes inside a separately outlined churchyard; only the building itself belongs to building. A clearly depicted chapel footprint or ruined building footprint is also building, not its surrounding plot; a standalone chapel map symbol without a visible footprint must not become an invented building polygon. Ordinary red, yellow, pale or hatched architectural footprints, including farm outbuildings, count too. True roads have their own mapped corridor; coloured cadastral boundaries, fences, parcel lines and height hachures are not roads, buildings or water. Follow the full historical legend. FIRST output broad land-use polygons covering the map from top to bottom, including parcels touching image edges. Blank agricultural parcels are field when supported by the legend; patterned grass parcels are meadow. Trace the full width of roads as corridors, not centerlines. Include gardens, courtyards, forest and water wherever evidenced. THEN output individual buildings and bridges. Broad background polygons may underlie smaller objects; the renderer overlays buildings and roads. Do not trace elaborate holes around buildings or repeat shared boundaries unnecessarily. Use compact contours for broad parcels, retaining precise building outlines. Do not leave recognizable land blank merely because it lacks a discrete object. Unknown is reserved for genuinely ambiguous regions."
+    prompt += "\nHistorical legend rules (Bavarian survey drawing instructions): Distinguish plain arable fields from meadow/pasture patterns, dense woodland (leaf or conifer symbols), brushwood and gardens. Repeated vegetation symbols inside a parcel are significant: do not flatten them into a plain field automatically. Use garden for clearly identifiable orchards, tree gardens, vineyards or hop gardens; use forest only for actually wooded land, not every tree mark; open grass or pasture with sparse trees remains meadow unless the legend indicates another use. Do not invent a class for uncertain symbols; preserve unknown areas. A church can be a compact dark, filled or hatched architectural footprint, sometimes inside a separately outlined churchyard; only the building itself belongs to building. A clearly depicted chapel footprint or ruined building footprint is also building, not its surrounding plot; a standalone chapel map symbol without a visible footprint must not become an invented building polygon. Ordinary red, yellow, pale or hatched architectural footprints, including farm outbuildings, count too. True roads have their own mapped corridor; coloured cadastral boundaries, fences, parcel lines and height hachures are not roads, buildings or water. Follow the full historical legend. FIRST output broad land-use polygons covering the map from top to bottom, including parcels touching image edges. Blank agricultural parcels are field when supported by the legend; patterned grass parcels are meadow. Trace the full width of roads as corridors, not centerlines. Include gardens, courtyards, forest and water wherever evidenced. THEN output individual buildings and bridges. Broad background polygons may underlie smaller objects; the renderer overlays buildings and roads. Do not trace elaborate holes around buildings or repeat shared boundaries unnecessarily. Use compact contours for broad parcels, retaining precise building outlines. Do not leave recognizable land blank merely because it lacks a discrete object. Unknown is reserved for genuinely ambiguous regions. Inspect small enclosed cultivated plots beside houses, striped vegetable beds and ornamental gardens carefully; label these garden, not courtyard. Courtyard is only actual open yard or square, not an entire built-up district. Identify internal streets separately. Look for historical watermill wheel symbols along waterways; report only clearly visible symbols in the separate mill_wheels array, with x and y normalized to the first image, not as buildings or land-use polygons."
     if model==LITE:
         prompt="""Segment the FIRST image, a historical Bavarian cadastral map. Other images are reference legends only. Identify both individual building footprints and land-use regions with equal priority. Return boxes with label and mask. Each mask is a FLAT list of alternating x,y coordinates normalized to 0..1000 relative to the entire first image. Example of a four-corner polygon: [120,200,160,200,160,240,120,240]. Use at least three distinct vertices, tracing actual outlines, not bounding boxes. Never repeat a rectangle's four bounds as vertices. Include all confidently identified land-use regions; do not stop after buildings. Labels: """+', '.join(c[0] for c in CLASSES)+""". Buildings may be red, yellow, pale, black or hatched. Ignore text, vegetation symbols, fences and parcel boundaries. Leave uncertain areas unlabeled."""
     inputs=[part((folder/'map.png').read_bytes(),'image/png')]
     inputs.extend(part(data,mime) for data,mime in (legend_pages or []))
     inputs.append({'type':'text','text':prompt})
     schema={'type':'object','properties':{'boxes':{'type':'array','items':{'type':'object','properties':{'box_2d':{'type':'array','items':{'type':'integer'}},'mask':{'type':'array','items':{'type':'array','items':{'type':'integer'}}},'label':{'type':'string'}},'required':['box_2d','mask','label']}}},'required':['boxes']}
+    schema['properties']['mill_wheels']={'type':'array','items':{'type':'object','properties':{'x':{'type':'integer'},'y':{'type':'integer'}},'required':['x','y']}}
+    schema['required'].append('mill_wheels')
     if model==LITE:
         schema={'type':'object','properties':{'boxes':{'type':'array','items':{'type':'object','properties':{'mask':{'type':'array','items':{'type':'integer','minimum':0,'maximum':1000}},'label':{'type':'string','enum':[c[0] for c in CLASSES]}},'required':['mask','label']}}},'required':['boxes']}
     payload={'model':model,'input':inputs,'generation_config':{'thinking_level':'minimal','max_output_tokens':max_tokens},'response_format':{'type':'text','mime_type':'application/json','schema':schema}}
@@ -328,6 +339,14 @@ def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
     a=np.asarray(mask)
     if (a!=IGNORE).mean()<(.001 if model==LITE else .01):raise ValueError('Modell lieferte nahezu keine verwertbaren Konturen.')
     meta=json.loads((folder/'meta.json').read_text());meta['contour_diagnostics']={name:{'received':supplied[name],'accepted':accepted[name],'pixels':int((a==idx).sum())} for name,idx in lookup.items()};atomic_json(folder/'meta.json',meta)
+    wheels=[]
+    for w in data.get('mill_wheels',[]):
+        if isinstance(w,dict) and all(isinstance(w.get(k),int) and 0<=w[k]<=1000 for k in ('x','y')):
+            x,y=w['x'],w['y']
+            if swap_axes:x,y=y,x
+            wheels.append({'x':x,'y':y,'reviewed':False})
+    atomic_json(folder/'helium-mill-wheels.json',{'coordinate_system':'xy_normalized_1000','features':wheels})
+    meta=json.loads((folder/'meta.json').read_text());meta['helium_mill_wheels']=wheels;atomic_json(folder/'meta.json',meta)
     save_candidate(folder,a,model)
     return cost
 
