@@ -51,6 +51,19 @@ def sample_dir(s):
     if s in ('inference','live-preview'):return DATA/s
     if not re.fullmatch(r'z18-\d+-\d+',s):raise ValueError('Ungültige Kachel-ID.')
     return DATA/'samples'/s
+def sampling_seed(o):
+    import secrets
+    seed=o.get('seed')
+    return secrets.randbits(32) if seed is None or seed=='' else int(seed)
+
+def file_rev(path):
+    try:return path.stat().st_mtime_ns
+    except OSError:return 0
+
+def preview_history():
+    try:return {str(v) for v in json.loads((DATA/'random-preview-history.json').read_text()) if re.fullmatch(r'z18-\d+-\d+',str(v))}
+    except (OSError,ValueError,TypeError):return set()
+
 def download_originals(o):
     count=int(o.get('count',1))
     bounds=list(map(float,o.get('bounds',[9,47.2,13.85,50.6])))
@@ -58,7 +71,7 @@ def download_originals(o):
     if len(bounds)!=4 or not (8<=bounds[0]<bounds[2]<=15 and 46<=bounds[1]<bounds[3]<=52):raise ValueError('Ungültiger Ausschnitt in Bayern.')
     url=template();done=0;attempts=0;errors=0
     emit(phase='download',target=count,completed=0,attempts=0,spent=0,current_id=None,message='Originalkarten werden geladen (ohne KI).')
-    for x,y in sample_positions(bounds,o.get('mode','random'),int(o.get('seed',2027))):
+    for x,y in sample_positions(bounds,o.get('mode','random'),sampling_seed(o)):
         if STOP.is_set() or done>=count:break
         sid=f'z{Z}-{x}-{y}';d=sample_dir(sid)
         if (d/'map.png').exists() and (d/'meta.json').exists():continue
@@ -117,7 +130,7 @@ def collect(o):
         if not rows:raise ValueError('Keine unverarbeiteten Originalkarten für dieses Modell.')
         xset=[(r['x'],r['y']) for r in rows[:total]]
     else:
-        xset=sample_positions(bounds,o.get('mode','random'),int(o.get('seed',2027)))
+        xset=sample_positions(bounds,o.get('mode','random'),sampling_seed(o))
     cost=0.;done=0;skips=0;errors=0;attempts=0
     valid=sum(candidate_exists(sample_dir(r['id']),teacher) for r in records())
     if chosen or stored_only:
@@ -246,6 +259,9 @@ def job(o):
         if mode in ('predict','predict-tile','predict-new'):
             d=DATA/'inference'
             label='Eigenes Kartenbild'
+            sid=None
+            for name in ('map.png','colors.png','mask.png'):(d/name).unlink(missing_ok=True)
+            emit(phase='predict',inference_ready=False,inference_label='Neue Karte wird gesucht …' if mode=='predict-new' else 'Originalkarte wird geladen …',message='Vorhersage wird vorbereitet …',batch=0,batches=1)
             if mode=='predict':
                 _,im,_=decode_image(o['image'])
             elif mode=='predict-tile':
@@ -259,15 +275,24 @@ def job(o):
                 for previous in (STATE.get('last_random_id'),STATE.get('live_id')):
                     if previous:
                         _,x,y=previous.split('-');known.add((int(x),int(y)))
+                seen=preview_history()
+                for old_id in seen:
+                    _,x,y=old_id.split('-');known.add((int(x),int(y)))
                 result=next(new_maps(o,STOP,known),None)
-                if STOP.is_set():return
+                if STOP.is_set():emit(phase='stopped',message='Angehalten.');return
                 if result is None:raise ValueError('Keine neue Karte gefunden. Bitte Ausschnitt oder Kartenauswahl ändern.')
                 sid,im=result;label=sid+' · neue, nicht trainierte Kachel';emit(last_random_id=sid)
-            write_png(d/'map.png',im);emit(inference_label=label)
+                seen.add(sid);atomic_json(DATA/'random-preview-history.json',sorted(seen))
+            write_png(d/'map.png',im);emit(inference_label=label,inference_ready=True)
             for name in ('colors.png','mask.png'):
                 (d/name).unlink(missing_ok=True)
             from model import predict
             predict(im,emit,STOP,d,o.get('prediction_target','all'))
+            if mode=='predict-tile' and not STOP.is_set() and (d/'colors.png').exists():
+                dest=sample_dir(sid)
+                with Image.open(d/'colors.png') as result_image:write_png(dest/'prediction.png',result_image.convert('RGB'))
+                meta=read_meta(dest);meta['prediction_model']=STATE.get('prediction_model');atomic_json(dest/'meta.json',meta)
+                emit(prediction_sample=sid)
         if STOP.is_set():emit(phase='stopped',message='Angehalten.')
         elif STATE['phase'] not in ('done','stopped'):emit(phase='done',message='Abgeschlossen.')
     except Exception as exc:
@@ -293,14 +318,14 @@ class HTTP(BaseHTTPRequestHandler):
                 r=records()
                 for item in r:
                     d=sample_dir(item['id'])
-                    item['has_prediction']=(d/'prediction.png').exists()
+                    item['prediction_rev']=file_rev(d/'prediction.png');item['has_prediction']=bool(item['prediction_rev'])
                     item['has_sam']=(d/'sam.png').exists()
                     item['sam_rev']=(d/'sam.png').stat().st_mtime_ns if item['has_sam'] else 0
                     item['has_gemini_backup']=(d/'gemini-colors.png').exists()
                     item['has_gemini_raw']=(d/'gemini-raw.png').exists()
                     item['has_sam31_preview']=(d/'sam31-preview.png').exists()
                     item['teachers']=[m for m in TEACHERS if candidate_exists(d,m)]
-                s.update(samples=r,classes=CLASSES,model=MODEL,local_models=model_overview(),has_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists(),has_focus_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
+                s.update(samples=r,classes=CLASSES,model=MODEL,local_models=model_overview(),has_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists(),has_focus_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists(),has_inference=bool(file_rev(DATA/'inference'/'colors.png')) and s.get('inference_ready',True),has_inference_map=bool(file_rev(DATA/'inference'/'map.png')) and s.get('inference_ready',True),inference_map_rev=file_rev(DATA/'inference'/'map.png'),inference_rev=file_rev(DATA/'inference'/'colors.png'),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
                 return self.send(s)
             if path.path=='/api/mask':
                 sid=parse_qs(path.query)['id'][0];a=np.array(Image.open(sample_dir(sid)/'mask.png'),dtype=np.uint8)
@@ -414,7 +439,8 @@ class HTTP(BaseHTTPRequestHandler):
                     if o.get('training_target','all') not in TRAIN_TARGETS:raise ValueError('Ungültiges Trainingsziel.')
                     STATE.update(training_target=o.get('training_target','all'),live_id=None,live_rev=None,live_epoch=None,live_note='Warte auf die erste neue Karte …',class_distribution=None,history=[],metric_classes=None,best_miou=None,split=None)
                 if o['action'] in ('predict','predict-tile','predict-new') and o.get('prediction_target','all') not in (*TRAIN_TARGETS,'ensemble'):raise ValueError('Ungültiges Vorhersagemodell.')
-                STATE.update(running=True,phase='starting',message='Startet …',started=time.time(),current_id=None,preview_id=None,prediction=False,prediction_model=None,epoch=0,batch=0,batches=0,metrics=None,train_loss=None,spent=0,completed=0,target=0,skipped=0,attempts=0)
+                if o['action'] in ('predict','predict-tile','predict-new'):STATE.update(inference_ready=False,prediction_sample=None,inference_label='Vorhersage wird vorbereitet …')
+                STATE.update(requested_action=o['action'],running=True,phase='starting',message='Startet …',started=time.time(),current_id=None,preview_id=None,prediction=False,prediction_model=None,epoch=0,batch=0,batches=0,metrics=None,train_loss=None,spent=0,completed=0,target=0,skipped=0,attempts=0)
                 threading.Thread(target=job,args=(o,),daemon=True).start()
             self.send({'ok':True})
         except (ValueError,KeyError,OSError) as exc:self.send({'error':str(exc)[:300]},code=400)
