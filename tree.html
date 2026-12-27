@@ -894,11 +894,13 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #tree-place-map{position:absolute;inset:0;cursor:grab;background:#e6e9e9}
 #tree-place-map-heading{position:absolute;top:17px;left:50%;transform:translateX(-50%);z-index:3;max-width:76%;margin:0;padding:0;color:#28394c;font:600 clamp(26px,3.8vw,42px)/1.07 Georgia,"Times New Roman",serif;text-align:center;pointer-events:none;overflow-wrap:anywhere;text-shadow:0 1px 3px #fff,0 0 12px #fff}
 #tree-place-map-heading small{display:block;color:inherit;font:600 clamp(10px,1.3vw,13px)/1.35 system-ui,sans-serif;letter-spacing:.045em;margin-top:5px}
-#tree-place-map-heading:is([data-style="hybrid"],[data-style="satellite"],[data-style="dark"]){color:#fff;text-shadow:0 1px 4px #000d,0 0 12px #0009,0 2px 20px #0008}
+#tree-place-map-heading:is([data-style="hybrid"],[data-style="satellite"],[data-style="dark"],[data-style="reconstruction"]){color:#fff;text-shadow:0 1px 4px #000d,0 0 12px #0009,0 2px 20px #0008}
 #tree-place-map-tools{position:absolute;left:10px;bottom:30px;z-index:5;display:flex;gap:4px;max-width:calc(100% - 20px);align-items:center;overflow-x:auto;scrollbar-width:none;padding:2px}
 #tree-place-map-tools button{border:1px solid #d4dce4;border-radius:6px;background:#fff;color:#344a61;font:600 9px/1 system-ui;padding:4px 2px;box-sizing:border-box;min-width:36px;width:40px;height:40px;flex:0 0 40px;display:grid;place-content:center;justify-items:center;gap:3px;box-shadow:0 1px 5px #0002;cursor:pointer}
 #tree-place-map-tools button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
 #tree-place-map-tools button[aria-pressed=true]{background:#e5edf6;color:#21476b;border-color:#7896b3}
+#tree-place-map-tools button[hidden],#tree-place-map-year[hidden]{display:none!important}
+#tree-place-map-tools button[data-place-map-style="reconstruction"]{width:76px;flex-basis:76px}
 #tree-place-map-tools button:disabled{opacity:.45;cursor:default}
 #tree-place-map-tools #tree-place-orbit{margin-left:3px;min-width:36px;flex-basis:36px;width:36px}
 #tree-place-history{position:absolute;inset:0;background:#e6e9e9}
@@ -1227,8 +1229,8 @@ window.addEventListener('pageshow',event=>{if(event.persisted)window.facidraFini
         <div id="tree-place-viewport" hidden>
             <div id="tree-place-map" aria-label="Map of selected family location"></div>
             <div id="tree-place-history" hidden><iframe id="tree-place-history-frame" title="Historical map of selected locality" loading="lazy" referrerpolicy="no-referrer" hidden></iframe><div id="tree-place-history-message" role="status" hidden></div></div>
-            <h2 id="tree-place-map-heading" hidden><span id="tree-place-map-name"></span><small id="tree-place-map-ancestor-count" title="Direct ancestors with recorded birth, death or marriage locations here"></small></h2>
-            <div id="tree-place-map-tools" role="group" aria-label="Place map styles" hidden><button type="button" data-place-map-style="light" title="Light map" aria-label="Light map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Light</span></button><button type="button" data-place-map-style="dark" title="Dark map" aria-label="Dark map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></svg><span>Dark</span></button><button type="button" data-place-map-style="color" title="Colour map" aria-label="Colour map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z M9 3v16m6-14v16"/></svg><span>Colour</span></button><button type="button" data-place-map-style="satellite" title="Satellite / aerial imagery" aria-label="Satellite / aerial imagery" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 9 6 6m-2-10 6 6-4 4-6-6 4-4ZM6 3l4 4-4 4-4-4 4-4Zm12 10 4 4-4 4-4-4 4-4ZM4 15a5 5 0 0 1 5 5M3 19a2 2 0 0 1 2 2"/></svg><span>Aerial</span></button><button type="button" data-place-map-style="hybrid" title="Satellite + 3D buildings and aerial roof textures where available" aria-label="Satellite + 3D buildings and aerial roof textures where available" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Zm-8 4.5v9L12 21l8-4.5v-9M12 12v9"/></svg><span>Hybrid</span></button><button type="button" data-place-map-style="history" title="Historical maps" aria-label="Historical maps" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h12a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3V5Zm3 14a3 3 0 0 1 0-6h12M8 8h7"/></svg><span>History</span></button><button type="button" id="tree-place-orbit" aria-pressed="false" title="Rotate around place" aria-label="Rotate around place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.4 6M4 4v7h7"/><ellipse cx="12" cy="12" rx="2" ry="2"/></svg></button></div>
+            <h2 id="tree-place-map-heading" hidden><span id="tree-place-map-name"></span><small id="tree-place-map-year" hidden></small><small id="tree-place-map-ancestor-count" title="Direct ancestors with recorded birth, death or marriage locations here"></small></h2>
+            <div id="tree-place-map-tools" role="group" aria-label="Place map styles" hidden><button type="button" data-place-map-style="light" title="Light map" aria-label="Light map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Light</span></button><button type="button" data-place-map-style="dark" title="Dark map" aria-label="Dark map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></svg><span>Dark</span></button><button type="button" data-place-map-style="color" title="Colour map" aria-label="Colour map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Z M9 3v16m6-14v16"/></svg><span>Colour</span></button><button type="button" data-place-map-style="satellite" title="Satellite / aerial imagery" aria-label="Satellite / aerial imagery" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 9 6 6m-2-10 6 6-4 4-6-6 4-4ZM6 3l4 4-4 4-4-4 4-4Zm12 10 4 4-4 4-4-4 4-4ZM4 15a5 5 0 0 1 5 5M3 19a2 2 0 0 1 2 2"/></svg><span>Aerial</span></button><button type="button" data-place-map-style="hybrid" title="Satellite + 3D buildings and aerial roof textures where available" aria-label="Satellite + 3D buildings and aerial roof textures where available" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Zm-8 4.5v9L12 21l8-4.5v-9M12 12v9"/></svg><span>Hybrid</span></button><button type="button" data-place-map-style="history" title="Historical maps" aria-label="Historical maps" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h12a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3V5Zm3 14a3 3 0 0 1 0-6h12M8 8h7"/></svg><span>History</span></button><button type="button" data-place-map-style="reconstruction" title="Historische 3D-Ansicht" aria-label="Historische Ansicht" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V10l7-6 7 6v11M10 21v-6h4v6M9 10h6"/></svg><span>Historische Ansicht</span></button><button type="button" id="tree-place-orbit" aria-pressed="false" title="Rotate around place" aria-label="Rotate around place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.4 6M4 4v7h7"/><ellipse cx="12" cy="12" rx="2" ry="2"/></svg></button></div>
             <p id="tree-place-map-status" role="status">Loading map…</p>
         </div>
         <div id="family-map-viewport" hidden>
@@ -6190,7 +6192,7 @@ const Facidra = (() => {
 
         /* ---------- Family-Echo-Style Tree Renderer ---------- */
         let treePlaceMap=null,treePlaceMarker=null,treePlaceToken=0,treePlaceSelection=null,treePlaceAnimation=0,treePlaceStyleTimer=0,treePlacePreferredStyle='light',treePlaceInputAbort=null;
-        const treePlaceStyles=new Set(['light','dark','color','satellite','hybrid','history']);
+        const treePlaceStyles=new Set(['light','dark','color','satellite','hybrid','history','reconstruction']);
         try{const savedStyle=localStorage.getItem('facidraPlaceMapStyle');if(treePlaceStyles.has(savedStyle))treePlacePreferredStyle=savedStyle;}catch{}
         const treePlacePage=$('tree-place-page');
 function personRecordEvents(person){
@@ -6244,7 +6246,7 @@ function personRecordEvents(person){
             }
         }
         function closeTreePlace(){
-            treePlaceToken++;treePlaceSelection=null;treePlaceInputAbort?.abort();treePlaceInputAbort=null;cancelAnimationFrame(treePlaceAnimation);treePlaceAnimation=0;clearTimeout(treePlaceStyleTimer);$('tree-place-map-heading').hidden=true;$('tree-place-map-tools').hidden=true;$('tree-place-orbit').onclick=null;for(const b of $('tree-place-map-tools').querySelectorAll('[data-place-map-style]'))b.onclick=null;
+            treePlaceToken++;treePlaceSelection=null;$('tree-place-map-year').hidden=true;$('tree-place-map-tools').querySelector('[data-place-map-style="reconstruction"]').hidden=true;treePlaceInputAbort?.abort();treePlaceInputAbort=null;cancelAnimationFrame(treePlaceAnimation);treePlaceAnimation=0;clearTimeout(treePlaceStyleTimer);$('tree-place-map-heading').hidden=true;$('tree-place-map-tools').hidden=true;$('tree-place-orbit').onclick=null;for(const b of $('tree-place-map-tools').querySelectorAll('[data-place-map-style]'))b.onclick=null;
             $('tree-place-history').hidden=true;$('tree-place-history-frame').hidden=true;$('tree-place-history-frame').removeAttribute('src');$('tree-place-history-message').hidden=true;$('tree-place-history-links').hidden=true;$('tree-place-map').hidden=false;
             treePlaceMarker?.remove();treePlaceMarker=null;
             treePlaceMap?.remove();treePlaceMap=null;
@@ -6346,7 +6348,8 @@ function personRecordEvents(person){
                 $('tree-place-map-ancestor-count').textContent=matches.length.toLocaleString('en-US')+' '+(matches.length===1?'ancestor':'ancestors')+' there';
                 heading.hidden=false;tools.hidden=false;
                 const buttons=[...tools.querySelectorAll('[data-place-map-style]')],motionAllowed=!matchMedia('(prefers-reduced-motion: reduce)').matches;
-                let map=null,marker=null,activeStyle=null,styleVersion=0,rotating=motionAllowed,ready=false,lastFrame=0,orbitElapsed=0;
+                let map=null,marker=null,activeStyle=null,styleVersion=0,rotating=motionAllowed,ready=false,lastFrame=0,orbitElapsed=0,historicalPlace=null;
+                const historicalButton=buttons.find(b=>b.dataset.placeMapStyle==='reconstruction');historicalButton.hidden=true;
                 const valid=()=>token===treePlaceToken;
                 function updatePlaceLabel(){const distant=!!map&&map.getZoom()<overviewZoom&&activeStyle!=='history';heading.hidden=distant;if(marker)marker.hidden=!distant;}
                 function refreshOrbitButton(){orbit.disabled=activeStyle==='history';const title=orbit.disabled?'Rotation unavailable in historical maps':rotating?'Pause rotation':'Rotate around place';orbit.title=title;orbit.setAttribute('aria-label',title);orbit.setAttribute('aria-pressed',String(!orbit.disabled&&rotating));}
@@ -6358,7 +6361,7 @@ function personRecordEvents(person){
                     treePlaceAnimation=requestAnimationFrame(spin);
                 }
                 function startRotation(){if(!ready||!rotating||treePlaceAnimation||!valid()||!map)return;lastFrame=0;treePlaceAnimation=requestAnimationFrame(spin);}
-                orbit.onclick=()=>{if(!map||activeStyle==='history')return;if(rotating){stopRotation();return;}rotating=true;orbitElapsed=0;refreshOrbitButton();map.stop();map.once('moveend',startRotation);map.easeTo({center,zoom:initialZoom,pitch:57,duration:500});if(!map.isMoving())startRotation();};
+                orbit.onclick=()=>{if(activeStyle==='reconstruction'){rotating=!rotating;frame.contentWindow?.postMessage({type:'facidra-historical-set-orbit',rotating},location.origin);refreshOrbitButton();return;}if(!map||activeStyle==='history')return;if(rotating){stopRotation();return;}rotating=true;orbitElapsed=0;refreshOrbitButton();map.stop();map.once('moveend',startRotation);map.easeTo({center,zoom:initialZoom,pitch:57,duration:500});if(!map.isMoving())startRotation();};
                 function removePlaceMap(){pauseFrame();ready=false;treePlaceMarker?.remove();treePlaceMarker=null;marker=null;const old=map;map=null;treePlaceMap=null;old?.remove();}
                 function hideHistory(){history.hidden=true;frame.hidden=true;frame.removeAttribute('src');historyMessage.hidden=true;historyLinks.hidden=true;historyFull.hidden=true;}
                 async function showHistory(version){
@@ -6372,17 +6375,25 @@ function personRecordEvents(person){
                     historyFull.href=placeHistoryAtlasUrl(candidate,layer,false);historyFull.textContent=layer==='historisch'?'Open BayernAtlas historical map ↗':'Open cadastral map · Land Steiermark (CC BY 4.0) ↗';historyFull.hidden=false;
                     frame.src=placeHistoryAtlasUrl(candidate,layer,true);frame.hidden=false;historyMessage.hidden=true;
                 }
+                function showReconstruction(){
+                    removePlaceMap();mapEl.hidden=true;history.hidden=false;heading.hidden=false;historyLinks.hidden=true;historyMessage.hidden=true;status.hidden=true;
+                    frame.title='Historische 3D-Ansicht · '+historicalPlace.name;frame.src='/historical-view.html?'+new URLSearchParams({place:historicalPlace.slug,embed:'1',rotate:rotating?'1':'0'});frame.hidden=false;
+                }
                 function startStyleTimer(version,key){
                     clearTimeout(treePlaceStyleTimer);
                     treePlaceStyleTimer=setTimeout(()=>{if(!valid()||ready||styleVersion!==version)return;if(key!=='light'){chooseStyle('light',false);status.hidden=false;status.textContent='Selected map unavailable. Loading light map…';}else{status.hidden=false;status.textContent='Map style unavailable. Switch styles to retry.';}},15000);
                 }
                 async function chooseStyle(key,remember=true){
                     if(!valid()||!treePlaceStyles.has(key))return;
+                    if(key==='reconstruction'&&!historicalPlace)return;
                     if(remember){treePlacePreferredStyle=key;try{localStorage.setItem('facidraPlaceMapStyle',key);}catch{}}
                     if(key===activeStyle&&ready)return;
                     const version=++styleVersion;activeStyle=key;heading.dataset.style=key;clearTimeout(treePlaceStyleTimer);pauseFrame();ready=false;
                     for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.placeMapStyle===key));
+                    $('tree-place-map-year').hidden=key!=='reconstruction';$('tree-place-map-year').textContent=key==='reconstruction'?'um '+historicalPlace.year:'';
                     refreshOrbitButton();
+                    if(key==='reconstruction'){showReconstruction();return;}
+                    frame.title='Historical map of selected locality';
                     if(key==='history'){await showHistory(version);return;}
                     if(key==='hybrid')module.prepareHybridRoofs?.(candidate);
                     hideHistory();mapEl.hidden=false;status.hidden=false;status.textContent='Loading map style…';
@@ -6412,7 +6423,11 @@ function personRecordEvents(person){
                 for(const b of buttons)b.onclick=()=>chooseStyle(b.dataset.placeMapStyle);
                 // Assign once to the viewer container; opening another place replaces these handlers.
                 treePlaceInputAbort=new AbortController();for(const event of ['pointerdown','wheel','keydown'])mapEl.addEventListener(event,stopRotation,{capture:true,passive:true,signal:treePlaceInputAbort.signal});
-                await chooseStyle(treePlacePreferredStyle,false);
+                window.addEventListener('message',e=>{if(!valid()||activeStyle!=='reconstruction'||e.source!==frame.contentWindow||e.origin!==location.origin)return;const d=e.data;if(d?.type==='facidra-historical-ready'||d?.type==='facidra-historical-orbit'){if(d.type==='facidra-historical-ready')ready=true;rotating=!!d.rotating;refreshOrbitButton();}},{signal:treePlaceInputAbort.signal});
+                // Modern maps need not wait for the public history catalogue.
+                const preferred=treePlacePreferredStyle;
+                const lookup=import('/historical-catalog.js?v=1').then(async m=>m.findHistoricalPlace(await m.getHistoricalPlaces(),candidate)).then(row=>{if(!valid()||!row)return;historicalPlace=row;historicalButton.hidden=false;if(preferred==='reconstruction'&&styleVersion===1&&activeStyle==='light')chooseStyle('reconstruction',false);}).catch(()=>{});
+                await chooseStyle(preferred==='reconstruction'?'light':preferred,false);
             }catch(error){if(token===treePlaceToken){status.hidden=false;status.textContent='Map could not load. Reopen this location to retry.';}}
         }
         $('tree-place-back').onclick=closeTreePlace;

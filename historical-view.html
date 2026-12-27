@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Historische Ansicht · Facidra</title>
+<style>
+*{box-sizing:border-box}html,body,#view{margin:0;width:100%;height:100%;overflow:hidden}body{font:13px system-ui;background:#b9c7c8;color:#24312c}canvas{display:block;touch-action:none}header{position:absolute;top:18px;left:50%;transform:translateX(-50%);z-index:2;text-align:center;color:#fff;text-shadow:0 1px 5px #000b,0 0 16px #0009;pointer-events:none}h1{font:600 clamp(26px,5vw,46px) Georgia,serif;margin:0}header small{font-size:15px}#status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 18px;background:#fffc;border-radius:8px;max-width:85%;text-align:center;z-index:3}#controls{position:absolute;left:12px;bottom:40px;display:flex;gap:6px;z-index:3}button{border:1px solid #fff9;border-radius:7px;background:#fffe;padding:9px 12px;color:#24312c;font:inherit;cursor:pointer}footer{position:absolute;bottom:0;right:0;left:0;padding:4px 8px;background:#fffe;font-size:10px;text-align:right;line-height:1.35}footer a{color:inherit}body.embed header,body.embed #controls{display:none}[hidden]{display:none!important}
+</style><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/controls/OrbitControls.js":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js"}}</script></head>
+<body><div id="view"></div><header><h1 id="name">Historische Ansicht</h1><small id="year"></small></header><div id="status" role="status">Historisches Ortsmodell wird geladen …</div><div id="controls"><button id="orbit">Rotation pausieren</button><button id="reset">Ansicht zurücksetzen</button></div><footer>Datenquelle: Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">www.geodaten.bayern.de</a> (CC BY 4.0) · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL) · Historische Näherung · <a id="sources" target="_blank" rel="noopener">Quellen</a> · <a id="geojson" target="_blank" rel="noopener">GeoJSON</a></footer>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {terrain,makeBuildings} from './historical-scene.js';
+import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
+const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),embedded=params.get('embed')==='1';
+if(embedded)document.body.classList.add('embed');
+let rotating=params.get('rotate')!=='0'&&!matchMedia('(prefers-reduced-motion: reduce)').matches,controls,renderer,camera,scene,size=840,elapsed=0,dirty=true;
+const signal=(kind,extra={})=>{if(embedded&&parent!==window)parent.postMessage({type:'facidra-historical-'+kind,...extra},location.origin)};
+function setOrbit(value){rotating=!!value;elapsed=0;$('orbit').textContent=rotating?'Rotation pausieren':'Rotation starten';signal('orbit',{rotating});dirty=true}
+window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data?.type==='facidra-historical-set-orbit')setOrbit(e.data.rotating)});
+function reset(){if(!camera)return;const narrow=innerWidth<600?1.33:1;camera.position.set(size*.78*narrow,size*.71*narrow,size*.82*narrow);controls.target.set(0,20,0);controls.update();dirty=true}
+$('orbit').onclick=()=>setOrbit(!rotating);$('reset').onclick=reset;
+async function json(url){const r=await fetch(url);if(!r.ok)throw Error('Modell konnte nicht geladen werden.');return r.json()}
+function texture(url){return new Promise((ok,fail)=>new THREE.TextureLoader().load(url,t=>{t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());ok(t)},undefined,fail))}
+function resize(){if(!renderer)return;renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/Math.max(1,innerHeight);camera.updateProjectionMatrix();dirty=true}
+try{
+ const row=(await getHistoricalPlaces()).find(r=>r.slug===params.get('place'));if(!row)throw Error('Für diesen Ort ist noch kein historisches Modell veröffentlicht.');
+ $('name').textContent=row.name;$('year').textContent='um '+row.year;document.title=row.name+' · um '+row.year+' · Facidra';
+ $('sources').href=placeAsset(row,'sources.json');$('geojson').href=placeAsset(row,'vectors.geojson');
+ const data=await json(placeAsset(row,'scene.json'));size=data.size;
+ renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;$('view').append(renderer.domElement);
+ scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);scene.add(new THREE.HemisphereLight(0xfff9e9,0x9ca99e,1.45));
+ const sun=new THREE.DirectionalLight(0xfff7e8,2);sun.position.set(-size*.65,size*.85,-size*.45);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-size*.85,right:size*.85,top:size*.85,bottom:-size*.85,near:1,far:size*3});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00015;sun.shadow.normalBias=.35;scene.add(sun,sun.target);
+ camera=new THREE.PerspectiveCamera(43,1,1,Math.max(4500,size*5));controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=40;controls.maxDistance=size*3;controls.maxPolarAngle=Math.PI/2-.025;controls.addEventListener('start',()=>setOrbit(false));controls.addEventListener('change',()=>dirty=true);
+ const [ground,roofs]=await Promise.all([texture(placeAsset(row,'ground.webp')),texture(placeAsset(row,'roof.webp'))]);
+ scene.add(terrain(data,ground),makeBuildings(data,data.historical,roofs));renderer.shadowMap.needsUpdate=true;
+ reset();resize();window.addEventListener('resize',resize);$('status').hidden=true;setOrbit(rotating);signal('ready',{rotating});
+ let prev=0;
+ renderer.setAnimationLoop(now=>{if(document.hidden){prev=0;return}const dt=prev?Math.min(now-prev,100):16;prev=now;if(rotating){elapsed+=dt;controls.autoRotate=true;controls.autoRotateSpeed=.22+2.55*Math.exp(-elapsed/1700);dirty=true}else controls.autoRotate=false;controls.update(dt/1000);if(dirty){renderer.render(scene,camera);dirty=false}});
+ window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);controls.dispose();renderer.dispose()},{once:true});
+}catch(e){$('status').textContent=e.message;signal('error',{message:e.message})}
+</script></body></html>
