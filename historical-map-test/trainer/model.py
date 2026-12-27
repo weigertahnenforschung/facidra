@@ -124,10 +124,11 @@ def new_maps(options,stop,known):
     from dataset import template,sample_positions,mosaic,likely_buildings,Z
     bounds=options.get('bounds',[9,47.2,13.85,50.6])
     mode=options.get('mode','villages')
+    if mode=='grid':mode='random'
     url=template()
-    for attempt,(x,y) in enumerate(sample_positions(bounds,mode,int(time.time_ns()%2**32))):
-        if stop.is_set() or attempt>=500:return
-        if any(abs(x-a)<2 and abs(y-b)<2 for a,b in known):continue
+    for attempt,(x,y) in enumerate(sample_positions(bounds,mode,random.SystemRandom().randrange(2**32))):
+        if stop.is_set() or attempt>=1500:return
+        if (x,y) in known:continue
         try:
             im=mosaic(url,x,y)
             if im is None or (mode in ('villages','cities') and not likely_buildings(im)):continue
@@ -253,6 +254,8 @@ def train(epochs,batch,resume,emit,stop,options=None):
                     pred=out.argmax(1).cpu().numpy();truth=y.cpu().numpy();ok=truth<classes;conf+=np.bincount(classes*truth[ok]+pred[ok],minlength=classes*classes).reshape(classes,classes)
                     if i==((ep-1)%len(va)):
                         r=va[i];write_png(DATA/'samples'/r['id']/'prediction.png',focus_palette(pred[0],ids));preview=r['id']
+                        import json
+                        meta_path=DATA/'samples'/r['id']/'meta.json';meta=json.loads(meta_path.read_text());meta['prediction_model']=TARGET_NAMES[target];atomic_json(meta_path,meta)
             inter=np.diag(conf);union=conf.sum(0)+conf.sum(1)-inter;ious=np.divide(inter,union,out=np.zeros(classes,float),where=union>0);present=conf.sum(1)[:len(ids)]>0;miou=float(ious[:len(ids)][present].mean()) if present.any() else 0.
             row={'epoch':ep,'loss':running/max(steps,1),'val_loss':vloss/max(vsteps,1),'miou':miou,'building_iou':float(ious[ids.index(0)]) if 0 in ids and union[ids.index(0)]>0 else None,'per_class':[float(v) if conf.sum(1)[i]>0 else None for i,v in enumerate(ious)],'lr':optimizer.param_groups[-1]['lr']};history.append(row)
             checkpoint(last,model,ep,miou)
