@@ -79,3 +79,7 @@ Local exposure and chroma correction, a blue-on-land check and soft tile blendin
 limit visual drift. Individual tiles are cached; there is no cloud inference.
 If AI fails the existing geometry remains available, the UI reports the error,
 and a rerun resumes cached AI tiles. No runtime tests on the Mac were performed.
+
+### V6 – local Qwen3-VL and class-constrained photographic PatchMatch
+
+Qwen3-VL-8B-Instruct-4bit (Apache-2.0, ~5.76 GB, MLX) runs locally via mlx-vlm 0.3.4 in a separate environment. It verifies marked contour candidates in overlapping historical map crops and suggests missed building bounding boxes and woodland polygons. Python refines suggested boxes to ink contours instead of rendering rectangles. Existing strong independent modern matches remain a safeguard. Forest polygons are coarse hypotheses. Model outputs are cached per crop; no Gemini or FLUX is called. Ground completion uses only real class-specific photograph patches, with PatchMatch-style propagation and random search, preferring meadows for removed infrastructure, forest only with historical indications, and conservatively preserving water. The browser updates after each completed ground class. Results are saved in reconstruction-castle-v6. Historical map recognition and runtime are not tested on the Mac; the model can miss or misclassify buildings and woodland. First launch downloads model weights locally.
