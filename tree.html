@@ -5665,7 +5665,7 @@ const Facidra = (() => {
         }
 
         let cloudTreeSaveQueue = Promise.resolve();
-        const treeCloudVersions=new Map(),unconfirmedTreeCache=new Set();
+        const treeCloudVersions=new Map(),unconfirmedTreeCache=new Set(),attemptedTreeSaves=new Map();
         let lastLocalSaveMs=0;
         function nextTreeSaveTime(){lastLocalSaveMs=Math.max(Date.now(),lastLocalSaveMs+1);return new Date(lastLocalSaveMs).toISOString();}
         function showTreeSyncStatus(text){const el=$('facidra-sync-status');if(el)el.textContent=text;}
@@ -7284,7 +7284,7 @@ function personRecordEvents(person){
         }
         async function syncTreeRecordToCloud(record) {
             if (!supabaseSession || !supabaseUser || record.ownerId!==supabaseUser.id) throw new Error('No matching signed-in account for this save.');
-            const expected=treeCloudVersions.has(record.id)?treeCloudVersions.get(record.id):record.cloudUpdatedAt??null;
+            let expected=treeCloudVersions.has(record.id)?treeCloudVersions.get(record.id):record.cloudUpdatedAt??null;
             let cloudData=record.data;
             const legacy=cloudData?.viewOpts?.familyMapViews;
             if(Array.isArray(legacy)&&legacy.length&&expected!=null&&legacy.every(v=>v?.id&&currentMapViewRows(record.id).has(String(v.id)))){
@@ -7292,23 +7292,39 @@ function personRecordEvents(person){
                 cloudData={...cloudData,viewOpts:{...cloudData.viewOpts,familyMapViews:[]}};
             }
             cloudData=compactTreeMapRanks(cloudData);
+            const previousAttempt=attemptedTreeSaves.get(record.id);
+            attemptedTreeSaves.set(record.id,record.updatedAt);
             const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
             let response;
-            try{response=await supabaseRest('rpc/save_facidra_tree_v2',{
+            const send=()=>supabaseRest('rpc/save_facidra_tree_v2',{
                 method:'POST',signal:controller.signal,
                 body:JSON.stringify({p_id:record.id,p_title:record.title||'Untitled family tree',p_people_count:record.peopleCount||0,p_updated_at:record.updatedAt||nextTreeSaveTime(),p_expected_updated_at:expected,p_data:cloudData})
-            });}catch(error){if(controller.signal.aborted)throw Error('Tree sync timed out; local data retained.');throw error;}finally{clearTimeout(timer);}
+            });
+            try{response=await send();}catch(error){if(controller.signal.aborted)throw Error('Tree sync timed out; local data retained.');throw error;}finally{clearTimeout(timer);}
             if (!response.ok) {
                 const detail = await response.text();
                 throw new Error('Cloud tree could not be saved: ' + detail);
             }
-            if(await response.json()!==true){showTreeSyncStatus('Sync conflict');throw new Error('A newer cloud version exists. Your unsent edits remain on this device.');}
+            if(await response.json()!==true){
+                const check=await supabaseRest('family_trees?select=updated_at,data&id=eq.'+encodeURIComponent(record.id)+'&limit=1');
+                const row=check.ok?(await check.json())[0]:null;
+                const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+                const same=row&&JSON.stringify(canonical(row.data))===JSON.stringify(canonical(cloudData));
+                if(row&&(same||equalCloudVersion(row.updated_at,previousAttempt))){
+                    expected=row.updated_at;
+                    if(!same||!equalCloudVersion(row.updated_at,record.updatedAt)){
+                        const retry=await send();
+                        if(!retry.ok||await retry.json()!==true){showTreeSyncStatus('Sync conflict');throw Error('A newer cloud version exists. Your unsent edits remain on this device.');}
+                    }
+                }else{showTreeSyncStatus('Sync conflict');throw Error('A newer cloud version exists. Your unsent edits remain on this device.');}
+            }
+            attemptedTreeSaves.delete(record.id);
             treeCloudVersions.set(record.id,record.updatedAt);
             const entry=treeCatalog.find(e=>e.id===record.id);
             if(entry){entry.cloudUpdatedAt=record.updatedAt;if(entry.updatedAt===record.updatedAt){entry.pendingSync=false;entry.data=cloudData;}}
             if(cloudData!==record.data&&activeTreeId===record.id&&Array.isArray(viewOpts.familyMapViews)&&viewOpts.familyMapViews.every(v=>currentMapViewRows(record.id).has(String(v.id))))viewOpts.familyMapViews=[];
             const db = await openTreeDatabase();
-            await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');const store=tx.objectStore('trees');const req=store.get(record.id);req.onsuccess=()=>{const current=req.result;if(current&&current.ownerId===record.ownerId&&(current.cloudUpdatedAt??null)===expected)store.put({...current,data:current.updatedAt===record.updatedAt?cloudData:current.data,cloudUpdatedAt:record.updatedAt,pendingSync:current.updatedAt!==record.updatedAt,ownerId:record.ownerId});};tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
+            await new Promise((resolve,reject)=>{const tx=db.transaction('trees','readwrite');const store=tx.objectStore('trees');const req=store.get(record.id);req.onsuccess=()=>{const current=req.result;if(current&&current.ownerId===record.ownerId&&(!current.cloudUpdatedAt||Date.parse(current.cloudUpdatedAt)<=Date.parse(record.updatedAt)))store.put({...current,data:current.updatedAt===record.updatedAt?cloudData:current.data,cloudUpdatedAt:record.updatedAt,pendingSync:current.updatedAt!==record.updatedAt,ownerId:record.ownerId});};tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
             if(activeTreeId===record.id)showTreeSyncStatus('Cloud saved');
         }
 
