@@ -152,7 +152,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    if(d?.number){
     const related=(details?.parcels||[]).filter(p=>normNumber(p.house_number)===normNumber(d.number)&&p.evidence);
     const same=(details?.parcels||[]).filter(p=>normNumber(p.number)===normNumber(d.number)&&!related.includes(p));
-    const total=[...related,...same].filter(p=>p.label_kind!=='house'&&p.land_use!=='building');
+    const total=[...related,...same].filter(p=>p.label_kind!=='house'&&!p.ownership_excluded&&!['building','road','water'].includes(p.land_use));
     const gardens=total.filter(p=>['vegetation','field','forest'].includes(p.land_use)&&p.adjacent_buildings?.includes(i));
     const fields=total.filter(p=>p.land_use==='field'&&!gardens.includes(p));
     const other=total.filter(p=>!gardens.includes(p)&&!fields.includes(p));
