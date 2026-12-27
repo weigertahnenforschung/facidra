@@ -79,3 +79,17 @@ def build_details(path, scene=None, meta=None):
         except (ValueError,TypeError,KeyError):continue
     result["annotated"]=True
     return result
+
+def load_details(path):
+    """Serve the exact saved annotation result when the underlying scene has not changed."""
+    path=Path(path)
+    cached=path/"details.json"
+    inputs=[path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json"]
+    if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
+        try:
+            result=read(cached)
+            if isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+                return result
+        except (OSError,ValueError,TypeError):
+            pass
+    return build_details(path)

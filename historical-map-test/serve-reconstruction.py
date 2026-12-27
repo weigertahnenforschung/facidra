@@ -14,9 +14,13 @@ class Handler(BaseHTTPRequestHandler):
         path=urlparse(self.path).path
         if path=="/reconstruction/details.json":
             try:
-                from historical_details import build_details
-                body=json.dumps(build_details(OUT),ensure_ascii=False).encode()
-            except (OSError,ValueError,KeyError):self.send_error(404);return
+                from historical_details import load_details
+                details=load_details(OUT)
+                print(f"Kataster ({p.PLACE}): {sum(bool(b.get('number')) for b in details['buildings'])} Hausnummern, {len(details['parcels'])} Flurstücke an Browser gesendet.",flush=True)
+                body=json.dumps(details,ensure_ascii=False).encode()
+            except Exception as exc:
+                print(f"Kataster konnte nicht geladen werden: {exc}",flush=True)
+                self.send_error(500,"Katasterdaten konnten nicht geladen werden");return
             self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body);return
         if path=="/live-status":
             if GEMINI:
