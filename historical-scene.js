@@ -82,14 +82,24 @@ export function makeBuildings(data,items,texture){
 
 // Selection keeps batched building meshes and their shadow performance intact.
 export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true}){
- const overlay=new THREE.Group();scene.add(overlay);
+ const overlay=new THREE.Group(), cadastral=new THREE.Group();scene.add(overlay,cadastral);
  const ray=new THREE.Raycaster(),mouse=new THREE.Vector2(),canvas=renderer.domElement;
  const panel=document.createElement('section');panel.hidden=true;
  Object.assign(panel.style,{position:'absolute',right:'12px',top:'12px',zIndex:'5',background:'#fffffff5',color:'#26332b',padding:'13px 15px',border:'1px solid #d5dad3',borderRadius:'9px',boxShadow:'0 4px 20px #0002',width:'min(300px, calc(100% - 24px))',maxHeight:'65%',overflow:'auto',font:'13px/1.5 system-ui',textAlign:'left'});
  if(getComputedStyle(container).position==='static')container.style.position='relative';container.append(panel);
- let selected=null,down=null,pointers=new Set(),moved=false;
+ let selected=null,down=null,pointers=new Set(),moved=false,showCadastre=true;
+ const toolbar=document.createElement('div');toolbar.hidden=true;
+ Object.assign(toolbar.style,{position:'absolute',top:'12px',left:'12px',zIndex:'4',maxWidth:'min(300px, calc(100% - 24px))',background:'#fffffff2',border:'1px solid #d5dad3',borderRadius:'8px',padding:'8px',font:'12px/1.4 system-ui',color:'#26332b'});
+ const count=document.createElement('div'), toggle=document.createElement('button'), housesList=document.createElement('select'), plotsList=document.createElement('select');
+ toggle.type='button';toggle.textContent='Kataster ausblenden';toggle.style.cssText='padding:5px 8px;display:block;margin:5px 0;width:100%;cursor:pointer';
+ for(const el of [housesList,plotsList])el.style.cssText='display:block;width:100%;max-width:250px;padding:5px;margin-top:4px;background:white;border:1px solid #ccc;border-radius:4px';
+ toolbar.append(count,toggle,housesList,plotsList);container.append(toolbar);
+ toggle.onclick=()=>{showCadastre=!showCadastre;cadastral.visible=showCadastre&&isHistorical();toggle.textContent=showCadastre?'Kataster ausblenden':'Kataster einblenden';onChange()};
+ housesList.onchange=()=>{if(housesList.value!=='')selectHouse(Number(housesList.value))};
+ plotsList.onchange=()=>{if(plotsList.value!=='')selectParcel(Number(plotsList.value))};
+ function updateMode(){toolbar.hidden=!details?.annotated||!isHistorical();cadastral.visible=!!details?.annotated&&showCadastre&&isHistorical();onChange()}
  const format=n=>Number.isFinite(n)?'ca. '+Math.round(n).toLocaleString('de-DE')+' m²':'nicht verfügbar';
- function clear(){selected=null;for(const o of [...overlay.children]){overlay.remove(o);o.geometry.dispose();o.material.dispose()}panel.hidden=true;onChange()}
+ function clear(){selected=null;housesList.value='';plotsList.value='';for(const o of [...overlay.children]){overlay.remove(o);o.geometry.dispose();o.material.dispose()}panel.hidden=true;onChange()}
  function row(label,value){const r=document.createElement('div');r.style.marginTop='5px';const b=document.createElement('b');b.textContent=label+': ';r.append(b,document.createTextNode(value));panel.append(r)}
  function title(value){panel.replaceChildren();const h=document.createElement('strong');h.style.fontSize='16px';h.textContent=value;const btn=document.createElement('button');btn.textContent='×';btn.setAttribute('aria-label','Auswahl schließen');Object.assign(btn.style,{float:'right',padding:'0 7px',fontSize:'20px',cursor:'pointer',lineHeight:'1.2'});btn.onclick=clear;panel.append(btn,h);panel.hidden=false}
  function line(points,color,loop=false){
@@ -100,14 +110,37 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   const h=data.elevation,n=h.length,s=data.size,u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),fx=u-i,fz=v-j;
   return (fx+fz<=1?h[j][i]+fx*(h[j][i+1]-h[j][i])+fz*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-fx)*(h[j+1][i]-h[j+1][i+1])+(1-fz)*(h[j][i+1]-h[j+1][i+1]))-data.minElevation;
  }
- function plotOutline(p,color){
+ function plotPoints(p){
   const points=[];for(let i=0;i<p.ring.length;i++){const a=p.ring[i],b=p.ring[(i+1)%p.ring.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2));for(let k=0;k<n;k++){let x=a[0]+(b[0]-a[0])*k/n,z=a[1]+(b[1]-a[1])*k/n;points.push([x,height(x,z)+.35,z])}}
-  line(points,color,true);
+  return points;
+ }
+ function plotOutline(p,color){line(plotPoints(p),color,true)}
+ function refreshCadastre(){
+  for(const o of [...cadastral.children]){cadastral.remove(o);o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()}
+  housesList.replaceChildren(new Option('Hausnummer auswählen …',''));plotsList.replaceChildren(new Option('Flurstück auswählen …',''));
+  const known=[];for(const [i,d] of (details?.buildings||[]).entries())if(d.number!=null&&String(d.number).trim())known.push([i,d]);
+  known.sort((a,b)=>String(a[1].number).localeCompare(String(b[1].number),'de',{numeric:true}));
+  const coords=[];
+  for(const [i,p] of (details?.parcels||[]).entries()){
+   plotsList.add(new Option('Flurstück '+(p.number||'–')+' · '+format(p.area_m2),String(i)));
+   const points=plotPoints(p);for(let j=0;j<points.length;j++)coords.push(...points[j],...points[(j+1)%points.length]);
+  }
+  if(coords.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));const l=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0x84e8ff,depthTest:false,transparent:true,opacity:.85}));l.renderOrder=8;cadastral.add(l)}
+  for(const [i,d] of known){
+   housesList.add(new Option('Haus '+d.number,String(i)));
+   const b=data.historical[i];if(!b)continue;const pts=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);if(!pts.length)continue;
+   const box=new THREE.Box3().setFromPoints(pts.map(v=>new THREE.Vector3(v[0],v[1]-data.minElevation,v[2]))),center=box.getCenter(new THREE.Vector3());
+   const label=document.createElement('canvas');label.width=160;label.height=72;const ctx=label.getContext('2d');ctx.fillStyle='#193e54';ctx.fillRect(2,2,156,68);ctx.strokeStyle='#a5edff';ctx.lineWidth=3;ctx.strokeRect(2,2,156,68);ctx.fillStyle='white';ctx.font='bold 45px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(d.number),80,37,145);
+   const tex=new THREE.CanvasTexture(label);tex.colorSpace=THREE.SRGBColorSpace;const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false,depthWrite:false,transparent:true}));sprite.position.set(center.x,box.max.y+4,center.z);sprite.scale.set(15,6.75,1);sprite.renderOrder=9;sprite.userData.houseIndex=i;cadastral.add(sprite);
+  }
+  housesList.disabled=!known.length;plotsList.disabled=!(details?.parcels?.length);
+  count.textContent=known.length+' Hausnummern · '+(details?.parcels?.length||0)+' Flurstücke';
+  updateMode();
  }
  function area(b){let a=0;for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;const r=f.rings?.[0]||[];let sum=0;for(let i=0;i<r.length;i++){let p=r[i],q=r[(i+1)%r.length];sum+=p[0]*q[2]-q[0]*p[2]}a+=Math.abs(sum)/2}return a||null}
  function selectHouse(i){
   clear();const b=getGroup()?.userData.items[i];if(!b)return;selected={kind:'house',i};
-  const d=isHistorical()?details?.buildings?.[i]:null;
+  const d=isHistorical()?details?.buildings?.[i]:null;if(d?.number!=null)housesList.value=String(i);
   for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;
    const edges=new THREE.EdgesGeometry(g,20);g.dispose();const l=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xffe254,depthTest:false}));l.renderOrder=11;overlay.add(l)}
   title(d?.number?'Haus '+d.number:isHistorical()?'Historisches Gebäude':'Heutiges Gebäude');
@@ -127,7 +160,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   }
   onChange();
  }
- function selectParcel(i){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotOutline(p,0xffd24b);title('Flurstück '+(p.number||'ohne lesbare Nummer'));row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));row('Hausbezug',p.house_number?'Möglicher Verweis auf Haus '+p.house_number:'Nicht belegt');if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
+ function selectParcel(i){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title('Flurstück '+(p.number||'ohne lesbare Nummer'));row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));row('Hausbezug',p.house_number?'Möglicher Verweis auf Haus '+p.house_number:'Nicht belegt');if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
  function contains(r,x,z){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
  canvas.addEventListener('pointerdown',e=>{pointers.add(e.pointerId);if(pointers.size===1&&e.button===0){down=[e.clientX,e.clientY,e.pointerId];moved=false}else moved=true});
  canvas.addEventListener('pointermove',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>7)moved=true});
@@ -135,12 +168,14 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  canvas.addEventListener('pointerup',e=>{
   pointers.delete(e.pointerId);if(!down||moved||down[2]!==e.pointerId||e.button!==0){down=null;return}down=null;
   const box=canvas.getBoundingClientRect();mouse.set((e.clientX-box.left)/box.width*2-1,-(e.clientY-box.top)/box.height*2+1);ray.setFromCamera(mouse,camera);
+  if(cadastral.visible&&isHistorical()){const label=ray.intersectObjects(cadastral.children.filter(o=>o.isSprite),false)[0];if(label){selectHouse(label.object.userData.houseIndex);return}}
   const group=getGroup(),hit=group&&ray.intersectObjects(group.children,false)[0],land=ground&&ray.intersectObject(ground,false)[0];
   if(hit&&(!land||hit.distance<=land.distance+.05)){const ranges=hit.object.userData.pickRanges||[];let lo=0,hi=ranges.length-1;while(lo<=hi){const m=(lo+hi)>>1,r=ranges[m];if(hit.faceIndex<r.start)hi=m-1;else if(hit.faceIndex>=r.end)lo=m+1;else{selectHouse(r.index);return}}}
   if(land&&isHistorical()){const {x,z}=land.point;let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)){best=i;min=p.area_m2}});if(best>=0){selectParcel(best);return}}
   clear();
  });
- return {clear,setDetails(value){details=value;if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
+ return {clear,updateMode,setDetails(value){details=value;refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
+
 }
 // Published revisions without details.json can still show the old footprint/match attributes.
 export function legacyBuildingDetails(data,vectors){
