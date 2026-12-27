@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 from PIL import Image
 import numpy as np
-from dataset import DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask
+from dataset import DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy
 
 HERE=Path(__file__).parent
 LOCK=threading.RLock()
@@ -53,30 +53,25 @@ def collect(o):
             raw,im,fmt=decode_image(o['legend'],5_000_000)
             if fmt not in ('PNG','JPEG'):raise ValueError('Legende als PDF, PNG oder JPEG.')
             legend=(raw,'image/png' if fmt=='PNG' else 'image/jpeg')
-    client=genai.Client(api_key=key,http_options=types.HttpOptions(timeout=120000))
-    # Count only valid labels inside the selected window, not skipped failed requests.
-    xset=sample_positions(bounds,o.get('mode','random'),int(o.get('seed',2027)))
+    pages=prepare_legend(legend)
+    chosen=o.get('id')
+    if chosen:
+        row=next((r for r in records() if r['id']==chosen),None)
+        if not row:raise ValueError('Bitte eine gespeicherte Originalkachel auswählen.')
+        if row.get('status') in ('annotated','reviewed'):raise ValueError('Kachel bereits annotiert; bitte eine noch offene Kachel wählen.')
+        xset=[(row['x'],row['y'])]
+    else:
+        xset=sample_positions(bounds,o.get('mode','random'),int(o.get('seed',2027)))
     cost=0.;done=0;skips=0;errors=0;attempts=0
-    url=template();emit(phase='collect',target=total,completed=0,spent=0,budget=budget,current_id=None,attempts=0)
-    # Existing labels count toward global goal; no repeated bill for existing tiles.
     valid=sum(r.get('status') in ('annotated','reviewed') for r in records())
-    emit(completed=valid,cache_status='Nicht benötigt',cached_tokens=0)
-    cache=None
+    if chosen:total=valid+1
+    url=None if chosen else template()
+    emit(phase='collect',target=total,completed=valid,spent=0,budget=budget,current_id=None,attempts=0,cache_status='Nano Banana 3: direkte Bildreferenz; kein expliziter Cache',cached_tokens=0)
     try:
-        if legend and o.get('cache',True) and total-valid>=10:
-            from dataset import legend_context
-            try:
-                log('Gemini-Kontextcache wird erstellt …')
-                c=client.caches.create(model=MODEL,config=types.CreateCachedContentConfig(contents=[types.Content(role='user',parts=[types.Part.from_text(text=p) if isinstance(p,str) else p for p in legend_context(legend)])],ttl='3600s'))
-                cache=c.name
-                emit(cache_status='Aktiv (1 Stunde)')
-            except Exception:
-                emit(cache_status='Nicht verfügbar – direkte Übermittlung')
-                log('Cache nicht verfügbar (z.B. Mindesttokenzahl); normale Annotation läuft weiter.')
         for x,y in xset:
             if STOP.is_set() or valid>=total:break
             if attempts>=max(100,total*8):log('Versuchslimit erreicht.');break
-            if cost+.02>budget:log('Geschätztes Budget erreicht; keine neue Anfrage.');break
+            if cost+.06>budget:log('Geschätztes Budget erreicht; keine neue Anfrage.');break
             sid=f'z{Z}-{x}-{y}';d=sample_dir(sid);meta=read_meta(d)
             if meta.get('status') in ('annotated','reviewed') and (d/'mask.png').exists():continue
             attempts+=1;emit(attempts=attempts)
@@ -94,29 +89,19 @@ def collect(o):
             emit(current_id=sid,message=f'Gemini annotiert {valid+1}/{total} – {sid}')
             before=float(meta.get('cost_usd',0))
             try:
-                try:
-                    annotate(client,d,legend,cache)
-                except Exception as exc:
-                    if not cache or not any(v in str(exc).lower() for v in ('cached_content','cached content','cache expired','cache not found')):raise
-                    cache=None
-                    emit(cache_status='Cache abgelaufen – direkte Übermittlung')
-                    annotate(client,d,legend)
+                annotate(key,d,pages)
                 valid+=1;done+=1;errors=0
-                emit(cached_tokens=sum(r.get('cached_tokens',0) for r in records()))
                 log(f'Maske {valid}/{total} gespeichert: {sid}')
             except Exception as exc:
                 info=read_meta(d);info.update(status='failed',error=type(exc).__name__);atomic_json(d/'meta.json',info)
-                errors+=1;log(f'{sid}: Annotation fehlgeschlagen ({type(exc).__name__}).')
+                errors+=1;log(f'{sid}: Annotation fehlgeschlagen: {str(exc)[:200] if isinstance(exc,(ValueError,RuntimeError)) else type(exc).__name__}')
             finally:
                 cost+=max(0,float(read_meta(d).get('cost_usd',0))-before)
                 emit(completed=valid,spent=cost,skipped=skips,new_samples=done)
-            if errors>=3:raise RuntimeError('Drei fehlerhafte Annotationen in Folge. API-Key, Kontingent oder Modell prüfen.')
+            if errors:raise RuntimeError('Annotation fehlgeschlagen; gestoppt, keine weiteren kostenpflichtigen Versuche. Details im Live-Protokoll.')
             if STOP.wait(.15):break
     finally:
-        if cache:
-            try:client.caches.delete(name=cache)
-            except Exception:pass
-        client.close()
+        pass
     emit(message=f'{done} neue Masken, geschätzt ${cost:.3f}.',phase='stopped' if STOP.is_set() else 'done')
     return valid
 
@@ -177,6 +162,7 @@ class HTTP(BaseHTTPRequestHandler):
                     item['has_sam']=(d/'sam.png').exists()
                     item['sam_rev']=(d/'sam.png').stat().st_mtime_ns if item['has_sam'] else 0
                     item['has_gemini_backup']=(d/'gemini-colors.png').exists()
+                    item['has_gemini_raw']=(d/'gemini-raw.png').exists()
                 s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')))
                 return self.send(s)
             if path.path=='/api/mask':
@@ -184,7 +170,7 @@ class HTTP(BaseHTTPRequestHandler):
                 return self.send({'data':base64.b64encode(a.tobytes()).decode()})
             if path.path.startswith('/file/'):
                 _,_,sid,name=path.path.split('/')
-                if name not in ('map.png','colors.png','mask.png','prediction.png','sam.png','sam-mask.png','gemini-colors.png'):raise ValueError('Datei nicht verfügbar.')
+                if name not in ('map.png','colors.png','mask.png','prediction.png','sam.png','sam-mask.png','gemini-colors.png','gemini-raw.png'):raise ValueError('Datei nicht verfügbar.')
                 return self.send((sample_dir(sid)/name).read_bytes(),'image/png')
             self.send({'error':'Nicht gefunden'},code=404)
         except (OSError,ValueError,KeyError):self.send({'error':'Datei nicht verfügbar'},code=404)
@@ -227,6 +213,8 @@ class HTTP(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     DATA.mkdir(parents=True,exist_ok=True)
+    removed=reset_legacy()
+    if removed:log(f'{removed} alte Gemini-Masken entfernt; Originalkarten und SAM bleiben erhalten.')
     port=int(os.environ.get('HISTORICAL_TRAINING_PORT','8766'))
     server=ThreadingHTTPServer(('127.0.0.1',port),HTTP)
     url=f'http://127.0.0.1:{port}/';print(f'Trainingsstudio: {url}',flush=True)
