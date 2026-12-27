@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 from PIL import Image
 import numpy as np
-from dataset import DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium
+from dataset import DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,LITE,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium
 
 HERE=Path(__file__).parent
 LOCK=threading.RLock()
@@ -82,7 +82,9 @@ def collect(o):
             raw,im,fmt=decode_image(o['legend'],5_000_000)
             if fmt not in ('PNG','JPEG'):raise ValueError('Legende als PDF, PNG oder JPEG.')
             legend=(raw,'image/png' if fmt=='PNG' else 'image/jpeg')
-    pages=prepare_legend(legend)
+    pages=prepare_legend(legend,bool(o.get('compact_legend',False)))
+    max_tokens=int(o.get('max_tokens',4096))
+    if max_tokens not in (4096,8192):raise ValueError('Ungültiges Ausgabelimit.')
     chosen=o.get('id');stored_only=o.get('action')=='process';force=bool(chosen and o.get('force'))
     if chosen:
         row=next((r for r in records() if r['id']==chosen),None)
@@ -105,7 +107,7 @@ def collect(o):
         for x,y in xset:
             if STOP.is_set() or valid>=total:break
             if attempts>=max(100,total*8):log('Versuchslimit erreicht.');break
-            if cost+.06>budget:log('Geschätztes Budget erreicht; keine neue Anfrage.');break
+            if cost+(.02 if teacher==LITE and max_tokens==4096 else .035 if teacher==LITE else .06 if max_tokens==4096 or teacher==MODEL else .09)>budget:log('Geschätztes Budget erreicht; keine neue Anfrage.');break
             sid=f'z{Z}-{x}-{y}';d=sample_dir(sid);meta=read_meta(d)
             if candidate_exists(d,teacher) and not force:continue
             attempts+=1;emit(attempts=attempts)
@@ -124,7 +126,7 @@ def collect(o):
             emit(current_id=sid,message=f'{teacher} annotiert {valid+1}/{total} – {sid}')
             before=float(meta.get('cost_usd',0))
             try:
-                (annotate if teacher==MODEL else annotate_helium)(key,d,pages)
+                annotate(key,d,pages) if teacher==MODEL else annotate_helium(key,d,pages,teacher,max_tokens)
                 if meta.get('reviewed'):
                     info=read_meta(d);pending=set(info.get('pending_teacher_candidates',[]));pending.add(teacher);info['pending_teacher_candidates']=sorted(pending);atomic_json(d/'meta.json',info)
                 valid+=1;done+=1;errors=0
@@ -211,7 +213,7 @@ class HTTP(BaseHTTPRequestHandler):
                 return self.send({'data':base64.b64encode(a.tobytes()).decode()})
             if path.path.startswith('/file/'):
                 _,_,sid,name=path.path.split('/')
-                if name not in ('map.png','colors.png','mask.png','prediction.png','sam.png','sam-mask.png','gemini-colors.png','gemini-raw.png','nano-colors.png','helium-colors.png'):raise ValueError('Datei nicht verfügbar.')
+                if name not in ('map.png','colors.png','mask.png','prediction.png','sam.png','sam-mask.png','gemini-colors.png','gemini-raw.png','nano-colors.png','helium-colors.png','lite-colors.png'):raise ValueError('Datei nicht verfügbar.')
                 return self.send((sample_dir(sid)/name).read_bytes(),'image/png')
             self.send({'error':'Nicht gefunden'},code=404)
         except (OSError,ValueError,KeyError):self.send({'error':'Datei nicht verfügbar'},code=404)
