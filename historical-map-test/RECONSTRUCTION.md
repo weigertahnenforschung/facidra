@@ -83,3 +83,18 @@ and a rerun resumes cached AI tiles. No runtime tests on the Mac were performed.
 ### V6 – local Qwen3-VL and class-constrained photographic PatchMatch
 
 Qwen3-VL-8B-Instruct-4bit (Apache-2.0, ~5.76 GB, MLX) runs locally via mlx-vlm 0.3.4 in a separate environment. It verifies marked contour candidates in overlapping historical map crops and suggests missed building bounding boxes and woodland polygons. Python refines suggested boxes to ink contours instead of rendering rectangles. Existing strong independent modern matches remain a safeguard. Forest polygons are coarse hypotheses. Model outputs are cached per crop; no Gemini or FLUX is called. Ground completion uses only real class-specific photograph patches, with PatchMatch-style propagation and random search, preferring meadows for removed infrastructure, forest only with historical indications, and conservatively preserving water. The browser updates after each completed ground class. Results are saved in reconstruction-castle-v6. Historical map recognition and runtime are not tested on the Mac; the model can miss or misclassify buildings and woodland. First launch downloads model weights locally.
+
+### V7 – historical land use is the target, not individual object deletion
+
+The locally loaded Qwen model also traces meadow, field, woodland, water,
+yards and historical road centerlines from the unannotated map. The original
+V6 building result cache is reused if available. Land-use polygons are coarse
+inferences, not surveyed boundaries. A modern land-use map is derived from
+OSM and orthophoto texture. The difference mask covers urban fabric (including
+intervening gardens, parking and driveways), changes in whole land-use regions,
+and historic roads even if a modern road overlaps. Unknown modern infrastructure
+falls back to meadow; recognized historical field, forest, dirt path and courtyard
+take priority. Natural matches and retained roofs/castle are preserved. Historical
+water changes are conservative near mapped water and require corroboration;
+bridges and shoreline changes remain approximate. New debug views show modern
+land use and effective historical target. No FLUX/Gemini. No runtime tests.
