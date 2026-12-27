@@ -86,8 +86,8 @@ def collect(o):
             if fmt not in ('PNG','JPEG'):raise ValueError('Legende als PDF, PNG oder JPEG.')
             legend=(raw,'image/png' if fmt=='PNG' else 'image/jpeg')
     pages=[] if is_meta else prepare_legend(legend,False)
-    max_tokens=int(o.get('max_tokens',4096))
-    if max_tokens not in (4096,8192):raise ValueError('Ungültiges Ausgabelimit.')
+    max_tokens=int(o.get('max_tokens',0))
+    if max_tokens not in (0,4096,8192,16384,32768):raise ValueError('Ungültiges Ausgabelimit.')
     chosen=o.get('id');stored_only=o.get('action')=='process';force=bool(chosen and o.get('force'))
     if chosen:
         row=next((r for r in records() if r['id']==chosen),None)
