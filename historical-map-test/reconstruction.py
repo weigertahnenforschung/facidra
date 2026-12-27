@@ -15,14 +15,14 @@ from shapely.strtree import STRtree
 from urllib.parse import urlencode
 import pipeline as p
 
-OUT=p.CACHE/p.PLACE/("reconstruction-castle-v6" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v6")
+OUT=p.CACHE/p.PLACE/("reconstruction-castle-v7" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v7")
 SOURCE=p.OUT
 S=p.SIZE_M/p.N
 A=p.BBOX
 BOUNDS=box(*A)
 N=p.N
-PALETTE=np.array([[0,0,0],[0,0,255],[86,169,66],[255,255,0],[64,100,60],[139,69,19],[255,0,255]],np.uint8)
-CLASSES=["Gebäude","Wasser","Vegetation","Offenland","Wald","Weg / Platz","Unbekannt"]
+PALETTE=np.array([[0,0,0],[0,0,255],[86,169,66],[255,255,0],[64,100,60],[139,69,19],[255,0,255],[142,135,125]],np.uint8)
+CLASSES=["Gebäude","Wasser","Vegetation","Offenland","Wald","Weg","Unbekannt","Hof / Platz"]
 GML="{http://www.opengis.net/gml}"
 LOD="https://download1.bayernwolke.de/a/lod2/citygml"
 def log(s): print(s,flush=True)
@@ -88,15 +88,19 @@ def lod2():
 def osm_data():
     w,s,e,n=p.LL.transform_bounds(*A,densify_pts=21)
     bb=f"{s},{w},{n},{e}"
-    q=f'''[out:json][timeout:35];(way["building"]({bb});way["highway"]({bb});way["railway"]({bb});way["amenity"="parking"]({bb});way["power"="plant"]({bb});way["power"="generator"]({bb});way["man_made"="bridge"]({bb});way["landuse"="industrial"]({bb});way["natural"="water"]({bb});way["waterway"="riverbank"]({bb});relation["natural"="water"]({bb});way["historic"~"^(castle|ruins|citywalls)$"]({bb});relation["historic"~"^(castle|ruins|citywalls)$"]({bb});way["barrier"="wall"]({bb}););out tags geom;'''
+    q=f'''[out:json][timeout:35];(way["building"]({bb});way["highway"]({bb});way["railway"]({bb});way["amenity"="parking"]({bb});way["power"="plant"]({bb});way["power"="generator"]({bb});way["man_made"="bridge"]({bb});way["landuse"~"^(industrial|residential|commercial|retail|construction|farmland|meadow|forest|grass)$"]({bb});way["natural"~"^(wood|grassland)$"]({bb});way["natural"="water"]({bb});way["waterway"="riverbank"]({bb});relation["natural"="water"]({bb});way["historic"~"^(castle|ruins|citywalls)$"]({bb});relation["historic"~"^(castle|ruins|citywalls)$"]({bb});way["barrier"="wall"]({bb}););out tags geom;'''
     last=None
     for host in ("https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"):
         try:
-            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/kallmuenz-{p.VERSION}-heritage-v4.json"))
+            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/kallmuenz-{p.VERSION}-landuse-v7.json"))
             if "elements" not in v or v.get("remark"):raise ValueError(v.get("remark","No elements"))
             return v["elements"],host,None
         except Exception as ex:last=str(ex)
-    return [],None,last
+    # Earlier cached OSM data remains a usable fallback if the broader query fails.
+    old=p.CACHE/"raw"/f"osm/kallmuenz-{p.VERSION}-heritage-v4.json"
+    try:
+        v=json.loads(old.read_text());return v["elements"],"cached OSM v4",last
+    except (OSError,ValueError,KeyError):return [],None,last
 
 def osm_geoms(items):
     bld=[]; roads=[]; changed=[]; waters=[]
@@ -135,6 +139,16 @@ def osm_geoms(items):
                 changed.append(poly)
             if tags.get("natural")=="water" or tags.get("waterway")=="riverbank":waters.append(poly)
     return bld,roads,changed,waters
+
+def osm_landuse(items):
+    groups={"urban":[],"meadow":[],"field":[],"forest":[]}
+    for item in items:
+        t=item.get("tags",{});lu=t.get("landuse");natural=t.get("natural")
+        kind=("urban" if lu in ("industrial","residential","commercial","retail","construction") else "meadow" if lu in ("meadow","grass") or natural=="grassland" else "field" if lu=="farmland" else "forest" if lu=="forest" or natural=="wood" else None)
+        if not kind:continue
+        pts=[p.XY.transform(g["lon"],g["lat"]) for g in item.get("geometry",[]) if g and "lon" in g and "lat" in g]
+        if len(pts)>=4 and pts[0]==pts[-1]:groups[kind].append(make_valid(Polygon(pts)))
+    return {k:mask_of(v)>0 for k,v in groups.items()}
 
 def building_candidates(img,old,modern,terrain,water):
     """Independent solid-ink, enclosed-outline and tinted-footprint detectors.
@@ -384,7 +398,11 @@ def prepare():
     log(f"2/4 – historische Konturen, {len(modern)} moderne Gebäude")
     hist=building_candidates(original,old,modern,terrain,mask_of(waters)>0)
     from local_map_vlm import screen
-    hist,forest=screen(original,hist,modern,terrain,mask_of(waters)>0,OUT,log)
+    # Reuse completed V6 building-grounding responses, if present.
+    old_cache=OUT.parent/("reconstruction-castle-v6" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v6")
+    hist,forest=screen(original,hist,modern,terrain,mask_of(waters)>0,old_cache if (old_cache/"qwen-grounding").exists() else OUT,log)
+    from historical_land import ground_map,photo_classes,difference,dilate
+    semantic,route=ground_map(original,OUT,S,log)
     if not hist:raise RuntimeError("Keine historischen Gebäudeumrisse erkannt.")
     dx,dy,anchors=register(hist,modern)
     hist=[(score,translate(g,dx,dy).intersection(BOUNDS)) for score,g in hist]
@@ -394,16 +412,27 @@ def prepare():
     old=cv2.warpAffine(old,np.float32([[1,0,dx/S],[0,1,-dy/S]]),(N,N),flags=cv2.INTER_NEAREST,borderValue=9)
     historic_img=cv2.warpAffine(original,np.float32([[1,0,dx/S],[0,1,-dy/S]]),(N,N),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
     Image.fromarray(historic_img).save(OUT/"registered.png")
-    # The old labels collapse to actionable ground classes. Unknown is never counted as a change by itself.
-    labels=np.take(np.array([6,1,2,3,4,2,5,5,5,6],np.uint8),old)
-    forest=cv2.warpAffine(forest.astype(np.uint8),np.float32([[1,0,dx/S],[0,1,-dy/S]]),(N,N),flags=cv2.INTER_NEAREST,borderValue=0)>0
-    labels[forest & (labels!=1) & (labels!=5)]=4
+    # Original classification and Qwen land-use polygons both follow the
+    # same registration. Class precedence: building > route > land use.
+    affine=np.float32([[1,0,dx/S],[0,1,-dy/S]])
+    classical=np.take(np.array([6,1,2,3,4,2,5,5,7,6],np.uint8),old)
+    semantic=cv2.warpAffine(semantic,affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=6)
+    route=cv2.warpAffine(route.astype(np.uint8),affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=0)>0
+    forest=cv2.warpAffine(forest.astype(np.uint8),affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=0)>0
+    labels=classical.copy()
+    labels[forest&(labels!=1)&(labels!=5)]=4
+    labels[semantic!=6]=semantic[semantic!=6]
+    # Broad old road blobs are not assumed to be accurate. Keep unconfirmed
+    # classical roads only where they actually meet a present linear route.
+    current_path=mask_of(roads)>0
+    uncertain_path=(labels==5)&~route
+    labels[uncertain_path&~dilate(current_path,1.5,S)]=6
+    # Recover paths drawn in the historic map, not simply modern alignments.
+    labels[route&(labels!=1)]=5
     labels[mask_of([g for _,g in hist])>0]=0
     Image.fromarray(PALETTE[labels]).save(OUT/"mask.png")
-    # Current roads with no historical counterpart, modern footprints without a historical match.
-    historic_roads=np.uint8(labels==5); near=cv2.dilate(historic_roads,np.ones((29,29),np.uint8))
-    modern_road=mask_of(roads);modern_unmatched=mask_of([b["poly"].buffer(2.2) for j,b in enumerate(modern) if j not in kept])
-    road_remove=(modern_road>0)&(near==0)
+    modern_road=mask_of(roads)>0
+    modern_unmatched=mask_of([b["poly"].buffer(2.2) for j,b in enumerate(modern) if j not in kept])>0
     changed_surface=mask_of(changed)>0
     # The castle is a documented ruin. Protect the entire summit context from
     # noisy road/land segmentation, and explicitly mapped surviving masonry.
@@ -428,25 +457,24 @@ def prepare():
     protected=mask_of([castle_zone])>0
     heritage_union=unary_union(heritage) if heritage else Polygon()
     castle_kept={j for j,b in enumerate(modern) if not heritage_union.is_empty and b["poly"].intersection(heritage_union.buffer(2)).area/b["poly"].area>.65}
-    # Never overwrite retained roofs. Historical water/road additions only where the historical class is positively identified.
     retained=mask_of([modern[j]["poly"] for j in kept])>0
-    old_water=(labels==1); modern_water=mask_of(waters)>0
-    # Water additions only with OSM-water evidence; otherwise avoid declaring all water missing.
-    water_change=(old_water & ~modern_water) if modern_water.any() else np.zeros_like(old_water)
-    # OSM often lacks full multipolygon river water; do not generate where merely missing.
-    water_change &= (modern_road>0)|(modern_unmatched>0)
-    # Uncertain map-derived road patches were often large erroneous swathes.
-    # Do not synthesize entirely new roads from these weak raster labels.
-    change=(modern_unmatched>0)|road_remove|changed_surface|water_change
-    change=cv2.dilate(change.astype(np.uint8),np.ones((7,7),np.uint8)).astype(bool)&~retained
-    change &= ~protected
-    if heritage: change &= ~(mask_of([g.buffer(3) for g in heritage])>0)
-    Image.fromarray(np.uint8(change)*255).save(OUT/"difference.png")
-    # Keep geometry and donor eligibility separate from the historical class map.
+    modern_water=mask_of(waters)>0
     modern_buildings=mask_of([b["poly"].buffer(1.0) for b in modern])>0
+    if heritage:protected|=mask_of([g.buffer(3) for g in heritage])>0
+    lu=osm_landuse(osm)
+    modern_cls,urban=photo_classes(photo,modern_buildings,modern_road,modern_water,lu["urban"],lu["meadow"],lu["field"],lu["forest"],S)
+    target,change=difference(labels,semantic,classical,modern_cls,urban,modern_buildings,modern_road,modern_water,modern_unmatched,changed_surface,retained,protected,S)
+    # Include edge pixels of real modern infrastructure, but never expand
+    # into preserved roofs, castle, or matching natural water.
+    fringe=dilate(change&(~modern_water),1.2,S)&(target!=6)&~modern_water
+    change=(change|fringe)&~retained&~protected
+    Image.fromarray(np.uint8(change)*255).save(OUT/"difference.png")
+    Image.fromarray(PALETTE[target]).save(OUT/"target.png")
+    Image.fromarray(PALETTE[modern_cls]).save(OUT/"modern-land.png")
     Image.fromarray(np.uint8(modern_buildings)*255).save(OUT/"modern-buildings.png")
     Image.fromarray(np.uint8(modern_road)*255).save(OUT/"modern-roads.png")
     Image.fromarray(np.uint8(modern_water)*255).save(OUT/"modern-water.png")
+    log(f"Flächendifferenz: {100*change.mean():.1f}% der Karte, einschließlich moderner Zwischenflächen und historischer Wege.")
 
     # Historical 3D buildings: exact current geometry only where a historic footprint independently matches it.
     today=[];reconstructed=[];features=[]
@@ -492,7 +520,7 @@ def prepare():
     Image.fromarray(photo).save(OUT/"ground.png")
     info={"phase":8,"private_only":True,"status":"geometry_ready","place":"Kallmünz","size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
     write_json(OUT/"manifest.json",info)
-    return info,photo,labels,change
+    return info,photo,target,change
 
 def ai_ground(photo,labels,change,info):
     from patchmatch_ground import erase
@@ -500,7 +528,10 @@ def ai_ground(photo,labels,change,info):
     def progress(done,total,preview):
         tmp=OUT/"ground-preview-tmp.png";Image.fromarray(preview).save(tmp,compress_level=1);tmp.replace(OUT/"ground.png")
         info["progress"]=[done,total];info["preview_revision"]=str(time.time_ns());write_json(OUT/"manifest.json",info)
-    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress)
+    modern_rgb=np.asarray(Image.open(OUT/"modern-land.png").convert("RGB"))
+    modern_cls=np.full((N,N),6,np.uint8)
+    for i,c in enumerate(PALETTE):modern_cls[np.all(modern_rgb==c,axis=2)]=i
+    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress,modern_cls)
 
 def vendor():
     for name,url in [("three.module.js","https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"),("OrbitControls.js","https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js")]:
@@ -520,13 +551,13 @@ def main():
             info=json.loads(manifest.read_text())
             if info.get("status")=="complete" and all((OUT/n).exists() for n in ("ground.png","scene.json","vectors.geojson")):
                 log("Gespeicherte vollständige Rekonstruktion wird verwendet.");return
-            if not all((OUT/n).exists() for n in ("scene.json","mask.png","difference.png","ground.png","vectors.geojson","modern-buildings.png","modern-roads.png","modern-water.png")):info=None
+            if not all((OUT/n).exists() for n in ("scene.json","mask.png","difference.png","ground.png","vectors.geojson","modern-buildings.png","modern-roads.png","modern-water.png","target.png","modern-land.png")):info=None
         if info is None:
             info,photo,labels,change=prepare()
         else:
             if args.geometry_only:return
             photo=rgb("dop.png")
-            mask=np.asarray(Image.open(OUT/"mask.png").convert("RGB"))
+            mask=np.asarray(Image.open(OUT/"target.png").convert("RGB"))
             labels=np.full((N,N),6,np.uint8)
             for i,c in enumerate(PALETTE):labels[np.all(mask==c,axis=2)]=i
             change=np.asarray(Image.open(OUT/"difference.png").convert("L"))>0
@@ -535,7 +566,7 @@ def main():
         try:
             result=ai_ground(photo,labels,change,info)
             Image.fromarray(result).save(OUT/"ground-tmp.png"); (OUT/"ground-tmp.png").replace(OUT/"ground.png")
-            info["status"]="complete";info["model"]="Qwen3-VL 8B Q4 (local semantic grounding) + class-constrained PatchMatch-style completion v6"
+            info["status"]="complete";info["model"]="Qwen3-VL 8B Q4 (local semantic grounding) + area-based historical land-use and PatchMatch-style completion v7"
             log("4/4 – Rekonstruktion gespeichert")
         except Exception as exc:
             info["status"]="ai_error";info["error"]=str(exc)
