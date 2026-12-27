@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 from PIL import Image
 import numpy as np
-from dataset import likely_buildings,DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,LITE,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium
+from dataset import likely_buildings,DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,LITE,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium,SAM31,SAM31_RATE,sam31_prompts,annotate_sam31
 
 HERE=Path(__file__).parent
 LOCK=threading.RLock()
@@ -62,19 +62,21 @@ def download_originals(o):
     emit(phase='stopped' if STOP.is_set() else 'done',message=f'{done} neue Originalkarten gespeichert – keine KI-Kosten.')
 
 def collect(o):
-    from google import genai
-    from google.genai import types
-    key=o.get('key') or os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')
-    if not key:raise ValueError('Gemini API-Key fehlt.')
-    if o.get('rights') is not True:raise ValueError('Erlaubnis zur Übermittlung und Nutzung als Trainingsdaten bestätigen.')
     teacher=o.get('teacher',MODEL)
+    is_meta=teacher==SAM31
+    key=o.get('key') or (os.environ.get('MODEL_API_KEY') if is_meta else os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY'))
+    if not key:raise ValueError(('Meta' if is_meta else 'Gemini')+' API-Key fehlt.')
+    buildings_only=bool(o.get('buildings_only',True))
+    threshold=float(o.get('sam_threshold',.5))
+    if is_meta and not .1<=threshold<=.95:raise ValueError('SAM-Schwelle 0,1–0,95.')
+    if o.get('rights') is not True:raise ValueError('Erlaubnis zur Übermittlung und Nutzung als Trainingsdaten bestätigen.')
     if teacher not in TEACHERS:raise ValueError('Modell nicht verfügbar; Gemini 2.5 Flash wird zu Flash-Lite umgeleitet.')
     total=int(o.get('count',50));budget=float(o.get('budget',2))
     bounds=[9,47.2,13.85,50.6] if o.get('action')=='process' else list(map(float,o.get('bounds',[9,47.2,13.85,50.6])))
     if len(bounds)!=4 or not (8<=bounds[0]<bounds[2]<=15 and 46<=bounds[1]<bounds[3]<=52):raise ValueError('Ungültiger Ausschnitt in Bayern (West, Süd, Ost, Nord).')
-    if not 1<=total<=2000 or not .02<=budget<=100:raise ValueError('Ziel 1–2000, Budget 0,02–100 USD.')
+    if not 1<=total<=2000 or not (.005 if is_meta else .02)<=budget<=100:raise ValueError('Ziel 1–2000, gültiges Budget bis 100 USD.')
     legend=None
-    if o.get('legend'):
+    if not is_meta and o.get('legend'):
         raw=base64.b64decode(o['legend'].split(',',1)[-1],validate=True)
         if len(raw)>5_000_000:raise ValueError('Legende maximal 5 MB.')
         if raw.startswith(b'%PDF-'):
@@ -83,7 +85,7 @@ def collect(o):
             raw,im,fmt=decode_image(o['legend'],5_000_000)
             if fmt not in ('PNG','JPEG'):raise ValueError('Legende als PDF, PNG oder JPEG.')
             legend=(raw,'image/png' if fmt=='PNG' else 'image/jpeg')
-    pages=prepare_legend(legend,bool(o.get('compact_legend',False)))
+    pages=[] if is_meta else prepare_legend(legend,bool(o.get('compact_legend',False)))
     max_tokens=int(o.get('max_tokens',4096))
     if max_tokens not in (4096,8192):raise ValueError('Ungültiges Ausgabelimit.')
     chosen=o.get('id');stored_only=o.get('action')=='process';force=bool(chosen and o.get('force'))
@@ -108,7 +110,7 @@ def collect(o):
         for x,y in xset:
             if STOP.is_set() or valid>=total:break
             if attempts>=max(100,total*8):log('Versuchslimit erreicht.');break
-            if cost+(.02 if teacher==LITE and max_tokens==4096 else .035 if teacher==LITE else .06 if max_tokens==4096 or teacher==MODEL else .09)>budget:log('Geschätztes Budget erreicht; keine neue Anfrage.');break
+            if cost+(SAM31_RATE*len(sam31_prompts(buildings_only)) if is_meta else .02 if teacher==LITE and max_tokens==4096 else .035 if teacher==LITE else .06 if max_tokens==4096 or teacher==MODEL else .09)>budget+1e-9:log('Geschätztes Budget erreicht; keine neue Anfrage.');break
             sid=f'z{Z}-{x}-{y}';d=sample_dir(sid);meta=read_meta(d)
             if candidate_exists(d,teacher) and not force:continue
             attempts+=1;emit(attempts=attempts)
@@ -127,7 +129,10 @@ def collect(o):
             emit(current_id=sid,message=f'{teacher} annotiert {valid+1}/{total} – {sid}')
             before=float(meta.get('cost_usd',0))
             try:
-                annotate(key,d,pages) if teacher==MODEL else annotate_helium(key,d,pages,teacher,max_tokens)
+                if is_meta:
+                    if not annotate_sam31(key,d,buildings_only,threshold,log,STOP):break
+                else:
+                    annotate(key,d,pages) if teacher==MODEL else annotate_helium(key,d,pages,teacher,max_tokens)
                 if meta.get('reviewed'):
                     info=read_meta(d);pending=set(info.get('pending_teacher_candidates',[]));pending.add(teacher);info['pending_teacher_candidates']=sorted(pending);atomic_json(d/'meta.json',info)
                 valid+=1;done+=1;errors=0
@@ -182,7 +187,7 @@ def job(o):
     except Exception as exc:
         # Never log provider errors containing credentials or raw request data.
         msg=str(exc) if isinstance(exc,(ValueError,RuntimeError)) else type(exc).__name__
-        key=o.get('key') or os.environ.get('GEMINI_API_KEY','')
+        key=o.get('key') or (os.environ.get('MODEL_API_KEY','') if o.get('teacher')==SAM31 else os.environ.get('GEMINI_API_KEY',''))
         if key:msg=msg.replace(key,'[API-key]')
         emit(phase='error',message=msg[:450]);log(msg[:450])
     finally:emit(running=False)
@@ -206,15 +211,16 @@ class HTTP(BaseHTTPRequestHandler):
                     item['sam_rev']=(d/'sam.png').stat().st_mtime_ns if item['has_sam'] else 0
                     item['has_gemini_backup']=(d/'gemini-colors.png').exists()
                     item['has_gemini_raw']=(d/'gemini-raw.png').exists()
+                    item['has_sam31_preview']=(d/'sam31-preview.png').exists()
                     item['teachers']=[m for m in TEACHERS if candidate_exists(d,m)]
-                s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')))
+                s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
                 return self.send(s)
             if path.path=='/api/mask':
                 sid=parse_qs(path.query)['id'][0];a=np.array(Image.open(sample_dir(sid)/'mask.png'),dtype=np.uint8)
                 return self.send({'data':base64.b64encode(a.tobytes()).decode()})
             if path.path.startswith('/file/'):
                 _,_,sid,name=path.path.split('/')
-                if name not in ('map.png','colors.png','mask.png','prediction.png','sam.png','sam-mask.png','gemini-colors.png','gemini-raw.png','nano-colors.png','helium-colors.png','lite-colors.png'):raise ValueError('Datei nicht verfügbar.')
+                if name not in ('map.png','colors.png','mask.png','prediction.png','sam.png','sam-mask.png','gemini-colors.png','gemini-raw.png','nano-colors.png','helium-colors.png','lite-colors.png','sam31-colors.png','sam31-preview.png'):raise ValueError('Datei nicht verfügbar.')
                 return self.send((sample_dir(sid)/name).read_bytes(),'image/png')
             self.send({'error':'Nicht gefunden'},code=404)
         except (OSError,ValueError,KeyError):self.send({'error':'Datei nicht verfügbar'},code=404)
@@ -247,6 +253,7 @@ class HTTP(BaseHTTPRequestHandler):
                     d=sample_dir(o['id']);teacher=o.get('teacher')
                     if teacher not in TEACHERS or not candidate_exists(d,teacher):raise ValueError('Keine fertige Kandidatenmaske.')
                     a=np.array(Image.open(d/(TEACHERS[teacher]+'-mask.png')),dtype=np.uint8)
+                    if teacher==SAM31 and not np.any(a!=IGNORE):raise ValueError('Keine erkannten Pixel; diese Maske ist kein Trainingsbeispiel.')
                     save_mask(d,a,reviewed=True);meta=read_meta(d);meta.update(active_teacher_model=teacher,sam_approved=False);meta['pending_teacher_candidates']=[m for m in meta.get('pending_teacher_candidates',[]) if m!=teacher];atomic_json(d/'meta.json',meta)
                     log(f'Geprüfte Maske übernommen: {teacher}')
                     return self.send({'ok':True})
@@ -284,3 +291,4 @@ if __name__=='__main__':
     if os.environ.get('NO_BROWSER')!='1':threading.Timer(.6,lambda:webbrowser.open(url)).start()
     try:server.serve_forever()
     except KeyboardInterrupt:STOP.set();server.server_close()
+
