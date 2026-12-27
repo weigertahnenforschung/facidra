@@ -106,7 +106,7 @@ def build_details(path, scene=None, meta=None):
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         details[-1].update(named(fp,{"church","castle","building"}))
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":11,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":12,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -132,7 +132,7 @@ def build_details(path, scene=None, meta=None):
     fingerprint=hashlib.sha256((path/"scene.json").read_bytes()).hexdigest()[:12] if separate else None
     direct={}
     house_readings=(house_raw if separate else raw).get("house_numbers",[])
-    if grid_valid:house_readings=grid.get("house_numbers",[])
+    if grid_valid:house_readings=grid.get("house_numbers",[])+[r for p in grid.get("parcels",[]) for r in p.get("readings",[]) if r.get("kind") in ("house","parcel")]
     for h in house_readings:
         try:
             q=Point(point(h["point"])); number=str(h["number"]).strip()
@@ -140,9 +140,10 @@ def build_details(path, scene=None, meta=None):
             diag={"number":number,"point":[round(q.x,3),round(q.y,3)],"building_index":None}
             result["readings"].append(diag)
             if grid_valid:
-                # A free OCR point must not override the unique region match.
-                hits=[i for i,b in enumerate(scene["historical"]) if str(b.get("grid_house_number") or "")==number and not outlines[i].is_empty and outlines[i].distance(q)<=max(3,size*.005)]
-                if len(hits)==1:diag["building_index"]=hits[0]
+                hits=[i for i,b in enumerate(scene["historical"]) if footprint(b).covers(q)]
+                if len(hits)==1:
+                    diag["building_index"]=hits[0]
+                    direct.setdefault(hits[0],set()).add(number)
                 continue
             bi=h.get("building_index")
             if separate and isinstance(bi,int) and 0<=bi<len(outlines) and h.get("scene_fingerprint")==fingerprint:
@@ -164,7 +165,7 @@ def build_details(path, scene=None, meta=None):
         if len(ns)==1:details[i]["number"]=next(iter(ns));details[i]["number_source"]="target-ocr"
         else:details[i].pop("number",None)
     for i,b in enumerate(scene["historical"]):
-        if b.get("grid_house_number"):
+        if b.get("grid_house_number") and i not in direct:
             details[i]["number"]=b["grid_house_number"]
             details[i]["number_source"]="grid-region-ocr"
     for i,g in enumerate(outlines):
@@ -261,7 +262,7 @@ def load_details(path):
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==11 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==12 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
