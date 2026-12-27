@@ -43,7 +43,7 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":7,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":8,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -95,6 +95,10 @@ def build_details(path, scene=None, meta=None):
     for i,ns in direct.items():
         if len(ns)==1:details[i]["number"]=next(iter(ns));details[i]["number_source"]="target-ocr"
         else:details[i].pop("number",None)
+    for i,b in enumerate(scene["historical"]):
+        if b.get("grid_house_number"):
+            details[i]["number"]=b["grid_house_number"]
+            details[i]["number_source"]="grid-region-ocr"
     for i,g in enumerate(outlines):
         if not g.is_empty:
             q=g.representative_point();details[i]["point"]=[round(q.x,3),round(q.y,3)]
@@ -162,7 +166,7 @@ def load_details(path):
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==7 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==8 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
