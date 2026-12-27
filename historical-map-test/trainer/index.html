@@ -12,9 +12,9 @@
 <label class="checkbox"><input type="checkbox" id="rights"><span>Ich darf diese Kartenausschnitte an Gemini übermitteln und die Ausgaben als Trainingsdaten verwenden.</span></label></div>
 <div id="samSettings" hidden><label class="checkbox"><input type="checkbox" id="samBuildings" checked> Nur Gebäude / Kirchen</label><label>SAM-Erkennungsschwelle</label><input id="samThreshold" type="number" value="0.5" min="0.1" max="0.95" step="0.05"><p class="help">Erster Start: Modellzugriff und Download.</p></div>
 <div class="sep"></div>
-<details id="downloadSettings"><summary>Neue Originalkarten herunterladen</summary><p class="help">Nur Karten speichern, keine KI-Anfrage.</p>
+<details id="downloadSettings"><summary>Neue Originalkarten herunterladen</summary><p class="help">Nur Karten speichern, keine KI-Anfrage. Dörfer und Städte verwenden ausgewählte Ortszentren in Bayern unabhängig vom Koordinatenfeld.</p>
 <label>Anzahl neuer Karten</label><input type="number" id="count" value="5" min="1" max="2000">
-<label>Auswahl</label><select id="mode"><option value="random">Zufällige Kacheln</option><option value="grid">Zusammenhängende Fläche</option></select>
+<label>Auswahl</label><select id="mode"><option value="villages">Dörfer (Ortskerne)</option><option value="cities">Städte (Altstadt)</option><option value="random">Zufällige Kacheln</option><option value="grid">Zusammenhängende Fläche</option></select>
 <label>Ausschnitt: West, Süd, Ost, Nord (Grad)</label><div class="fields"><input type="number" id="west" value="9" step=".001" aria-label="West"><input type="number" id="south" value="47.2" step=".001" aria-label="Süd"><input type="number" id="east" value="13.85" step=".001" aria-label="Ost"><input type="number" id="north" value="50.6" step=".001" aria-label="Nord"></div>
 <div class="row" style="margin-top:7px"><button id="kallmuenz">Kallmünz</button><button id="bayern">Bayern</button></div><label>Zufalls-Seed</label><input id="seed" type="number" value="2027"><div class="actions"><button id="downloadOriginals">Originalkarten herunterladen</button></div></details>
 <div class="sep"></div><details><summary>Eigenes Modell trainieren</summary><p class="help">Nur geprüfte Masken. ResNet34 + U-Net · Metal/MPS.</p>
@@ -37,7 +37,7 @@ const fileData=f=>f?new Promise((resolve,reject)=>{let r=new FileReader();r.onlo
 async function post(path,obj){let r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});let j=await r.json();if(!r.ok||j.error)throw Error(j.error||'Anfrage fehlgeschlagen');return j}
 function report(e){$('error').textContent=e.message||String(e)}
 function bounds(a){['west','south','east','north'].forEach((v,i)=>$(v).value=a[i])}
-$('kallmuenz').onclick=()=>bounds([11.87,49.149,11.91,49.174]);$('bayern').onclick=()=>bounds([9,47.2,13.85,50.6]);
+$('kallmuenz').onclick=()=>bounds([11.943,49.154,11.967,49.170]);$('bayern').onclick=()=>bounds([9,47.2,13.85,50.6]);
 function currentModel(){return $('teacherModel').value}
 function doneFor(r){return currentModel()==='sam'?!!r?.sam_complete:!!r?.teachers?.includes(currentModel())}
 function pendingRows(){return (state.samples||[]).filter(r=>!doneFor(r))}
