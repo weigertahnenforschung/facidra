@@ -40,6 +40,8 @@ def main():
         raw.update(source_sha256=digest,bbox=meta["bbox"],model=model,usage=response.get("usage"))
         write_json(cache,raw)
         print("Gemini-Verbrauch:",json.dumps(response.get("usage",{})),flush=True)
+    from parcel_verify import verify
+    verify(OUT,source,meta,write_json,read)
     details=build_details(OUT)
     write_json(OUT/"details.json",details)
     size=meta["size_m"]; n=2048

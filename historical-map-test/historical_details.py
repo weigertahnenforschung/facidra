@@ -43,13 +43,17 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":3,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":4,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
     refined_path=path/"parcel-refined.json"
     refined=read(refined_path) if refined_path.exists() else {}
     if refined.get("bbox")==meta["bbox"]:raw={**raw,"parcels":refined.get("parcels",[])}
+    verified_path=path/"parcel-verified.json"
+    verified=read(verified_path) if verified_path.exists() else {}
+    ink_verified=verified.get("bbox")==meta["bbox"] and verified.get("version")==1
+    if ink_verified:raw={**raw,"parcels":verified.get("parcels",[])}
     house_path=path/"house-annotations.json"
     house_raw=read(house_path) if house_path.exists() else {}
     separate=house_raw.get("bbox")==meta["bbox"]
@@ -100,9 +104,11 @@ def build_details(path, scene=None, meta=None):
             number=str(p.get("number") or "").strip()[:40]
             owner=str(p.get("house_number") or "").strip()[:24]
             evidence=str(p.get("association_evidence") or "").strip()[:300]
-            result["parcels"].append({"number":number,"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"holes":[[[round(x,3),round(z,3)] for x,z in ring.coords] for ring in clipped.interiors],"label_point":[round(clipped.representative_point().x,3),round(clipped.representative_point().y,3)],"seam_uncertain":bool(p.get("seam_uncertain")),"boundary_uncertain":bool(p.get("boundary_uncertain")),"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
+            result["parcels"].append({"number":number,"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"holes":[[[round(x,3),round(z,3)] for x,z in ring.coords] for ring in clipped.interiors],"label_point":[round(clipped.representative_point().x,3),round(clipped.representative_point().y,3)],"boundary_source":p.get("boundary_source","gemini-estimate"),"ink_support":p.get("ink_support"),"seam_uncertain":bool(p.get("seam_uncertain")),"boundary_uncertain":bool(p.get("boundary_uncertain")),"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
         except (ValueError,TypeError,KeyError):continue
     result["annotated"]=True
+    result["parcel_geometry_source"]="original-ink" if ink_verified else "gemini-estimate"
+    result["parcel_proposal_count"]=verified.get("proposal_count") if ink_verified else None
     result["parcel_grid"]=refined.get("grid") if refined.get("bbox")==meta["bbox"] else None
     result["house_grid"]=house_raw.get("grid")
     result["parcel_wide_overlap"]=bool(refined.get("wide_overlap"))
@@ -113,11 +119,11 @@ def load_details(path):
     """Serve the exact saved annotation result when the underlying scene has not changed."""
     path=Path(path)
     cached=path/"details.json"
-    inputs=[path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json",path/"house-annotations.json",path/"parcel-refined.json"]
+    inputs=[path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json",path/"house-annotations.json",path/"parcel-refined.json",path/"parcel-verified.json"]
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==3 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==4 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass

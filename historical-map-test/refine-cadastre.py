@@ -153,6 +153,8 @@ def parcel_pass(scene,meta,source,model,args,digest):
     result=stitch(collected,old_raw.get("parcels",[]) if old_raw.get("bbox")==meta["bbox"] else [],size)
     write_json(OUT/"parcel-refined.json",{"bbox":meta["bbox"],"source_sha256":digest,"parcels":result,"grid":grid,"model":model,"stitch_version":2,"wide_overlap":args.wide_overlap})
     print(f"{len(result)} Flurstückskonturen nach Zusammenführung.",flush=True)
+    from parcel_verify import verify
+    verify(OUT,source,meta,write_json,read)
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument("mode",choices=["houses","parcels"]);parser.add_argument("--zoom",type=int,choices=[18,19,20],default=20);parser.add_argument("--grid",type=int,choices=[2,3,4,5],default=3);parser.add_argument("--retry-unread",action="store_true");parser.add_argument("--repair-only",action="store_true");parser.add_argument("--wide-overlap",action="store_true");args=parser.parse_args()
