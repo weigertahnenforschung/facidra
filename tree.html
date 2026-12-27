@@ -2571,7 +2571,27 @@ const Facidra = (() => {
             })().catch(error=>console.warn('Map index recovery pending:',error.message)).finally(()=>{if(unifiedMapRecovery?.promise===promise)unifiedMapRecovery=null;});
             unifiedMapRecovery={treeId,promise};return promise;
         }
-        function scheduleUnifiedMapRecovery(treeId){afterEditorPaint(()=>{if(treeId===activeTreeId)hydrateUnifiedMap(treeId);});}
+        // Map recovery can scan thousands of locations and migrate old snapshots.
+        // Leave the opening render alone; recover saved location links during a later
+        // idle period, or immediately after the user deliberately opens the Map tab.
+        let mapRecoverySchedule=0,mapRecoveryTimer=0;
+        function scheduleUnifiedMapRecovery(treeId,requested=false){
+            clearTimeout(mapRecoveryTimer);
+            const ticket=++mapRecoverySchedule;
+            const run=()=>{
+                if(ticket!==mapRecoverySchedule||treeId!==activeTreeId||leavingTree)return;
+                hydrateUnifiedMap(treeId);
+            };
+            if(requested){
+                requestAnimationFrame(()=>setTimeout(run,0));
+            }else{
+                mapRecoveryTimer=setTimeout(()=>{
+                    if(ticket!==mapRecoverySchedule)return;
+                    if('requestIdleCallback' in window)requestIdleCallback(run);
+                    else run();
+                },10000);
+            }
+        }
         function getFamilyMapController(){
             if(!familyMapController&&window.FacidraFamilyMap){
                 familyMapController=window.FacidraFamilyMap.create({
@@ -2619,6 +2639,7 @@ const Facidra = (() => {
             });
             const mapToken=++mapActivationToken;
             if(name==='map'){
+                scheduleUnifiedMapRecovery(activeTreeId,true);
                 $('family-map-viewport').hidden=false;
                 if(familyMapController)familyMapController.show();
                 else {
@@ -6207,7 +6228,11 @@ function personRecordEvents(person){
         function resolvedTreePlace(person,kind){
             // Only inspect the resolved place already present in the person record.
             // No map module, tile request or geocoding is needed to show the link.
-            const record=personRecordEvents(person).find(r=>r.kind===kind);if(!record?.raw)return null;
+            if(!person||(!person.mapLocations?.[kind]&&!person.mapResults?.[kind]))return null;
+            const record=kind==='birth'||kind==='death'
+                ? {raw:String(person[kind+'Place']||'').trim(),date:person[kind]||''}
+                : personRecordEvents(person).find(r=>r.kind===kind);
+            if(!record?.raw)return null;
             const {raw,date}=record;
             const valid=c=>c&&Number.isFinite(c.lon)&&Number.isFinite(c.lat)&&Math.abs(c.lon)<=180&&Math.abs(c.lat)<=85;
             const manual=person.mapLocations?.[kind];
@@ -6236,13 +6261,16 @@ function personRecordEvents(person){
                 row.append(key,val);if(partnerId&&people[partnerId]){const partner=document.createElement('small');partner.className='marriage-partner';partner.textContent='with '+getDisplayName(people[partnerId]);row.append(partner);}details.append(row);
             }
         }
+        function setTreePlaceLinkState(line,person,kind){
+            const result=resolvedTreePlace(person,kind);
+            line.classList.toggle('tree-place-clickable',!!result);
+            if(result){line.setAttribute('tabindex','0');line.setAttribute('role','link');line.setAttribute('aria-label','View '+person[kind+'Place']+' on map');}
+            else if(line.hasAttribute('tabindex')){line.removeAttribute('tabindex');line.removeAttribute('role');line.removeAttribute('aria-label');}
+        }
         function refreshTreePlaceLinks(){
             for(const line of document.querySelectorAll('#tree-svg [data-tree-place-kind]')){
                 const person=people[line.closest('[data-person-id]')?.getAttribute('data-person-id')],kind=line.getAttribute('data-tree-place-kind');
-                const result=resolvedTreePlace(person,kind);
-                line.classList.toggle('tree-place-clickable',!!result);
-                if(result){line.setAttribute('tabindex','0');line.setAttribute('role','link');line.setAttribute('aria-label','View '+person[kind+'Place']+' on map');}
-                else{line.removeAttribute('tabindex');line.removeAttribute('role');line.removeAttribute('aria-label');}
+                setTreePlaceLinkState(line,person,kind);
             }
         }
         function closeTreePlace(){
@@ -6518,7 +6546,8 @@ function personRecordEvents(person){
                 return;
             }
 
-            const svgElement=$('tree-svg'),svg=treeSvgNode(svgElement);
+            // Build the large SVG off-document and insert it in one operation.
+            const svgElement=$('tree-svg'),svgFragment=document.createDocumentFragment(),svg=treeSvgNode(svgFragment);
             const canvas = $('a4-canvas');
             const fontFam = "'EB Garamond', serif";
             const bw = 224;
@@ -6722,8 +6751,7 @@ function personRecordEvents(person){
             canvas.style.height = sH + 'px';
 
             treePortraitQueue.length=0;
-            svgElement.replaceChildren();
-            svg.attr('width', sW).attr('height', sH);
+            treeSvgNode(svgElement).attr('width', sW).attr('height', sH);
             svg.append('rect').attr('width', sW).attr('height', sH).attr('fill', '#fdfbf7');
 
             if (title) {
@@ -7084,14 +7112,14 @@ function personRecordEvents(person){
                             .attr('font-style', 'normal')
                             .attr('fill', '#3e3731')
                             .text(line.text);
-                        if(line.kind){detailText.attr('data-tree-place-kind',line.kind).on('click',event=>{if(!resolvedTreePlace(p,line.kind)||Facidra.view.moved)return;event.stopPropagation();openTreePlace(p.id,line.kind);}).on('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&resolvedTreePlace(p,line.kind)){event.preventDefault();event.stopPropagation();openTreePlace(p.id,line.kind);}});}
+                        if(line.kind){detailText.attr('data-tree-place-kind',line.kind).on('click',event=>{if(!resolvedTreePlace(p,line.kind)||Facidra.view.moved)return;event.stopPropagation();openTreePlace(p.id,line.kind);}).on('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&resolvedTreePlace(p,line.kind)){event.preventDefault();event.stopPropagation();openTreePlace(p.id,line.kind);}});setTreePlaceLinkState(detailText.node(),p,line.kind);}
                         curY += detailFontSize * 1.32;
                     });
                 }
 
             });
 
-            refreshTreePlaceLinks();
+            svgElement.replaceChildren(svgFragment);
             if (designOverlayActive && designOverlaySvg) renderInteractiveDesignOverlay(designOverlaySvg.viewBox.baseVal.width, designOverlaySvg.viewBox.baseVal.height);
             const centerNode=visibleNodes.find(n=>!n.reference&&String(n.person.id)===String(selectedId)) || visibleNodes.find(n=>!n.reference&&String(n.person.id)===String(focusId));
             if(centerNode)Facidra.centerOn(centerNode.x+offX,centerNode.y+offY);
