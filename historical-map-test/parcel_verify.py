@@ -44,6 +44,8 @@ def _regions(rgb,size_m,items,nonparcel=None):
     background=cv2.morphologyEx(gray,cv2.MORPH_CLOSE,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(15,15)))
     contrast=cv2.subtract(background,gray)
     min_area=max(24,math.ceil(3*w*h/(size_m*size_m)))
+    px_per_m=w/size_m
+    independent_min=120*px_per_m**2
     geoms=[g for g,_ in items];index=STRtree(geoms)
     matches=[]
     # Multiple barrier hypotheses recover faded and interrupted property lines.
@@ -118,9 +120,9 @@ def _regions(rgb,size_m,items,nonparcel=None):
             # Unmatched cells are held to geometric quality and semantic checks
             # to avoid tiny lettering loops, building roofs, streams and roads.
             if not hits:
-                if supported<.90 or contour_area<max(38,min_area) or narrow<5.5 or solidity<.58:continue
+                if supported<.94 or contour_area<max(independent_min,min_area) or narrow<max(8,5*px_per_m) or solidity<.68:continue
                 if area/max(1,contour_area)<.48 or outline_length**2/max(1,contour_area)>115:continue
-                if nonparcel is not None and float(nonparcel[y:y+rh,x:x+rw][local].mean())>.76:continue
+                if nonparcel is not None and float(nonparcel[y:y+rh,x:x+rw][local].mean())>.25:continue
             # A number needs strong mutual overlap, even when geometry is valid.
             reliable=[]
             for score,k in hits:
@@ -129,6 +131,9 @@ def _regions(rgb,size_m,items,nonparcel=None):
                     reliable.append(k)
             readings={str(items[k][1].get("number") or "").strip() for k in reliable}
             readings.discard("")
+            # Small enclosed symbols need corroboration by a printed parcel number.
+            if not readings and contour_area<independent_min:continue
+            if not readings and nonparcel is not None and float(nonparcel[y:y+rh,x:x+rw][local].mean())>.25:continue
             item=items[reliable[0]][1] if reliable else {}
             clean={k:item[k] for k in ("house_number","association_evidence") if item.get(k) and len(readings)<=1}
             number=next(iter(readings)) if len(readings)==1 else ""
@@ -138,7 +143,7 @@ def _regions(rgb,size_m,items,nonparcel=None):
                 boundary_source="original-ink",ink_support=round(supported,3),ocr_matched=bool(reliable))
             # Prioritize geometry; OCR boosts confidence, but cannot create a
             # boundary or suppress all independently recognized neighboring plots.
-            score=.55*supported+.18*solidity+.32*iou-.015*(closing-3)-(.025 if directional else 0)
+            score=.55*supported+.18*solidity+.32*iou+.08*math.log1p(contour_area/max(1,independent_min))-.015*(closing-3)-(.025 if directional else 0)
             matches.append((score,g,clean))
     # Prefer the strongest original-ink observation, not a model-drawn union.
     # No trimming/intersection to manufacture new parcel edges.
