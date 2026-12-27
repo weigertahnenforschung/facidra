@@ -6375,6 +6375,7 @@ function personRecordEvents(person){
             if(activeBuilderTab!=='tree')activateBuilderTab('tree');
             closeTreePlace();lastTreePersonClick=null;
             const candidate=result.candidate,token=++treePlaceToken;
+            const historicalHouse=String(record?.raw||'').match(/(?:^|[\s,;(])(?:haus\s*(?:nummer|nr\.?|no\.?|#)|nummer|nr\.?|no\.?|nro\.?|n[°º]|#)\s*[:.]?\s*(\d+\s*[a-z]?)\b/i)?.[1]?.replace(/\s+/g,'')||'';
             treePlaceSelection={candidate,personId,kind};
             $('tree-place-title').textContent=candidate.name||record.raw;
             $('tree-place-name').textContent=candidate.name||record.raw;
@@ -6425,7 +6426,7 @@ function personRecordEvents(person){
                 }
                 function showReconstruction(){
                     removePlaceMap();mapEl.hidden=true;history.hidden=false;heading.hidden=false;historyLinks.hidden=true;historyMessage.hidden=true;status.hidden=true;
-                    frame.title='Historische 3D-Ansicht · '+historicalPlace.name;frame.src='/historical-view.html?'+new URLSearchParams({place:historicalPlace.slug,embed:'1',rotate:rotating?'1':'0'});frame.hidden=false;
+                    frame.title='Historische 3D-Ansicht · '+historicalPlace.name;frame.src='/historical-view.html?'+new URLSearchParams({place:historicalPlace.slug,embed:'1',rotate:rotating?'1':'0',...(historicalHouse?{house:historicalHouse}:{})});frame.hidden=false;
                 }
                 function startStyleTimer(version,key){
                     clearTimeout(treePlaceStyleTimer);
@@ -6474,7 +6475,7 @@ function personRecordEvents(person){
                 window.addEventListener('message',e=>{if(!valid()||activeStyle!=='reconstruction'||e.source!==frame.contentWindow||e.origin!==location.origin)return;const d=e.data;if(d?.type==='facidra-historical-ready'||d?.type==='facidra-historical-orbit'){if(d.type==='facidra-historical-ready')ready=true;rotating=!!d.rotating;refreshOrbitButton();}},{signal:treePlaceInputAbort.signal});
                 // Modern maps need not wait for the public history catalogue.
                 const preferred=treePlacePreferredStyle;
-                const lookup=import('/historical-catalog.js?v=1').then(async m=>m.findHistoricalPlace(await m.getHistoricalPlaces(),candidate)).then(row=>{if(!valid()||!row)return;historicalPlace=row;historicalButton.hidden=false;if(preferred==='reconstruction'&&styleVersion===1&&activeStyle==='light')chooseStyle('reconstruction',false);}).catch(()=>{});
+                const lookup=import('/historical-catalog.js?v=1').then(async m=>m.findHistoricalPlace(await m.getHistoricalPlaces(),candidate)).then(row=>{if(!valid()||!row)return;historicalPlace=row;historicalButton.hidden=false;if((preferred==='reconstruction'||historicalHouse)&&styleVersion===1&&activeStyle!=='reconstruction')chooseStyle('reconstruction',false);}).catch(()=>{});
                 await chooseStyle(preferred==='reconstruction'?'light':preferred,false);
             }catch(error){if(token===treePlaceToken){status.hidden=false;status.textContent='Map could not load. Reopen this location to retry.';}}
         }
