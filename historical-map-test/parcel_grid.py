@@ -75,8 +75,9 @@ def normalize_number(value):
     return s[:40]
 
 # Read exact cropped originals alongside a locally numbered region reference.
-OCR_ID_PROMPT="""Image 1 is the original cadastral scan crop; image 2 is the exact same crop with blue region IDs added by software (R followed by digits). Read ONLY numbers/letters actually printed in image 1. Return number, kind (house, parcel or other), region_id (integer from the R label of the area that actually contains the printed number), and point [x,y] of the actual printed ink in image 1, normalized 0..1000 over THIS crop, x right y down. Inspect the original carefully, not the reference IDs as historical numbers. A number inside a building is house; a number in a garden, courtyard or field is parcel. Never assign a field number to a nearby house. If the ID is illegible return 0; never guess. g/g. means G (Gemeinde), not 9. Preserve real suffixes, no invented numbers. Return one entry per printed identifier. Ignore roads, waterways, names, elevations and decorative marks. Only report ink centers inside the specified central rectangle; margins are context."""
+OCR_ID_PROMPT="""Image 1 is the original cadastral scan crop; image 2 is the exact same crop with blue region IDs added by software (R followed by digits). Read ONLY numbers/letters actually printed in image 1. Return number, kind (house, parcel or other), region_id (integer from the R label of the area that actually contains the printed number), and point [x,y] of the actual printed ink in image 1, normalized 0..1000 over THIS crop, x right y down. Inspect the original carefully, not the reference IDs as historical numbers. A number inside a building is house; a number in a garden, courtyard or field is parcel. Never assign a field number to a nearby house. If the ID is illegible return 0; never guess. g/g. means G (Gemeinde), not 9. Preserve real suffixes, no invented numbers. Return one entry per printed identifier. Also read genuine printed names (field names, woodland names, named roads, rivers, churches, chapels, mills, castles) as separate entries with kind=name and number containing the exact historical name, including spaces. Assign the name to its actual region ID and mark the ink center. Do not copy decorative text, elevations or names of the whole settlement onto individual plots. For names use exact transcription only; never supply a modern name from memory. Ignore decorative marks. Only report ink centers inside the specified central rectangle; margins are context."""
 ID_SCHEMA=json.loads(json.dumps(SCHEMA))
+ID_SCHEMA["properties"]["readings"]["items"]["properties"]["kind"]["enum"].append("name")
 ID_SCHEMA["properties"]["readings"]["items"]["properties"]["region_id"]={"type":"integer"}
 ID_SCHEMA["properties"]["readings"]["items"]["required"].append("region_id")
 
@@ -91,7 +92,7 @@ def read_tiled(key,model,original,grid,region,osig):
             y0,y1=row*h//2,(row+1)*h//2
             margin=round(w*.065)
             a,b,c,d=max(0,x0-margin),max(0,y0-margin),min(w,x1+margin),min(h,y1+margin)
-            sig={**osig,"method":"region-ids-v1","tile":[row,col]}
+            sig={**osig,"method":"region-ids-v2","tile":[row,col]}
             file=cache/f"{row}-{col}.json"
             if cached(file,sig):
                 raw=read(file)
@@ -133,22 +134,22 @@ def read_tiled(key,model,original,grid,region,osig):
                     if not (x0<=x<x1 and y0<=y<y1):continue
                     found.append({**r,"point":[x/w*1000,y/h*1000]})
                 except (TypeError,ValueError,KeyError):continue
-    return {"readings":found,"usage":usages,"signature":osig,"method":"region-ids-v1"}
+    return {"readings":found,"usage":usages,"signature":osig,"method":"region-ids-v2"}
 
 def apply_readings(raw,region,by_region):
     h,w=region.shape
     houses=[];unassigned=[]
     for r in raw.get("readings",[]):
         try:
-            number=normalize_number(r["number"]);kind=r["kind"];x,y=r["point"]
+            kind=r["kind"];number=str(r["number"]).strip()[:100] if kind=="name" else normalize_number(r["number"]);x,y=r["point"]
             if not number or not all(isinstance(v,(int,float)) and 0<=v<=1000 for v in (x,y)):continue
             if number=="G" and kind=="house":kind="parcel"
             if kind=="house" and not re.search(r"\d",number):continue
-            if kind not in ("house","parcel"):continue
+            if kind not in ("house","parcel","name"):continue
             px=min(w-1,int(x*w/1000));py=min(h-1,int(y*h/1000))
             ident=int(region[py,px])
             claimed=r.get("region_id")
-            if raw.get("method")=="region-ids-v1":
+            if raw.get("method") in ("region-ids-v1","region-ids-v2"):
                 if not isinstance(claimed,int) or claimed not in by_region:
                     unassigned.append(r);continue
                 if claimed!=ident:
@@ -163,6 +164,11 @@ def apply_readings(raw,region,by_region):
             if len(options)!=1:
                 unassigned.append(r);continue
             p=options[0]
+            if kind=="name":
+                if len(number)>1 and any(c.isalpha() for c in number):
+                    names=p.setdefault("historical_names",[])
+                    if number not in names:names.append(number)
+                continue
             entry={"number":number,"kind":kind,"point":[x,y]}
             if entry not in p.setdefault("readings",[]):p["readings"].append(entry)
             if kind=="house":houses.append({"number":number,"point":[x,y],"region_id":ident})
@@ -367,6 +373,8 @@ def main():
     print('OCR-Kategorien:',dict(Counter(r.get('kind') for r in raw.get('readings',[]))),flush=True)
     refine_buildings(meta,parcels)
     write_json(OUT/"parcel-grid.json",{"version":VERSION,"bbox":meta["bbox"],"source_sha256":sd,"grid_sha256":osig["grid"],"ocr_complete":bool(raw),"parcels":parcels,"house_numbers":houses,"unassigned":unassigned})
+    from historical_details import fetch_modern_names
+    if not args.local_only:fetch_modern_names(OUT,meta)
     details=build_details(OUT);write_json(OUT/"details.json",details)
     print(f"{len(parcels)} Flächen · {sum(bool(p.get('number')) for p in parcels)} mit Nummer/Buchstabe · {len(houses)} direkt gelesene Hausnummern · {sum(bool(p.get('house_number_inferred')) for p in parcels)} geometrisch zugeordnete Nummern. Bodentextur bleibt unverändert.",flush=True)
 if __name__=="__main__":main()
