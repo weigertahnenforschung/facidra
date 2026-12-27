@@ -89,16 +89,16 @@ def lod2():
 def osm_data():
     w,s,e,n=p.LL.transform_bounds(*A,densify_pts=21)
     bb=f"{s},{w},{n},{e}"
-    q=f'''[out:json][timeout:35];(way["building"]({bb});way["highway"]({bb});way["railway"]({bb});way["amenity"="parking"]({bb});way["power"="plant"]({bb});way["power"="generator"]({bb});way["man_made"="bridge"]({bb});way["landuse"~"^(industrial|residential|commercial|retail|construction|farmland|meadow|forest|grass)$"]({bb});way["natural"~"^(wood|grassland)$"]({bb});way["natural"="water"]({bb});way["waterway"="riverbank"]({bb});relation["natural"="water"]({bb});relation["waterway"="riverbank"]({bb});way["historic"~"^(castle|ruins|citywalls)$"]({bb});relation["historic"~"^(castle|ruins|citywalls)$"]({bb});way["barrier"="wall"]({bb}););out tags geom;'''
+    q=f'''[out:json][timeout:35];(way["building"]({bb});way["highway"]({bb});way["railway"]({bb});way["amenity"="parking"]({bb});way["power"="plant"]({bb});way["power"="generator"]({bb});way["man_made"="bridge"]({bb});way["landuse"~"^(industrial|residential|commercial|retail|construction|farmland|meadow|forest|grass)$"]({bb});way["natural"~"^(wood|grassland)$"]({bb});way["natural"="water"]({bb});way["waterway"~"^(riverbank|river|stream|canal|weir)$"]({bb});way["water"]({bb});relation["water"]({bb});way["natural"="waterfall"]({bb});relation["natural"="water"]({bb});relation["waterway"="riverbank"]({bb});way["historic"~"^(castle|ruins|citywalls)$"]({bb});relation["historic"~"^(castle|ruins|citywalls)$"]({bb});way["barrier"="wall"]({bb}););out tags geom;'''
     last=None
     for host in ("https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"):
         try:
-            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/{p.PLACE}-{p.VERSION}-landuse-v8.json"))
+            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/{p.PLACE}-{p.VERSION}-landuse-v9.json"))
             if "elements" not in v or v.get("remark"):raise ValueError(v.get("remark","No elements"))
             return v["elements"],host,None
         except Exception as ex:last=str(ex)
     # Earlier cached OSM data remains a usable fallback if the broader query fails.
-    for version in ("landuse-v7","heritage-v4"):
+    for version in ("landuse-v8","landuse-v7","heritage-v4"):
         old=p.CACHE/"raw"/f"osm/{p.PLACE}-{p.VERSION}-{version}.json"
         try:
             v=json.loads(old.read_text());return v["elements"],"cached OSM "+version,last
@@ -110,7 +110,7 @@ def osm_geoms(items):
     widths={"motorway":22,"trunk":13,"primary":9,"secondary":8,"tertiary":7,"residential":5,"unclassified":5,"service":3,"track":2.5,"path":1.3,"footway":1.5,"cycleway":2}
     for v in items:
         tags=v.get("tags",{}); geom=v.get("geometry",[])
-        if v.get("type")=="relation" and (tags.get("natural")=="water" or tags.get("waterway")=="riverbank"):
+        if v.get("type")=="relation" and (tags.get("natural")=="water" or tags.get("waterway")=="riverbank" or "water" in tags):
             # Assemble outer/inner rings separately; islands are land, not water.
             members=v.get("members",[])
             def polygons(role):
@@ -139,11 +139,15 @@ def osm_geoms(items):
             if tags.get("bridge") not in (None,"no","false","0","aqueduct"):
                 bridges.append(g)
             if k in ("motorway","trunk","motorway_link","trunk_link") or "railway" in tags or tags.get("bridge") in ("yes","viaduct","aqueduct"):changed.append(g)
+        if tags.get("waterway") in ("river","stream","canal"):
+            try: width=float(str(tags.get("width","")).split()[0])
+            except (ValueError,IndexError): width={"river":8,"stream":1.5,"canal":4}[tags["waterway"]]
+            waters.append(LineString(xy).buffer(max(.5,min(100,width))/2,cap_style=2))
         if poly is not None:
             if tags.get("man_made")=="bridge":bridges.append(poly)
             if tags.get("amenity")=="parking" or tags.get("power") in ("plant","generator") or tags.get("man_made")=="bridge" or tags.get("landuse")=="industrial":
                 changed.append(poly)
-            if tags.get("natural")=="water" or tags.get("waterway")=="riverbank":waters.append(poly)
+            if tags.get("natural")=="water" or tags.get("waterway")=="riverbank" or "water" in tags:waters.append(poly)
     return bld,roads,changed,waters,bridges
 
 def osm_landuse(items):
@@ -487,6 +491,8 @@ def prepare():
     retained=mask_of([modern[j]["poly"] for j in kept])>0
     modern_water=mask_of(waters)>0
     modern_bridge=mask_of(bridges)>0
+    from historical_land import refine_water
+    modern_water=refine_water(photo,modern_water,semantic,modern_bridge,modern_road,mask_of([b["poly"] for b in modern])>0,S)
     modern_buildings=mask_of([b["poly"].buffer(1.0) for b in modern])>0
     if heritage:protected|=mask_of([g.buffer(3) for g in heritage])>0
     lu=osm_landuse(osm)
