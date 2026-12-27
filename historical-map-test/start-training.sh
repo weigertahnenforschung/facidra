@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ ! -x .venv-trainer/bin/python ]]; then
+  PYTHON=""
+  for candidate in /opt/homebrew/opt/python@3.12/bin/python3.12 /usr/local/opt/python@3.12/bin/python3.12 python3.12 .venv/bin/python; do
+    if "$candidate" -c 'import sys; assert (3,10) <= sys.version_info[:2] <= (3,13)' >/dev/null 2>&1; then PYTHON="$candidate"; break; fi
+  done
+  if [[ -z "$PYTHON" ]]; then echo "Python 3.12 benötigt: brew install python@3.12"; exit 1; fi
+  "$PYTHON" -m venv .venv-trainer
+fi
+if [[ ! -f .venv-trainer/.facidra-trainer-v1 ]]; then
+  .venv-trainer/bin/python -m pip install 'torch>=2.6,<3' 'torchvision>=0.21,<1' 'google-genai>=1.50,<3' 'numpy>=1.26,<3' 'pillow>=10' 'pydantic>=2,<3'
+  touch .venv-trainer/.facidra-trainer-v1
+fi
+export TORCH_HOME="$PWD/.local/segmentation-training/torch-cache"
+export PYTORCH_ENABLE_MPS_FALLBACK=1
+exec .venv-trainer/bin/python trainer/server.py
