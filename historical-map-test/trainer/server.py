@@ -45,9 +45,14 @@ def collect(o):
     if not 1<=total<=2000 or not .02<=budget<=100:raise ValueError('Ziel 1–2000, Budget 0,02–100 USD.')
     legend=None
     if o.get('legend'):
-        raw,im,fmt=decode_image(o['legend'],5_000_000)
-        if fmt not in ('PNG','JPEG'):raise ValueError('Legende als PNG oder JPEG.')
-        legend=(raw,'image/png' if fmt=='PNG' else 'image/jpeg')
+        raw=base64.b64decode(o['legend'].split(',',1)[-1],validate=True)
+        if len(raw)>5_000_000:raise ValueError('Legende maximal 5 MB.')
+        if raw.startswith(b'%PDF-'):
+            legend=(raw,'application/pdf')
+        else:
+            raw,im,fmt=decode_image(o['legend'],5_000_000)
+            if fmt not in ('PNG','JPEG'):raise ValueError('Legende als PDF, PNG oder JPEG.')
+            legend=(raw,'image/png' if fmt=='PNG' else 'image/jpeg')
     client=genai.Client(api_key=key,http_options=types.HttpOptions(timeout=120000))
     # Count only valid labels inside the selected window, not skipped failed requests.
     xset=sample_positions(bounds,o.get('mode','random'),int(o.get('seed',2027)))
@@ -55,8 +60,19 @@ def collect(o):
     url=template();emit(phase='collect',target=total,completed=0,spent=0,budget=budget,current_id=None,attempts=0)
     # Existing labels count toward global goal; no repeated bill for existing tiles.
     valid=sum(r.get('status') in ('annotated','reviewed') for r in records())
-    emit(completed=valid)
+    emit(completed=valid,cache_status='Nicht benötigt',cached_tokens=0)
+    cache=None
     try:
+        if legend and o.get('cache',True) and total-valid>=10:
+            from dataset import legend_context
+            try:
+                log('Gemini-Kontextcache wird erstellt …')
+                c=client.caches.create(model=MODEL,config=types.CreateCachedContentConfig(contents=[types.Content(role='user',parts=[types.Part.from_text(text=p) if isinstance(p,str) else p for p in legend_context(legend)])],ttl='3600s'))
+                cache=c.name
+                emit(cache_status='Aktiv (1 Stunde)')
+            except Exception:
+                emit(cache_status='Nicht verfügbar – direkte Übermittlung')
+                log('Cache nicht verfügbar (z.B. Mindesttokenzahl); normale Annotation läuft weiter.')
         for x,y in xset:
             if STOP.is_set() or valid>=total:break
             if attempts>=max(100,total*8):log('Versuchslimit erreicht.');break
@@ -78,7 +94,15 @@ def collect(o):
             emit(current_id=sid,message=f'Gemini annotiert {valid+1}/{total} – {sid}')
             before=float(meta.get('cost_usd',0))
             try:
-                annotate(client,d,legend);valid+=1;done+=1;errors=0
+                try:
+                    annotate(client,d,legend,cache)
+                except Exception as exc:
+                    if not cache or not any(v in str(exc).lower() for v in ('cached_content','cached content','cache expired','cache not found')):raise
+                    cache=None
+                    emit(cache_status='Cache abgelaufen – direkte Übermittlung')
+                    annotate(client,d,legend)
+                valid+=1;done+=1;errors=0
+                emit(cached_tokens=sum(r.get('cached_tokens',0) for r in records()))
                 log(f'Maske {valid}/{total} gespeichert: {sid}')
             except Exception as exc:
                 info=read_meta(d);info.update(status='failed',error=type(exc).__name__);atomic_json(d/'meta.json',info)
@@ -89,6 +113,9 @@ def collect(o):
             if errors>=3:raise RuntimeError('Drei fehlerhafte Annotationen in Folge. API-Key, Kontingent oder Modell prüfen.')
             if STOP.wait(.15):break
     finally:
+        if cache:
+            try:client.caches.delete(name=cache)
+            except Exception:pass
         client.close()
     emit(message=f'{done} neue Masken, geschätzt ${cost:.3f}.',phase='stopped' if STOP.is_set() else 'done')
     return valid
