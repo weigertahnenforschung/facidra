@@ -416,7 +416,10 @@ def prepare():
         for gm,value in shapes(ids,mask=ids==0,transform=p.GRID):
             for g in parts(make_valid(shape(gm))):
                 if g.area>=7:
-                    for part in parts(g.simplify(max(.18,S*.65),preserve_topology=True)):
+                    # Remove raster stair steps with a tolerance tied to pixel size.
+                    # Preserve diagonal walls, real corners and irregular footprints.
+                    # Simplify the vector boundary, not the semantic raster.
+                    for part in parts(g.simplify(max(.30,S*1.65),preserve_topology=True)):
                         if part.area>=7:hist.append((.7,part))
         semantic=np.take(np.array([6,1,2,3,4,2,5,5,7,6],np.uint8),ids)
         route=(ids==6)|(ids==7)
