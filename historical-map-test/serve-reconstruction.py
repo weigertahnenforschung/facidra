@@ -44,6 +44,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not body.get("consent"):raise ValueError("Bitte Berechnung bestätigen.")
                 if not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
                 key=(DASHBOARD.gemini if DASHBOARD else "") or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or str(body.get("key") or "").strip()
+                if action=="parcels" and (out/"parcel-grid-raw.png").exists():actions["parcels"].append("--local-only")
                 if not key and (action!="parcels" or not (out/"parcel-grid-raw.png").exists()):self.json_response({"needsKey":True});return
                 if not JOB_LOCK.acquire(blocking=False):raise ValueError("Berechnung läuft bereits.")
                 JOB.update(running=True,error="",logs=[])
