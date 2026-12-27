@@ -17,6 +17,7 @@ import pipeline as p
 
 GEMINI=os.getenv("FACIDRA_RECONSTRUCTION")=="gemini"
 OUT=p.CACHE/p.PLACE/(("reconstruction-castle-gemini-v1" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-gemini-v1") if GEMINI else ("reconstruction-castle-v7" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v7"))
+if p.PLACE=="burglengenfeld": OUT=OUT.with_name(OUT.name+"-centre-v2")
 SOURCE=p.OUT
 S=p.SIZE_M/p.N
 A=p.BBOX
