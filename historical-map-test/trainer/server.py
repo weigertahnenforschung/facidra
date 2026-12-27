@@ -33,6 +33,33 @@ def sample_dir(s):
     if s=='inference':return DATA/'inference'
     if not re.fullmatch(r'z18-\d+-\d+',s):raise ValueError('Ungültige Kachel-ID.')
     return DATA/'samples'/s
+def download_originals(o):
+    count=int(o.get('count',1))
+    bounds=list(map(float,o.get('bounds',[9,47.2,13.85,50.6])))
+    if not 1<=count<=2000:raise ValueError('Anzahl 1–2000.')
+    if len(bounds)!=4 or not (8<=bounds[0]<bounds[2]<=15 and 46<=bounds[1]<bounds[3]<=52):raise ValueError('Ungültiger Ausschnitt in Bayern.')
+    url=template();done=0;attempts=0;errors=0
+    emit(phase='download',target=count,completed=0,attempts=0,spent=0,current_id=None,message='Originalkarten werden geladen (ohne KI).')
+    for x,y in sample_positions(bounds,o.get('mode','random'),int(o.get('seed',2027))):
+        if STOP.is_set() or done>=count:break
+        sid=f'z{Z}-{x}-{y}';d=sample_dir(sid)
+        if (d/'map.png').exists() and (d/'meta.json').exists():continue
+        attempts+=1
+        if attempts>max(100,count*10):break
+        try:
+            if not (d/'map.png').exists():
+                im=mosaic(url,x,y)
+                if im is None:continue
+                write_png(d/'map.png',im)
+            meta=read_meta(d);meta.update(x=x,y=y,z=Z,created=meta.get('created',time.time()),status=meta.get('status','pending'))
+            atomic_json(d/'meta.json',meta)
+            done+=1;errors=0
+            emit(current_id=sid,completed=done,attempts=attempts,message=f'Originalkarte {done}/{count} gespeichert')
+        except Exception:
+            errors+=1
+            if errors>=10:raise RuntimeError('Kachelquelle wiederholt nicht erreichbar.')
+    emit(phase='stopped' if STOP.is_set() else 'done',message=f'{done} neue Originalkarten gespeichert – keine KI-Kosten.')
+
 def collect(o):
     from google import genai
     from google.genai import types
@@ -56,18 +83,23 @@ def collect(o):
             if fmt not in ('PNG','JPEG'):raise ValueError('Legende als PDF, PNG oder JPEG.')
             legend=(raw,'image/png' if fmt=='PNG' else 'image/jpeg')
     pages=prepare_legend(legend)
-    chosen=o.get('id')
+    chosen=o.get('id');stored_only=o.get('action')=='process';force=bool(chosen and o.get('force'))
     if chosen:
         row=next((r for r in records() if r['id']==chosen),None)
         if not row:raise ValueError('Bitte eine gespeicherte Originalkachel auswählen.')
-        if candidate_exists(sample_dir(chosen),teacher):raise ValueError('Dieses Modell hat die Kachel bereits annotiert. Ergebnis in der Vorschau auswählen.')
+        if candidate_exists(sample_dir(chosen),teacher) and not force:raise ValueError('Dieses Modell hat die Kachel bereits annotiert. Ergebnis in der Vorschau auswählen.')
         xset=[(row['x'],row['y'])]
+    elif stored_only:
+        rows=[r for r in records() if not candidate_exists(sample_dir(r['id']),teacher)]
+        if not rows:raise ValueError('Keine unverarbeiteten Originalkarten für dieses Modell.')
+        xset=[(r['x'],r['y']) for r in rows[:total]]
     else:
         xset=sample_positions(bounds,o.get('mode','random'),int(o.get('seed',2027)))
     cost=0.;done=0;skips=0;errors=0;attempts=0
     valid=sum(candidate_exists(sample_dir(r['id']),teacher) for r in records())
-    if chosen:total=valid+1
-    url=None if chosen else template()
+    if chosen or stored_only:
+        valid=0;total=len(xset)
+    url=None if chosen or stored_only else template()
     emit(phase='collect',target=total,completed=valid,spent=0,budget=budget,current_id=None,attempts=0,cache_status=teacher+': direkte Bildreferenz; kein expliziter Cache',cached_tokens=0)
     try:
         for x,y in xset:
@@ -75,7 +107,7 @@ def collect(o):
             if attempts>=max(100,total*8):log('Versuchslimit erreicht.');break
             if cost+.06>budget:log('Geschätztes Budget erreicht; keine neue Anfrage.');break
             sid=f'z{Z}-{x}-{y}';d=sample_dir(sid);meta=read_meta(d)
-            if candidate_exists(d,teacher):continue
+            if candidate_exists(d,teacher) and not force:continue
             attempts+=1;emit(attempts=attempts)
             try:
                 if not (d/'map.png').exists():
@@ -113,7 +145,8 @@ def collect(o):
 def job(o):
     try:
         mode=o['action']
-        if mode in ('collect','auto'):collect(o)
+        if mode=='download':download_originals(o)
+        if mode in ('collect','auto','process'):collect(o)
         if not STOP.is_set() and mode in ('train','auto'):
             epochs=int(o.get('epochs',20));batch=int(o.get('batch',1))
             if not 1<=epochs<=200 or batch not in (1,2,4):raise ValueError('Ungültige Trainingsparameter.')
@@ -126,7 +159,7 @@ def job(o):
                 if o['id'] not in available:raise ValueError('Bitte eine gespeicherte Originalkachel auswählen.')
                 ids=[o['id']]
             else:
-                count=max(1,min(200,int(o.get('count',1))))
+                count=max(1,min(2000,int(o.get('count',1))))
                 ids=[r['id'] for r in all_rows if not r.get('sam_complete')][:count]
             if not ids:raise ValueError('Keine passenden Originalkacheln vorhanden; für einen erneuten Test eine Kachel auswählen.')
             threshold=float(o.get('sam_threshold',.5))
@@ -217,8 +250,8 @@ class HTTP(BaseHTTPRequestHandler):
                 if self.path=='/api/review':
                     d=sample_dir(o['id']);a=np.frombuffer(base64.b64decode(o['mask'],validate=True),dtype=np.uint8).reshape((SIZE,SIZE))
                     save_mask(d,a,reviewed=True);log(f"Maske geprüft: {o['id']}");return self.send({'ok':True})
-                if self.path!='/api/start' or o.get('action') not in ('collect','auto','train','predict','sam'):raise ValueError('Unbekannter Auftrag.')
-                if o['action'] in ('collect','auto') and o.get('rights') is not True:raise ValueError('Bitte zuerst die Nutzungsberechtigung bestätigen.')
+                if self.path!='/api/start' or o.get('action') not in ('collect','auto','train','predict','sam','download','process'):raise ValueError('Unbekannter Auftrag.')
+                if o['action'] in ('collect','auto','process') and o.get('rights') is not True:raise ValueError('Bitte zuerst die Nutzungsberechtigung bestätigen.')
                 STOP.clear();STATE.update(running=True,phase='starting',message='Startet …',started=time.time(),current_id=None,preview_id=None,prediction=False,epoch=0,batch=0,batches=0,metrics=None,train_loss=None,spent=0,completed=0,target=0,skipped=0,attempts=0)
                 threading.Thread(target=job,args=(o,),daemon=True).start()
             self.send({'ok':True})
