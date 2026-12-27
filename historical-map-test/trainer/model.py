@@ -20,8 +20,12 @@ OLD_MODEL_DIR=DATA/'models-focus'
 MODEL_DIR=DATA/'models-focus-water'
 TARGET_IDS={'all':FOCUS_IDS,'building':(0,),'water':(1,),'road':(6,7),'land':(3,2,4,5)}
 TARGET_NAMES={'all':'Alle Hauptklassen','building':'Gebäude','water':'Gewässer','road':'Wege und Brücken','land':'Landnutzung'}
-def target_dir(target):
+ARCH_NAMES={"unet":"U-Net / ResNet34","segformer":"SegFormer MiT-B2"}
+SEGFORMER_BASE="nvidia/segformer-b2-finetuned-ade-512-512"
+def target_dir(target, architecture="unet"):
     if target not in TARGET_IDS:raise ValueError('Ungültiges Trainingsziel.')
+    if architecture not in ARCH_NAMES:raise ValueError('Ungültige Modellarchitektur.')
+    if architecture=='segformer':return DATA/'models-segformer-b2'/target
     return MODEL_DIR if target=='all' else DATA/'models-specialists'/target
 
 def target_classes(ids):
@@ -44,9 +48,9 @@ def focus_palette(mask,ids=FOCUS_IDS):
     colors=np.array([[int(c[2][i:i+2],16) for i in (1,3,5)] for c in classes],np.uint8)
     return Image.fromarray(colors[mask])
 
-def model_path(target='all'):
-    if target!='all':
-        path=target_dir(target)/'best.pt';return path if path.exists() else None
+def model_path(target='all',architecture='unet'):
+    if architecture!='unet' or target!='all':
+        path=target_dir(target,architecture)/'best.pt';return path if path.exists() else None
     for path in (MODEL_DIR/'best.pt',OLD_MODEL_DIR/'best.pt',DATA/'models'/'best.pt'):
         if path.exists():return path
     return None
@@ -74,6 +78,19 @@ class UNet(nn.Module):
         e=self.encoder;s0=e.relu(e.bn1(e.conv1(x)));s1=e.layer1(e.maxpool(s0));s2=e.layer2(s1);s3=e.layer3(s2);s4=e.layer4(s3)
         z=self.up0(self.up1(self.up2(self.up3(s4,s3),s2),s1),s0)
         return F.interpolate(self.head(z),size=x.shape[-2:],mode='bilinear',align_corners=False)
+
+class SegFormer(nn.Module):
+    def __init__(self,pretrained=True,classes=C,config=None):
+        super().__init__()
+        from transformers import SegformerConfig,SegformerForSemanticSegmentation
+        if pretrained:
+            self.network=SegformerForSemanticSegmentation.from_pretrained(SEGFORMER_BASE,num_labels=classes,ignore_mismatched_sizes=True)
+        else:
+            if config is None:raise ValueError('SegFormer-Konfiguration fehlt im Checkpoint.')
+            self.network=SegformerForSemanticSegmentation(SegformerConfig.from_dict(config))
+    def forward(self,x):
+        logits=self.network(pixel_values=x).logits
+        return F.interpolate(logits,size=x.shape[-2:],mode='bilinear',align_corners=False)
 
 class Tiles(Dataset):
     def __init__(self,items,augment=False,lut=None):self.items=items;self.augment=augment;self.lut=target_lut(FOCUS_IDS) if lut is None else lut
@@ -118,7 +135,7 @@ def loss_fn(logits,y,weights):
     return ce+.5*dice
 
 def checkpoint(path,model,epoch,score):
-    path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix('.tmp');torch.save({'state_dict':{k:v.detach().cpu() for k,v in model.state_dict().items()},'epoch':epoch,'miou':score,'classes':[c[0] for c in target_classes(model.target_ids)],'training_target':model.training_target,'training_source':getattr(model,'training_source','reviewed')},tmp);tmp.replace(path)
+    path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix('.tmp');torch.save({'state_dict':{k:v.detach().cpu() for k,v in model.state_dict().items()},'epoch':epoch,'miou':score,'classes':[c[0] for c in target_classes(model.target_ids)],'training_target':model.training_target,'training_source':getattr(model,'training_source','reviewed'),'architecture':getattr(model,'architecture','unet'),'config':model.network.config.to_dict() if isinstance(model,SegFormer) else None},tmp);tmp.replace(path)
 
 def new_maps(options,stop,known):
     from dataset import template,sample_positions,mosaic,likely_buildings,Z
@@ -140,7 +157,9 @@ def train(epochs,batch,resume,emit,stop,options=None):
     source=options.get('training_source','reviewed')
     if source not in ('reviewed','nano_reviewed','nano','helium','prefer_nano'):raise ValueError('Ungültige Maskenauswahl.')
     target=options.get('training_target','all')
-    directory=target_dir(target);ids=TARGET_IDS[target];classes=len(ids)+1;lut=target_lut(ids)
+    architecture=options.get('architecture','unet')
+    if architecture=='segformer':batch=1
+    directory=target_dir(target,architecture);ids=TARGET_IDS[target];classes=len(ids)+1;lut=target_lut(ids)
     items=[]
     for r in records():
         d=DATA/'samples'/r['id']
@@ -164,20 +183,20 @@ def train(epochs,batch,resume,emit,stop,options=None):
         else:raise ValueError('Zielklasse fehlt in einer unabhängigen Teilmenge. Bitte weitere räumlich getrennte Kacheln mit '+TARGET_NAMES[target]+' hinzufügen.')
     device=choose_device();torch.manual_seed(42);random.seed(42)
     last=directory/'last.pt';best=directory/'best.pt'
-    emit(phase='training',training_target=target,metric_classes=target_classes(ids),message=TARGET_NAMES[target]+' · U-Net / ResNet34 wird geladen',device=str(device),train_count=len(tr),val_count=len(va),split=method,val_reviewed=sum(bool(r.get('reviewed')) for r in va),epoch=0,epochs=epochs,batch=0,batches=math.ceil(len(tr)/batch),history=[])
+    emit(phase='training',training_target=target,architecture=architecture,metric_classes=target_classes(ids),message=TARGET_NAMES[target]+' · '+ARCH_NAMES[architecture]+' wird geladen',device=str(device),train_count=len(tr),val_count=len(va),split=method,val_reviewed=sum(bool(r.get('reviewed')) for r in va),epoch=0,epochs=epochs,batch=0,batches=math.ceil(len(tr)/batch),history=[])
     saved=torch.load(best,map_location='cpu',weights_only=True) if resume and best.exists() else None
     if saved and (saved.get('training_source','reviewed')!=source or saved.get('classes')!=[c[0] for c in target_classes(ids)]):saved=None
     # Reuse the old focus weights when resuming the same training source.
     # Preserve the old checkpoint; its former "other" head initializes water.
     warm=None
-    if target=='all' and resume and saved is None and (OLD_MODEL_DIR/'best.pt').exists() and not best.exists():
+    if architecture=='unet' and target=='all' and resume and saved is None and (OLD_MODEL_DIR/'best.pt').exists() and not best.exists():
         old=torch.load(OLD_MODEL_DIR/'best.pt',map_location='cpu',weights_only=True)
         if old.get('training_source','reviewed')==source and old['state_dict']['head.weight'].shape[0]==len(OLD_FOCUS_IDS)+1:
             warm=old['state_dict']
         del old
     # Specialist runs can initialize from the already trained general network,
     # without changing its checkpoint. Map just the relevant output channels.
-    if target!='all' and resume and saved is None and not best.exists():
+    if architecture=='unet' and target!='all' and resume and saved is None and not best.exists():
         basepath=model_path('all')
         if basepath is not None:
             base=torch.load(basepath,map_location='cpu',weights_only=True)
@@ -189,8 +208,8 @@ def train(epochs,batch,resume,emit,stop,options=None):
                     warm=dict(old);warm['head.weight']=old['head.weight'][channels].clone();warm['head.bias']=old['head.bias'][channels].clone()
                 del old
             del base
-    model=UNet(pretrained=saved is None and warm is None,classes=classes).to(device)
-    model.training_source=source;model.training_target=target;model.target_ids=ids
+    model=(SegFormer(pretrained=saved is None,classes=classes,config=saved.get('config') if saved else None) if architecture=='segformer' else UNet(pretrained=saved is None and warm is None,classes=classes)).to(device)
+    model.architecture=architecture;model.training_source=source;model.training_target=target;model.target_ids=ids
     if saved is not None:model.load_state_dict(saved['state_dict']);saved.pop('state_dict',None)
     elif warm is not None and target=='all':
         weights_old=warm['head.weight'];bias_old=warm['head.bias']
@@ -200,10 +219,12 @@ def train(epochs,batch,resume,emit,stop,options=None):
         model.load_state_dict(warm)
     elif warm is not None:model.load_state_dict(warm)
     del warm
-    # Freeze early layers, fine-tune the high-level encoder and decoder.
-    for module in (model.encoder.conv1,model.encoder.bn1,model.encoder.layer1,model.encoder.layer2):
-        for p in module.parameters():p.requires_grad=False
-    optimizer=torch.optim.AdamW([{'params':model.encoder.layer3.parameters(),'lr':2e-5},{'params':model.encoder.layer4.parameters(),'lr':2e-5},{'params':[p for name,p in model.named_parameters() if not name.startswith('encoder.')],'lr':1e-4}],weight_decay=1e-4)
+    if architecture=='segformer':
+        optimizer=torch.optim.AdamW([{'params':model.network.segformer.parameters(),'lr':1e-5},{'params':model.network.decode_head.parameters(),'lr':1e-4}],weight_decay=1e-4)
+    else:
+        for module in (model.encoder.conv1,model.encoder.bn1,model.encoder.layer1,model.encoder.layer2):
+            for p in module.parameters():p.requires_grad=False
+        optimizer=torch.optim.AdamW([{'params':model.encoder.layer3.parameters(),'lr':2e-5},{'params':model.encoder.layer4.parameters(),'lr':2e-5},{'params':[p for name,p in model.named_parameters() if not name.startswith('encoder.')],'lr':1e-4}],weight_decay=1e-4)
     weights,counts=weight_vector(tr,lut,classes,ids);weights=weights.to(device)
     if target!='all' and (not counts[:-1].any() or not counts[-1]):raise ValueError('Für das Spezialmodell werden sowohl Zielpixel als auch bekannte andere Flächen benötigt.')
     emit(class_distribution=[int(v) for v in counts],metric_classes=target_classes(ids))
@@ -237,7 +258,8 @@ def train(epochs,batch,resume,emit,stop,options=None):
         for ep in range(1,epochs+1):
             if stop.is_set():break
             model.train()
-            for module in (model.encoder.bn1,model.encoder.layer1,model.encoder.layer2):module.eval()
+            if architecture=='unet':
+                for module in (model.encoder.bn1,model.encoder.layer1,model.encoder.layer2):module.eval()
             running=0.;steps=0
             for i,(x,y) in enumerate(tl,1):
                 if stop.is_set():break
@@ -255,7 +277,7 @@ def train(epochs,batch,resume,emit,stop,options=None):
                     if i==((ep-1)%len(va)):
                         r=va[i];write_png(DATA/'samples'/r['id']/'prediction.png',focus_palette(pred[0],ids));preview=r['id']
                         import json
-                        meta_path=DATA/'samples'/r['id']/'meta.json';meta=json.loads(meta_path.read_text());meta['prediction_model']=TARGET_NAMES[target];atomic_json(meta_path,meta)
+                        meta_path=DATA/'samples'/r['id']/'meta.json';meta=json.loads(meta_path.read_text());meta['prediction_model']=ARCH_NAMES[architecture]+' · '+TARGET_NAMES[target];atomic_json(meta_path,meta)
             inter=np.diag(conf);union=conf.sum(0)+conf.sum(1)-inter;ious=np.divide(inter,union,out=np.zeros(classes,float),where=union>0);present=conf.sum(1)[:len(ids)]>0;miou=float(ious[:len(ids)][present].mean()) if present.any() else 0.
             row={'epoch':ep,'loss':running/max(steps,1),'val_loss':vloss/max(vsteps,1),'miou':miou,'building_iou':float(ious[ids.index(0)]) if 0 in ids and union[ids.index(0)]>0 else None,'per_class':[float(v) if conf.sum(1)[i]>0 else None for i,v in enumerate(ious)],'lr':optimizer.param_groups[-1]['lr']};history.append(row)
             checkpoint(last,model,ep,miou)
@@ -280,12 +302,14 @@ def train(epochs,batch,resume,emit,stop,options=None):
 def infer_model(im,path,target,emit,stop,offset=0,total_models=1):
     """Load exactly one network; return its best label and confidence per pixel."""
     device=choose_device();saved=torch.load(path,map_location='cpu',weights_only=True)
-    if target!='all':ids=TARGET_IDS[target]
+    architecture=saved.get('architecture','unet')
+    if architecture=='segformer' or target!='all':ids=TARGET_IDS[target]
     elif path.parent==OLD_MODEL_DIR:ids=OLD_FOCUS_IDS
     elif path.parent==MODEL_DIR:ids=FOCUS_IDS
     else:ids=None
     classes=len(ids)+1 if ids is not None else len(CLASSES)
-    model=UNet(False,classes);model.load_state_dict(saved['state_dict']);del saved
+    model=SegFormer(False,classes,saved['config']) if architecture=='segformer' else UNet(False,classes)
+    model.load_state_dict(saved['state_dict']);del saved
     model.to(device).eval()
     w,h=im.size
     accum=np.zeros((classes,h,w),np.float32);weights=np.zeros((h,w),np.float32);step=384
@@ -305,11 +329,11 @@ def infer_model(im,path,target,emit,stop,offset=0,total_models=1):
         del model
         if device.type=='mps':torch.mps.empty_cache()
 
-def predict(im,emit,stop,output,target='all'):
+def predict(im,emit,stop,output,target='all',architecture='unet'):
     im=im.convert('RGB');w,h=im.size
     if w*h>20_000_000:raise ValueError('Maximal 20 Megapixel je Vorschau.')
     if target=='ensemble':
-        paths=[(t,model_path(t)) for t in TARGET_IDS]
+        paths=[(t,model_path(t,architecture)) for t in TARGET_IDS]
         paths=[(t,p) for t,p in paths if p is not None]
         if not paths:raise ValueError('Zuerst mindestens ein Modell trainieren.')
         mask=np.full((h,w),IGNORE,np.uint8)
@@ -328,10 +352,11 @@ def predict(im,emit,stop,output,target='all'):
             if stop.is_set():return
         description='Kombiniert: '+', '.join(TARGET_NAMES[t] for t,_ in paths)
     else:
-        path=model_path(target)
+        path=model_path(target,architecture)
         if path is None:raise ValueError('Das ausgewählte Modell wurde noch nicht trainiert.')
         result=infer_model(im,path,target,emit,stop)
         if result is None:return
         mask,_=result;description=TARGET_NAMES[target]
+    description=ARCH_NAMES[architecture]+' · '+description
     write_png(output/'mask.png',Image.fromarray(mask));write_png(output/'colors.png',output_palette(mask))
     emit(phase='done',message='Lokale Vorhersage fertig · '+description,prediction=True,prediction_model=description)
