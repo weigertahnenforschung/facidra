@@ -167,7 +167,7 @@ class HTTP(BaseHTTPRequestHandler):
                     item['has_sam']=(d/'sam.png').exists()
                     item['sam_rev']=(d/'sam.png').stat().st_mtime_ns if item['has_sam'] else 0
                     item['has_gemini_backup']=(d/'gemini-colors.png').exists()
-                    item['has_gemini_raw']=(d/'gemini-raw.png','nano-colors.png','helium-colors.png').exists()
+                    item['has_gemini_raw']=(d/'gemini-raw.png').exists()
                     item['teachers']=[m for m in TEACHERS if candidate_exists(d,m)]
                 s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')))
                 return self.send(s)
@@ -176,7 +176,7 @@ class HTTP(BaseHTTPRequestHandler):
                 return self.send({'data':base64.b64encode(a.tobytes()).decode()})
             if path.path.startswith('/file/'):
                 _,_,sid,name=path.path.split('/')
-                if name not in ('map.png','colors.png','mask.png','prediction.png','sam.png','sam-mask.png','gemini-colors.png','gemini-raw.png'):raise ValueError('Datei nicht verfügbar.')
+                if name not in ('map.png','colors.png','mask.png','prediction.png','sam.png','sam-mask.png','gemini-colors.png','gemini-raw.png','nano-colors.png','helium-colors.png'):raise ValueError('Datei nicht verfügbar.')
                 return self.send((sample_dir(sid)/name).read_bytes(),'image/png')
             self.send({'error':'Nicht gefunden'},code=404)
         except (OSError,ValueError,KeyError):self.send({'error':'Datei nicht verfügbar'},code=404)
