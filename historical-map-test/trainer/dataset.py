@@ -17,7 +17,9 @@ COLORS=np.array([[int(c[i:i+2],16) for i in (1,3,5)] for _,_,c in CLASSES]+[[255
 META='https://services.atlas.bayern.de/georesources/byId/historisch'
 MODEL='gemini-nano-banana-3'
 HELIUM='gemini-helium'
-TEACHERS={MODEL:'nano',HELIUM:'helium'}
+LITE='gemini-3.5-flash-lite'
+TEACHERS={MODEL:'nano',HELIUM:'helium',LITE:'lite'}
+CONTOUR_RATES={HELIUM:(1.50,7.50),LITE:(.30,2.50)}
 MAX_OUTPUT=8192
 # Current published Flash-Lite rates, USD per million tokens; estimate only.
 IN_RATE=.25;OUT_RATE=1.50
@@ -106,7 +108,7 @@ def save_mask(folder,mask,reviewed=False):
 import base64
 from urllib.error import HTTPError
 
-def prepare_legend(legend):
+def prepare_legend(legend,compact=False):
     if not legend:return []
     data,mime=legend
     if mime!='application/pdf':return [(data,mime)]
@@ -114,6 +116,31 @@ def prepare_legend(legend):
     doc=pdfium.PdfDocument(data)
     result=[]
     try:
+        if compact:
+            if len(doc)!=3:raise ValueError('Kurzlegende ist nur für die dreiseitige Uraufnahme-Legende vorgesehen.')
+            # The compact mode is explicitly for the user's three-page legend.
+            # Keep original symbol drawings and captions, not the irrelevant boundary tables.
+            rendered=[]
+            for i in (0,1):
+                page=doc[i];w,h=page.get_size()
+                bitmap=page.render(scale=1800/max(w,h))
+                rendered.append(bitmap.to_pil().convert('RGB').copy())
+                bitmap.close();page.close()
+            def crop(im,box):
+                w,h=im.size
+                return im.crop(tuple(round(v*(w if j%2==0 else h)) for j,v in enumerate(box)))
+            fragments=[
+                crop(rendered[0],(.035,.16,.50,.635)), # land use, buildings
+                crop(rendered[1],(.025,.16,.385,.36)), # church, buildings
+                crop(rendered[1],(.39,.115,.99,.36)), # rivers and bridges
+                crop(rendered[1],(.50,.40,.98,.79)), # roads and markers
+            ]
+            sheet=Image.new('RGB',(1024,1024),(250,248,241))
+            for fragment,(x,y,w,h) in zip(fragments,[(8,8,500,1008),(520,8,496,285),(520,300,496,285),(520,592,496,424)]):
+                fragment.thumbnail((w,h),Image.Resampling.LANCZOS)
+                sheet.paste(fragment,(x,y))
+            buf=io.BytesIO();sheet.save(buf,format='JPEG',quality=90)
+            return [(buf.getvalue(),'image/jpeg')]
         if len(doc)>12:raise ValueError('PDF-Legende maximal 12 Seiten.')
         for page in doc:
             w,h=page.get_size()
@@ -165,7 +192,7 @@ unknown/ambiguous: #FF00FF. Black is ONLY actual building footprints (including 
     image_parts=[c for step in response.get('steps',[]) if step.get('type')=='model_output' for c in step.get('content',[]) if c.get('type')=='image' and c.get('data')]
     # 1K image price plus reported input/thinking; conservatively cover any excess output tokens.
     cost=(ins*1.50+thoughts*7.50+max(0,outs-1120*len(image_parts))*7.50)/1e6+.0336*len(image_parts)
-    meta=json.loads((folder/'meta.json').read_text());meta.update(teacher_model=MODEL,input_tokens=meta.get('input_tokens',0)+ins,output_tokens=meta.get('output_tokens',0)+outs+thoughts,cost_usd=meta.get('cost_usd',0)+cost)
+    meta=json.loads((folder/'meta.json').read_text());meta.update(teacher_model=MODEL,last_request_cost_usd=cost,last_request_model=MODEL,last_request_input_tokens=ins,last_request_output_tokens=outs+thoughts,input_tokens=meta.get('input_tokens',0)+ins,output_tokens=meta.get('output_tokens',0)+outs+thoughts,cost_usd=meta.get('cost_usd',0)+cost)
     atomic_json(folder/'meta.json',meta)
     if len(image_parts)!=1:raise ValueError('Gemini hat nicht genau eine Bildmaske geliefert.')
     raw=base64.b64decode(image_parts[0]['data'],validate=True)
@@ -207,26 +234,26 @@ def migrate_nano_candidates():
             shutil.copy2(d/'colors.png',d/'nano-colors.png')
             meta=json.loads((d/'meta.json').read_text());meta['active_teacher_model']=MODEL;atomic_json(d/'meta.json',meta)
 
-def annotate_helium(key,folder,legend_pages=None):
+def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
     """Documented structured segmentation format, not a native RGB image."""
     def part(data,mime):return {'type':'image','mime_type':mime,'data':base64.b64encode(data).decode('ascii')}
-    prompt="""Give segmentation masks for objects and land-use regions in the FIRST image, a historical Bavarian cadastral map. Subsequent reference images are the map legend, not targets. Output JSON boxes with box_2d [ymin,xmin,ymax,xmax] and mask as a closed contour polygon of [x,y] in FULL IMAGE coordinates (both normalized 0..1000), label exactly one of: """+', '.join(c[0] for c in CLASSES)+""". Trace true outlines, not bounding rectangles. Every real building footprint separately; solid black churches count as buildings, but letters, mountain hachures, waterfalls, field boundaries and tree symbols never do. Preserve irregular outlines. Identify true water, roads and bridges. Do not invent objects. Leave uncertain areas unlabeled. Add no explanatory text."""
+    prompt="""Give segmentation masks for objects and land-use regions in the FIRST image, a historical Bavarian cadastral map. Subsequent reference images are the map legend, not targets. Output JSON boxes with box_2d [ymin,xmin,ymax,xmax] and mask as a closed contour polygon of [x,y] in FULL IMAGE coordinates (both normalized 0..1000), label exactly one of: """+', '.join(c[0] for c in CLASSES)+""". Trace true outlines, not bounding rectangles. Every real building footprint separately; solid black churches count as buildings, but letters, mountain hachures, waterfalls, field boundaries and tree symbols never do. Preserve irregular outlines. Identify true water, roads and bridges. Do not invent objects. Leave uncertain areas unlabeled. Use the fewest contour vertices that preserve shape, especially for large simple areas. Add no explanatory text."""
     prompt += "\nHistorical legend rules (Bavarian survey drawing instructions): Distinguish plain arable fields from meadow/pasture patterns, dense woodland (leaf or conifer symbols), brushwood and gardens. Repeated vegetation symbols inside a parcel are significant: do not flatten them into a plain field automatically. Use garden for clearly identifiable orchards, tree gardens, vineyards or hop gardens; use forest only for actually wooded land, not every tree mark; open grass or pasture with sparse trees remains meadow unless the legend indicates another use. Do not invent a class for uncertain symbols; preserve unknown areas. A church can be a compact dark, filled or hatched architectural footprint, sometimes inside a separately outlined churchyard; only the building itself belongs to building. A clearly depicted chapel footprint or ruined building footprint is also building, not its surrounding plot; a standalone chapel map symbol without a visible footprint must not become an invented building polygon. Ordinary red, yellow, pale or hatched architectural footprints, including farm outbuildings, count too. True roads have their own mapped corridor; coloured cadastral boundaries, fences, parcel lines and height hachures are not roads, buildings or water. Follow the historical legend when supplied and prioritize building outlines, then land use."
     inputs=[part((folder/'map.png').read_bytes(),'image/png')]
     inputs.extend(part(data,mime) for data,mime in (legend_pages or []))
     inputs.append({'type':'text','text':prompt})
     schema={'type':'object','properties':{'boxes':{'type':'array','items':{'type':'object','properties':{'box_2d':{'type':'array','items':{'type':'integer'}},'mask':{'type':'array','items':{'type':'array','items':{'type':'integer'}}},'label':{'type':'string'}},'required':['box_2d','mask','label']}}},'required':['boxes']}
-    payload={'model':HELIUM,'input':inputs,'generation_config':{'thinking_level':'low','max_output_tokens':8192},'response_format':{'type':'text','mime_type':'application/json','schema':schema}}
+    payload={'model':model,'input':inputs,'generation_config':{'thinking_level':'minimal','max_output_tokens':max_tokens},'response_format':{'type':'text','mime_type':'application/json','schema':schema}}
     req=Request('https://generativelanguage.googleapis.com/v1beta/interactions',data=json.dumps(payload).encode(),headers={'x-goog-api-key':key,'Content-Type':'application/json','Api-Revision':'2026-05-20'},method='POST')
     try:
         with urlopen(req,timeout=300) as f:response=json.load(f)
     except HTTPError as exc:
-        raise RuntimeError(f'Gemini Helium API HTTP {exc.code}: Modellzugriff, Abrechnung oder Kontingent prüfen.') from None
+        raise RuntimeError(f'{model} API HTTP {exc.code}: Modellzugriff, Abrechnung oder Kontingent prüfen.') from None
     usage=response.get('usage') or {};ins=int(usage.get('total_input_tokens') or 0);outs=int(usage.get('total_output_tokens') or 0)+int(usage.get('total_thought_tokens') or 0)
-    cost=(ins*1.50+outs*7.50)/1e6
-    meta=json.loads((folder/'meta.json').read_text());meta.update(teacher_model=HELIUM,input_tokens=meta.get('input_tokens',0)+ins,output_tokens=meta.get('output_tokens',0)+outs,cost_usd=meta.get('cost_usd',0)+cost);atomic_json(folder/'meta.json',meta)
+    in_rate,out_rate=CONTOUR_RATES[model];cost=(ins*in_rate+outs*out_rate)/1e6
+    meta=json.loads((folder/'meta.json').read_text());meta.update(teacher_model=model,last_request_cost_usd=cost,last_request_model=model,last_request_input_tokens=ins,last_request_output_tokens=outs,input_tokens=meta.get('input_tokens',0)+ins,output_tokens=meta.get('output_tokens',0)+outs,cost_usd=meta.get('cost_usd',0)+cost);atomic_json(folder/'meta.json',meta)
     raw=''.join(c.get('text','') for step in response.get('steps',[]) if step.get('type')=='model_output' for c in step.get('content',[]) if c.get('type')=='text')
-    (folder/'helium-response.json').write_text(raw,encoding='utf-8')
+    (folder/(TEACHERS[model]+'-response.json')).write_text(raw,encoding='utf-8')
     data=json.loads(raw)
     mask=Image.new('L',(SIZE,SIZE),IGNORE);draw=ImageDraw.Draw(mask)
     lookup={name:i for i,(name,_,_) in enumerate(CLASSES)}
@@ -242,6 +269,6 @@ def annotate_helium(key,folder,legend_pages=None):
         if any(not (x0-20<=x<=x1+20 and y0-20<=y<=y1+20) for x,y in pts):continue
         draw.polygon([(round(x*(SIZE-1)/1000),round(y*(SIZE-1)/1000)) for x,y in pts],fill=lookup[label])
     a=np.asarray(mask)
-    if (a!=IGNORE).mean()<.01:raise ValueError('Helium lieferte nahezu keine verwertbaren Konturen.')
-    save_candidate(folder,a,HELIUM)
+    if (a!=IGNORE).mean()<.01:raise ValueError('Modell lieferte nahezu keine verwertbaren Konturen.')
+    save_candidate(folder,a,model)
     return cost
