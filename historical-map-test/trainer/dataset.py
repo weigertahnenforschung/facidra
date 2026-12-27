@@ -53,7 +53,30 @@ def template():
 def xy(lon,lat):
     n=2**Z;return int((lon+180)/360*n),int((1-math.asinh(math.tan(math.radians(lat)))/math.pi)/2*n)
 
+# Approximate historic settlement centres; sampling hints, not verified building labels.
+SETTLEMENTS={
+ 'cities':[(12.095,49.019),(11.077,49.454),(9.93,49.794),(10.897,48.368),(10.889,49.892),(11.576,48.137),(12.152,48.536),(11.425,48.765),(11.578,49.945),(12.161,49.676),(10.234,50.045),(10.988,49.593),(12.57,48.881),(12.13,49.307),(10.571,49.301),(10.179,47.726),(12.125,47.856),(10.749,48.437),(11.183,49.28),(11.456,49.332)],
+ 'villages':[(11.955,49.1612),(11.96,49.19),(12.015,49.155),(11.91,49.145),(11.877,49.124),(11.947,49.104),(12.032,49.101),(12.075,49.14),(12.09,49.18),(11.997,49.21),(11.83,49.19),(11.85,49.11),(11.97,49.07),(12.18,49.04),(11.75,49.06),(10.74,49.81),(10.55,49.85),(9.99,49.72),(11.36,48.94),(12.32,48.83),(10.65,48.51),(11.85,48.4),(12.39,47.89),(10.29,47.65)]
+}
+def settlement_positions(mode,seed):
+    rng=random.Random(seed)
+    groups=[]
+    for lon,lat in SETTLEMENTS[mode]:
+        x,y=xy(lon,lat);x-=x%2;y-=y%2
+        radius=2 if mode=='cities' else 1
+        nearby=[(x+2*dx,y+2*dy) for dx in range(-radius,radius+1) for dy in range(-radius,radius+1) if dx or dy]
+        rng.shuffle(nearby)
+        groups.append([(x,y)]+nearby)
+    rng.shuffle(groups)
+    seen=set()
+    for i in range(max(map(len,groups))):
+        for group in groups:
+            if i<len(group) and group[i] not in seen:
+                seen.add(group[i]);yield group[i]
+
 def sample_positions(bounds,mode,seed=2027):
+    if mode in SETTLEMENTS:
+        yield from settlement_positions(mode,seed);return
     west,south,east,north=bounds;x0,y0=xy(west,north);x1,y1=xy(east,south)
     x0+=x0%2;y0+=y0%2
     nx=max(0,(x1-x0+1)//2);ny=max(0,(y1-y0+1)//2)
