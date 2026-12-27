@@ -58,7 +58,7 @@ class Tiles(Dataset):
     def __init__(self,items,augment=False):self.items=items;self.augment=augment
     def __len__(self):return len(self.items)
     def __getitem__(self,i):
-        d=DATA/'samples'/self.items[i]['id'];im=Image.open(d/'map.png');a=LUT[np.array(Image.open(d/'mask.png'),dtype=np.uint8)]
+        d=DATA/'samples'/self.items[i]['id'];im=Image.open(d/'map.png');a=LUT[np.array(Image.open(d/self.items[i].get('training_mask','mask.png')),dtype=np.uint8)]
         x=image_tensor(im);y=torch.from_numpy(a.astype(np.int64))
         if self.augment:
             if random.random()<.5:x=x.flip(-1);y=y.flip(-1)
@@ -81,7 +81,7 @@ def split(items):
 def weight_vector(items):
     counts=np.zeros(C,np.int64)
     for r in items:
-        a=LUT[np.array(Image.open(DATA/'samples'/r['id']/'mask.png'),dtype=np.uint8)];counts+=np.bincount(a[a<C],minlength=C)
+        a=LUT[np.array(Image.open(DATA/'samples'/r['id']/r.get('training_mask','mask.png')),dtype=np.uint8)];counts+=np.bincount(a[a<C],minlength=C)
     f=counts/max(1,counts.sum());w=1/np.sqrt(np.maximum(f,.0005));w/=np.mean(w[counts>0]) if (counts>0).any() else 1
     w[0]*=1.5
     return torch.tensor(np.clip(w,.25,5),dtype=torch.float32),counts
@@ -97,7 +97,7 @@ def loss_fn(logits,y,weights):
     return ce+.5*dice
 
 def checkpoint(path,model,epoch,score):
-    path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix('.tmp');torch.save({'state_dict':{k:v.detach().cpu() for k,v in model.state_dict().items()},'epoch':epoch,'miou':score,'classes':[c[0] for c in FOCUS_CLASSES]},tmp);tmp.replace(path)
+    path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix('.tmp');torch.save({'state_dict':{k:v.detach().cpu() for k,v in model.state_dict().items()},'epoch':epoch,'miou':score,'classes':[c[0] for c in FOCUS_CLASSES],'training_source':getattr(model,'training_source','reviewed')},tmp);tmp.replace(path)
 
 def new_maps(options,stop,known):
     from dataset import template,sample_positions,mosaic,likely_buildings,Z
@@ -115,14 +115,29 @@ def new_maps(options,stop,known):
 
 def train(epochs,batch,resume,emit,stop,options=None):
     options=options or {}
-    items=[r for r in records() if r.get('reviewed') is True and r.get('status')=='reviewed' and r.get('coverage',0)>.01 and (DATA/'samples'/r['id']/'mask.png').exists()]
-    if len(items)<5:raise ValueError('Mindestens 5 geprüfte Masken benötigt; ungeprüfte Gemini- und SAM-Masken werden nicht trainiert.')
+    source=options.get('training_source','reviewed')
+    if source not in ('reviewed','nano','helium','prefer_nano'):raise ValueError('Ungültige Maskenauswahl.')
+    items=[]
+    for r in records():
+        d=DATA/'samples'/r['id']
+        if source=='reviewed':
+            if not r.get('reviewed'):continue
+            names=['mask.png']
+        else:names={'nano':['nano-mask.png'],'helium':['helium-mask.png'],'prefer_nano':['nano-mask.png','helium-mask.png']}[source]
+        for name in names:
+            if not (d/name).exists():continue
+            a=np.array(Image.open(d/name),dtype=np.uint8)
+            if (a<len(CLASSES)).mean()<=.01:continue
+            items.append(dict(r,training_mask=name));break
+    if len(items)<5:raise ValueError('Mindestens 5 verwendbare Masken der gewählten Quelle benötigt.')
     tr,va,method=split(items)
     device=choose_device();torch.manual_seed(42);random.seed(42)
     last=MODEL_DIR/'last.pt';best=MODEL_DIR/'best.pt'
     emit(phase='training',message='U-Net / ResNet34 wird geladen',device=str(device),train_count=len(tr),val_count=len(va),split=method,val_reviewed=sum(bool(r.get('reviewed')) for r in va),epoch=0,epochs=epochs,batch=0,batches=math.ceil(len(tr)/batch),history=[])
     saved=torch.load(best,map_location='cpu',weights_only=True) if resume and best.exists() else None
+    if saved and saved.get('training_source','reviewed')!=source:saved=None
     model=UNet(pretrained=saved is None).to(device)
+    model.training_source=source
     if saved is not None:model.load_state_dict(saved['state_dict'])
     # Freeze early layers, fine-tune the high-level encoder and decoder.
     for module in (model.encoder.conv1,model.encoder.bn1,model.encoder.layer1,model.encoder.layer2):
@@ -133,7 +148,7 @@ def train(epochs,batch,resume,emit,stop,options=None):
     scheduler=torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer,mode='max',factor=.5,patience=4,min_lr=1e-6)
     tl=DataLoader(Tiles(tr,True),batch_size=batch,shuffle=True,num_workers=0);vl=DataLoader(Tiles(va),batch_size=1,shuffle=False,num_workers=0)
     history=[];best_score=-1.;start=time.time();done=0;stale=0
-    split_data={'training':[r['id'] for r in tr],'validation':[r['id'] for r in va],'kind':method}
+    split_data={'training':[r['id'] for r in tr],'validation':[r['id'] for r in va],'kind':method,'source':source,'masks':{r['id']:r['training_mask'] for r in items}}
     import json
     try:
         if saved and json.loads((MODEL_DIR/'split.json').read_text())==split_data:best_score=float(saved['miou'])
