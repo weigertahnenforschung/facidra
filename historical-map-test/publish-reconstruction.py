@@ -65,6 +65,7 @@ def publish(slug,year,key,selected=None):
     # Only historical model data is needed on mobile. No duplicate today's geometry.
     data={k:scene[k] for k in ("size","elevation","minElevation","historical")}
     data["castle"]=scene.get("castle")
+    if (path/"solar.json").exists():data["solar"]=json.loads((path/"solar.json").read_text())
     files={"scene.json":(json_bytes(data),"application/json"),
            "ground.webp":(webp(path/"ground.png"),"image/webp"),
            "roof.webp":(webp(dop),"image/webp"),
