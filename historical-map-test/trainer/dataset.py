@@ -62,19 +62,52 @@ def settlement_positions(mode,seed,bounds):
     from urllib.parse import urlencode
     west,south,east,north=bounds
     tag='city|town' if mode=='cities' else 'village|hamlet'
-    path=RAW/('settlements-'+mode+'-'+str(abs(int(west*1000)))+'-'+str(int(south*1000))+'-'+str(int(east*1000))+'-'+str(int(north*1000))+'.json')
-    if not path.exists() or time.time()-path.stat().st_mtime>604800:
-        query=f'[out:json][timeout:60];node["place"~"^({tag})$"]({south},{west},{north},{east});out center;'
-        req=Request('https://overpass-api.de/api/interpreter',data=urlencode({'data':query}).encode(),headers={'User-Agent':'Facidra historical training/1.0'})
-        with urlopen(req,timeout=90) as f: data=json.load(f)
-        atomic_json(path,data)
-    rows=json.loads(path.read_text()).get('elements',[])
-    if not rows:raise ValueError('Keine Orte im gewählten Ausschnitt gefunden.')
-    rng=random.Random(seed);rng.shuffle(rows);seen=set()
-    for row in rows:
-        x,y=xy(row['lon'],row['lat']);x-=x%2;y-=y%2
-        if (x,y) not in seen:
+    def cache_path(w,s,e,n):
+        return RAW/('settlements-'+mode+'-'+str(abs(int(w*1000)))+'-'+str(int(s*1000))+'-'+str(int(e*1000))+'-'+str(int(n*1000))+'.json')
+    rng=random.Random(seed);seen=set()
+    full=cache_path(west,south,east,north)
+    # Reuse the already downloaded statewide settlement index if available.
+    # Otherwise query shuffled smaller regions lazily, so the first map
+    # does not have to wait for an entire Bavaria-wide Overpass response.
+    if full.exists() and time.time()-full.stat().st_mtime<=604800:
+        windows=[(west,south,east,north)]
+    else:
+        nx=max(1,math.ceil((east-west)/.55));ny=max(1,math.ceil((north-south)/.40))
+        windows=[(west+(east-west)*i/nx,south+(north-south)*j/ny,
+                  west+(east-west)*(i+1)/nx,south+(north-south)*(j+1)/ny)
+                 for i in range(nx) for j in range(ny)]
+    rng.shuffle(windows)
+    for w,s,e,n in windows:
+        path=cache_path(w,s,e,n)
+        if not path.exists() or time.time()-path.stat().st_mtime>604800:
+            query=f'[out:json][timeout:35];node["place"~"^({tag})$"]({s},{w},{n},{e});out center;'
+            req=Request('https://overpass-api.de/api/interpreter',data=urlencode({'data':query}).encode(),headers={'User-Agent':'Facidra historical training/1.0'})
+            try:
+                with urlopen(req,timeout=50) as f:data=json.load(f)
+                if data.get('remark') and not data.get('elements'):raise ValueError('OSM-Ortsabfrage unvollständig.')
+                atomic_json(path,data)
+            except (OSError,ValueError):
+                if not path.exists():
+                    if full.exists():
+                        rows=json.loads(full.read_text()).get('elements',[])
+                    else:raise
+                else:rows=json.loads(path.read_text()).get('elements',[])
+            else:rows=data.get('elements',[])
+        else:rows=json.loads(path.read_text()).get('elements',[])
+        rng.shuffle(rows)
+        local=set()
+        for row in rows:
+            lon,lat=row.get('lon'),row.get('lat')
+            if lon is None or lat is None or not(w<=lon<=e and s<=lat<=n):continue
+            x,y=xy(lon,lat);x-=x%2;y-=y%2
+            if (x,y) not in seen:local.add((x,y))
+        candidates=sorted(local);rng.shuffle(candidates)
+        # Distribute large-area collection across multiple different regions.
+        # The complete regional pool is available on small local selections.
+        if len(windows)>1:candidates=candidates[:24]
+        for x,y in candidates:
             seen.add((x,y));yield x,y
+    if not seen:raise ValueError('Keine Orte im gewählten Ausschnitt gefunden.')
 
 def likely_buildings(im):
     # Historical red/brown ink is a cheap heuristic, not a building classifier.
