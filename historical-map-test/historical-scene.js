@@ -87,17 +87,21 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  const panel=document.createElement('section');panel.hidden=true;
  Object.assign(panel.style,{position:'absolute',right:'12px',top:'12px',zIndex:'5',background:'#fffffff5',color:'#26332b',padding:'13px 15px',border:'1px solid #d5dad3',borderRadius:'9px',boxShadow:'0 4px 20px #0002',width:'min(300px, calc(100% - 24px))',maxHeight:'65%',overflow:'auto',font:'13px/1.5 system-ui',textAlign:'left'});
  if(getComputedStyle(container).position==='static')container.style.position='relative';container.append(panel);
- let selected=null,down=null,pointers=new Set(),moved=false,showCadastre=true,showParcels=false;
+ let selected=null,down=null,pointers=new Set(),moved=false,showCadastre=false,showParcels=false;
  const toolbar=document.createElement('div');toolbar.hidden=true;
  Object.assign(toolbar.style,{position:'absolute',top:'12px',left:'12px',zIndex:'4',maxWidth:'min(300px, calc(100% - 24px))',background:'#fffffff2',border:'1px solid #d5dad3',borderRadius:'8px',padding:'8px',font:'12px/1.4 system-ui',color:'#26332b'});
  const count=document.createElement('div'), toggle=document.createElement('button'), housesList=document.createElement('select'), plotsList=document.createElement('select');
  toggle.type='button';toggle.textContent='Flurstücke einblenden';toggle.style.cssText='padding:5px 8px;display:block;margin:5px 0;width:100%;cursor:pointer';
  for(const el of [housesList,plotsList])el.style.cssText='display:block;width:100%;max-width:250px;padding:5px;margin-top:4px;background:white;border:1px solid #ccc;border-radius:4px';
- toolbar.append(count,toggle,housesList,plotsList);container.append(toolbar);
- toggle.onclick=()=>{showParcels=!showParcels;toggle.textContent=showParcels?'Flurstücke ausblenden':'Flurstücke einblenden';if(!showParcels&&selected?.kind==='parcel')clear();if(selected?.kind==='house')selectHouse(selected.i);refreshCadastre();onChange()};
+ const numbers=document.createElement('button');numbers.type='button';numbers.textContent='Hausnummern';numbers.setAttribute('aria-pressed','false');
+ numbers.onclick=()=>{showCadastre=!showCadastre;numbers.setAttribute('aria-pressed',String(showCadastre));numbers.style.background=showCadastre?'#d1e8d5':'white';refreshCadastre()};
+ toolbar.style.cssText='position:absolute;top:10px;right:10px;z-index:5;display:flex;gap:6px;flex-wrap:wrap;max-width:90%';
+ toggle.style.cssText='padding:8px;cursor:pointer';toggle.textContent='Flurstücke';
+ toolbar.append(numbers,toggle);container.append(toolbar);
+ toggle.onclick=()=>{showParcels=!showParcels;toggle.textContent='Flurstücke';toggle.setAttribute('aria-pressed',String(showParcels));toggle.style.background=showParcels?'#d1e8d5':'white';if(!showParcels&&selected?.kind==='parcel')clear();if(selected?.kind==='house')selectHouse(selected.i);refreshCadastre();onChange()};
  housesList.onchange=()=>{if(housesList.value!=='')selectHouse(Number(housesList.value))};
  plotsList.onchange=()=>{if(plotsList.value!=='')selectParcel(Number(plotsList.value))};
- function updateMode(){toolbar.hidden=!details?.annotated||!isHistorical();cadastral.visible=!!details?.annotated&&showCadastre&&isHistorical();onChange()}
+ function updateMode(){toolbar.hidden=!details?.annotated||!isHistorical();cadastral.visible=!!details?.annotated&&(showCadastre||showParcels)&&isHistorical();onChange()}
  const format=n=>Number.isFinite(n)?'ca. '+Math.round(n).toLocaleString('de-DE')+' m²':'nicht verfügbar';
  function clear(){selected=null;housesList.value='';plotsList.value='';for(const o of [...overlay.children]){overlay.remove(o);o.geometry.dispose();o.material.dispose()}panel.hidden=true;onChange()}
  function row(label,value){const r=document.createElement('div');r.style.marginTop='5px';const b=document.createElement('b');b.textContent=label+': ';r.append(b,document.createTextNode(value));panel.append(r)}
@@ -128,6 +132,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   if(showParcels&&coords.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));const l=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0x84e8ff,depthTest:true,depthWrite:false,transparent:true,opacity:.85}));l.renderOrder=8;cadastral.add(l)}
   for(const [i,d] of known){
    housesList.add(new Option('Haus '+d.number,String(i)));
+   if(!showCadastre)continue;
    const b=data.historical[i];if(!b)continue;const pts=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);if(!pts.length)continue;
    const box=new THREE.Box3().setFromPoints(pts.map(v=>new THREE.Vector3(v[0],v[1]-data.minElevation,v[2]))),center=box.getCenter(new THREE.Vector3());
    const label=document.createElement('canvas');label.width=160;label.height=72;const ctx=label.getContext('2d');ctx.fillStyle='#193e54';ctx.fillRect(2,2,156,68);ctx.strokeStyle='#a5edff';ctx.lineWidth=3;ctx.strokeRect(2,2,156,68);ctx.fillStyle='white';ctx.font='bold 45px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(d.number),80,37,145);
