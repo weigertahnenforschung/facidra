@@ -15,7 +15,7 @@ CLASSES=[('building','Gebäude','#000000'),('water','Wasser','#0000FF'),('meadow
 IGNORE=255
 COLORS=np.array([[int(c[i:i+2],16) for i in (1,3,5)] for _,_,c in CLASSES]+[[255,0,255]],np.uint8)
 META='https://services.atlas.bayern.de/georesources/byId/historisch'
-MODEL='gemini-3.1-flash-lite'
+MODEL='gemini-nano-banana-3'
 MAX_OUTPUT=8192
 # Current published Flash-Lite rates, USD per million tokens; estimate only.
 IN_RATE=.25;OUT_RATE=1.50
@@ -99,46 +99,82 @@ def save_mask(folder,mask,reviewed=False):
     write_png(folder/'colors.png',palette_mask(mask))
     meta=json.loads((folder/'meta.json').read_text());meta.update(status='reviewed' if reviewed else 'annotated',reviewed=reviewed,coverage=float((mask!=IGNORE).mean()),updated=time.time());atomic_json(folder/'meta.json',meta)
 
-def legend_context(legend):
-    from google.genai import types
-    contents=[PROMPT]
-    if legend:
-        contents[0]+=" The reference legend precedes the final map image. Annotate ONLY the final map image."
-        contents.append(types.Part.from_bytes(data=legend[0],mime_type=legend[1]))
-    return contents
+# Dense RGB perception: Google's documented Nano Banana 3 image segmentation.
+# Use official v1beta Interactions REST endpoint; no SDK-version dependency.
+import base64
+from urllib.error import HTTPError
 
-def annotate(client,folder,legend=None,cache=None):
-    from google.genai import types
-    contents=[] if cache else legend_context(legend)
-    contents.append(types.Part.from_bytes(data=(folder/'map.png').read_bytes(),mime_type='image/png'))
-    response=client.models.generate_content(model=MODEL,contents=contents,config=types.GenerateContentConfig(response_mime_type='application/json',response_schema=Annotation,max_output_tokens=MAX_OUTPUT,temperature=0.1,cached_content=cache))
-    usage=response.usage_metadata
-    ins=int(getattr(usage,'prompt_token_count',0) or 0);outs=int(getattr(usage,'candidates_token_count',0) or 0)+int(getattr(usage,'thoughts_token_count',0) or 0)
-    cached=int(getattr(usage,'cached_content_token_count',0) or 0)
-    # Conservative estimate: cached input charged at full input rate here.
-    cost=(ins*IN_RATE+outs*OUT_RATE)/1e6
-    # Persist actual token usage even if the response proves unusable.
-    meta=json.loads((folder/'meta.json').read_text());meta['cached_tokens']=meta.get('cached_tokens',0)+cached;meta['input_tokens']=meta.get('input_tokens',0)+ins;meta['output_tokens']=meta.get('output_tokens',0)+outs;meta['cost_usd']=meta.get('cost_usd',0)+cost;atomic_json(folder/'meta.json',meta)
-    raw=response.text or '';(folder/'teacher.json').write_text(raw,encoding='utf-8')
-    ann=Annotation.model_validate_json(raw)
-    mask=Image.new('L',(SIZE,SIZE),IGNORE)
-    lookup={name:i for i,(name,_,_) in enumerate(CLASSES)}
-    # Background first; exact building and bridge polygons take precedence.
-    order={'meadow':0,'field':0,'forest':0,'garden':1,'courtyard':2,'water':3,'road':4,'building':5,'bridge':6}
-    def points(raw):
-        if len(raw)<3 or len(raw)>500:return None
-        if any(len(v)!=2 or not (0<=v[0]<=1000 and 0<=v[1]<=1000) for v in raw):return None
-        return [(round(x*(SIZE-1)/1000),round(y*(SIZE-1)/1000)) for x,y in raw]
-    for region in sorted(ann.regions,key=lambda r:order.get(r.label,-1)):
-        if region.label not in lookup:continue
-        pts=points(region.points)
-        if pts is None:continue
-        layer=Image.new('L',(SIZE,SIZE),0);draw=ImageDraw.Draw(layer);draw.polygon(pts,fill=255)
-        for hole in region.holes:
-            hp=points(hole)
-            if hp:draw.polygon(hp,fill=0)
-        mask.paste(lookup[region.label],mask=layer)
-    a=np.asarray(mask)
-    if (a!=IGNORE).mean()<.01:raise ValueError('Gemini lieferte nahezu keine verwertbaren Flächen.')
-    save_mask(folder,a)
+def prepare_legend(legend):
+    if not legend:return []
+    data,mime=legend
+    if mime!='application/pdf':return [(data,mime)]
+    import pypdfium2 as pdfium
+    doc=pdfium.PdfDocument(data)
+    result=[]
+    try:
+        if len(doc)>12:raise ValueError('PDF-Legende maximal 12 Seiten.')
+        for page in doc:
+            w,h=page.get_size()
+            bitmap=page.render(scale=min(2.5,1600/max(w,h)))
+            im=bitmap.to_pil().convert('RGB');buf=io.BytesIO()
+            im.save(buf,format='JPEG',quality=95)
+            result.append((buf.getvalue(),'image/jpeg'))
+            bitmap.close();page.close()
+    finally:doc.close()
+    return result
+
+def reset_legacy():
+    """Remove obsolete Gemini labels, never source rasters or independent SAM results."""
+    count=0
+    for r in records():
+        d=DATA/'samples'/r['id'];meta=json.loads((d/'meta.json').read_text())
+        if meta.get('teacher_model')==MODEL or meta.get('legacy_gemini_removed'):continue
+        old=(d/'teacher.json').exists() or (d/'gemini-colors.png').exists() or (not meta.get('sam_approved') and (d/'mask.png').exists())
+        if not old and meta.get('status') not in ('annotated','reviewed','failed'):continue
+        for name in ('teacher.json','gemini-colors.png','gemini-mask.png','gemini-raw.png'):
+            (d/name).unlink(missing_ok=True)
+        if not meta.get('sam_approved'):
+            for name in ('mask.png','colors.png','prediction.png'):(d/name).unlink(missing_ok=True)
+            meta.update(status='pending',reviewed=False,coverage=0)
+        meta.update(legacy_gemini_removed=True,updated=time.time())
+        atomic_json(d/'meta.json',meta);count+=1
+    return count
+
+def annotate(key,folder,legend_pages=None):
+    def part(data,mime):return {'type':'image','mime_type':mime,'data':base64.b64encode(data).decode('ascii')}
+    prompt="""Perform pixel-aligned dense semantic segmentation of the FIRST image, a historical Bavarian cadastral map. Return ONLY a lossless PNG semantic label map of exactly the same entire square geographic extent; no crop, zoom, translation, rotation, margins, legend, borders, handwriting or original texture. Subsequent reference images, if present, are pages of the historical symbol legend, not targets. Inspect them for authentic map notation. Preserve original object positions, scale, boundaries and shapes, including tiny or irregular buildings. Do not invent objects or use modern geography. Paint all pixels with the following EXACT solid RGB colors, no antialiasing, shades, labels or gradients:
+""" + '\n'.join(f'{name}: {hexcolor}' for name,_,hexcolor in CLASSES) + """
+unknown/ambiguous: #FF00FF. Black is ONLY actual building footprints (including solid black churches). Do not label numerals, text, mountain hachures, waterfalls, individual tree marks or parcel borders as buildings. Distinguish water from road and terrain. Keep each footprint precisely where it exists; preserve narrow roads and actual river banks. If a land class cannot reliably be inferred, use magenta. No regularized geometric approximations. Return the colored mask only, aligned to the first image."""
+    inputs=[part((folder/'map.png').read_bytes(),'image/png')]
+    inputs.extend(part(data,mime) for data,mime in (legend_pages or []))
+    inputs.append({'type':'text','text':prompt})
+    payload={'model':MODEL,'input':inputs,'generation_config':{'thinking_level':'high'},'response_format':{'type':'image','mime_type':'image/png','image_size':'1K','aspect_ratio':'1:1'}}
+    req=Request('https://generativelanguage.googleapis.com/v1beta/interactions',data=json.dumps(payload).encode(),headers={'x-goog-api-key':key,'Content-Type':'application/json','Api-Revision':'2026-05-20'},method='POST')
+    try:
+        with urlopen(req,timeout=300) as f:response=json.load(f)
+    except HTTPError as exc:
+        # No retry: image calls can incur charges. Never print key or uploaded bytes.
+        raise RuntimeError(f'Nano Banana 3 API HTTP {exc.code}: Modellzugriff, Abrechnung oder Kontingent prüfen.') from None
+    usage=response.get('usage') or {}
+    ins=int(usage.get('total_input_tokens') or 0)
+    thoughts=int(usage.get('total_thought_tokens') or 0)
+    outs=int(usage.get('total_output_tokens') or 0)
+    image_parts=[c for step in response.get('steps',[]) if step.get('type')=='model_output' for c in step.get('content',[]) if c.get('type')=='image' and c.get('data')]
+    # 1K image price plus reported input/thinking; conservatively cover any excess output tokens.
+    cost=(ins*1.50+thoughts*7.50+max(0,outs-1120*len(image_parts))*7.50)/1e6+.0336*len(image_parts)
+    meta=json.loads((folder/'meta.json').read_text());meta.update(teacher_model=MODEL,input_tokens=meta.get('input_tokens',0)+ins,output_tokens=meta.get('output_tokens',0)+outs+thoughts,cost_usd=meta.get('cost_usd',0)+cost)
+    atomic_json(folder/'meta.json',meta)
+    if len(image_parts)!=1:raise ValueError('Gemini hat nicht genau eine Bildmaske geliefert.')
+    raw=base64.b64decode(image_parts[0]['data'],validate=True)
+    with Image.open(io.BytesIO(raw)) as im:
+        if im.format!='PNG' or im.width!=im.height or im.width<512 or im.width>4096:
+            raise ValueError('Nano Banana lieferte keine geeignete quadratische PNG-Maske.')
+        write_png(folder/'gemini-raw.png',im.convert('RGB'))
+        a=np.array(im.convert('RGB').resize((SIZE,SIZE),Image.Resampling.NEAREST),dtype=np.int32)
+    # Quantize only close palette colors. Out-of-palette colors stay unknown, never silently classed.
+    distances=np.stack([((a-c.astype(np.int32))**2).sum(axis=2) for c in COLORS],axis=0)
+    nearest=distances.argmin(0);closest=distances.min(0)
+    mask=np.where((closest<=45**2)&(nearest<len(CLASSES)),nearest,IGNORE).astype(np.uint8)
+    if (mask!=IGNORE).mean()<.01:raise ValueError('Nano Banana lieferte nahezu keine verwertbaren Klassen.')
+    save_mask(folder,mask,reviewed=False)
     return cost
