@@ -99,7 +99,6 @@ water changes are conservative near mapped water and require corroboration;
 bridges and shoreline changes remain approximate. New debug views show modern
 land use and effective historical target. No FLUX/Gemini. No runtime tests.
 
-
 ## Öffentliche historische 3D-Ansicht (optional)
 
 Fertige lokale Modelle lassen sich ohne erneute KI-Anfrage veröffentlichen.
@@ -124,3 +123,8 @@ Das angezeigte Jahr ist eine ungefähre zeitliche Einordnung (um 1830).
 Facidra zeigt die zusätzliche historische 3D-Ansicht für veröffentlichte
 Orte mit passender Lage und passendem Ortsnamen an. Die Viewer-Dateien
 liegen auf main; die lokale Rekonstruktion bleibt auf historical-map-test.
+
+### Hausnummern und Flurstücke (optional)
+Bereits berechnete Orte können ohne erneute Bodenerstellung ergänzt werden:
+`bash historical-map-test/start-parcels.sh --place hohenfels`.
+Nach einer ausdrücklichen Bestätigung wird eine einzelne kostenpflichtige Gemini-Helium-Textanfrage an die Originalkarte gesendet; Standardmodell `gemini-helium` (überschreibbar per `FACIDRA_PARCEL_MODEL`). Keine automatische Wiederholung. Rohantwort und normalisierte Kartendaten werden lokal gespeichert. `--refresh` erzwingt bewusst eine neue Anfrage. Nach Neuladen der 3D-Seite sind Hausnummern, Flurstücksflächen und Grenzansicht verfügbar, soweit erkannt. Gelbe Flurgrenzen markieren vom Modell gelesene Zuordnungshinweise, blaue nur gleiche Nummern. Beides ist kein Eigentumsnachweis; dazu wären historische Katasterregister erforderlich. Die Flächen sind Schätzungen, abgeschnittene Flurstücke nur sichtbare Teilflächen. Erneutes Veröffentlichen exportiert die Zusatzdaten ohne neue KI-Anfrage.

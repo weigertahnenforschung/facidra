@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export FACIDRA_EXTENT=castle FACIDRA_RECONSTRUCTION=gemini FACIDRA_PLACE=kallmuenz
+if [ "${1:-}" = "--place" ]; then export FACIDRA_PLACE="${2:?Ort fehlt}";shift 2;fi
+case "$FACIDRA_PLACE" in kallmuenz|burglengenfeld|regensburg|hohenfels) ;; *) echo "Unbekannter Ort";exit 1;;esac
+if [ ! -x .venv/bin/python ];then echo "Bitte zuerst start-reconstruction.sh ausführen.";exit 1;fi
+.venv/bin/python annotate-parcels.py "$@"

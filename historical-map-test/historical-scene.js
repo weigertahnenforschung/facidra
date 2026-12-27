@@ -22,8 +22,8 @@ function faceGeometry(face,datum,size){
 }
 export function makeBuildings(data,items,texture){
  const group=new THREE.Group(),walls=Array.from({length:32},(_,i)=>{const hues=[.10,.115,.085,.12,.08,.105,.095,.13];return material(new THREE.Color().setHSL(hues[i%8],.10+(i%4)*.045,.56+Math.floor(i/8)*.075,THREE.SRGBColorSpace))}),roof=material(0xffffff,texture),estimated=[0x865241,0x70483b,0x97644c,0x674c44].map(c=>material(c));
- const frameMat=material(0x9a8d7a),glassMat=material(0x474a44),buckets=new Map();
- function append(g,mat){let b=buckets.get(mat);if(!b){b={p:[],uv:[],n:[]};buckets.set(mat,b)}for(const v of g.attributes.position.array)b.p.push(v);for(const v of g.attributes.uv.array)b.uv.push(v);for(const v of g.attributes.normal.array)b.n.push(v);g.dispose()}
+ const frameMat=material(0x9a8d7a),glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0;group.userData.items=items;
+ function append(g,mat){let b=buckets.get(mat);if(!b){b={p:[],uv:[],n:[],ranges:[]};buckets.set(mat,b)}const start=b.p.length/9;for(const v of g.attributes.position.array)b.p.push(v);const last=b.ranges.at(-1);if(last?.index===buildingIndex)last.end=b.p.length/9;else b.ranges.push({start,end:b.p.length/9,index:buildingIndex});for(const v of g.attributes.uv.array)b.uv.push(v);for(const v of g.attributes.normal.array)b.n.push(v);g.dispose()}
  function inside(poly,x,y){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
  function windows(f,center){
   if(f.kind!=='wall'||!f.rings?.[0]||f.rings[0].length<4)return;
@@ -73,8 +73,77 @@ export function makeBuildings(data,items,texture){
   }
  }
  function wallIndex(b,center){let hash=2166136261;for(const c of String(b.id)+'@'+center.map(v=>v.toFixed(2)).join(',')){hash=Math.imul(hash^c.charCodeAt(0),16777619)}return (hash>>>0)%walls.length}
- items.forEach((b,i)=>{const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const wall=walls[wallIndex(b,center)];for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;append(g,f.kind==='roof'?roof:f.kind==='estimated-roof'?estimated[i%4]:wall);foundation(f,wall);windows(f,center)}});
+ items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const wall=walls[wallIndex(b,center)];for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;append(g,f.kind==='roof'?roof:f.kind==='estimated-roof'?estimated[i%4]:wall);foundation(f,wall);windows(f,center)}});
 
- for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh)}
+ for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
  return group;
+}
+
+
+// Selection keeps batched building meshes and their shadow performance intact.
+export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true}){
+ const overlay=new THREE.Group();scene.add(overlay);
+ const ray=new THREE.Raycaster(),mouse=new THREE.Vector2(),canvas=renderer.domElement;
+ const panel=document.createElement('section');panel.hidden=true;
+ Object.assign(panel.style,{position:'absolute',right:'12px',top:'12px',zIndex:'5',background:'#fffffff5',color:'#26332b',padding:'13px 15px',border:'1px solid #d5dad3',borderRadius:'9px',boxShadow:'0 4px 20px #0002',width:'min(300px, calc(100% - 24px))',maxHeight:'65%',overflow:'auto',font:'13px/1.5 system-ui',textAlign:'left'});
+ if(getComputedStyle(container).position==='static')container.style.position='relative';container.append(panel);
+ let selected=null,down=null,pointers=new Set(),moved=false;
+ const format=n=>Number.isFinite(n)?'ca. '+Math.round(n).toLocaleString('de-DE')+' m²':'nicht verfügbar';
+ function clear(){selected=null;for(const o of [...overlay.children]){overlay.remove(o);o.geometry.dispose();o.material.dispose()}panel.hidden=true;onChange()}
+ function row(label,value){const r=document.createElement('div');r.style.marginTop='5px';const b=document.createElement('b');b.textContent=label+': ';r.append(b,document.createTextNode(value));panel.append(r)}
+ function title(value){panel.replaceChildren();const h=document.createElement('strong');h.style.fontSize='16px';h.textContent=value;const btn=document.createElement('button');btn.textContent='×';btn.setAttribute('aria-label','Auswahl schließen');Object.assign(btn.style,{float:'right',padding:'0 7px',fontSize:'20px',cursor:'pointer',lineHeight:'1.2'});btn.onclick=clear;panel.append(btn,h);panel.hidden=false}
+ function line(points,color,loop=false){
+  const coords=[];for(let i=1;i<points.length;i++)coords.push(...points[i-1],...points[i]);if(loop&&points.length>2)coords.push(...points.at(-1),...points[0]);if(!coords.length)return;
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));const l=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color,depthTest:false,transparent:true,opacity:.95}));l.renderOrder=10;overlay.add(l);
+ }
+ function height(x,z){
+  const h=data.elevation,n=h.length,s=data.size,u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),fx=u-i,fz=v-j;
+  return (fx+fz<=1?h[j][i]+fx*(h[j][i+1]-h[j][i])+fz*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-fx)*(h[j+1][i]-h[j+1][i+1])+(1-fz)*(h[j][i+1]-h[j+1][i+1]))-data.minElevation;
+ }
+ function plotOutline(p,color){
+  const points=[];for(let i=0;i<p.ring.length;i++){const a=p.ring[i],b=p.ring[(i+1)%p.ring.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2));for(let k=0;k<n;k++){let x=a[0]+(b[0]-a[0])*k/n,z=a[1]+(b[1]-a[1])*k/n;points.push([x,height(x,z)+.35,z])}}
+  line(points,color,true);
+ }
+ function area(b){let a=0;for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;const r=f.rings?.[0]||[];let sum=0;for(let i=0;i<r.length;i++){let p=r[i],q=r[(i+1)%r.length];sum+=p[0]*q[2]-q[0]*p[2]}a+=Math.abs(sum)/2}return a||null}
+ function selectHouse(i){
+  clear();const b=getGroup()?.userData.items[i];if(!b)return;selected={kind:'house',i};
+  const d=isHistorical()?details?.buildings?.[i]:null;
+  for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;
+   const edges=new THREE.EdgesGeometry(g,20);g.dispose();const l=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xffe254,depthTest:false}));l.renderOrder=11;overlay.add(l)}
+  title(d?.number?'Haus '+d.number:isHistorical()?'Historisches Gebäude':'Heutiges Gebäude');
+  row('Grundfläche',format(d?.area_m2??area(b)));
+  if(isHistorical()){
+   row('Heutiger Bestand',d?.modern_match===true?'Ähnlicher Grundriss am selben Ort gefunden':d?.modern_match===false?'Kein passender heutiger Grundriss erkannt':'Nicht sicher zugeordnet');
+   if(!d?.number)row('Hausnummer',details?.annotated?'Nicht eindeutig gelesen':'Noch nicht ausgewertet');
+   if(d?.number){
+    const related=(details?.parcels||[]).filter(p=>p.house_number===d.number&&p.evidence);
+    const same=(details?.parcels||[]).filter(p=>!p.house_number&&p.number===d.number);
+    related.forEach(p=>plotOutline(p,0xffd24b));same.forEach(p=>plotOutline(p,0x68d8f6));
+    if(related.length){row('Mögliche Zuordnung',related.length+' Flurstücke · '+format(related.reduce((a,p)=>a+p.area_m2,0)));related.forEach(p=>row('Flurstück '+(p.number||'–'),format(p.area_m2)+(p.clipped?' (Ausschnitt)':'')+' · '+p.evidence))}
+    if(same.length){row('Gleiche Nummer (blau)',same.length+' Flurstücke · '+format(same.reduce((a,p)=>a+p.area_m2,0)));same.forEach(p=>row('Flurstück '+p.number,format(p.area_m2)+(p.clipped?' (Ausschnitt)':'')))}
+    if(!related.length&&!same.length)row('Flurstücke','Keine Zuordnung erkannt');
+   }
+   const note=document.createElement('small');note.style.cssText='display:block;margin-top:8px;color:#66736a';note.textContent='KI-Lesung und Flächen sind Näherungen. Ähnliche Grundrisse beweisen keinen erhaltenen Baukörper; gleiche Nummern oder gelesene Verweise beweisen kein Eigentum.';panel.append(note);
+  }
+  onChange();
+ }
+ function selectParcel(i){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotOutline(p,0xffd24b);title('Flurstück '+(p.number||'ohne lesbare Nummer'));row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));row('Hausbezug',p.house_number?'Möglicher Verweis auf Haus '+p.house_number:'Nicht belegt');if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
+ function contains(r,x,z){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
+ canvas.addEventListener('pointerdown',e=>{pointers.add(e.pointerId);if(pointers.size===1&&e.button===0){down=[e.clientX,e.clientY,e.pointerId];moved=false}else moved=true});
+ canvas.addEventListener('pointermove',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>7)moved=true});
+ canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);down=null});
+ canvas.addEventListener('pointerup',e=>{
+  pointers.delete(e.pointerId);if(!down||moved||down[2]!==e.pointerId||e.button!==0){down=null;return}down=null;
+  const box=canvas.getBoundingClientRect();mouse.set((e.clientX-box.left)/box.width*2-1,-(e.clientY-box.top)/box.height*2+1);ray.setFromCamera(mouse,camera);
+  const group=getGroup(),hit=group&&ray.intersectObjects(group.children,false)[0],land=ground&&ray.intersectObject(ground,false)[0];
+  if(hit&&(!land||hit.distance<=land.distance+.05)){const ranges=hit.object.userData.pickRanges||[];let lo=0,hi=ranges.length-1;while(lo<=hi){const m=(lo+hi)>>1,r=ranges[m];if(hit.faceIndex<r.start)hi=m-1;else if(hit.faceIndex>=r.end)lo=m+1;else{selectHouse(r.index);return}}}
+  if(land&&isHistorical()){const {x,z}=land.point;let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)){best=i;min=p.area_m2}});if(best>=0){selectParcel(best);return}}
+  clear();
+ });
+ return {clear,setDetails(value){details=value;if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
+}
+// Published revisions without details.json can still show the old footprint/match attributes.
+export function legacyBuildingDetails(data,vectors){
+ const index=new Map();for(const f of vectors.features||[]){const p=f.properties;if(p?.class!=='building'||!p.id)continue;const key=String(p.matched?p.modern_id:p.id);const old=index.get(key);index.set(key,{area_m2:(old?.area_m2||0)+(p.area_m2||0),modern_match:!!p.matched})}
+ return {buildings:data.historical.map(b=>index.get(String(b.id))||{}),parcels:[]};
 }

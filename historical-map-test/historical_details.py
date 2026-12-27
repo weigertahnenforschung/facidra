@@ -1,0 +1,81 @@
+"""Historical building lookup and optional cadastral annotations; no AI on viewing."""
+import json
+from pathlib import Path
+from pyproj import Transformer
+from shapely.geometry import Polygon, Point, shape
+from shapely.ops import transform, unary_union
+from shapely import make_valid
+
+def read(path):
+    return json.loads(Path(path).read_text())
+
+def footprint(b):
+    rings=[]
+    for f in b.get("faces",[]):
+        if f["kind"] not in ("roof","estimated-roof","ground"):continue
+        for ring in f.get("rings",[])[:1]:
+            if len(ring)>=3:
+                g=make_valid(Polygon([(x,z) for x,y,z in ring]))
+                if g.area>0:rings.append(g)
+    return unary_union(rings)
+
+def build_details(path, scene=None, meta=None):
+    path=Path(path)
+    scene=scene or read(path/"scene.json")
+    meta=meta or read(path/"manifest.json")
+    west,south,east,north=meta["bbox"]; cx=(west+east)/2; cy=(south+north)/2
+    proj=Transformer.from_crs("EPSG:4326",meta["crs"],always_xy=True).transform
+    candidates={}
+    for f in read(path/"vectors.geojson")["features"]:
+        pr=f["properties"]
+        if pr.get("class")!="building" or not pr.get("id"):continue
+        g=transform(proj,shape(f["geometry"]))
+        from shapely.affinity import affine_transform
+        g=affine_transform(g,[1,0,0,-1,-cx,cy])
+        candidates.setdefault(str(pr.get("modern_id") if pr.get("matched") else pr["id"]),[]).append((g,pr))
+    details=[]
+    outlines=[]
+    for b in scene["historical"]:
+        fp=footprint(b)
+        options=candidates.get(str(b["id"]),[])
+        chosen=max(options,key=lambda item:item[0].intersection(fp).area,default=None)
+        if chosen is not None and not fp.is_empty and chosen[0].intersection(fp).area<=0:chosen=None
+        g,pr=chosen if chosen else (fp,{})
+        details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
+        outlines.append(g)
+    result={"buildings":details,"parcels":[]}
+    annotation=path/"parcel-annotations.json"
+    if not annotation.exists():return result
+    raw=read(annotation)
+    if raw.get("bbox")!=meta["bbox"]:return result
+    dx,dy=meta.get("shift_m",[0,0]); size=scene["size"]
+    def point(v):
+        if not isinstance(v,list) or len(v)!=2 or not all(isinstance(n,(int,float)) and 0<=n<=1000 for n in v):raise ValueError("invalid point")
+        return (v[0]/1000*size-size/2+dx,v[1]/1000*size-size/2-dy)
+    for h in raw.get("house_numbers",[]):
+        try:
+            q=Point(point(h["point"])); number=str(h["number"]).strip()
+            if not number or len(number)>24:continue
+            hits=[i for i,g in enumerate(outlines) if not g.is_empty and g.covers(q)]
+            if len(hits)!=1:continue
+            d=details[hits[0]]
+            if d.get("number") and d["number"]!=number:d["number_conflict"]=True
+            else:d["number"]=number
+        except (ValueError,TypeError,KeyError):continue
+    for d in details:
+        if d.pop("number_conflict",False):d.pop("number",None)
+    from shapely.geometry import box
+    bounds=box(-size/2,-size/2,size/2,size/2)
+    for p in raw.get("parcels",[]):
+        try:
+            g=Polygon([point(v) for v in p["boundary"]])
+            if not g.is_valid or g.area<3:continue
+            clipped=g.intersection(bounds)
+            if clipped.geom_type!="Polygon" or clipped.area<3:continue
+            number=str(p.get("number") or "").strip()[:40]
+            owner=str(p.get("house_number") or "").strip()[:24]
+            evidence=str(p.get("association_evidence") or "").strip()[:300]
+            result["parcels"].append({"number":number,"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
+        except (ValueError,TypeError,KeyError):continue
+    result["annotated"]=True
+    return result

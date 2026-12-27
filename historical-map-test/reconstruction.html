@@ -5,16 +5,16 @@
 </style>
 <script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/controls/OrbitControls.js":"/vendor/OrbitControls.js"}}</script></head>
 <body><header><div><h1 id="placeTitle">Historische Rekonstruktion</h1><p>Uraufnahme 1808–1864 · <span id="extent">840 × 840 m</span></p></div><div class="controls"><button id="now">Heute</button><button id="historic" class="active">Historisch</button></div></header>
-<main><section class="card"><div class="tabs"><button class="active" data-v="3d">3D-Karte</button><button data-v="compare">Original / Umrisse</button><button data-v="landuse">Heute / historischer Sollzustand</button><button data-v="difference">Differenzmaske</button><button data-v="ground">Boden</button><button data-v="registered">Ausrichtung</button><button id="shade" hidden>Sonne & Schatten: An</button><button id="reset">Ansicht zurücksetzen</button></div>
-<div id="scene"><div class="overlay" id="scenehint">Ziehen: drehen · Scrollen: zoomen · Rechtsklick: verschieben</div></div><div class="pics" id="pics" hidden></div><div class="sbar" id="status">Lade lokale Rekonstruktion …</div></section>
+<main><section class="card"><div class="tabs"><button class="active" data-v="3d">3D-Karte</button><button data-v="compare">Original / Umrisse</button><button data-v="landuse">Heute / historischer Sollzustand</button><button data-v="difference">Differenzmaske</button><button data-v="ground">Boden</button><button data-v="parcels" id="parcelTab" hidden>Flurgrenzen</button><button data-v="registered">Ausrichtung</button><button id="shade" hidden>Sonne & Schatten: An</button><button id="reset">Ansicht zurücksetzen</button></div>
+<div id="scene"><div class="overlay" id="scenehint">Haus antippen: Details · Ziehen: drehen · Scrollen: zoomen · Rechtsklick: verschieben</div></div><div class="pics" id="pics" hidden></div><div class="sbar" id="status">Lade lokale Rekonstruktion …</div></section>
 <aside class="card side"><h2>Gebäude</h2><div class="stat"><span>Historisch erkannt</span><b id="numH">–</b></div><div class="stat"><span>Heute / historisch passend</span><b id="numM">–</b></div><div class="stat"><span>Heutige Gebäude</span><b id="numT">–</b></div><div class="stat"><span>LoD2</span><b id="numL">–</b></div><div class="divider"></div><h2>Flächenklassen</h2><div class="legend" id="legend"></div><div class="divider"></div><div id="method" class="muted"></div><div class="divider"></div><div class="links"><a href="/reconstruction/vectors.geojson" download>GeoJSON herunterladen</a><a href="/reconstruction/ground.png" download>Bodenbild herunterladen</a><a href="/reconstruction/scene.json" download>3D-Szenendaten herunterladen</a><a href="/reconstruction/manifest.json" download>Quellen / Koordinaten</a><a href="/historical-map-test.html">Alte Testversion</a></div></aside></main>
 <footer>Datenquelle: Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de">www.geodaten.bayern.de</a> · DOP20, DGM1, LoD2: CC BY 4.0 · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a> (ODbL)<br>Private historische Ableitung; nicht ohne geklärte Nutzungsrechte veröffentlichen. Erfundene Dächer und Geländetexturen sind modellierte Annäherungen.</footer>
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {terrain,makeBuildings} from '/historical-scene.js';
+import {terrain,makeBuildings,installBuildingPicker} from '/historical-scene.js';
 const $=id=>document.getElementById(id);
-let data,info,renderer,scene,camera,controls,terrainMesh,groups={},maps={},mode='historical',view='3d',zoom=1,tx=0,ty=0;
+let picker;let data,info,renderer,scene,camera,controls,terrainMesh,groups={},maps={},mode='historical',view='3d',zoom=1,tx=0,ty=0;
 const noCache={cache:'no-store'};
 const loader=new THREE.TextureLoader();
 const groundSession=Date.now();
@@ -32,11 +32,13 @@ async function init3D(){
  maps.today=await mapTexture('/data/dop.png');maps.historical=await mapTexture(groundURL(info));
  terrainMesh=terrain(data,maps.historical);scene.add(terrainMesh);
  groups.today=makeBuildings(data,data.today,maps.today);groups.historical=makeBuildings(data,data.historical,maps.today);scene.add(groups.today,groups.historical);selectMode(mode);
+ picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>groups[mode],ground:terrainMesh,container:$('scene'),isHistorical:()=>mode==='historical'});
+ fetch('/reconstruction/details.json',noCache).then(r=>r.ok?r.json():null).then(d=>{if(d){picker.setDetails(d);$('parcelTab').hidden=!d.annotated}}).catch(()=>{});
  new ResizeObserver(resize).observe($('scene'));resize();
  renderer.setAnimationLoop(()=>{if(view==='3d'){controls.update();renderer.render(scene,camera)}});
 }
-function selectMode(m){mode=m;updateShading();$('now').classList.toggle('active',m==='today');$('historic').classList.toggle('active',m==='historical');if(terrainMesh){terrainMesh.material.map=maps[m];terrainMesh.material.map.needsUpdate=true;terrainMesh.material.needsUpdate=true;renderer.shadowMap.needsUpdate=true;groups.today.visible=m==='today';groups.historical.visible=m==='historical'}if(view==='ground')show('ground')}
-const sources={compare:[['/data/historic.png','Uraufnahme'],['/reconstruction/mask.png','Historische Klassen']],landuse:[['/reconstruction/modern-land.png','Heutige Flächennutzung'],['/reconstruction/target.png','Historischer Sollzustand']],difference:[['/reconstruction/difference.png','Weiß = vollständig neu zu gestalten']],registered:[['/reconstruction/registered.png','Korrigierte Uraufnahme'],['/data/dop.png','Heute']]};
+function selectMode(m){if(mode!==m)picker?.clear();mode=m;updateShading();$('now').classList.toggle('active',m==='today');$('historic').classList.toggle('active',m==='historical');if(terrainMesh){terrainMesh.material.map=maps[m];terrainMesh.material.map.needsUpdate=true;terrainMesh.material.needsUpdate=true;renderer.shadowMap.needsUpdate=true;groups.today.visible=m==='today';groups.historical.visible=m==='historical'}if(view==='ground')show('ground')}
+const sources={parcels:[['/reconstruction/registered.png','Historische Karte'],['/reconstruction/parcel-boundaries.png','Erkannte Flurstücksgrenzen']],compare:[['/data/historic.png','Uraufnahme'],['/reconstruction/mask.png','Historische Klassen']],landuse:[['/reconstruction/modern-land.png','Heutige Flächennutzung'],['/reconstruction/target.png','Historischer Sollzustand']],difference:[['/reconstruction/difference.png','Weiß = vollständig neu zu gestalten']],registered:[['/reconstruction/registered.png','Korrigierte Uraufnahme'],['/data/dop.png','Heute']]};
 function paint(){for(const i of document.querySelectorAll('.pic img'))i.style.transform='translate('+tx*100+'%,'+ty*100+'%) scale('+zoom+')'}
 function show(v){view=v;document.querySelectorAll('[data-v]').forEach(x=>x.classList.toggle('active',x.dataset.v===v));$('scene').hidden=v!=='3d';$('pics').hidden=v==='3d';if(v==='3d'){resize();return}let rows=v==='ground'?[[mode==='today'?'/data/dop.png':groundURL(info),mode==='today'?'Heute':info?.status==='complete'?'Rekonstruierter Boden':'Live-Vorschau – Bodenbearbeitung läuft']]:sources[v];$('pics').replaceChildren();for(const [url,label] of rows){let el=document.createElement('div');el.className='pic';let im=document.createElement('img');im.src=url;im.alt=label;let tag=document.createElement('div');tag.className='tag';tag.textContent=label;el.append(im,tag);$('pics').append(el);el.onwheel=e=>{e.preventDefault();zoom=Math.max(1,Math.min(8,zoom*Math.exp(-e.deltaY*.0015)));if(zoom===1)tx=ty=0;paint()};let drag;el.onpointerdown=e=>{drag=[e.clientX,e.clientY,tx,ty];el.setPointerCapture(e.pointerId)};el.onpointermove=e=>{if(!drag)return;let l=(zoom-1)/2;tx=Math.max(-l,Math.min(l,drag[2]+(e.clientX-drag[0])/el.clientWidth));ty=Math.max(-l,Math.min(l,drag[3]+(e.clientY-drag[1])/el.clientHeight));paint()};el.onpointerup=el.onpointercancel=()=>drag=null;}paint()}
 $('now').onclick=()=>selectMode('today');$('historic').onclick=()=>selectMode('historical');$('reset').onclick=()=>{resetCamera();zoom=1;tx=ty=0;paint()};document.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>show(x.dataset.v));
@@ -67,4 +69,5 @@ try {
  }
 } catch(err){$('status').textContent=err.message;$('status').classList.add('bad')}
 </script></body></html>
+
 

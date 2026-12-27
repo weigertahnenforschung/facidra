@@ -71,6 +71,8 @@ def publish(slug,year,key):
            "ground.webp":(webp(path/"ground.png"),"image/webp"),
            "roof.webp":(webp(dop),"image/webp"),
            "vectors.geojson":((path/"vectors.geojson").read_bytes(),"application/geo+json")}
+    from historical_details import build_details
+    files["details.json"]=(json_bytes(build_details(path,scene,meta)),"application/json")
     sources={"name":name,"year":year,"year_is_approximate":True,"bbox":meta.get("bbox"),"crs":meta.get("crs"),
              "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)"],
              "note":"Rekonstruierte historische Näherung, Gebäudehöhen, Dachformen und Boden teilweise modelliert."}
@@ -105,3 +107,4 @@ def main():
         except Exception as e:print(f"{slug}: {e}",file=sys.stderr);failed.append(slug)
     if failed:sys.exit(1)
 if __name__=="__main__":main()
+
