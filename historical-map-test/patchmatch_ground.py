@@ -1,5 +1,7 @@
 """Whole-area, class-constrained photographic completion (no diffusion)."""
 import cv2,numpy as np
+import os
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from context_eraser import near,fill_patches
 
 def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None):
@@ -49,10 +51,25 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
     output=photo.copy();alpha=np.minimum(cv2.distanceTransform(change.astype(np.uint8),cv2.DIST_L2,5)/3,1)
     # Do not blend the former bridge deck into the reconstructed river.
     alpha[target_water]=1
-    for i,(name,target,donors) in enumerate(jobs,1):
-        log(f'3/4 – PatchMatch {i}/{len(jobs)}: {name}')
+    workers=min(len(jobs),max(1,int(os.getenv("FACIDRA_PATCH_WORKERS","3"))),os.cpu_count() or 1)
+    def run(job):
+        name,target,donors=job
+        log(f'3/4 – PatchMatch gestartet: {name}')
         patched=fill_patches(photo,target,donors,log,name,propagate=True)
-        output[target]=np.rint(patched[target]*alpha[target,None]+photo[target]*(1-alpha[target,None])).astype(np.uint8)
-        progress(i,len(jobs),output)
+        return name,target,np.rint(patched[target]*alpha[target,None]+photo[target]*(1-alpha[target,None])).astype(np.uint8)
+    if workers:
+        log(f'PatchMatch: {workers} parallele Bodenklassen')
+        previous_threads=cv2.getNumThreads()
+        cv2.setNumThreads(max(1,(os.cpu_count() or 1)//workers))
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures=[pool.submit(run,job) for job in jobs]
+                for i,future in enumerate(as_completed(futures),1):
+                    name,target,pixels=future.result()
+                    output[target]=pixels
+                    log(f'3/4 – PatchMatch {i}/{len(jobs)} fertig: {name}')
+                    progress(i,len(jobs),output)
+        finally:
+            cv2.setNumThreads(previous_threads)
     output[~change]=photo[~change]
     return output
