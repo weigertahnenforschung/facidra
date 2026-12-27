@@ -5,7 +5,7 @@
 </style>
 <script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/controls/OrbitControls.js":"/vendor/OrbitControls.js"}}</script></head>
 <body><header><div><h1 id="placeTitle">Historische Rekonstruktion</h1><p>Uraufnahme 1808–1864 · <span id="extent">840 × 840 m</span></p></div><div class="controls"><button id="now">Heute</button><button id="historic" class="active">Historisch</button></div></header>
-<main><section class="card"><div class="tabs"><button class="active" data-v="3d">3D-Karte</button><button data-v="compare">Original / Umrisse</button><button data-v="landuse">Heute / historischer Sollzustand</button><button data-v="difference">Differenzmaske</button><button data-v="ground">Boden</button><button data-v="registered">Ausrichtung</button><button id="shade" hidden>Geländeschattierung: An</button><button id="reset">Ansicht zurücksetzen</button></div>
+<main><section class="card"><div class="tabs"><button class="active" data-v="3d">3D-Karte</button><button data-v="compare">Original / Umrisse</button><button data-v="landuse">Heute / historischer Sollzustand</button><button data-v="difference">Differenzmaske</button><button data-v="ground">Boden</button><button data-v="registered">Ausrichtung</button><button id="shade" hidden>Sonne & Schatten: An</button><button id="reset">Ansicht zurücksetzen</button></div>
 <div id="scene"><div class="overlay" id="scenehint">Ziehen: drehen · Scrollen: zoomen · Rechtsklick: verschieben</div></div><div class="pics" id="pics" hidden></div><div class="sbar" id="status">Lade lokale Rekonstruktion …</div></section>
 <aside class="card side"><h2>Gebäude</h2><div class="stat"><span>Historisch erkannt</span><b id="numH">–</b></div><div class="stat"><span>Heute / historisch passend</span><b id="numM">–</b></div><div class="stat"><span>Heutige Gebäude</span><b id="numT">–</b></div><div class="stat"><span>LoD2</span><b id="numL">–</b></div><div class="divider"></div><h2>Flächenklassen</h2><div class="legend" id="legend"></div><div class="divider"></div><div id="method" class="muted"></div><div class="divider"></div><div class="links"><a href="/reconstruction/vectors.geojson" download>GeoJSON herunterladen</a><a href="/reconstruction/ground.png" download>Bodenbild herunterladen</a><a href="/reconstruction/scene.json" download>3D-Szenendaten herunterladen</a><a href="/reconstruction/manifest.json" download>Quellen / Koordinaten</a><a href="/historical-map-test.html">Alte Testversion</a></div></aside></main>
 <footer>Datenquelle: Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de">www.geodaten.bayern.de</a> · DOP20, DGM1, LoD2: CC BY 4.0 · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a> (ODbL)<br>Private historische Ableitung; nicht ohne geklärte Nutzungsrechte veröffentlichen. Erfundene Dächer und Geländetexturen sind modellierte Annäherungen.</footer>
@@ -16,8 +16,8 @@ const $=id=>document.getElementById(id);
 let data,info,renderer,scene,camera,controls,terrainMesh,groups={},maps={},mode='historical',view='3d',zoom=1,tx=0,ty=0;
 const noCache={cache:'no-store'};
 const loader=new THREE.TextureLoader();
-const shading={value:0};let shadeEnabled=true;
-function updateShading(){const ready=info?.status==='complete';shading.value=ready&&shadeEnabled&&mode==='historical'?1:0;$('shade').hidden=!ready;$('shade').textContent='Geländeschattierung: '+(shadeEnabled?'An':'Aus')}
+let sun,ambient;let shadeEnabled=true;
+function updateShading(){if(sun){sun.castShadow=shadeEnabled;sun.intensity=shadeEnabled?2.0:0;ambient.intensity=shadeEnabled?1.45:3.0;renderer.shadowMap.enabled=shadeEnabled;renderer.shadowMap.needsUpdate=true;scene.traverse(o=>{if(o.isMesh)o.material.needsUpdate=true})}$('shade').hidden=false;$('shade').textContent='Sonne & Schatten: '+(shadeEnabled?'An':'Aus')}
 $('shade').onclick=()=>{shadeEnabled=!shadeEnabled;updateShading()};
 function mapTexture(url){return new Promise((ok,fail)=>loader.load(url,t=>{t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());ok(t)},undefined,fail))}
 function material(color,map=null){return new THREE.MeshStandardMaterial({color,map,roughness:.93,side:THREE.DoubleSide})}
@@ -25,14 +25,9 @@ function terrain(data,texture){
  const h=data.elevation,n=h.length,s=data.size;const geom=new THREE.PlaneGeometry(s,s,n-1,n-1);geom.rotateX(-Math.PI/2);
  const pos=geom.attributes.position;for(let i=0;i<pos.count;i++)pos.setY(i,h[Math.floor(i/n)][i%n]-data.minElevation);
  geom.computeVertexNormals();
- const mat=new THREE.MeshBasicMaterial({map:texture});
- // Subtle, view-independent relief lighting; texture pixels remain untouched.
- mat.onBeforeCompile=shader=>{
-   shader.uniforms.uTerrainShade=shading;
-   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTerrainNormal;').replace('#include <begin_vertex>','#include <begin_vertex>\nvTerrainNormal = normalize(mat3(modelMatrix) * normal);');
-   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vTerrainNormal;\nuniform float uTerrainShade;').replace('#include <map_fragment>','#include <map_fragment>\nfloat relief = dot(normalize(vTerrainNormal), normalize(vec3(-0.55,0.82,-0.28)));\ndiffuseColor.rgb *= mix(1.0, clamp(1.0 + (relief - 0.82)*0.28, 0.80, 1.07), uTerrainShade);');
- };
- return new THREE.Mesh(geom,mat);
+ const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1});
+ const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;
+ return mesh;
 }
 function faceGeometry(face,datum,size){
  const rings=face.rings.map(r=>r.map(v=>new THREE.Vector3(v[0],v[1]-datum,v[2])));let r=rings[0];if(!r||r.length<3)return null;
@@ -75,14 +70,14 @@ function makeBuildings(items,texture){
   }
  }
  items.forEach((b,i)=>{const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;append(g,f.kind==='roof'?roof:f.kind==='estimated-roof'?estimated[i%4]:walls[i%4]);windows(f,center)}});
- for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));group.add(new THREE.Mesh(g,mat))}
+ for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh)}
  return group;
 }
 function resetCamera(){if(!camera)return;const s=data?.size||840;camera.position.set(s*.78,s*.71,s*.82);controls.target.set(0,20,0);controls.update()}
 function resize(){if(!renderer||$('scene').hidden)return;let w=$('scene').clientWidth,h=$('scene').clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
 async function init3D(){
- renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;$('scene').prepend(renderer.domElement);
- scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);scene.add(new THREE.HemisphereLight(0xfff9e9,0x9ca99e,2.0));let sun=new THREE.DirectionalLight(0xfff7e8,2.3);sun.position.set(-250,450,-180);scene.add(sun);
+ renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;$('scene').prepend(renderer.domElement);
+ scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);ambient=new THREE.HemisphereLight(0xfff9e9,0x9ca99e,1.45);scene.add(ambient);sun=new THREE.DirectionalLight(0xfff7e8,2.0);const extent=data.size;sun.position.set(-extent*.65,extent*.85,-extent*.45);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-extent*.85,right:extent*.85,top:extent*.85,bottom:-extent*.85,near:1,far:extent*3});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-0.00015;sun.shadow.normalBias=.35;scene.add(sun,sun.target);
  camera=new THREE.PerspectiveCamera(43,1,1,3000);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=40;controls.maxDistance=2400;controls.maxPolarAngle=Math.PI/2-.025;resetCamera();
  maps.today=await mapTexture('/data/dop.png');maps.historical=await mapTexture('/reconstruction/ground.png');
  terrainMesh=terrain(data,maps.historical);scene.add(terrainMesh);
