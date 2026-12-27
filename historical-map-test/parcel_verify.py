@@ -68,10 +68,10 @@ def _regions(rgb,size_m,items,nonparcel=None):
             local=labels[y:y+rh,x:x+rw]==i
             yy,xx=np.unravel_index(local.argmax(),local.shape)
             lab=nearest[y+yy,x+xx]
-            a,b,c,d=max(0,x-3),max(0,y-3),min(w,x+rw+3),min(h,y+rh+3)
+            a,b,c,d=max(0,x-5),max(0,y-5),min(w,x+rw+5),min(h,y+rh+5)
             # Extend each interior up to the nearest ink centerline, not through
             # adjacent cells. Pixels are never assigned to multiple regions.
-            cell=((nearest[b:d,a:c]==lab)&(dist[b:d,a:c]<=2.6)).astype(np.uint8)
+            cell=((nearest[b:d,a:c]==lab)&(dist[b:d,a:c]<=3.5)).astype(np.uint8)
             contours,_=cv2.findContours(cell,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_NONE)
             if not contours:continue
             contour=max(contours,key=cv2.contourArea)
@@ -84,7 +84,7 @@ def _regions(rgb,size_m,items,nonparcel=None):
             # Check against ORIGINAL ink, not artificially closed gaps.
             evidence=ink_distance[py,px]
             supported=float(np.mean(evidence[observed]<=1.8))
-            if supported<.85:continue
+            if supported<.92:continue
             # Only bridge tiny breaks (at most a few source pixels).
             missing=observed&(evidence>2.2)
             if missing.any():
@@ -99,7 +99,7 @@ def _regions(rgb,size_m,items,nonparcel=None):
             solidity=contour_area/max(1,cv2.contourArea(cv2.convexHull(contour)))
             narrow=min(cv2.minAreaRect(contour)[1])
             outline_length=cv2.arcLength(contour,True)
-            contour=cv2.approxPolyDP(contour,1.15,True)[:,0,:]+np.array([a,b])
+            contour=cv2.approxPolyDP(contour,.55,True)[:,0,:]+np.array([a,b])
             ring=[[(float(x)+.5)*1000/w,(float(y)+.5)*1000/h] for x,y in contour]
             if len(ring)<3:continue
             g=Polygon(ring)
@@ -133,6 +133,8 @@ def _regions(rgb,size_m,items,nonparcel=None):
             readings.discard("")
             # Small enclosed symbols need corroboration by a printed parcel number.
             if not readings and contour_area<independent_min:continue
+            # Unnumbered independent cells need extended line evidence, not just enclosed ink glyphs.
+            if not hits and (supported<.97 or contour_area<2*independent_min):continue
             if not readings and nonparcel is not None and float(nonparcel[y:y+rh,x:x+rw][local].mean())>.25:continue
             item=items[reliable[0]][1] if reliable else {}
             clean={k:item[k] for k in ("house_number","association_evidence") if item.get(k) and len(readings)<=1}
@@ -158,7 +160,7 @@ def _regions(rgb,size_m,items,nonparcel=None):
             j=int(j)
             if j<=i or j in used:continue
             q=matches[j][1]
-            if g.intersection(q).area>max(.000001,.005*min(g.area,q.area)):used.add(j)
+            if g.intersection(q).area>max(.000001,.035*min(g.area,q.area)):used.add(j)
     return accepted
 
 def verify(path,source,meta,write_json,read):
