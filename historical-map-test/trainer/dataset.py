@@ -529,13 +529,14 @@ def annotate_sam31(key,folder,buildings_only,threshold,log,stop,custom_prompts=N
         meta.update(teacher_model=SAM31,last_request_model=SAM31,last_request_input_tokens=0,last_request_output_tokens=0,last_request_cost_usd=i*SAM31_RATE,cost_usd=meta.get('cost_usd',0)+SAM31_RATE,updated=time.time())
         atomic_json(folder/'meta.json',meta)
         parser=image_segmentation_format().create_parser()
-        parts=[];terminal=False;final_text=None
+        parts=[];terminal=False;final_text=None;completed_text=[]
         try:
-            with urlopen(request,timeout=90) as response:
+            with urlopen(request,timeout=90) as response, (folder/f'sam31-stream-{i:02d}.jsonl').open('wb') as trace:
                 for line in response:
                     if not line.startswith(b'data:'):continue
                     data=line[5:].strip()
                     if not data or data==b'[DONE]':continue
+                    trace.write(data+b'\n');trace.flush()
                     event=json.loads(data);kind=event.get('type')
                     if kind=='response.output_text.delta':
                         parts.append(event.get('delta',''))
@@ -544,7 +545,11 @@ def annotate_sam31(key,folder,buildings_only,threshold,log,stop,custom_prompts=N
                     elif kind=='response.content_part.done' and event.get('part',{}).get('type')=='output_text':
                         final_text=event['part'].get('text')
                     elif kind=='response.completed':
-                        terminal=True;break
+                        terminal=True
+                        for item in event.get('response',{}).get('output',[]):
+                            for part in item.get('content',[]):
+                                if part.get('type')=='output_text' and isinstance(part.get('text'),str):completed_text.append(part['text'])
+                        break
                     elif kind in ('response.failed','response.incomplete','error'):
                         raise RuntimeError('Meta hat die Segmentierung nicht abgeschlossen.')
         except HTTPError as exc:
@@ -552,8 +557,9 @@ def annotate_sam31(key,folder,buildings_only,threshold,log,stop,custom_prompts=N
         except (URLError,TimeoutError) as exc:
             raise RuntimeError('Meta API: Netzwerkfehler oder Zeitlimit (90 s). Kein automatischer Neuversuch.') from None
         if not terminal:raise RuntimeError('Meta API: Antwortstream vorzeitig beendet.')
-        raw=''.join(parts) or final_text or ''
+        raw=''.join(parts) or final_text or ''.join(completed_text) or ''
         (folder/f'sam31-response-{i:02d}.txt').write_text(raw,encoding='utf-8')
+        if not raw.strip():raise RuntimeError('Meta-Antwort ohne extrahierbare Textdaten. Vollständiger Stream: '+str(folder/f'sam31-stream-{i:02d}.jsonl'))
         parser.push(raw)
         result=parser.finish(CompletedOutcome()).result
         matches=records_of_kind(result.records,'mask')
