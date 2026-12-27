@@ -18,13 +18,14 @@ except (OSError,ValueError):pass
 
 # Read lightweight specialist metadata without loading PyTorch or any model.
 TRAIN_TARGETS={'all':(0,3,2,6,4,1),'building':(0,),'water':(1,),'road':(6,7),'land':(3,2,4,5)}
-def model_overview():
+def model_overview(architecture='unet'):
     result={}
     for target,ids in TRAIN_TARGETS.items():
         directory=DATA/'models-focus-water' if target=='all' else DATA/'models-specialists'/target
-        if target=='all' and not (directory/'history.json').exists() and not (directory/'best.pt').exists():
+        if architecture=='segformer':directory=DATA/'models-segformer-b2'/target
+        if architecture=='unet' and target=='all' and not (directory/'history.json').exists() and not (directory/'best.pt').exists():
             directory=DATA/'models-focus';ids=(0,3,2,6,4)
-        ready=(directory/'best.pt').exists() or (target=='all' and ((DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists()))
+        ready=(directory/'best.pt').exists() or (architecture=='unet' and target=='all' and ((DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists()))
         try:history=json.loads((directory/'history.json').read_text())
         except (OSError,ValueError):history=[]
         try:split=json.loads((directory/'split.json').read_text())
@@ -288,7 +289,7 @@ def job(o):
             for name in ('colors.png','mask.png'):
                 (d/name).unlink(missing_ok=True)
             from model import predict
-            predict(im,emit,STOP,d,o.get('prediction_target','all'))
+            predict(im,emit,STOP,d,o.get('prediction_target','all'),o.get('prediction_architecture','unet'))
             if mode=='predict-tile' and not STOP.is_set() and (d/'colors.png').exists():
                 dest=sample_dir(sid)
                 with Image.open(d/'colors.png') as result_image:write_png(dest/'prediction.png',result_image.convert('RGB'))
@@ -326,7 +327,7 @@ class HTTP(BaseHTTPRequestHandler):
                     item['has_gemini_raw']=(d/'gemini-raw.png').exists()
                     item['has_sam31_preview']=(d/'sam31-preview.png').exists()
                     item['teachers']=[m for m in TEACHERS if candidate_exists(d,m)]
-                s.update(samples=r,classes=CLASSES,model=MODEL,local_models=model_overview(),has_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists(),has_focus_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists(),has_inference=bool(file_rev(DATA/'inference'/'colors.png')) and s.get('inference_ready',True),has_inference_map=bool(file_rev(DATA/'inference'/'map.png')) and s.get('inference_ready',True),inference_map_rev=file_rev(DATA/'inference'/'map.png'),inference_rev=file_rev(DATA/'inference'/'colors.png'),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
+                s.update(samples=r,classes=CLASSES,model=MODEL,local_models=model_overview(),local_models_segformer=model_overview('segformer'),has_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists(),has_focus_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists(),has_inference=bool(file_rev(DATA/'inference'/'colors.png')) and s.get('inference_ready',True),has_inference_map=bool(file_rev(DATA/'inference'/'map.png')) and s.get('inference_ready',True),inference_map_rev=file_rev(DATA/'inference'/'map.png'),inference_rev=file_rev(DATA/'inference'/'colors.png'),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
                 return self.send(s)
             if path.path=='/api/mask':
                 sid=parse_qs(path.query)['id'][0];a=np.array(Image.open(sample_dir(sid)/'mask.png'),dtype=np.uint8)
@@ -440,10 +441,11 @@ class HTTP(BaseHTTPRequestHandler):
                     save_mask(d,a,reviewed=True);log(f"Maske geprüft: {o['id']}");return self.send({'ok':True})
                 if self.path!='/api/start' or o.get('action') not in ('collect','auto','train','predict','predict-tile','predict-new','sam','download','process'):raise ValueError('Unbekannter Auftrag.')
                 if o['action'] in ('collect','auto','process') and o.get('rights') is not True:raise ValueError('Bitte zuerst die Nutzungsberechtigung bestätigen.')
+                if o.get('architecture','unet') not in ('unet','segformer') or o.get('prediction_architecture','unet') not in ('unet','segformer'):raise ValueError('Ungültige Modellarchitektur.')
                 STOP.clear();
                 if o['action'] in ('train','auto'):
                     if o.get('training_target','all') not in TRAIN_TARGETS:raise ValueError('Ungültiges Trainingsziel.')
-                    STATE.update(training_target=o.get('training_target','all'),live_id=None,live_rev=None,live_epoch=None,live_note='Warte auf die erste neue Karte …',class_distribution=None,history=[],metric_classes=None,best_miou=None,split=None)
+                    STATE.update(training_target=o.get('training_target','all'),architecture=o.get('architecture','unet'),live_id=None,live_rev=None,live_epoch=None,live_note='Warte auf die erste neue Karte …',class_distribution=None,history=[],metric_classes=None,best_miou=None,split=None)
                 if o['action'] in ('predict','predict-tile','predict-new') and o.get('prediction_target','all') not in (*TRAIN_TARGETS,'ensemble'):raise ValueError('Ungültiges Vorhersagemodell.')
                 if o['action'] in ('predict','predict-tile','predict-new'):STATE.update(inference_ready=False,prediction_sample=None,inference_label='Vorhersage wird vorbereitet …')
                 STATE.update(requested_action=o['action'],running=True,phase='starting',message='Startet …',started=time.time(),current_id=None,preview_id=None,prediction=False,prediction_model=None,epoch=0,batch=0,batches=0,metrics=None,train_loss=None,spent=0,completed=0,target=0,skipped=0,attempts=0)
