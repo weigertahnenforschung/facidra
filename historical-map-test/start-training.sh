@@ -13,6 +13,10 @@ if [[ ! -f .venv-trainer/.facidra-trainer-v1 ]]; then
   .venv-trainer/bin/python -m pip install 'torch>=2.6,<3' 'torchvision>=0.21,<1' 'google-genai>=1.50,<3' 'numpy>=1.26,<3' 'pillow>=10' 'pydantic>=2,<3'
   touch .venv-trainer/.facidra-trainer-v1
 fi
+if [[ "${1:-}" == "--sam" && ! -f .venv-trainer/.facidra-sam-v1 ]]; then
+  .venv-trainer/bin/python -m pip install 'transformers>=5.0,<6' 'accelerate>=1.0' 'safetensors>=0.5'
+  touch .venv-trainer/.facidra-sam-v1
+fi
 export TORCH_HOME="$PWD/.local/segmentation-training/torch-cache"
 export PYTORCH_ENABLE_MPS_FALLBACK=1
 exec .venv-trainer/bin/python trainer/server.py
