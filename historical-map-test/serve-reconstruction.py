@@ -102,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path=="/historical-map-test.html":f=ROOT/"historical-map-test.html"
         elif path in ("/historical-scene.js","/cadastre-preview.js"):f=ROOT/path[1:]
         elif path.startswith("/data/") and path[6:] in {"manifest.json","historic.png","dop.png","terrain.png","terrain.tif","mask.png","vectors.geojson","mask.tif","mask.pgw"}:f=OLD/path[6:]
-        elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png","gemini-raw.png","gemini-meta.json","parcel-boundaries.png","parcel-grid-raw.png"}:f=OUT/path[16:]
+        elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png","gemini-raw.png","gemini-meta.json","parcel-boundaries.png","parcel-grid-raw.png","removed-buildings.png"}:f=OUT/path[16:]
         elif path.startswith("/vendor/") and path[8:] in {"three.module.js","OrbitControls.js"}:f=BASE/"raw"/"vendor"/path[8:]
         else:self.send_error(404);return
         if not f.is_file():self.send_error(404);return
