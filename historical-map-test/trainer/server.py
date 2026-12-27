@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 from PIL import Image
 import numpy as np
-from dataset import nano_prompt,store_nano_image,likely_buildings,DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,LITE,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium,SAM31,SAM31_RATE,sam31_prompts,annotate_sam31
+from dataset import nano_prompt,store_nano_image,likely_buildings,DATA,CLASSES,IGNORE,SIZE,Z,MODEL,records,template,mosaic,sample_positions,annotate,atomic_json,write_png,save_mask,prepare_legend,reset_legacy,HELIUM,LITE,TEACHERS,candidate_exists,migrate_nano_candidates,annotate_helium,SAM31,SAM31_RATE,sam31_prompts,annotate_sam31,resolve_sam31_prompts
 
 HERE=Path(__file__).parent
 LOCK=threading.RLock()
@@ -99,6 +99,7 @@ def collect(o):
     if not key:raise ValueError(('Meta' if is_meta else 'Gemini')+' API-Key fehlt.')
     buildings_only=bool(o.get('buildings_only',True))
     threshold=float(o.get('sam_threshold',.5))
+    if is_meta:resolve_sam31_prompts(buildings_only,o.get('sam_prompts'))
     if is_meta and not .1<=threshold<=.95:raise ValueError('SAM-Schwelle 0,1–0,95.')
     if o.get('rights') is not True:raise ValueError('Erlaubnis zur Übermittlung und Nutzung als Trainingsdaten bestätigen.')
     if teacher not in TEACHERS:raise ValueError('Modell nicht verfügbar; Gemini 2.5 Flash wird zu Flash-Lite umgeleitet.')
@@ -141,13 +142,13 @@ def collect(o):
         from concurrent.futures import ThreadPoolExecutor,wait,FIRST_COMPLETED
         workers=max(1,min(20,int(o.get('parallel',5))))
         observed=[float(r.get('last_request_cost_usd',0)) for r in records() if r.get('last_request_model')==teacher]
-        reserve=SAM31_RATE*len(sam31_prompts(buildings_only)) if is_meta else .06 if teacher==MODEL else .0075+(max_tokens or 8192)*7.5/1e6
+        reserve=SAM31_RATE*len(resolve_sam31_prompts(buildings_only,o.get('sam_prompts'))) if is_meta else .06 if teacher==MODEL else .0075+(max_tokens or 8192)*7.5/1e6
         reserve=max(reserve,max(observed,default=0))
         def process_tile(x,y):
             sid=f'z{Z}-{x}-{y}';d=sample_dir(sid);meta=read_meta(d)
             before=float(meta.get('cost_usd',0));ok=False;error=None
             try:
-                if is_meta:ok=bool(annotate_sam31(key,d,buildings_only,threshold,log,STOP))
+                if is_meta:ok=bool(annotate_sam31(key,d,buildings_only,threshold,log,STOP,o.get('sam_prompts')))
                 else:
                     annotate(key,d,pages,lambda msg:log(f'{sid}: {msg}')) if teacher==MODEL else annotate_helium(key,d,pages,teacher,max_tokens)
                     ok=True
@@ -184,7 +185,7 @@ def collect(o):
         for x,y in xset:
             if STOP.is_set() or valid>=total:break
             if attempts>=max(100,total*8):log('Versuchslimit erreicht.');break
-            if cost+(SAM31_RATE*len(sam31_prompts(buildings_only)) if is_meta else .02 if teacher==LITE and max_tokens==4096 else .035 if teacher==LITE else .06 if max_tokens==4096 or teacher==MODEL else .09)>budget+1e-9:log('Geschätztes Budget erreicht; keine neue Anfrage.');break
+            if cost+(SAM31_RATE*len(resolve_sam31_prompts(buildings_only,o.get('sam_prompts'))) if is_meta else .02 if teacher==LITE and max_tokens==4096 else .035 if teacher==LITE else .06 if max_tokens==4096 or teacher==MODEL else .09)>budget+1e-9:log('Geschätztes Budget erreicht; keine neue Anfrage.');break
             sid=f'z{Z}-{x}-{y}';d=sample_dir(sid);meta=read_meta(d)
             if candidate_exists(d,teacher) and not force:continue
             attempts+=1;emit(attempts=attempts)
@@ -204,7 +205,7 @@ def collect(o):
             before=float(meta.get('cost_usd',0))
             try:
                 if is_meta:
-                    if not annotate_sam31(key,d,buildings_only,threshold,log,STOP):break
+                    if not annotate_sam31(key,d,buildings_only,threshold,log,STOP,o.get('sam_prompts')):break
                 else:
                     annotate(key,d,pages,lambda msg:log(f'{sid}: {msg}')) if teacher==MODEL else annotate_helium(key,d,pages,teacher,max_tokens)
                     if teacher in (HELIUM,LITE):
