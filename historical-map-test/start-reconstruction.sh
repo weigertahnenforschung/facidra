@@ -14,8 +14,8 @@ if ! "$PY" -c 'import cv2,numpy,PIL,rasterio,shapely,pyproj' 2>/dev/null; then "
 # Qwen runs in its own virtual environment; the previous MFLUX installation is untouched.
 if [ ! -x .venv-vlm/bin/python ]; then "$PY" -m venv .venv-vlm; fi
 export FACIDRA_VLM_PYTHON="$PWD/.venv-vlm/bin/python"
-if ! "$FACIDRA_VLM_PYTHON" -c 'import mlx_vlm' 2>/dev/null; then
-  "$FACIDRA_VLM_PYTHON" -m pip install 'mlx-vlm==0.3.4'
+if ! "$FACIDRA_VLM_PYTHON" -c 'from importlib.metadata import version; assert tuple(map(int,version("mlx-vlm").split(".")[:3])) >= (0,8,6)' 2>/dev/null; then
+  "$FACIDRA_VLM_PYTHON" -m pip install --upgrade 'mlx-vlm==0.8.6'
 fi
 "$PY" pipeline.py --private-test
 "$PY" reconstruction.py --geometry-only "$@"
