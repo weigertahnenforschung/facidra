@@ -11,7 +11,7 @@ HERE=Path(__file__).parent
 LOCK=threading.RLock()
 STOP=threading.Event()
 STATE={'running':False,'phase':'idle','message':'Bereit','logs':[],'history':[]}
-try:STATE['history']=json.loads((DATA/'history.json').read_text())
+try:STATE['history']=json.loads((DATA/'models-focus'/'history.json').read_text());STATE['metric_classes']=[CLASSES[i] for i in (0,3,2,6,4)]+[('other','Andere bekannte Fläche','#B8B8B8')]
 except (OSError,ValueError):pass
 
 def emit(**kw):
@@ -30,7 +30,7 @@ def decode_image(s,max_size=15_000_000):
     if im.width*im.height>20_000_000:raise ValueError('Maximal 20 Megapixel.')
     return raw,im.convert('RGB'),im.format
 def sample_dir(s):
-    if s=='inference':return DATA/'inference'
+    if s in ('inference','live-preview'):return DATA/s
     if not re.fullmatch(r'z18-\d+-\d+',s):raise ValueError('Ungültige Kachel-ID.')
     return DATA/'samples'/s
 def download_originals(o):
@@ -207,10 +207,10 @@ def job(o):
         if mode=='download':download_originals(o)
         if mode in ('collect','auto','process'):collect(o)
         if not STOP.is_set() and mode in ('train','auto'):
-            epochs=int(o.get('epochs',20));batch=int(o.get('batch',1))
+            epochs=int(o.get('epochs',80));batch=int(o.get('batch',1))
             if not 1<=epochs<=200 or batch not in (1,2,4):raise ValueError('Ungültige Trainingsparameter.')
             from model import train
-            train(epochs,batch,bool(o.get('resume',True)),emit,STOP)
+            train(epochs,batch,bool(o.get('resume',True)),emit,STOP,o)
         if mode=='sam':
             all_rows=records()
             available={r['id'] for r in all_rows}
@@ -225,8 +225,27 @@ def job(o):
             if not .1<=threshold<=.95:raise ValueError('SAM-Schwelle 0,1–0,95.')
             from sam_local import run
             run(ids,bool(o.get('buildings_only',True)),threshold,emit,STOP)
-        if mode=='predict':
-            _,im,_=decode_image(o['image']);d=DATA/'inference';write_png(d/'map.png',im)
+        if mode in ('predict','predict-tile','predict-new'):
+            d=DATA/'inference'
+            label='Eigenes Kartenbild'
+            if mode=='predict':
+                _,im,_=decode_image(o['image'])
+            elif mode=='predict-tile':
+                sid=o['id']
+                if not any(r['id']==sid for r in records()):raise ValueError('Bitte eine Originalkarte auswählen.')
+                im=Image.open(sample_dir(sid)/'map.png').convert('RGB');label=sid+' · gespeicherte Kachel'
+            else:
+                from model import new_maps
+                emit(phase='predict',message='Suche neue, unbekannte Originalkarte …')
+                known={(r['x'],r['y']) for r in records()}
+                for previous in (STATE.get('last_random_id'),STATE.get('live_id')):
+                    if previous:
+                        _,x,y=previous.split('-');known.add((int(x),int(y)))
+                result=next(new_maps(o,STOP,known),None)
+                if STOP.is_set():return
+                if result is None:raise ValueError('Keine neue Karte gefunden. Bitte Ausschnitt oder Kartenauswahl ändern.')
+                sid,im=result;label=sid+' · neue, nicht trainierte Kachel';emit(last_random_id=sid)
+            write_png(d/'map.png',im);emit(inference_label=label)
             for name in ('colors.png','mask.png'):
                 (d/name).unlink(missing_ok=True)
             from model import predict
@@ -262,7 +281,7 @@ class HTTP(BaseHTTPRequestHandler):
                     item['has_gemini_raw']=(d/'gemini-raw.png').exists()
                     item['has_sam31_preview']=(d/'sam31-preview.png').exists()
                     item['teachers']=[m for m in TEACHERS if candidate_exists(d,m)]
-                s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
+                s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists(),has_focus_model=(DATA/'models-focus'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
                 return self.send(s)
             if path.path=='/api/mask':
                 sid=parse_qs(path.query)['id'][0];a=np.array(Image.open(sample_dir(sid)/'mask.png'),dtype=np.uint8)
@@ -300,7 +319,7 @@ class HTTP(BaseHTTPRequestHandler):
                 if self.path=='/api/delete-tile':
                     import shutil
                     sid=o['id']
-                    if sid=='inference':raise ValueError('Keine Originalkachel.')
+                    if sid in ('inference','live-preview'):raise ValueError('Keine Originalkachel.')
                     d=sample_dir(sid)
                     if not (d/'meta.json').exists():raise ValueError('Kachel nicht gefunden.')
                     shutil.rmtree(d)
@@ -358,9 +377,11 @@ class HTTP(BaseHTTPRequestHandler):
                 if self.path=='/api/review':
                     d=sample_dir(o['id']);a=np.frombuffer(base64.b64decode(o['mask'],validate=True),dtype=np.uint8).reshape((SIZE,SIZE))
                     save_mask(d,a,reviewed=True);log(f"Maske geprüft: {o['id']}");return self.send({'ok':True})
-                if self.path!='/api/start' or o.get('action') not in ('collect','auto','train','predict','sam','download','process'):raise ValueError('Unbekannter Auftrag.')
+                if self.path!='/api/start' or o.get('action') not in ('collect','auto','train','predict','predict-tile','predict-new','sam','download','process'):raise ValueError('Unbekannter Auftrag.')
                 if o['action'] in ('collect','auto','process') and o.get('rights') is not True:raise ValueError('Bitte zuerst die Nutzungsberechtigung bestätigen.')
-                STOP.clear();STATE.update(running=True,phase='starting',message='Startet …',started=time.time(),current_id=None,preview_id=None,prediction=False,epoch=0,batch=0,batches=0,metrics=None,train_loss=None,spent=0,completed=0,target=0,skipped=0,attempts=0)
+                STOP.clear();
+                if o['action'] in ('train','auto'):STATE.update(live_id=None,live_rev=None,live_epoch=None,live_note='Warte auf die erste neue Karte …',class_distribution=None)
+                STATE.update(running=True,phase='starting',message='Startet …',started=time.time(),current_id=None,preview_id=None,prediction=False,epoch=0,batch=0,batches=0,metrics=None,train_loss=None,spent=0,completed=0,target=0,skipped=0,attempts=0)
                 threading.Thread(target=job,args=(o,),daemon=True).start()
             self.send({'ok':True})
         except (ValueError,KeyError,OSError) as exc:self.send({'error':str(exc)[:300]},code=400)
@@ -376,4 +397,5 @@ if __name__=='__main__':
     if os.environ.get('NO_BROWSER')!='1':threading.Timer(.6,lambda:webbrowser.open(url)).start()
     try:server.serve_forever()
     except KeyboardInterrupt:STOP.set();server.server_close()
+
 
