@@ -89,7 +89,7 @@ try {
  $('numH').textContent=info.buildings;$('numM').textContent=info.matched;$('numT').textContent=info.modern;$('numL').textContent=info.lod2_count;
  info.classes.forEach(c=>{let el=document.createElement('div');let sw=document.createElement('span');sw.className='dot';sw.style.background=c.color;el.append(sw,document.createTextNode(c.label));$('legend').appendChild(el)});
  let shifted=info.shift_m.map(x=>x.toFixed(1)).join(' / ');$('method').textContent='Automatische Verschiebung: '+shifted+' m · '+info.anchors+' Anker. '+(100*info.changed_pixels/info.total_pixels).toFixed(1)+' % Boden zur Bearbeitung. '+(info.modern_source_errors?.length?'Einige heutige Daten fehlen. ':'')+'Historische Grundrisse, Höhen nicht erhaltener Häuser und Dächer sind Schätzungen.';
- $('status').textContent=info.status==='complete'?'Lokale Rekonstruktion berechnet · KI-Boden, historische Näherung':info.status==='ai_error'?'Bodenbearbeitung fehlgeschlagen: '+info.error:'Geometrie fertig · Boden noch nicht berechnet';
+ $('status').textContent=info.status==='complete'?'Lokale Rekonstruktion berechnet · PatchMatch-Boden, historische Näherung':info.status==='ai_error'?'Bodenbearbeitung fehlgeschlagen: '+info.error:'Geometrie fertig · Boden noch nicht berechnet';
  if(info.status!=='complete')$('status').classList.add('bad');
  try{await init3D()}catch(err){$('status').textContent+=' · WebGL: '+err.message;show('compare')}
  if(info.status!=='complete'){
@@ -102,9 +102,9 @@ try {
     if(renderer){let next=await mapTexture('/reconstruction/ground.png?r='+encodeURIComponent(fresh.preview_revision||'finished')+(finished?'&final=1':''));let old=maps.historical;maps.historical=next;info=fresh;selectMode(mode);old?.dispose()}
     else{info=fresh;if(view==='ground')show('ground')}
    }else info=fresh;
-   if(finished){clearInterval(poll);$('status').classList.remove('bad');$('status').textContent='Lokale Rekonstruktion berechnet · KI-Boden, historische Näherung'}
+   if(finished){clearInterval(poll);$('status').classList.remove('bad');$('status').textContent='Lokale Rekonstruktion berechnet · PatchMatch-Boden, historische Näherung'}
    else if(fresh.status==='ai_error'){$('status').textContent='Bodenbearbeitung fehlgeschlagen: '+fresh.error;$('status').classList.add('bad')}
-   else{$('status').textContent=fresh.progress?'Live-Vorschau: '+fresh.progress[0]+' / '+fresh.progress[1]+' KI-Kacheln fertig':'Geometrie fertig · Luftbild-Vorreinigung / KI-Modell wird vorbereitet'}
+   else{$('status').textContent=fresh.progress?'Live-Vorschau: '+fresh.progress[0]+' / '+fresh.progress[1]+' Bodenklassen fertig':'Geometrie fertig · PatchMatch-Bodenbearbeitung läuft'}
   }catch(e){}finally{polling=false}},1500)
  }
 } catch(err){$('status').textContent=err.message;$('status').classList.add('bad')}
