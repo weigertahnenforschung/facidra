@@ -18,7 +18,11 @@ META='https://services.atlas.bayern.de/georesources/byId/historisch'
 MODEL='gemini-nano-banana-3'
 HELIUM='gemini-helium'
 LITE='gemini-3.5-flash-lite'
-TEACHERS={MODEL:'nano',HELIUM:'helium',LITE:'lite'}
+SAM31='sam-3.1'
+SAM31_RATE=.0025
+SAM31_BUILDINGS=[(0,'building footprint on a historical cadastral map'),(0,'solid black church footprint on a historical cadastral map')]
+SAM31_LAND=[(2,'meadow parcel on a historical cadastral map'),(3,'cultivated field parcel on a historical cadastral map'),(4,'woodland parcel on a historical cadastral map'),(5,'garden or orchard parcel on a historical cadastral map'),(8,'village courtyard on a historical cadastral map'),(1,'river or pond on a historical cadastral map'),(6,'road surface on a historical cadastral map'),(7,'bridge on a historical cadastral map')]
+TEACHERS={MODEL:'nano',HELIUM:'helium',LITE:'lite',SAM31:'sam31'}
 CONTOUR_RATES={HELIUM:(1.50,7.50),LITE:(.30,2.50)}
 MAX_OUTPUT=8192
 # Current published Flash-Lite rates, USD per million tokens; estimate only.
@@ -310,3 +314,80 @@ def annotate_helium(key,folder,legend_pages=None,model=HELIUM,max_tokens=4096):
     if (a!=IGNORE).mean()<(.001 if model==LITE else .01):raise ValueError('Modell lieferte nahezu keine verwertbaren Konturen.')
     save_candidate(folder,a,model)
     return cost
+
+
+def sam31_prompts(buildings_only=True):
+    return SAM31_BUILDINGS if buildings_only else SAM31_LAND+SAM31_BUILDINGS
+
+def annotate_sam31(key,folder,buildings_only,threshold,log,stop):
+    """Meta Responses API: native cropped binary rasters, not generated polygons."""
+    from meta_sam_parser import CompletedOutcome,image_segmentation_format,records_of_kind,decode_mask_to_raster
+    from urllib.error import URLError
+    image='data:image/png;base64,'+base64.b64encode((folder/'map.png').read_bytes()).decode('ascii')
+    with Image.open(folder/'map.png') as im:
+        if im.size!=(SIZE,SIZE):raise ValueError('SAM 3.1 benötigt die unveränderte Originalkachel.')
+    mask=np.full((SIZE,SIZE),IGNORE,np.uint8)
+    prompts=sam31_prompts(buildings_only)
+    preview=folder/'sam31-preview.png'
+    preview.unlink(missing_ok=True)
+    total=0
+    for i,(label,prompt) in enumerate(prompts,1):
+        if stop.is_set():return False
+        log(f'SAM 3.1 · {folder.name} · {CLASSES[label][1]} ({i}/{len(prompts)})')
+        payload={'model':SAM31,'input':[{'type':'message','role':'user','content':[{'type':'input_text','text':prompt},{'type':'input_image','image_url':image}]}],'stream':True,'metadata':{'mask_encoding':'one_bit','include_confidence':'true'}}
+        request=Request('https://api.meta.ai/v1/responses',data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'application/json','Accept':'text/event-stream'},method='POST')
+        # Reserve one request against the local budget, even if its billing status is unknown.
+        meta=json.loads((folder/'meta.json').read_text())
+        meta.update(teacher_model=SAM31,last_request_model=SAM31,last_request_input_tokens=0,last_request_output_tokens=0,last_request_cost_usd=i*SAM31_RATE,cost_usd=meta.get('cost_usd',0)+SAM31_RATE,updated=time.time())
+        atomic_json(folder/'meta.json',meta)
+        parser=image_segmentation_format().create_parser()
+        parts=[];terminal=False;final_text=None
+        try:
+            with urlopen(request,timeout=90) as response:
+                for line in response:
+                    if not line.startswith(b'data:'):continue
+                    data=line[5:].strip()
+                    if not data or data==b'[DONE]':continue
+                    event=json.loads(data);kind=event.get('type')
+                    if kind=='response.output_text.delta':
+                        parts.append(event.get('delta',''))
+                    elif kind=='response.output_text.done':
+                        final_text=event.get('text')
+                    elif kind=='response.content_part.done' and event.get('part',{}).get('type')=='output_text':
+                        final_text=event['part'].get('text')
+                    elif kind=='response.completed':
+                        terminal=True;break
+                    elif kind in ('response.failed','response.incomplete','error'):
+                        raise RuntimeError('Meta hat die Segmentierung nicht abgeschlossen.')
+        except HTTPError as exc:
+            raise RuntimeError(f'Meta API HTTP {exc.code}: API-Key, Abrechnung und Modellzugriff prüfen.') from None
+        except (URLError,TimeoutError) as exc:
+            raise RuntimeError('Meta API: Netzwerkfehler oder Zeitlimit (90 s). Kein automatischer Neuversuch.') from None
+        if not terminal:raise RuntimeError('Meta API: Antwortstream vorzeitig beendet.')
+        raw=''.join(parts) or final_text or ''
+        (folder/f'sam31-response-{i:02d}.txt').write_text(raw,encoding='utf-8')
+        parser.push(raw)
+        result=parser.finish(CompletedOutcome()).result
+        matches=records_of_kind(result.records,'mask')
+        if raw.strip() and not matches:raise RuntimeError('SAM 3.1: Antwort enthält keine dekodierbaren Masken.')
+        accepted=0
+        for record in matches:
+            if record.confidence is not None and record.confidence<threshold:continue
+            b=record.bounds
+            if b is None:continue
+            x0,y0,x1,y1=b.left,b.top,b.right,b.bottom
+            if not (0<=x0<x1<=SIZE and 0<=y0<y1<=SIZE):raise RuntimeError('SAM 3.1: Maskenposition liegt außerhalb der Originalkachel.')
+            m=record.mask
+            raster=np.frombuffer(decode_mask_to_raster(m),dtype=np.uint8).reshape((m.height,m.width))
+            local=np.asarray(Image.fromarray(raster).resize((x1-x0,y1-y0),Image.Resampling.NEAREST),dtype=bool)
+            if not local.any():continue
+            mask[y0:y1,x0:x1][local]=label
+            accepted+=1
+        total+=accepted
+        write_png(preview,palette_mask(mask))
+        meta=json.loads((folder/'meta.json').read_text());meta.update(updated=time.time(),sam31_objects=total);atomic_json(folder/'meta.json',meta)
+        log(f'SAM 3.1 · {CLASSES[label][1]}: {accepted} Masken · {i}/{len(prompts)} abgeschlossen')
+    meta=json.loads((folder/'meta.json').read_text());meta.update(sam31_buildings_only=buildings_only,sam31_threshold=threshold,sam31_objects=total);atomic_json(folder/'meta.json',meta)
+    save_candidate(folder,mask,SAM31)
+    preview.unlink(missing_ok=True)
+    return True
