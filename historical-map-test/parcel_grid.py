@@ -100,7 +100,7 @@ def read_tiled(key,model,original,grid,region,osig):
                 print(f"Gemini Nummern · Abschnitt {row*2+col+1}/4 (Flächen-IDs)",flush=True)
                 ow,oh=original.size
                 crop=original.crop((round(a/w*ow),round(b/h*oh),round(c/w*ow),round(d/h*oh)))
-                crop=crop.resize((1600,round(1600*(d-b)/(c-a))),Image.Resampling.LANCZOS)
+                crop=crop.resize((min(2304,max(1600,crop.width)),round(min(2304,max(1600,crop.width))*(d-b)/(c-a))),Image.Resampling.LANCZOS)
                 ref=grid.crop((a,b,c,d)).resize(crop.size,Image.Resampling.NEAREST)
                 sub=region[b:d,a:c];draw=ImageDraw.Draw(ref)
                 try:font=ImageFont.truetype("DejaVuSans.ttf",15)
@@ -364,7 +364,18 @@ def main():
     if need_ocr:
         if args.refresh_ocr or args.refresh:
             for f in (OUT/"parcel-grid-ocr-tiles").glob("*.json"):f.unlink()
-        raw=read_tiled(key,text_model,original,grid,region,osig)
+        from pipeline import historical, Z
+        hd=SOURCE/"historic-ocr-z19.png"
+        if not hd.exists():
+            print("Lade Uraufnahme eine Zoomstufe höher (keine Gemini-Anfrage).",flush=True)
+            pixels, _ = historical(zoom=Z+1,pixels=original.width*2)
+            import io
+            buf=io.BytesIO()
+            Image.fromarray(pixels).save(buf,format="PNG")
+            atomic_bytes(hd,buf.getvalue())
+        ocr_original=Image.open(hd).convert("RGB")
+        raw=read_tiled(key,text_model,ocr_original,grid,region,{**osig,"ocr_source":digest(hd.read_bytes())})
+        raw["signature"]=osig
         write_json(ocr_path,raw)
         print("Gemini-Verbrauch je Abschnitt:",json.dumps(raw.get("usage",[])),flush=True)
     raw=read(ocr_path) if cached(ocr_path,osig) else {}
