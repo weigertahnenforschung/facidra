@@ -11,7 +11,9 @@ HERE=Path(__file__).parent
 LOCK=threading.RLock()
 STOP=threading.Event()
 STATE={'running':False,'phase':'idle','message':'Bereit','logs':[],'history':[]}
-try:STATE['history']=json.loads((DATA/'models-focus'/'history.json').read_text());STATE['metric_classes']=[CLASSES[i] for i in (0,3,2,6,4)]+[('other','Andere bekannte Fläche','#B8B8B8')]
+try:
+    water_history=DATA/'models-focus-water'/'history.json'
+    STATE['history']=json.loads((water_history if water_history.exists() else DATA/'models-focus'/'history.json').read_text());STATE['metric_classes']=[CLASSES[i] for i in ((0,3,2,6,4,1) if water_history.exists() else (0,3,2,6,4))]+[('other','Andere bekannte Fläche','#B8B8B8')]
 except (OSError,ValueError):pass
 
 def emit(**kw):
@@ -282,7 +284,7 @@ class HTTP(BaseHTTPRequestHandler):
                     item['has_gemini_raw']=(d/'gemini-raw.png').exists()
                     item['has_sam31_preview']=(d/'sam31-preview.png').exists()
                     item['teachers']=[m for m in TEACHERS if candidate_exists(d,m)]
-                s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists(),has_focus_model=(DATA/'models-focus'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
+                s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists(),has_focus_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
                 return self.send(s)
             if path.path=='/api/mask':
                 sid=parse_qs(path.query)['id'][0];a=np.array(Image.open(sample_dir(sid)/'mask.png'),dtype=np.uint8)
