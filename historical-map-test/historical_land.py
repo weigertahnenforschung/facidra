@@ -71,23 +71,34 @@ def photo_classes(photo,buildings,roads,water,urban_osm,meadow_osm,field_osm,for
     classes[urban]=7;classes[roads]=5;classes[buildings]=0;classes[water]=1
     return classes,urban
 
-def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unmatched,special,retained,protected,s):
+def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unmatched,special,retained,protected,s,bridges=None,historical_bridges=None):
     """Historical target classes dominate the entire affected land-use region."""
     target=labels.copy()
+    bridges=np.zeros_like(water) if bridges is None else bridges
+    historical_bridges=np.zeros_like(water) if historical_bridges is None else historical_bridges
     # Rebuild all modern urban fabric: unknown urban land defaults to meadow,
     # but the historically recognised roads, fields, woodland and yards win.
-    infrastructure=urban|dilate(unmatched|special,3,s)|roads|buildings
+    infrastructure=urban|dilate(unmatched|special,3,s)|roads|buildings|bridges
     target[(target==6)&infrastructure]=2
     # A model-only river outline is an approximation; keep today's river where
     # historical evidence is ambiguous, but allow confirmed changed banks.
     old_water=target==1
-    trusted_water=(semantic==1)&(classical==1)&(dilate(water,14,s))
+    # OSM water polygons sometimes stop at bridge decks. The original
+    # historical water label may fill that gap without turning real islands into water.
+    historic_water_on_bridge=(bridges|(roads&dilate(water,25,s)))&(semantic==1)&~historical_bridges
+    trusted_water=((semantic==1)&(classical==1)&dilate(water,14,s))|historic_water_on_bridge
     target[old_water&~water&~trusted_water]=6
     # Explicit historical land at today's river is only trusted when both the
     # raster and semantic map agree; otherwise do not erase a river/island edge.
     land_evidence=np.isin(semantic,[2,3,4,7])&np.isin(classical,[2,3,4,7])
     reshape_bank=water&land_evidence&dilate(~water,5,s)
     target[water&~reshape_bank]=1
+    # A mapped modern bridge is a surface above the river, not land use.
+    # Require old water or modern river continuity; preserve mapped historic
+    # islands/land and explicitly mapped historical bridge crossings.
+    bridge_water=historic_water_on_bridge|(bridges&~historical_bridges&water&~land_evidence)
+    target[bridge_water]=1
+    target[historical_bridges]=5
     # Historic roads on land are material changes even if the modern road is
     # aligned. Old routes over actual water are handled separately as bridges.
     historical_road=(target==5)&~water
@@ -98,6 +109,7 @@ def difference(labels,semantic,classical,modern,urban,buildings,roads,water,unma
     different &= (modern!=6)|infrastructure|((semantic==target)&(semantic!=6))|((target==1)&trusted_water)
     change=(different|infrastructure|historical_road|unmatched|special)&~retained
     # Natural matching water remains unchanged unless infrastructure lies on it.
-    change[water&(target==1)&~(roads|buildings|special)]=False
+    change[water&(target==1)&~(roads|buildings|special|bridges)]=False
+    change|=bridge_water&~retained
     change &= ~protected
     return target,change
