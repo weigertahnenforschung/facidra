@@ -406,7 +406,7 @@ def prepare():
     if osm_error:log("OSM nicht erreichbar: Wege und weitere moderne Flächen können fehlen.")
     if not modern:raise RuntimeError("Keine heutigen Gebäude verfügbar; keine belastbare Differenzmaske möglich. Netzwerk/LoD2 prüfen.")
     log(f"2/4 – historische Konturen, {len(modern)} moderne Gebäude")
-    from historical_land import photo_classes,difference,dilate
+    from historical_land import photo_classes,difference,dilate,matching_bridges
     historic_bridge=np.zeros((N,N),bool)
     if GEMINI:
         historic_bridge=ids==7
@@ -488,14 +488,17 @@ def prepare():
     modern_water=mask_of(waters)>0
     modern_bridge=mask_of(bridges)>0
     modern_buildings=mask_of([b["poly"].buffer(1.0) for b in modern])>0
+    preserved_bridges=matching_bridges(modern_bridge,historic_bridge,semantic,modern_water,S)
+    retained &= ~(modern_bridge&~preserved_bridges&~historic_bridge)
     if heritage:protected|=mask_of([g.buffer(3) for g in heritage])>0
     lu=osm_landuse(osm)
     modern_cls,urban=photo_classes(photo,modern_buildings,modern_road,modern_water,lu["urban"],lu["meadow"],lu["field"],lu["forest"],S)
-    target,change=difference(labels,semantic,classical,modern_cls,urban,modern_buildings,modern_road,modern_water,modern_unmatched,changed_surface,retained,protected,S,bridges=modern_bridge,historical_bridges=historic_bridge,trust_semantic_water=GEMINI)
+    target,change=difference(labels,semantic,classical,modern_cls,urban,modern_buildings,modern_road,modern_water,modern_unmatched,changed_surface,retained,protected,S,bridges=modern_bridge,historical_bridges=historic_bridge,trust_semantic_water=GEMINI,preserved_bridges=preserved_bridges)
     # Include edge pixels of real modern infrastructure, but never expand
     # into preserved roofs, castle, or matching natural water.
     fringe=dilate(change&(~modern_water),1.2,S)&(target!=6)&~modern_water
-    change=(change|fringe)&~retained&~protected
+    change=(change|fringe)&~retained&~protected&~preserved_bridges
+    modern_cls[modern_bridge]=5
     Image.fromarray(np.uint8(change)*255).save(OUT/"difference.png")
     Image.fromarray(PALETTE[target]).save(OUT/"target.png")
     Image.fromarray(PALETTE[modern_cls]).save(OUT/"modern-land.png")
