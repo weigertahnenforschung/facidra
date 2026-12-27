@@ -5,9 +5,10 @@ import mimetypes,webbrowser,os,json
 from urllib.parse import urlparse
 ROOT=Path(__file__).resolve().parent
 BASE=ROOT/".local"
-OLD=BASE/"kallmuenz"/("phase1-3-castle-v3" if os.getenv("FACIDRA_EXTENT")=="castle" else "phase1-3-v1")
-GEMINI=os.getenv("FACIDRA_RECONSTRUCTION")=="gemini"
-OUT=BASE/"kallmuenz"/(("reconstruction-castle-gemini-v1" if os.getenv("FACIDRA_EXTENT")=="castle" else "reconstruction-eraser-gemini-v1") if GEMINI else ("reconstruction-castle-v7" if os.getenv("FACIDRA_EXTENT")=="castle" else "reconstruction-eraser-v7"))
+# The renderer and worker must use exactly the same per-place cache.
+import pipeline as p
+from reconstruction import OUT,GEMINI
+OLD=p.OUT
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlparse(self.path).path
@@ -16,7 +17,7 @@ class Handler(BaseHTTPRequestHandler):
                 stage="Vorbereitung: moderne Geodaten werden geladen …"
                 try:stage=json.loads((OUT/"gemini-status.json").read_text())["stage"]
                 except (OSError,ValueError,KeyError):pass
-                body=json.dumps({"mode":"gemini","stage":stage,"mask":(OUT/"gemini-raw.png").exists(),"ready":(OUT/"scene.json").exists() and (OUT/"manifest.json").exists()}).encode()
+                body=json.dumps({"mode":"gemini","place":p.TITLE,"stage":stage,"mask":(OUT/"gemini-raw.png").exists(),"ready":(OUT/"scene.json").exists() and (OUT/"manifest.json").exists()}).encode()
                 self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body);return
             tiles=[]
             for phase,folder in [("Gebäude",OUT.parent/"reconstruction-castle-v6"/"qwen-grounding"),("Gebäude",OUT/"qwen-grounding"),("Flächen",OUT/"qwen-landuse")]:
