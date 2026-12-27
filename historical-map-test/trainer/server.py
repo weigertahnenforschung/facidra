@@ -16,6 +16,22 @@ try:
     STATE['history']=json.loads((water_history if water_history.exists() else DATA/'models-focus'/'history.json').read_text());STATE['metric_classes']=[CLASSES[i] for i in ((0,3,2,6,4,1) if water_history.exists() else (0,3,2,6,4))]+[('other','Andere bekannte Fläche','#B8B8B8')]
 except (OSError,ValueError):pass
 
+# Read lightweight specialist metadata without loading PyTorch or any model.
+TRAIN_TARGETS={'all':(0,3,2,6,4,1),'building':(0,),'water':(1,),'road':(6,7),'land':(3,2,4,5)}
+def model_overview():
+    result={}
+    for target,ids in TRAIN_TARGETS.items():
+        directory=DATA/'models-focus-water' if target=='all' else DATA/'models-specialists'/target
+        if target=='all' and not (directory/'history.json').exists() and not (directory/'best.pt').exists():
+            directory=DATA/'models-focus';ids=(0,3,2,6,4)
+        ready=(directory/'best.pt').exists() or (target=='all' and ((DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists()))
+        try:history=json.loads((directory/'history.json').read_text())
+        except (OSError,ValueError):history=[]
+        try:split=json.loads((directory/'split.json').read_text())
+        except (OSError,ValueError):split={}
+        result[target]={'ready':ready,'history':history,'metric_classes':[CLASSES[i] for i in ids]+[('other','Andere bekannte Fläche','#B8B8B8')],'train_count':len(split.get('training',[])),'val_count':len(split.get('validation',[])),'split':split.get('kind'),'source':split.get('source')}
+    return result
+
 def emit(**kw):
     with LOCK:STATE.update(kw,updated=time.time())
 def log(message):
@@ -251,7 +267,7 @@ def job(o):
             for name in ('colors.png','mask.png'):
                 (d/name).unlink(missing_ok=True)
             from model import predict
-            predict(im,emit,STOP,d)
+            predict(im,emit,STOP,d,o.get('prediction_target','all'))
         if STOP.is_set():emit(phase='stopped',message='Angehalten.')
         elif STATE['phase'] not in ('done','stopped'):emit(phase='done',message='Abgeschlossen.')
     except Exception as exc:
@@ -284,7 +300,7 @@ class HTTP(BaseHTTPRequestHandler):
                     item['has_gemini_raw']=(d/'gemini-raw.png').exists()
                     item['has_sam31_preview']=(d/'sam31-preview.png').exists()
                     item['teachers']=[m for m in TEACHERS if candidate_exists(d,m)]
-                s.update(samples=r,classes=CLASSES,model=MODEL,has_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists(),has_focus_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
+                s.update(samples=r,classes=CLASSES,model=MODEL,local_models=model_overview(),has_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists() or (DATA/'models'/'best.pt').exists(),has_focus_model=(DATA/'models-focus-water'/'best.pt').exists() or (DATA/'models-focus'/'best.pt').exists(),has_inference=(DATA/'inference'/'colors.png').exists(),total_cost=sum(r.get('cost_usd',0) for r in r),has_key=bool(os.environ.get('GEMINI_API_KEY') or os.environ.get('GOOGLE_API_KEY')),has_meta_key=bool(os.environ.get('MODEL_API_KEY')))
                 return self.send(s)
             if path.path=='/api/mask':
                 sid=parse_qs(path.query)['id'][0];a=np.array(Image.open(sample_dir(sid)/'mask.png'),dtype=np.uint8)
@@ -394,8 +410,11 @@ class HTTP(BaseHTTPRequestHandler):
                 if self.path!='/api/start' or o.get('action') not in ('collect','auto','train','predict','predict-tile','predict-new','sam','download','process'):raise ValueError('Unbekannter Auftrag.')
                 if o['action'] in ('collect','auto','process') and o.get('rights') is not True:raise ValueError('Bitte zuerst die Nutzungsberechtigung bestätigen.')
                 STOP.clear();
-                if o['action'] in ('train','auto'):STATE.update(live_id=None,live_rev=None,live_epoch=None,live_note='Warte auf die erste neue Karte …',class_distribution=None)
-                STATE.update(running=True,phase='starting',message='Startet …',started=time.time(),current_id=None,preview_id=None,prediction=False,epoch=0,batch=0,batches=0,metrics=None,train_loss=None,spent=0,completed=0,target=0,skipped=0,attempts=0)
+                if o['action'] in ('train','auto'):
+                    if o.get('training_target','all') not in TRAIN_TARGETS:raise ValueError('Ungültiges Trainingsziel.')
+                    STATE.update(training_target=o.get('training_target','all'),live_id=None,live_rev=None,live_epoch=None,live_note='Warte auf die erste neue Karte …',class_distribution=None,history=[],metric_classes=None,best_miou=None,split=None)
+                if o['action'] in ('predict','predict-tile','predict-new') and o.get('prediction_target','all') not in (*TRAIN_TARGETS,'ensemble'):raise ValueError('Ungültiges Vorhersagemodell.')
+                STATE.update(running=True,phase='starting',message='Startet …',started=time.time(),current_id=None,preview_id=None,prediction=False,prediction_model=None,epoch=0,batch=0,batches=0,metrics=None,train_loss=None,spent=0,completed=0,target=0,skipped=0,attempts=0)
                 threading.Thread(target=job,args=(o,),daemon=True).start()
             self.send({'ok':True})
         except (ValueError,KeyError,OSError) as exc:self.send({'error':str(exc)[:300]},code=400)
