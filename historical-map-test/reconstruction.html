@@ -17,6 +17,8 @@ const $=id=>document.getElementById(id);
 let data,info,renderer,scene,camera,controls,terrainMesh,groups={},maps={},mode='historical',view='3d',zoom=1,tx=0,ty=0;
 const noCache={cache:'no-store'};
 const loader=new THREE.TextureLoader();
+const groundSession=Date.now();
+function groundURL(meta){return '/reconstruction/ground.png?r='+encodeURIComponent(groundSession+'-'+(meta?.preview_revision||'initial')+'-'+(meta?.status||'pending'))}
 let sun,ambient;let shadeEnabled=true;
 function updateShading(){if(sun){sun.castShadow=shadeEnabled;sun.intensity=shadeEnabled?2.0:0;ambient.intensity=shadeEnabled?1.45:3.0;renderer.shadowMap.enabled=shadeEnabled;renderer.shadowMap.needsUpdate=true;scene.traverse(o=>{if(o.isMesh)o.material.needsUpdate=true})}$('shade').hidden=false;$('shade').textContent='Sonne & Schatten: '+(shadeEnabled?'An':'Aus')}
 $('shade').onclick=()=>{shadeEnabled=!shadeEnabled;updateShading()};
@@ -27,16 +29,16 @@ async function init3D(){
  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;$('scene').prepend(renderer.domElement);
  scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);ambient=new THREE.HemisphereLight(0xfff9e9,0x9ca99e,1.45);scene.add(ambient);sun=new THREE.DirectionalLight(0xfff7e8,2.0);const extent=data.size;sun.position.set(-extent*.65,extent*.85,-extent*.45);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-extent*.85,right:extent*.85,top:extent*.85,bottom:-extent*.85,near:1,far:extent*3});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-0.00015;sun.shadow.normalBias=.35;scene.add(sun,sun.target);
  camera=new THREE.PerspectiveCamera(43,1,1,3000);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=40;controls.maxDistance=2400;controls.maxPolarAngle=Math.PI/2-.025;resetCamera();
- maps.today=await mapTexture('/data/dop.png');maps.historical=await mapTexture('/reconstruction/ground.png');
+ maps.today=await mapTexture('/data/dop.png');maps.historical=await mapTexture(groundURL(info));
  terrainMesh=terrain(data,maps.historical);scene.add(terrainMesh);
  groups.today=makeBuildings(data,data.today,maps.today);groups.historical=makeBuildings(data,data.historical,maps.today);scene.add(groups.today,groups.historical);selectMode(mode);
  new ResizeObserver(resize).observe($('scene'));resize();
  renderer.setAnimationLoop(()=>{if(view==='3d'){controls.update();renderer.render(scene,camera)}});
 }
-function selectMode(m){mode=m;updateShading();$('now').classList.toggle('active',m==='today');$('historic').classList.toggle('active',m==='historical');if(terrainMesh){terrainMesh.material.map=maps[m];terrainMesh.material.needsUpdate=true;groups.today.visible=m==='today';groups.historical.visible=m==='historical'}if(view==='ground')show('ground')}
+function selectMode(m){mode=m;updateShading();$('now').classList.toggle('active',m==='today');$('historic').classList.toggle('active',m==='historical');if(terrainMesh){terrainMesh.material.map=maps[m];terrainMesh.material.map.needsUpdate=true;terrainMesh.material.needsUpdate=true;renderer.shadowMap.needsUpdate=true;groups.today.visible=m==='today';groups.historical.visible=m==='historical'}if(view==='ground')show('ground')}
 const sources={compare:[['/data/historic.png','Uraufnahme'],['/reconstruction/mask.png','Historische Klassen']],landuse:[['/reconstruction/modern-land.png','Heutige Flächennutzung'],['/reconstruction/target.png','Historischer Sollzustand']],difference:[['/reconstruction/difference.png','Weiß = vollständig neu zu gestalten']],registered:[['/reconstruction/registered.png','Korrigierte Uraufnahme'],['/data/dop.png','Heute']]};
 function paint(){for(const i of document.querySelectorAll('.pic img'))i.style.transform='translate('+tx*100+'%,'+ty*100+'%) scale('+zoom+')'}
-function show(v){view=v;document.querySelectorAll('[data-v]').forEach(x=>x.classList.toggle('active',x.dataset.v===v));$('scene').hidden=v!=='3d';$('pics').hidden=v==='3d';if(v==='3d'){resize();return}let rows=v==='ground'?[[mode==='today'?'/data/dop.png':'/reconstruction/ground.png?r='+encodeURIComponent(info?.preview_revision||info?.status||'initial'),mode==='today'?'Heute':info?.status==='complete'?'Rekonstruierter Boden':'Live-Vorschau – Bodenbearbeitung läuft']]:sources[v];$('pics').replaceChildren();for(const [url,label] of rows){let el=document.createElement('div');el.className='pic';let im=document.createElement('img');im.src=url;im.alt=label;let tag=document.createElement('div');tag.className='tag';tag.textContent=label;el.append(im,tag);$('pics').append(el);el.onwheel=e=>{e.preventDefault();zoom=Math.max(1,Math.min(8,zoom*Math.exp(-e.deltaY*.0015)));if(zoom===1)tx=ty=0;paint()};let drag;el.onpointerdown=e=>{drag=[e.clientX,e.clientY,tx,ty];el.setPointerCapture(e.pointerId)};el.onpointermove=e=>{if(!drag)return;let l=(zoom-1)/2;tx=Math.max(-l,Math.min(l,drag[2]+(e.clientX-drag[0])/el.clientWidth));ty=Math.max(-l,Math.min(l,drag[3]+(e.clientY-drag[1])/el.clientHeight));paint()};el.onpointerup=el.onpointercancel=()=>drag=null;}paint()}
+function show(v){view=v;document.querySelectorAll('[data-v]').forEach(x=>x.classList.toggle('active',x.dataset.v===v));$('scene').hidden=v!=='3d';$('pics').hidden=v==='3d';if(v==='3d'){resize();return}let rows=v==='ground'?[[mode==='today'?'/data/dop.png':groundURL(info),mode==='today'?'Heute':info?.status==='complete'?'Rekonstruierter Boden':'Live-Vorschau – Bodenbearbeitung läuft']]:sources[v];$('pics').replaceChildren();for(const [url,label] of rows){let el=document.createElement('div');el.className='pic';let im=document.createElement('img');im.src=url;im.alt=label;let tag=document.createElement('div');tag.className='tag';tag.textContent=label;el.append(im,tag);$('pics').append(el);el.onwheel=e=>{e.preventDefault();zoom=Math.max(1,Math.min(8,zoom*Math.exp(-e.deltaY*.0015)));if(zoom===1)tx=ty=0;paint()};let drag;el.onpointerdown=e=>{drag=[e.clientX,e.clientY,tx,ty];el.setPointerCapture(e.pointerId)};el.onpointermove=e=>{if(!drag)return;let l=(zoom-1)/2;tx=Math.max(-l,Math.min(l,drag[2]+(e.clientX-drag[0])/el.clientWidth));ty=Math.max(-l,Math.min(l,drag[3]+(e.clientY-drag[1])/el.clientHeight));paint()};el.onpointerup=el.onpointercancel=()=>drag=null;}paint()}
 $('now').onclick=()=>selectMode('today');$('historic').onclick=()=>selectMode('historical');$('reset').onclick=()=>{resetCamera();zoom=1;tx=ty=0;paint()};document.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>show(x.dataset.v));
 try {
  let r=await fetch('/reconstruction/manifest.json',noCache);if(!r.ok)throw Error('Keine Rekonstruktion vorhanden. Startskript ausführen.');info=await r.json();data=await (await fetch('/reconstruction/scene.json',noCache)).json();
@@ -54,14 +56,14 @@ try {
    const finished=fresh.status==='complete';
    const updated=finished||fresh.preview_revision!==info.preview_revision;
    if(updated){
-    if(renderer){let next=await mapTexture('/reconstruction/ground.png?r='+encodeURIComponent(fresh.preview_revision||'finished')+(finished?'&final=1':''));let old=maps.historical;maps.historical=next;info=fresh;selectMode(mode);old?.dispose()}
+    if(renderer){let next=await mapTexture(groundURL(fresh));let old=maps.historical;maps.historical=next;info=fresh;selectMode(mode);old?.dispose()}
     else{info=fresh;if(view==='ground')show('ground')}
    }else info=fresh;
    updateShading();
    if(finished){clearInterval(poll);$('status').classList.remove('bad');$('status').textContent='Lokale Rekonstruktion berechnet · PatchMatch-Boden, historische Näherung'}
    else if(fresh.status==='ai_error'){$('status').textContent='Bodenbearbeitung fehlgeschlagen: '+fresh.error;$('status').classList.add('bad')}
    else{$('status').textContent=fresh.progress?'Live-Vorschau: '+fresh.progress[0]+' / '+fresh.progress[1]+' Bodenklassen fertig':'Geometrie fertig · PatchMatch-Bodenbearbeitung läuft'}
-  }catch(e){}finally{polling=false}},1500)
+  }catch(e){console.warn('Ground texture refresh failed',e)}finally{polling=false}},1500)
  }
 } catch(err){$('status').textContent=err.message;$('status').classList.add('bad')}
 </script></body></html>
