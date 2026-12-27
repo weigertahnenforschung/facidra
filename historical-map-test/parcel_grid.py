@@ -124,6 +124,25 @@ def refine_buildings(meta,parcels):
         if not g.is_valid:continue
         g=affine_transform(g,[size/1000,0,0,size/1000,-size/2+dx,-size/2-dy])
         if g.area>=7:regions.append((g,p))
+    # Recover numeric labels classified as parcels only where the region
+    # closely matches a building footprint. Never infer from nearby labels.
+    from shapely.strtree import STRtree
+    footprints=[footprint(b) for b in scene["historical"]]
+    footprints=[g for g in footprints if not g.is_empty and g.area>=7]
+    index=STRtree(footprints)
+    recovered=0
+    for g,p in regions:
+        if p.get("label_kind")!="parcel" or p.get("number_conflict") or not re.fullmatch(r"\d+[a-zA-Z]?",str(p.get("number") or "")):continue
+        matches=[]
+        for i in index.query(g):
+            fp=footprints[int(i)]
+            overlap=g.intersection(fp).area
+            if overlap/g.area>=.75 and overlap/fp.area>=.60:matches.append(fp)
+        if len(matches)==1:
+            p["label_kind"]="house"
+            p["house_number_inferred"]=True
+            recovered+=1
+    print(f"{recovered} numerische Flächenbeschriftungen geometrisch als Hausnummern zugeordnet (nicht separat OCR-bestätigt).",flush=True)
     with rasterio.open(SOURCE/"terrain.tif") as ds:terrain=ds.read(1)
     import math
     output=[];changed=0;rejected=[];removed_shapes=[]
@@ -154,6 +173,8 @@ def refine_buildings(meta,parcels):
                 reject(b,fp,'Wegverdacht: schmaler oder gekrümmter Streifen ohne passenden Grenzumriss');continue
             output.append(b);continue
         if len(candidates)==1 and b.get('type')!='estimated':
+            p=candidates[0][1]
+            if p.get('label_kind')=='house' and p.get('number') and not p.get('number_conflict'):b['grid_house_number']=p['number']
             output.append(b);continue
         pieces=[]
         for j,(g,p) in enumerate(candidates):
@@ -253,8 +274,10 @@ def main():
         print("Gemini-Verbrauch:",json.dumps(usage),flush=True)
     raw=read(ocr_path) if cached(ocr_path,osig) else {}
     houses,unassigned=apply_readings(raw,region,by_region)
-    write_json(OUT/"parcel-grid.json",{"version":VERSION,"bbox":meta["bbox"],"source_sha256":sd,"grid_sha256":osig["grid"],"ocr_complete":bool(raw),"parcels":parcels,"house_numbers":houses,"unassigned":unassigned})
+    from collections import Counter
+    print('OCR-Kategorien:',dict(Counter(r.get('kind') for r in raw.get('readings',[]))),flush=True)
     refine_buildings(meta,parcels)
+    write_json(OUT/"parcel-grid.json",{"version":VERSION,"bbox":meta["bbox"],"source_sha256":sd,"grid_sha256":osig["grid"],"ocr_complete":bool(raw),"parcels":parcels,"house_numbers":houses,"unassigned":unassigned})
     details=build_details(OUT);write_json(OUT/"details.json",details)
-    print(f"{len(parcels)} Flächen · {sum(bool(p.get('number')) for p in parcels)} mit Nummer/Buchstabe · {len(houses)} gelesene Hausnummern. Bodentextur bleibt unverändert.",flush=True)
+    print(f"{len(parcels)} Flächen · {sum(bool(p.get('number')) for p in parcels)} mit Nummer/Buchstabe · {len(houses)} direkt gelesene Hausnummern · {sum(bool(p.get('house_number_inferred')) for p in parcels)} geometrisch zugeordnete Nummern. Bodentextur bleibt unverändert.",flush=True)
 if __name__=="__main__":main()
