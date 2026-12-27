@@ -27,6 +27,16 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
     dirt &= (roads|clean)&(rough<26)
     water_donor=(water if water.any() else historical_water)&dark&~change&~buildings&~roads
     target_water=change&historical_water
+    # Never choose grass donors for a river gap. Obtain clean water tones
+    # from the real DOP, preferably from the interior of mapped water.
+    if target_water.any() and water_donor.sum()<200:
+        safe=~change&~near(buildings|roads,max(1,round(1.0/meters_per_px)))
+        interior=cv2.erode(water.astype(np.uint8),np.ones((5,5),np.uint8))>0
+        water_donor|=interior&safe&~((green_density>.65)&(rough>16))
+        if water_donor.sum()<200:
+            water_donor|=historical_water&safe&dark&~((green_density>.65)&(rough>16))
+    if target_water.any() and not water_donor.any():
+        log("Wasserfläche erkannt, aber keine sicheren Wassertexturen verfügbar; keine Grasfüllung.")
     road_target=change&(labels==5)
     yard_target=change&(labels==7)
     land=change&~target_water&~road_target&~yard_target
@@ -37,6 +47,8 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
     if not dirt.any():meadow_target|=road_target|yard_target;road_target[:]=False;yard_target[:]=False
     jobs=[(n,t,d) for n,t,d in [('Wiese',meadow_target,grassy),('Acker',field_target,field),('Wald',forest_target,wooded),('Historischer Weg',road_target,dirt),('Hof / Platz',yard_target,dirt),('Wasser',target_water,water_donor)] if t.any()]
     output=photo.copy();alpha=np.minimum(cv2.distanceTransform(change.astype(np.uint8),cv2.DIST_L2,5)/3,1)
+    # Do not blend the former bridge deck into the reconstructed river.
+    alpha[target_water]=1
     for i,(name,target,donors) in enumerate(jobs,1):
         log(f'3/4 – PatchMatch {i}/{len(jobs)}: {name}')
         patched=fill_patches(photo,target,donors,log,name,propagate=True)
