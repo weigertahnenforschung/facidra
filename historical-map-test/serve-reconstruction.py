@@ -6,11 +6,18 @@ from urllib.parse import urlparse
 ROOT=Path(__file__).resolve().parent
 BASE=ROOT/".local"
 OLD=BASE/"kallmuenz"/("phase1-3-castle-v3" if os.getenv("FACIDRA_EXTENT")=="castle" else "phase1-3-v1")
-OUT=BASE/"kallmuenz"/("reconstruction-castle-v7" if os.getenv("FACIDRA_EXTENT")=="castle" else "reconstruction-eraser-v7")
+GEMINI=os.getenv("FACIDRA_RECONSTRUCTION")=="gemini"
+OUT=BASE/"kallmuenz"/(("reconstruction-castle-gemini-v1" if os.getenv("FACIDRA_EXTENT")=="castle" else "reconstruction-eraser-gemini-v1") if GEMINI else ("reconstruction-castle-v7" if os.getenv("FACIDRA_EXTENT")=="castle" else "reconstruction-eraser-v7"))
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlparse(self.path).path
         if path=="/live-status":
+            if GEMINI:
+                stage="Vorbereitung: moderne Geodaten werden geladen …"
+                try:stage=json.loads((OUT/"gemini-status.json").read_text())["stage"]
+                except (OSError,ValueError,KeyError):pass
+                body=json.dumps({"mode":"gemini","stage":stage,"mask":(OUT/"gemini-raw.png").exists(),"ready":(OUT/"scene.json").exists() and (OUT/"manifest.json").exists()}).encode()
+                self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body);return
             tiles=[]
             for phase,folder in [("Gebäude",OUT.parent/"reconstruction-castle-v6"/"qwen-grounding"),("Gebäude",OUT/"qwen-grounding"),("Flächen",OUT/"qwen-landuse")]:
                 if not folder.exists():continue
@@ -25,7 +32,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path in ("/","/reconstruction.html"):f=ROOT/("reconstruction.html" if (OUT/"scene.json").exists() and (OUT/"manifest.json").exists() else "live-preview.html")
         elif path=="/historical-map-test.html":f=ROOT/"historical-map-test.html"
         elif path.startswith("/data/") and path[6:] in {"manifest.json","historic.png","dop.png","terrain.png","terrain.tif","mask.png","vectors.geojson","mask.tif","mask.pgw"}:f=OLD/path[6:]
-        elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png"}:f=OUT/path[16:]
+        elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png","gemini-raw.png","gemini-meta.json"}:f=OUT/path[16:]
         elif path.startswith("/vendor/") and path[8:] in {"three.module.js","OrbitControls.js"}:f=BASE/"raw"/"vendor"/path[8:]
         else:self.send_error(404);return
         if not f.is_file():self.send_error(404);return
