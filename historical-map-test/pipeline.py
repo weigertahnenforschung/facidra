@@ -85,7 +85,7 @@ def image_bytes(raw):
 def save_rgb(name,a):
     Image.fromarray(a).save(OUT/name)
 
-def historical():
+def historical(zoom=Z, pixels=N):
     """Only for a locally authorized private analysis. No restricted outputs in Git."""
     meta=json.loads(fetch(HIST_META,"historisch.json"))
     if meta.get("type")!="xyz" or meta.get("tileGridId"):
@@ -94,14 +94,14 @@ def historical():
     if urlparse(url).hostname not in {f"intergeo{i}.bayernwolke.de" for i in range(31,41)}:
         raise RuntimeError("Unexpected history provider")
     bb=transform_bounds(CRS,"EPSG:3857",*BBOX,densify_pts=21)
-    tile=2*WORLD/(2**Z); res=tile/256
+    tile=2*WORLD/(2**zoom); res=tile/256
     x0=math.floor((bb[0]+WORLD)/tile); x1=math.floor((bb[2]+WORLD)/tile)
     y0=math.floor((WORLD-bb[3])/tile); y1=math.floor((WORLD-bb[1])/tile)
     jobs=[(x,y) for y in range(y0,y1+1) for x in range(x0,x1+1)]
     mosaic=np.empty(((y1-y0+1)*256,(x1-x0+1)*256,3),np.uint8)
     def get(job):
         x,y=job
-        a=image_bytes(fetch(url.format(z=Z,x=x,y=y),f"hist/{Z}/{x}/{y}.jpg"))
+        a=image_bytes(fetch(url.format(z=zoom,x=x,y=y),f"hist/{zoom}/{x}/{y}.jpg"))
         if a.shape!=(256,256,3): raise RuntimeError("Unexpected historical tile shape")
         return x,y,a
     print(f"Uraufnahme: {len(jobs)} Kacheln",flush=True)
@@ -110,10 +110,10 @@ def historical():
             mosaic[(y-y0)*256:(y-y0+1)*256,(x-x0)*256:(x-x0+1)*256]=a
     bounds=(-WORLD+x0*tile,WORLD-(y1+1)*tile,-WORLD+(x1+1)*tile,WORLD-y0*tile)
     src=from_bounds(*bounds,mosaic.shape[1],mosaic.shape[0])
-    dst=np.zeros((N,N,3),np.uint8)
+    dst=np.zeros((pixels,pixels,3),np.uint8)
     for c in range(3):
-        reproject(mosaic[:,:,c],dst[:,:,c],src_transform=src,src_crs="EPSG:3857",dst_transform=GRID,dst_crs=CRS,resampling=Resampling.bilinear)
-    return dst, {"layer":meta["id"],"description":"Uraufnahme (1808–1864)","tile_template":url,"zoom":Z,"tile_count":len(jobs),"metadata_url":HIST_META,"license":"Private test only; not verified CC BY. Publication requires clearance."}
+        reproject(mosaic[:,:,c],dst[:,:,c],src_transform=src,src_crs="EPSG:3857",dst_transform=from_bounds(*BBOX,pixels,pixels),dst_crs=CRS,resampling=Resampling.bilinear)
+    return dst, {"layer":meta["id"],"description":"Uraufnahme (1808–1864)","tile_template":url,"zoom":zoom,"tile_count":len(jobs),"metadata_url":HIST_META,"license":"Private test only; not verified CC BY. Publication requires clearance."}
 
 def dop():
     params={"SERVICE":"WMS","VERSION":"1.1.1","REQUEST":"GetMap","LAYERS":"by_dop20c","STYLES":"","FORMAT":"image/png","TRANSPARENT":"FALSE","SRS":CRS,"BBOX":",".join(f"{v:.6f}" for v in BBOX),"WIDTH":N,"HEIGHT":N}
