@@ -12,21 +12,24 @@ import torch.nn.functional as F
 from torchvision.models import resnet34,ResNet34_Weights
 from torch.utils.data import Dataset,DataLoader
 
-FOCUS_IDS=(0,3,2,6,4)
+OLD_FOCUS_IDS=(0,3,2,6,4)
+FOCUS_IDS=(*OLD_FOCUS_IDS,1)
 FOCUS_CLASSES=[CLASSES[i] for i in FOCUS_IDS]+[('other','Andere bekannte Fläche','#B8B8B8')]
 C=len(FOCUS_CLASSES)
-MODEL_DIR=DATA/'models-focus'
+OLD_MODEL_DIR=DATA/'models-focus'
+MODEL_DIR=DATA/'models-focus-water'
 LUT=np.full(256,IGNORE,np.uint8)
 LUT[:len(CLASSES)]=C-1
 for i,original in enumerate(FOCUS_IDS):LUT[original]=i
 OUTPUT_IDS=np.array([*FOCUS_IDS,254],np.uint8)
 
-def focus_palette(mask):
-    colors=np.array([[int(c[2][i:i+2],16) for i in (1,3,5)] for c in FOCUS_CLASSES],np.uint8)
+def focus_palette(mask,ids=FOCUS_IDS):
+    classes=[CLASSES[i] for i in ids]+[('other','Andere bekannte Fläche','#B8B8B8')]
+    colors=np.array([[int(c[2][i:i+2],16) for i in (1,3,5)] for c in classes],np.uint8)
     return Image.fromarray(colors[mask])
 
 def model_path():
-    for path in (MODEL_DIR/'best.pt',DATA/'models'/'best.pt'):
+    for path in (MODEL_DIR/'best.pt',OLD_MODEL_DIR/'best.pt',DATA/'models'/'best.pt'):
         if path.exists():return path
     return None
 
@@ -137,9 +140,22 @@ def train(epochs,batch,resume,emit,stop,options=None):
     emit(phase='training',message='U-Net / ResNet34 wird geladen',device=str(device),train_count=len(tr),val_count=len(va),split=method,val_reviewed=sum(bool(r.get('reviewed')) for r in va),epoch=0,epochs=epochs,batch=0,batches=math.ceil(len(tr)/batch),history=[])
     saved=torch.load(best,map_location='cpu',weights_only=True) if resume and best.exists() else None
     if saved and saved.get('training_source','reviewed')!=source:saved=None
-    model=UNet(pretrained=saved is None).to(device)
+    # Reuse the old focus weights when resuming the same training source.
+    # Preserve the old checkpoint; its former "other" head initializes water.
+    warm=None
+    if resume and saved is None and (OLD_MODEL_DIR/'best.pt').exists() and not best.exists():
+        old=torch.load(OLD_MODEL_DIR/'best.pt',map_location='cpu',weights_only=True)
+        if old.get('training_source','reviewed')==source and old['state_dict']['head.weight'].shape[0]==len(OLD_FOCUS_IDS)+1:
+            warm=old['state_dict']
+    model=UNet(pretrained=saved is None and warm is None).to(device)
     model.training_source=source
     if saved is not None:model.load_state_dict(saved['state_dict'])
+    elif warm is not None:
+        weights_old=warm['head.weight'];bias_old=warm['head.bias']
+        warm=dict(warm)
+        warm['head.weight']=torch.cat((weights_old[:-1],weights_old[-1:],weights_old[-1:]),dim=0)
+        warm['head.bias']=torch.cat((bias_old[:-1],bias_old[-1:]-.5,bias_old[-1:]),dim=0)
+        model.load_state_dict(warm)
     # Freeze early layers, fine-tune the high-level encoder and decoder.
     for module in (model.encoder.conv1,model.encoder.bn1,model.encoder.layer1,model.encoder.layer2):
         for p in module.parameters():p.requires_grad=False
@@ -190,7 +206,7 @@ def train(epochs,batch,resume,emit,stop,options=None):
                     pred=out.argmax(1).cpu().numpy();truth=y.cpu().numpy();ok=truth<C;conf+=np.bincount(C*truth[ok]+pred[ok],minlength=C*C).reshape(C,C)
                     if i==((ep-1)%len(va)):
                         r=va[i];write_png(DATA/'samples'/r['id']/'prediction.png',focus_palette(pred[0]));preview=r['id']
-            inter=np.diag(conf);union=conf.sum(0)+conf.sum(1)-inter;ious=np.divide(inter,union,out=np.zeros(C,float),where=union>0);present=conf.sum(1)[:5]>0;miou=float(ious[:5][present].mean()) if present.any() else 0.
+            inter=np.diag(conf);union=conf.sum(0)+conf.sum(1)-inter;ious=np.divide(inter,union,out=np.zeros(C,float),where=union>0);present=conf.sum(1)[:len(FOCUS_IDS)]>0;miou=float(ious[:len(FOCUS_IDS)][present].mean()) if present.any() else 0.
             row={'epoch':ep,'loss':running/max(steps,1),'val_loss':vloss/max(vsteps,1),'miou':miou,'building_iou':float(ious[0]) if union[0]>0 else None,'per_class':[float(v) if conf.sum(1)[i]>0 else None for i,v in enumerate(ious)],'lr':optimizer.param_groups[-1]['lr']};history.append(row)
             checkpoint(last,model,ep,miou)
             if miou>best_score:
@@ -215,7 +231,7 @@ def predict(im,emit,stop,output):
     path=model_path()
     if path is None:raise ValueError('Zuerst ein Modell trainieren.')
     device=choose_device();saved=torch.load(path,map_location='cpu',weights_only=True)
-    focus=path.parent==MODEL_DIR;classes=C if focus else len(CLASSES)
+    focus=path.parent in (MODEL_DIR,OLD_MODEL_DIR);ids=OLD_FOCUS_IDS if path.parent==OLD_MODEL_DIR else FOCUS_IDS;classes=len(ids)+1 if focus else len(CLASSES)
     model=UNet(False,classes);model.load_state_dict(saved['state_dict']);model.to(device).eval()
     im=im.convert('RGB');w,h=im.size
     if w*h>20_000_000:raise ValueError('Maximal 20 Megapixel je Vorschau.')
@@ -228,5 +244,5 @@ def predict(im,emit,stop,output):
         for i,(x,y) in enumerate(jobs,1):
             if stop.is_set():return
             ww,hh=min(SIZE,w-x),min(SIZE,h-y);crop=Image.new('RGB',(SIZE,SIZE));crop.paste(im.crop((x,y,x+ww,y+hh)));z=model(image_tensor(crop)[None].to(device)).softmax(1)[0].cpu().numpy()[:,:hh,:ww];v=win[:hh,:ww];accum[:,y:y+hh,x:x+ww]+=z*v;weights[y:y+hh,x:x+ww]+=v;emit(phase='predict',message=f'Lokale Erkennung {i}/{len(jobs)}',batch=i,batches=len(jobs))
-    mask=accum.argmax(0).astype(np.uint8);write_png(output/'mask.png',Image.fromarray(OUTPUT_IDS[mask] if focus else mask));write_png(output/'colors.png',focus_palette(mask) if focus else palette_mask(mask));emit(phase='done',message='Lokale Vorhersage fertig',prediction=True)
+    mask=accum.argmax(0).astype(np.uint8);write_png(output/'mask.png',Image.fromarray(np.array([*ids,254],np.uint8)[mask] if focus else mask));write_png(output/'colors.png',focus_palette(mask,ids) if focus else palette_mask(mask));emit(phase='done',message='Lokale Vorhersage fertig',prediction=True)
 
