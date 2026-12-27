@@ -82,7 +82,76 @@ def likely_buildings(im):
     red=(r-g>30)&(r-b>25)&(g<175)&(r>75)
     return float(red.mean())>=.003
 
+def water_positions(bounds,seed):
+    """Random historical tile locations along modern OSM water geometry.
+    OSM is only a sampling hint, never a historical training label.
+    Query small areas lazily rather than all of Bavaria in one Overpass call.
+    """
+    from urllib.parse import urlencode
+    west,south,east,north=bounds
+    nx=max(1,math.ceil((east-west)/.30));ny=max(1,math.ceil((north-south)/.22))
+    windows=[(west+(east-west)*i/nx,south+(north-south)*j/ny,
+              west+(east-west)*(i+1)/nx,south+(north-south)*(j+1)/ny)
+             for i in range(nx) for j in range(ny)]
+    rng=random.Random(seed);rng.shuffle(windows);seen=set()
+    for w,s,e,n in windows:
+        bbox=f'{s:.6f},{w:.6f},{n:.6f},{e:.6f}'
+        cache=RAW/('waterways-v1-'+bbox.replace(',','_')+'.json')
+        if not cache.exists() or time.time()-cache.stat().st_mtime>604800:
+            query=f'''[out:json][timeout:45];(
+              way["waterway"~"^(river|stream|canal|riverbank)$"]({bbox});
+              way["natural"="water"]({bbox});
+              relation["natural"="water"]({bbox});
+              way["landuse"="reservoir"]({bbox});
+              relation["landuse"="reservoir"]({bbox});
+            );out geom({bbox});'''
+            req=Request('https://overpass-api.de/api/interpreter',data=urlencode({'data':query}).encode(),headers={'User-Agent':'Facidra historical training/1.0'})
+            try:
+                with urlopen(req,timeout=60) as f:data=json.load(f)
+                if data.get('remark') and not data.get('elements'):raise ValueError('OSM-Gewässerabfrage unvollständig.')
+                atomic_json(cache,data)
+            except (OSError,ValueError):
+                if not cache.exists():raise
+        rows=json.loads(cache.read_text()).get('elements',[])
+        lines=set();areas=set()
+        def add(lon,lat,target):
+            if w<=lon<=e and s<=lat<=n:
+                x,y=xy(lon,lat);target.add((x-x%2,y-y%2))
+        def trace(geometry,target):
+            prev=None
+            for point in geometry or []:
+                if not point or 'lon' not in point or 'lat' not in point:
+                    prev=None;continue
+                lon,lat=point['lon'],point['lat']
+                add(lon,lat,target)
+                if prev:
+                    a,b=prev;x0,y0=xy(a,b);x1,y1=xy(lon,lat)
+                    steps=max(1,abs(x1-x0),abs(y1-y0))
+                    for k in range(1,steps):
+                        t=k/steps;add(a+(lon-a)*t,b+(lat-b)*t,target)
+                prev=(lon,lat)
+        for row in rows:
+            tags=row.get('tags',{})
+            target=lines if tags.get('waterway') in ('river','stream','canal') else areas
+            trace(row.get('geometry'),target)
+            for member in row.get('members',[]):
+                if member.get('type')=='way' and member.get('role')!='inner':
+                    trace(member.get('geometry'),target)
+        a=sorted(areas-seen);b=sorted(lines-seen);rng.shuffle(a);rng.shuffle(b)
+        candidates=[]
+        while a or b:
+            if a:candidates.append(a.pop())
+            if b:candidates.append(b.pop())
+        # For a large region, spread the samples across multiple random areas.
+        if len(windows)>1:candidates=candidates[:32]
+        for pos in candidates:
+            if pos not in seen:
+                seen.add(pos);yield pos
+    if not seen:raise ValueError('Keine Gewässer im gewählten Ausschnitt gefunden.')
+
 def sample_positions(bounds,mode,seed=2027):
+    if mode=='water':
+        yield from water_positions(bounds,seed);return
     if mode in ('cities','villages'):
         yield from settlement_positions(mode,seed,bounds);return
     west,south,east,north=bounds;x0,y0=xy(west,north);x1,y1=xy(east,south)
