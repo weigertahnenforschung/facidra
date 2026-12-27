@@ -21,6 +21,11 @@ if [[ ! -f .venv-trainer/.facidra-nano-v1 ]]; then
   .venv-trainer/bin/python -m pip install 'pypdfium2>=4.30,<6'
   touch .venv-trainer/.facidra-nano-v1
 fi
+if [[ ! -f .venv-trainer/.facidra-sam31-parser-v1 ]]; then
+  .venv-trainer/bin/python -m pip install meta-sam-parser
+  touch .venv-trainer/.facidra-sam31-parser-v1
+fi
 export TORCH_HOME="$PWD/.local/segmentation-training/torch-cache"
 export PYTORCH_ENABLE_MPS_FALLBACK=1
 exec .venv-trainer/bin/python trainer/server.py
+
