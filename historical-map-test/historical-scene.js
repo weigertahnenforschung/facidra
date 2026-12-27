@@ -87,14 +87,14 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  const panel=document.createElement('section');panel.hidden=true;
  Object.assign(panel.style,{position:'absolute',right:'12px',top:'12px',zIndex:'5',background:'#fffffff5',color:'#26332b',padding:'13px 15px',border:'1px solid #d5dad3',borderRadius:'9px',boxShadow:'0 4px 20px #0002',width:'min(300px, calc(100% - 24px))',maxHeight:'65%',overflow:'auto',font:'13px/1.5 system-ui',textAlign:'left'});
  if(getComputedStyle(container).position==='static')container.style.position='relative';container.append(panel);
- let selected=null,down=null,pointers=new Set(),moved=false,showCadastre=true;
+ let selected=null,down=null,pointers=new Set(),moved=false,showCadastre=true,showParcels=false;
  const toolbar=document.createElement('div');toolbar.hidden=true;
  Object.assign(toolbar.style,{position:'absolute',top:'12px',left:'12px',zIndex:'4',maxWidth:'min(300px, calc(100% - 24px))',background:'#fffffff2',border:'1px solid #d5dad3',borderRadius:'8px',padding:'8px',font:'12px/1.4 system-ui',color:'#26332b'});
  const count=document.createElement('div'), toggle=document.createElement('button'), housesList=document.createElement('select'), plotsList=document.createElement('select');
- toggle.type='button';toggle.textContent='Kataster ausblenden';toggle.style.cssText='padding:5px 8px;display:block;margin:5px 0;width:100%;cursor:pointer';
+ toggle.type='button';toggle.textContent='Flurstücke einblenden';toggle.style.cssText='padding:5px 8px;display:block;margin:5px 0;width:100%;cursor:pointer';
  for(const el of [housesList,plotsList])el.style.cssText='display:block;width:100%;max-width:250px;padding:5px;margin-top:4px;background:white;border:1px solid #ccc;border-radius:4px';
  toolbar.append(count,toggle,housesList,plotsList);container.append(toolbar);
- toggle.onclick=()=>{showCadastre=!showCadastre;cadastral.visible=showCadastre&&isHistorical();toggle.textContent=showCadastre?'Kataster ausblenden':'Kataster einblenden';onChange()};
+ toggle.onclick=()=>{showParcels=!showParcels;toggle.textContent=showParcels?'Flurstücke ausblenden':'Flurstücke einblenden';if(!showParcels&&selected?.kind==='parcel')clear();if(selected?.kind==='house')selectHouse(selected.i);refreshCadastre();onChange()};
  housesList.onchange=()=>{if(housesList.value!=='')selectHouse(Number(housesList.value))};
  plotsList.onchange=()=>{if(plotsList.value!=='')selectParcel(Number(plotsList.value))};
  function updateMode(){toolbar.hidden=!details?.annotated||!isHistorical();cadastral.visible=!!details?.annotated&&showCadastre&&isHistorical();onChange()}
@@ -114,7 +114,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   const points=[];for(let i=0;i<p.ring.length;i++){const a=p.ring[i],b=p.ring[(i+1)%p.ring.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2));for(let k=0;k<n;k++){let x=a[0]+(b[0]-a[0])*k/n,z=a[1]+(b[1]-a[1])*k/n;points.push([x,height(x,z)+.35,z])}}
   return points;
  }
- function plotOutline(p,color){for(const ring of [p.ring,...(p.holes||[])])line(plotPoints({ring}),color,true)}
+ function plotOutline(p,color){if(!showParcels)return;for(const ring of [p.ring,...(p.holes||[])])line(plotPoints({ring}),color,true)}
  function refreshCadastre(){
   for(const o of [...cadastral.children]){cadastral.remove(o);o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()}
   housesList.replaceChildren(new Option('Hausnummer auswählen …',''));plotsList.replaceChildren(new Option('Flurstück auswählen …',''));
@@ -125,7 +125,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    plotsList.add(new Option('Flurstück '+(p.number||'–')+' · '+format(p.area_m2),String(i)));
    for(const ring of [p.ring,...(p.holes||[])]){const points=plotPoints({ring});for(let j=0;j<points.length;j++)coords.push(...points[j],...points[(j+1)%points.length]);}
   }
-  if(coords.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));const l=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0x84e8ff,depthTest:false,transparent:true,opacity:.85}));l.renderOrder=8;cadastral.add(l)}
+  if(showParcels&&coords.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));const l=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0x84e8ff,depthTest:true,depthWrite:false,transparent:true,opacity:.85}));l.renderOrder=8;cadastral.add(l)}
   for(const [i,d] of known){
    housesList.add(new Option('Haus '+d.number,String(i)));
    const b=data.historical[i];if(!b)continue;const pts=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);if(!pts.length)continue;
@@ -133,7 +133,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    const label=document.createElement('canvas');label.width=160;label.height=72;const ctx=label.getContext('2d');ctx.fillStyle='#193e54';ctx.fillRect(2,2,156,68);ctx.strokeStyle='#a5edff';ctx.lineWidth=3;ctx.strokeRect(2,2,156,68);ctx.fillStyle='white';ctx.font='bold 45px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(d.number),80,37,145);
    const tex=new THREE.CanvasTexture(label);tex.colorSpace=THREE.SRGBColorSpace;const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false,depthWrite:false,transparent:true}));sprite.position.set(center.x,box.max.y+4,center.z);sprite.scale.set(15,6.75,1);sprite.renderOrder=9;sprite.userData.houseIndex=i;cadastral.add(sprite);
   }
-  housesList.disabled=!known.length;plotsList.disabled=!(details?.parcels?.length);
+  housesList.disabled=!known.length;plotsList.hidden=!showParcels;plotsList.disabled=!(details?.parcels?.length);
   count.textContent=known.length+' Hausnummern · '+(details?.parcels?.length||0)+' Flurstücke';
   updateMode();
  }
@@ -173,7 +173,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   if(cadastral.visible&&isHistorical()){const label=ray.intersectObjects(cadastral.children.filter(o=>o.isSprite),false)[0];if(label){selectHouse(label.object.userData.houseIndex);return}}
   const group=getGroup(),hit=group&&ray.intersectObjects(group.children,false)[0],land=ground&&ray.intersectObject(ground,false)[0];
   if(hit&&(!land||hit.distance<=land.distance+.05)){const ranges=hit.object.userData.pickRanges||[];let lo=0,hi=ranges.length-1;while(lo<=hi){const m=(lo+hi)>>1,r=ranges[m];if(hit.faceIndex<r.start)hi=m-1;else if(hit.faceIndex>=r.end)lo=m+1;else{selectHouse(r.index);return}}}
-  if(land&&isHistorical()){const {x,z}=land.point;let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)&&!(p.holes||[]).some(r=>contains(r,x,z))){best=i;min=p.area_m2}});if(best>=0){selectParcel(best);return}}
+  if(showParcels&&land&&isHistorical()){const {x,z}=land.point;let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)&&!(p.holes||[]).some(r=>contains(r,x,z))){best=i;min=p.area_m2}});if(best>=0){selectParcel(best);return}}
   clear();
  });
  return {clear,selectHouse,selectParcel,updateMode,setDetails(value){details=value;refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
