@@ -69,7 +69,7 @@ def collect(o):
     teacher=o.get('teacher',MODEL)
     if teacher not in TEACHERS:raise ValueError('Modell nicht verfügbar; Gemini 2.5 Flash wird zu Flash-Lite umgeleitet.')
     total=int(o.get('count',50));budget=float(o.get('budget',2))
-    bounds=list(map(float,o.get('bounds',[9,47.2,13.85,50.6])))
+    bounds=[9,47.2,13.85,50.6] if o.get('action')=='process' else list(map(float,o.get('bounds',[9,47.2,13.85,50.6])))
     if len(bounds)!=4 or not (8<=bounds[0]<bounds[2]<=15 and 46<=bounds[1]<bounds[3]<=52):raise ValueError('Ungültiger Ausschnitt in Bayern (West, Süd, Ost, Nord).')
     if not 1<=total<=2000 or not .02<=budget<=100:raise ValueError('Ziel 1–2000, Budget 0,02–100 USD.')
     legend=None
@@ -125,6 +125,8 @@ def collect(o):
             before=float(meta.get('cost_usd',0))
             try:
                 (annotate if teacher==MODEL else annotate_helium)(key,d,pages)
+                if meta.get('reviewed'):
+                    info=read_meta(d);pending=set(info.get('pending_teacher_candidates',[]));pending.add(teacher);info['pending_teacher_candidates']=sorted(pending);atomic_json(d/'meta.json',info)
                 valid+=1;done+=1;errors=0
                 log(f'Maske {valid}/{total} gespeichert: {sid}')
             except Exception as exc:
@@ -231,7 +233,7 @@ class HTTP(BaseHTTPRequestHandler):
                     d=sample_dir(o['id']);teacher=o.get('teacher')
                     if teacher not in TEACHERS or not candidate_exists(d,teacher):raise ValueError('Keine fertige Kandidatenmaske.')
                     a=np.array(Image.open(d/(TEACHERS[teacher]+'-mask.png')),dtype=np.uint8)
-                    save_mask(d,a,reviewed=True);meta=read_meta(d);meta.update(active_teacher_model=teacher,sam_approved=False);atomic_json(d/'meta.json',meta)
+                    save_mask(d,a,reviewed=True);meta=read_meta(d);meta.update(active_teacher_model=teacher,sam_approved=False);meta['pending_teacher_candidates']=[m for m in meta.get('pending_teacher_candidates',[]) if m!=teacher];atomic_json(d/'meta.json',meta)
                     log(f'Geprüfte Maske übernommen: {teacher}')
                     return self.send({'ok':True})
                 if self.path=='/api/approve-sam':
