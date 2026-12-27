@@ -43,7 +43,7 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":8,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":9,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -146,6 +146,9 @@ def build_details(path, scene=None, meta=None):
         g=Polygon(p["ring"],p["holes"])
         if not g.is_valid:continue
         p["land_use"]=classify(g)
+        if p["land_use"] in ("road","water"):
+            p.update(number="",house_number=None,evidence="",label_kind="",readings=[],number_conflict=False,ownership_excluded=True,adjacent_buildings=[])
+            continue
         p["adjacent_buildings"]=[i for i,f in enumerate(outlines) if not f.is_empty and f.distance(g)<=2.0] if p["number"] or p["house_number"] else []
     result["annotated"]=True
     result["parcel_geometry_source"]="gemini-line-grid" if grid_valid else "original-ink" if ink_verified else "gemini-estimate"
@@ -166,7 +169,7 @@ def load_details(path):
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==8 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==9 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
