@@ -4073,7 +4073,27 @@ const Facidra = (() => {
                 const localSaved=await save();
                 if(localSaved===false)throw Error('Could not save your family tree. Please try again.');
                 designStatus.textContent='Saving the current tree to your account…';
-                await cloudTreeSaveQueue;
+                try{await cloudTreeSaveQueue;}catch(error){
+                    if(!/newer cloud version/.test(error.message))throw error;
+                    const recovery=cloudTreeSaveQueue.catch(()=>{}).then(async()=>{
+                        const record=await getTreeRecord(sourceTreeId);
+                        if(!record?.pendingSync)return;
+                        if(activeTreeId!==sourceTreeId||record.ownerId!==supabaseUser?.id)throw Error('The active family tree changed.');
+                        const response=await supabaseRest('family_trees?select=id,title,people_count,updated_at,data&id=eq.'+encodeURIComponent(sourceTreeId)+'&limit=1');
+                        if(!response.ok)throw Error('Could not read the cloud version.');
+                        const row=(await response.json())[0];
+                        if(!row)throw Error('Cloud tree not found. Local edits retained.');
+                        const accepted=await showFacidraDialog({title:'Resolve tree sync conflict',message:'Your local tree differs from the cloud version. Keep your local edits and save them to your account? A backup of the current cloud version will be downloaded first.',confirmText:'Keep local version',cancel:true});
+                        if(!accepted)throw Error('Sync cancelled. Local edits retained.');
+                        const latest=await getTreeRecord(sourceTreeId);
+                        if(latest?.updatedAt!==record.updatedAt||activeTreeId!==sourceTreeId||supabaseUser?.id!==record.ownerId)throw Error('Tree changed during confirmation. Please try again.');
+                        const url=URL.createObjectURL(new Blob([JSON.stringify(row,null,2)],{type:'application/json'}));
+                        const a=document.createElement('a');a.href=url;a.download='facidra-cloud-backup-'+sourceTreeId+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+                        await syncTreeRecordToCloud(record,row.updated_at);
+                    });
+                    cloudTreeSaveQueue=recovery;
+                    await recovery;
+                }
                 if(activeTreeId!==sourceTreeId)throw Error('The active family tree changed.');
                 const image=await svgToPngBase64($('tree-svg'));
                 const expectedBoxes=image.expectedBoxes||[];
@@ -7282,9 +7302,9 @@ function personRecordEvents(person){
             }
             return {...rest,people:output};
         }
-        async function syncTreeRecordToCloud(record) {
+        async function syncTreeRecordToCloud(record,confirmedExpected=undefined) {
             if (!supabaseSession || !supabaseUser || record.ownerId!==supabaseUser.id) throw new Error('No matching signed-in account for this save.');
-            let expected=treeCloudVersions.has(record.id)?treeCloudVersions.get(record.id):record.cloudUpdatedAt??null;
+            let expected=confirmedExpected!==undefined?confirmedExpected:(treeCloudVersions.has(record.id)?treeCloudVersions.get(record.id):record.cloudUpdatedAt??null);
             let cloudData=record.data;
             const legacy=cloudData?.viewOpts?.familyMapViews;
             if(Array.isArray(legacy)&&legacy.length&&expected!=null&&legacy.every(v=>v?.id&&currentMapViewRows(record.id).has(String(v.id)))){
@@ -7310,7 +7330,7 @@ function personRecordEvents(person){
                 const row=check.ok?(await check.json())[0]:null;
                 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
                 const same=row&&JSON.stringify(canonical(row.data))===JSON.stringify(canonical(cloudData));
-                if(row&&(same||equalCloudVersion(row.updated_at,previousAttempt))){
+                if(row&&(same||(confirmedExpected===undefined&&equalCloudVersion(row.updated_at,previousAttempt)))){
                     expected=row.updated_at;
                     if(!same||!equalCloudVersion(row.updated_at,record.updatedAt)){
                         const retry=await send();
