@@ -70,8 +70,8 @@ function atmosphere(scene,size){
   scene.fog.color.copy(base).lerp(dawn,warm*.28);
   sun.color.set(0xffeed9).lerp(new THREE.Color(0xffaf70),warm*.82);
   ambient.color.set(0xe4efff).lerp(new THREE.Color(0xb9c9e8),warm*.30);ambient.groundColor.set(0xa19a88);
-  sun.intensity=enabled?3.15*(.28+.72*THREE.MathUtils.smoothstep(e,.025,.46)):0;
-  ambient.intensity=enabled?.13+.045*(1-warm):1.95;
+  sun.intensity=enabled?2.95*(.28+.72*THREE.MathUtils.smoothstep(e,.025,.46)):0;
+  ambient.intensity=enabled?.22+.06*(1-warm):1.95;
  },draw(camera){sky.position.copy(camera.position);sky.scale.setScalar(camera.far*.75);}};
 }
 
@@ -116,6 +116,7 @@ try{
  camera=new THREE.PerspectiveCamera(43,1,.15,Math.max(4500,size*5));controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
  controls.enableZoom=false;
  const canvas=renderer.domElement,zoomRay=new THREE.Raycaster(),aim=new THREE.Vector2();
+ canvas.style.filter='saturate(0.94)';
  const terrainY=(x,z)=>{const n=data.elevation.length,u=THREE.MathUtils.clamp((x/size+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/size+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j,h=data.elevation;return (a+b<=1?h[j][i]+a*(h[j][i+1]-h[j][i])+b*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-a)*(h[j+1][i]-h[j][i+1])+(1-b)*(h[j+1][i]-h[j+1][i+1]))-data.minElevation};
  function limitTerrainTravel(origin,shift){
   const clearance=p=>p.y-terrainY(p.x,p.z)-.65;
