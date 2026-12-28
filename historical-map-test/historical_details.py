@@ -170,7 +170,7 @@ def build_details(path, scene=None, meta=None):
         if len(ns)==1:details[i]["number"]=next(iter(ns));details[i]["number_source"]="target-ocr"
         else:details[i].pop("number",None)
     for i,b in enumerate(scene["historical"]):
-        if b.get("grid_house_number") and i not in direct:
+        if b.get("grid_house_number"):
             details[i]["number"]=b["grid_house_number"]
             details[i]["number_source"]="grid-region-ocr"
     for i,g in enumerate(outlines):
