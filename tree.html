@@ -931,11 +931,11 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 (()=>{const selector="#viewport-container";let hovered=false,gesture=false;
 const inside=e=>{const el=document.querySelector(selector);return !!el&&(el.contains(e.target)||(Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&el.contains(document.elementFromPoint(e.clientX,e.clientY))));};
 document.addEventListener('pointermove',e=>{hovered=inside(e)},{capture:true,passive:true});
-document.addEventListener('wheel',e=>{if(inside(e)&&(e.ctrlKey||e.metaKey))e.preventDefault()},{capture:true,passive:false});
-document.addEventListener('gesturestart',e=>{gesture=inside(e)||hovered;if(gesture)e.preventDefault()},{capture:true,passive:false});
+document.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{capture:true,passive:false});
+document.addEventListener('gesturestart',e=>{gesture=true;if(gesture)e.preventDefault()},{capture:true,passive:false});
 document.addEventListener('gesturechange',e=>{if(gesture||inside(e))e.preventDefault()},{capture:true,passive:false});
 document.addEventListener('gestureend',e=>{if(gesture)e.preventDefault();gesture=false},{capture:true,passive:false});
-document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+','=','-','_'].includes(e.key))e.preventDefault()},{capture:true});
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&['+','=','-','_'].includes(e.key))e.preventDefault()},{capture:true});
 })();
 </script>
 <style>#viewport-container {overscroll-behavior:contain;} #viewport-container canvas, #viewport-container svg#tree-svg {touch-action:none;}</style>
