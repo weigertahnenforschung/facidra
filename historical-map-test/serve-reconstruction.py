@@ -104,6 +104,23 @@ class Handler(BaseHTTPRequestHandler):
         u=urlparse(self.path);path=u.path
         if DASHBOARD:
             if path=="/api/status":self.json_response(DASHBOARD.status());return
+            if path=="/api/extent-preview":
+                try:
+                    import io,math
+                    from PIL import Image
+                    from auto_reconstruction import validate_extent
+                    q=parse_qs(u.query)
+                    lon,lat,size=validate_extent({k:q[k][0] for k in ("lon","lat","size")})
+                    x,y=p.XY.transform(lon,lat)
+                    bbox=(x-size/2,y-size/2,x+size/2,y+size/2)
+                    zoom=min(18,max(15,round(math.log2(2*p.WORLD*math.cos(math.radians(lat))*768/(256*size)))))
+                    rgb,_=p.historical(zoom=zoom,pixels=768,bbox=bbox)
+                    buf=io.BytesIO();Image.fromarray(rgb).save(buf,"JPEG",quality=88)
+                    body=buf.getvalue()
+                    self.send_response(200);self.send_header("Content-Type","image/jpeg");self.send_header("Cache-Control","private,max-age=300");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
+                except (BrokenPipeError,ConnectionResetError):return
+                except Exception as exc:self.json_response({"error":str(exc)},400)
+                return
             if path=="/api/search":
                 try:self.json_response({"places":DASHBOARD.search(parse_qs(u.query).get("q",[""])[0])})
                 except Exception as exc:self.json_response({"error":str(exc)},503)
