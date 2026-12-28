@@ -19,7 +19,7 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails} from './historical-scene.js?v=historical-design-3';
+import {terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers} from './historical-scene.js?v=historical-life-4';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 
 // Lightweight atmospheric sky: one sphere, no postprocessing passes or assets.
@@ -51,10 +51,26 @@ function atmosphere(scene,size){
 
 const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),embedded=params.get('embed')==='1';
 if(embedded)document.body.classList.add('embed');
+let crowd=null,followId=null,pendingFocus=null,peopleVersion=0,loadPeople=null,queuedPeople=null;
 let rotating=params.get('rotate')!=='0'&&!matchMedia('(prefers-reduced-motion: reduce)').matches,controls,renderer,camera,scene,size=840,elapsed=0,dirty=true;
 const signal=(kind,extra={})=>{if(embedded&&parent!==window)parent.postMessage({type:'facidra-historical-'+kind,...extra},location.origin)};
 function setOrbit(value){rotating=!!value;elapsed=0;$('orbit').textContent=rotating?'Rotation pausieren':'Rotation starten';signal('orbit',{rotating});dirty=true}
-window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data?.type==='facidra-historical-set-orbit')setOrbit(e.data.rotating)});
+window.addEventListener('message',e=>{if(!embedded||e.origin!==location.origin||e.source!==parent)return;const d=e.data;
+ if(d?.type==='facidra-historical-set-orbit')setOrbit(d.rotating);
+ if(d?.type==='facidra-historical-people'&&Array.isArray(d.people)){queuedPeople=d.people;if(loadPeople)loadPeople(queuedPeople)}
+ if(d?.type==='facidra-historical-focus-person'){pendingFocus=String(d.id);if(crowd){if(!focusPerson(pendingFocus))showPerson(pendingFocus);pendingFocus=null}}
+});
+const personPanel=document.createElement('section');personPanel.hidden=true;personPanel.style.cssText='position:absolute;right:12px;top:60px;z-index:6;background:#fffffff5;color:#26332b;padding:13px 15px;border:1px solid #d5dad3;border-radius:9px;box-shadow:0 4px 20px #0002;width:min(290px,calc(100% - 24px));max-height:65%;overflow:auto;font:13px/1.5 system-ui';$('view').append(personPanel);
+let personRecords=new Map(),clearMapPicker=()=>{};
+function hidePerson(){personPanel.hidden=true;followId=null;crowd?.select(null);dirty=true}
+function showPerson(id){const p=personRecords.get(String(id));if(!p)return false;clearMapPicker();crowd?.select(id);personPanel.replaceChildren();const h=document.createElement('strong');h.style.fontSize='17px';h.textContent=p.name;const close=document.createElement('button');close.textContent='×';close.style.cssText='float:right;padding:0 7px;font-size:20px;line-height:1.2';close.setAttribute('aria-label','Auswahl schließen');close.onclick=hidePerson;personPanel.append(close,h);
+ const line=(label,value)=>{const row=document.createElement('div');row.style.marginTop='6px';const b=document.createElement('b');b.textContent=label+': ';row.append(b,document.createTextNode(value));personPanel.append(row)};
+ line('Lebensdaten',(p.birth||'unbekannt')+' – '+(p.death||'unbekannt'));if(p.sex==='male'||p.sex==='female')line('Geschlecht',p.sex==='male'?'Männlich':'Weiblich');
+ for(const ev of p.events||[]){line(ev.type==='birth'?'Geboren hier':ev.type==='death'?'Gestorben hier':'Geheiratet hier',ev.date||'Datum unbekannt')}
+ const note=document.createElement('small');note.style.cssText='display:block;color:#69736c;margin-top:8px';note.textContent='Illustrative Figur; kein Nachweis des Aussehens oder Aufenthalts im Jahr 1830. Die Vorfahren stammen aus verschiedenen Generationen.';personPanel.append(note);personPanel.hidden=false;signal('person',{id:String(id)});dirty=true;return true}
+let followStarted=0;
+function focusPerson(id){if(!crowd?.focus(id))return false;showPerson(id);setOrbit(false);followId=String(id);followStarted=performance.now();return true}
+
 let focus=new THREE.Vector3(0,20,0),focusRadius=300;
 function reset(){if(!camera)return;const aspect=Math.min(1,innerWidth/Math.max(1,innerHeight));const distance=focusRadius/Math.tan(camera.fov*Math.PI/360)/aspect;camera.position.copy(focus).add(new THREE.Vector3(.65,.65,.76).normalize().multiplyScalar(distance));controls.target.copy(focus);controls.update();dirty=true}
 $('orbit').onclick=()=>setOrbit(!rotating);$('reset').onclick=reset;
@@ -73,7 +89,7 @@ try{
  let pinchDistance=null;
  $('view').addEventListener('gesturestart',e=>{e.preventDefault();if(!$('status').hidden)return;setOrbit(false);pinchDistance=camera.position.distanceTo(controls.target)},{passive:false});
  $('view').addEventListener('gesturechange',e=>{e.preventDefault();if(!$('status').hidden||pinchDistance===null||!(e.scale>0))return;const distance=THREE.MathUtils.clamp(pinchDistance/e.scale,controls.minDistance,controls.maxDistance);camera.position.sub(controls.target).normalize().multiplyScalar(distance).add(controls.target);controls.update();dirty=true},{passive:false});
- $('view').addEventListener('gestureend',e=>{e.preventDefault();pinchDistance=null},{passive:false});controls.minDistance=40;controls.maxDistance=size*3;controls.maxPolarAngle=Math.PI/2-.025;controls.addEventListener('start',()=>setOrbit(false));controls.addEventListener('change',()=>dirty=true);
+ $('view').addEventListener('gestureend',e=>{e.preventDefault();pinchDistance=null},{passive:false});controls.minDistance=10;controls.maxDistance=size*3;controls.maxPolarAngle=Math.PI/2-.025;controls.addEventListener('start',()=>{followId=null;setOrbit(false)});controls.addEventListener('change',()=>dirty=true);
  const [ground,roofs]=await Promise.all([texture(placeAsset(row,'ground.webp')),texture(placeAsset(row,'roof.webp'))]);
  const groundMesh=terrain(data,ground),houses=makeBuildings(data,data.historical,roofs);
  if(params.get('surround')==='white'){
@@ -90,14 +106,26 @@ try{
  scene.add(groundMesh,houses,historicalSpecials(data,ground,roofs));renderer.shadowMap.needsUpdate=true;
  const centers=data.historical.map(b=>{const pts=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);return pts.length?new THREE.Box3().setFromPoints(pts.map(v=>new THREE.Vector3(v[0],v[1]-data.minElevation,v[2]))).getCenter(new THREE.Vector3()):null}).filter(Boolean);
  if(centers.length){const median=key=>{const a=centers.map(p=>p[key]).sort((a,b)=>a-b);return a[Math.floor(a.length/2)]};focus.set(median('x'),median('y'),median('z'));const distances=centers.map(p=>Math.hypot(p.x-focus.x,p.z-focus.z)).sort((a,b)=>a-b);focusRadius=Math.max(45,distances[Math.ceil(distances.length*.8)-1]*1.18)}
- const picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>houses,ground:groundMesh,container:$('view'),onChange:()=>{dirty=true}});
+ const picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>houses,ground:groundMesh,container:$('view'),onChange:()=>{dirty=true},pickPerson:(ray,limit)=>{const p=crowd?.pick(ray,limit);if(!p)return false;followId=null;showPerson(p.id);return true},onNonPersonPick:hidePerson});clearMapPicker=picker.clear;
  const details=await json(placeAsset(row,'details.json')).catch(()=>json(placeAsset(row,'vectors.geojson')).then(v=>legacyBuildingDetails(data,v))).catch(()=>null);
  if(details){picker.setDetails(details);const requested=params.get('house');if(requested){const norm=v=>String(v??'').toLowerCase().replace(/\s+/g,'');const hits=details.buildings.map((b,i)=>({b,i})).filter(({b})=>norm(b.number)===norm(requested));if(hits.length===1){const {b,i}=hits[0];const pts=(data.historical[i]?.faces||[]).flatMap(f=>f.rings?.[0]||[]);if(pts.length){const box=new THREE.Box3().setFromPoints(pts.map(v=>new THREE.Vector3(v[0],v[1]-data.minElevation,v[2])));box.getCenter(focus);focusRadius=Math.max(18,box.getSize(new THREE.Vector3()).length()*1.25);picker.selectHouse(i);const lat=row.latitude-focus.z/111320,lon=row.longitude+focus.x/(111320*Math.cos(row.latitude*Math.PI/180));const label=document.createElement('div');label.style.cssText='position:absolute;bottom:32px;left:12px;background:#fffe;padding:7px 10px;border-radius:6px;z-index:4';label.textContent='Haus '+b.number+' · ≈ '+lat.toFixed(5)+'°, '+lon.toFixed(5)+'°';$('view').append(label);signal('house',{number:b.number,lat,lon})}}else{const label=document.createElement('div');label.style.cssText='position:absolute;bottom:32px;left:12px;background:#fffe;padding:7px;z-index:4';label.textContent='Haus '+requested+' nicht eindeutig indexiert';$('view').append(label)}}}
 
- const life=historicalLife(data,details||{});scene.add(life.group); reset();resize();window.addEventListener('resize',resize);$('status').hidden=true;setOrbit(rotating);signal('ready',{rotating});
+ const life=historicalLife(data,details||{});scene.add(life.group);
+ let roadsPromise=null;
+ loadPeople=async list=>{const version=++peopleVersion;const rows=list.filter(p=>p&&p.id!=null&&typeof p.name==='string');personRecords=new Map(rows.map(p=>[String(p.id),p]));crowd?.dispose();crowd=null;hidePerson();if(!rows.length)return;
+  // Older published places already contain the georeferenced road polygons.
+  if(!roadsPromise)roadsPromise=data.walkways?.length?Promise.resolve(data.walkways):json(placeAsset(row,'vectors.geojson')).then(v=>historicalWalkways(data,v)).catch(()=>[]);
+  const roads=await roadsPromise;if(version!==peopleVersion)return;crowd=ancestorWalkers(data,details||{},rows,roads);scene.add(crowd.group);
+  crowd.update(performance.now(),camera.position.distanceTo(controls.target));dirty=true;signal('people-ready',{count:crowd.count});
+  if(pendingFocus){if(!focusPerson(pendingFocus))showPerson(pendingFocus);pendingFocus=null}
+ };
+ if(queuedPeople)loadPeople(queuedPeople);
+ reset();resize();window.addEventListener('resize',resize);$('status').hidden=true;setOrbit(rotating);signal('ready',{rotating});
  let prev=0,sunElapsed=0;const solar=data.solar||{azimuth:305,elevation:47},riseDuration=4800;const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;function rise(t){const a=solar.azimuth*Math.PI/180,e=(2+(solar.elevation-2)*t)*Math.PI/180;sun.position.set(size*Math.sin(a)*Math.cos(e),size*Math.sin(e),-size*Math.cos(a)*Math.cos(e));air.update(sun,ambient);renderer.shadowMap.needsUpdate=true;dirty=true}rise(reduced?1:0);
- renderer.setAnimationLoop(now=>{if(document.hidden){prev=0;return}const dt=prev?Math.min(now-prev,100):16;prev=now;if(!reduced&&sunElapsed<riseDuration){sunElapsed=Math.min(riseDuration,sunElapsed+dt);rise(1-Math.pow(1-sunElapsed/riseDuration,3))}if(rotating){elapsed+=dt;controls.autoRotate=true;controls.autoRotateSpeed=.22+2.55*Math.exp(-elapsed/1700);dirty=true}else controls.autoRotate=false;controls.update(dt/1000);if(life.update(now,camera.position.distanceTo(controls.target),controls.target))dirty=true;if(dirty){air.draw(camera);renderer.render(scene,camera);dirty=false}});
- window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);life.dispose();controls.dispose();renderer.dispose()},{once:true});
+ renderer.setAnimationLoop(now=>{if(document.hidden){prev=0;return}const dt=prev?Math.min(now-prev,100):16;prev=now;if(!reduced&&sunElapsed<riseDuration){sunElapsed=Math.min(riseDuration,sunElapsed+dt);rise(1-Math.pow(1-sunElapsed/riseDuration,3))}if(rotating){elapsed+=dt;controls.autoRotate=true;controls.autoRotateSpeed=.22+2.55*Math.exp(-elapsed/1700);dirty=true}else controls.autoRotate=false;if(crowd?.update(now,camera.position.distanceTo(controls.target)))dirty=true;
+ if(followId){const point=crowd?.focus(followId);if(point){const old=controls.target.clone(),offset=camera.position.clone().sub(old),targetDistance=22;const blend=1-Math.exp(-dt/(now-followStarted<1300?210:90));controls.target.lerp(point,blend);offset.setLength(THREE.MathUtils.lerp(offset.length(),targetDistance,blend));camera.position.copy(controls.target).add(offset);dirty=true}}
+ controls.update(dt/1000);if(life.update(now,camera.position.distanceTo(controls.target),controls.target))dirty=true;if(dirty){air.draw(camera);renderer.render(scene,camera);dirty=false}});
+ window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);life.dispose();crowd?.dispose();controls.dispose();renderer.dispose()},{once:true});
 }catch(e){$('status').textContent=e.message;signal('error',{message:e.message})}
 </script></body></html>
 
