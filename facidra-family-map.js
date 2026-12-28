@@ -226,8 +226,8 @@
         const administrative=administrativePrefix.test(norm(segments[0]));
         const stripped=[];
         for (let part of segments) {
-            part=part.replace(/^\s*\d{4,6}\s+/,'').replace(/\s+(?:nr\.?|no\.?|hausnummer|house\s*no\.?)?\s*\d+[a-z]?(?:\s*[/.-]\s*\d+)?\s*$/i,'').trim();
-            if (!part||/^\d+$/.test(part)||/^(?:nr\.?|no\.?|hausnummer)\b/i.test(part)) continue;
+            part=part.replace(/^\s*\d{4,6}\s+/,'').replace(/\s+(?:(?:haus\s*)?(?:nummer|nr\.?|no\.?)|h\s*\.?\s*s\s*\.?\s*(?:nr\.?|nummer)?|h\s*\.?\s*n\s*\.?\s*r?\.?|nro\.?|#|house\s*no\.?)?\s*\d+[a-z]?(?:\s*[/.-]\s*\d+)?\s*$/i,'').trim();
+            if (!part||/^\d+$/.test(part)||/^(?:nr\.?|no\.?|hausnummer|nummer|haus\s*nr\.?|hs\.?|hn\.?|hnr\.?)\b/i.test(part)) continue;
             const m=street.exec(part);
             if(m) {
                 // In "Town Mainstraße 2" retain Town; standalone street fields are dropped.
