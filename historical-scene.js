@@ -642,8 +642,10 @@ function farmProps(data,details,ground){
   else if(kind===1){part(box,mats[0],x,y+.72,z,1.15,.16,2.1);for(const dx of [-.68,.68]){for(const dz of [-.73,.73]){part(wheel,mats[2],x+dx,y+.58,z+dz,1,1,1,0,Math.PI/2);for(let k=0;k<6;k++)part(box,mats[0],x+dx,y+.58,z+dz,.05,1,.05,k*Math.PI/6)}for(let j=0;j<5;j++)part(box,mats[0],x+dx,y+.98,z+(j-2)*.43,.07,.5,.07);part(box,mats[0],x+dx,y+1.23,z,.09,.09,2.2);part(box,mats[0],x+dx*.6,y+.65,z+1.55,.09,.09,1.2)}}
   else {for(const dx of [-2,2])part(box,mats[0],x+dx,y+1.15,z,.09,2.3,.09);part(box,mats[2],x,y+2.18,z,4,.025,.025);for(let j=0;j<3;j++)part(box,mats[4],x+(j-1)*1.12,y+1.75,z,.8,.82,.025,0,0,(rng()-.5)*.1)}
  }
- const meadows=(details.parcels||[]).filter(p=>/meadow|grass|wiese/i.test(p.land_use||'')&&p.ring?.length>=3);
- for(const p of meadows.slice(0,40)){const [a,b,c,d]=regionBounds(p);for(let j=0;j<12;j++){const x=a+rng()*(c-a),z=b+rng()*(d-b);if(inRegion(p,x,z)&&place(x,z,1.3)){part(hay,mats[3],x,ground(x,z)+.75,z,1.1,1,1.1,0,rng()*6);break}}}
+ const fields=[...(details.parcels||[]).filter(p=>p.land_use==='field'),...(data.fields||[])].filter(p=>p.ring?.length>=3);
+ const chosen=[];for(const p of fields){if(chosen.length>=2)break;const [a,b,c,d]=regionBounds(p);if((c-a)*(d-b)<100)continue;const center=[(a+c)/2,(b+d)/2];if(chosen.some(q=>inRegion(q,...center)||inRegion(p,...q.ring[0])))continue;
+ const spots=[];for(let j=0;j<180&&spots.length<12;j++){const x=a+rng()*(c-a),z=b+rng()*(d-b);if(![[0,0],[1.4,0],[-1.4,0],[0,1.4],[0,-1.4]].every(([dx,dz])=>inRegion(p,x+dx,z+dz))||!clear(x,z,1.4)||spots.some(q=>Math.hypot(q[0]-x,q[1]-z)<4))continue;spots.push([x,z])}
+ if(spots.length<3)continue;chosen.push(p);for(const [x,z] of spots){place(x,z,1.4);const k=.8+rng()*.45;part(hay,mats[3],x,ground(x,z)+.75*k,z,1.1*k,k,1.1*k,0,rng()*6)}}
  for(const p of roads.slice(0,25)){if(rng()>.25||!p.ring?.length)continue;const [x,z]=p.ring[0];for(const dx of [-2,2]){if(!place(x+dx,z,.6))continue;const y=ground(x+dx,z);part(box,mats[0],x+dx,y+1.2,z,.17,2.4,.17);part(box,mats[0],x+dx,y+1.85,z,1.1,.16,.17);break}}
  for(const b of batches.values()){const mesh=new THREE.InstancedMesh(b.g,b.m,b.matrices.length);b.matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh)}
  return group;
