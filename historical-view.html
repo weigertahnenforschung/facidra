@@ -37,10 +37,10 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <button id="photoCapture" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h4l2-3h6l2 3h4v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button><section id="photoStudio" hidden><button id="photoClose" style="float:right">×</button><h2>Photo Studio</h2><img id="photoPreview" alt="Aktuelle Ansicht"><select id="photoEffect"><option value="realistic">Make it realistic · 1830</option><option value="depth">Depth Map</option><option value="two">Two Colors</option><option value="painting">Oil Painting</option><option value="engraving">Copper Engraving</option></select><button id="photoGenerate">Generate with Gemini</button><button id="photoCompare" hidden>Original / Ergebnis</button><button id="photoDownload">Download</button><div id="photoProgress" hidden style="display:flex;align-items:center;gap:10px;margin:12px 0"><span class="photoSpinner"></span><span id="photoElapsed"></span></div><p id="photoStatus" role="status" aria-live="polite"></p><small>KI-Rekonstruktion, kein historisches Original. Bildgenerierung kann Kosten verursachen.</small></section><script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex} from './historical-scene.js?v=historical-game-1';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex} from './historical-scene.js?v=roof-tracks-2';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 import {installHistoricalGame,placeStatus} from './historical-game.js?v=2';
-import {updateBridges} from './historical-bridges.js?v=1';
+import {updateBridges} from './historical-bridges.js?v=2';
 
 // Gradient sky, a soft solar disc and atmospheric forward scattering; no full-screen blur pass.
 function atmosphere(scene,size){
@@ -118,6 +118,45 @@ try{
  $('view').addEventListener('gesturestart',e=>{e.preventDefault();if(game?.active||!$('status').hidden)return;setOrbit(false);pinchDistance=camera.position.distanceTo(controls.target)},{passive:false});
  $('view').addEventListener('gesturechange',e=>{e.preventDefault();if(game?.active||!$('status').hidden||pinchDistance===null||!(e.scale>0))return;const distance=THREE.MathUtils.clamp(pinchDistance/e.scale,controls.minDistance,controls.maxDistance);camera.position.sub(controls.target).normalize().multiplyScalar(distance).add(controls.target);controls.update();dirty=true},{passive:false});
  $('view').addEventListener('gestureend',e=>{e.preventDefault();pinchDistance=null},{passive:false});controls.minDistance=.85;controls.zoomToCursor=true;controls.zoomSpeed=.85;controls.maxDistance=size*8;controls.maxPolarAngle=Math.PI/2-.005;controls.screenSpacePanning=true;controls.panSpeed=1;controls.addEventListener('start',()=>{followId=null;houseCancelled=true;houseFlight=null;setOrbit(false)});controls.addEventListener('change',()=>{controls.panSpeed=Math.max(1,Math.min(24,28/Math.max(.85,camera.position.distanceTo(controls.target))));dirty=true;});
+ function applyRoadWear(texture,roads,size){
+  if(!roads.length||!texture?.image)return;
+  const n=Math.min(2048,Math.ceil(size*2)),scale=n/size;
+  const mask=document.createElement('canvas');mask.width=mask.height=n;
+  const ctx=mask.getContext('2d',{willReadFrequently:true});
+  for(const road of roads){
+   ctx.beginPath();
+   for(const ring of [road.ring,...(road.holes||[])]){
+    if(!ring?.length)continue;
+    ring.forEach(([x,z],i)=>ctx[i?'lineTo':'moveTo']((x+size/2)*scale,(z+size/2)*scale));ctx.closePath()
+   }
+   ctx.fill('evenodd')
+  }
+  const pixels=ctx.getImageData(0,0,n,n),rgba=pixels.data;
+  const widths=new Uint16Array(n*n),offsets=new Float32Array(n*n);
+  // Measure each road across both raster axes; the shorter chord follows its width.
+  for(const vertical of [false,true])for(let line=0;line<n;line++){
+   let start=0;
+   for(let p=0;p<=n;p++){
+    if(p<n&&rgba[4*(vertical?p*n+line:line*n+p)+3]>127)continue;
+    const width=p-start;
+    for(let q=start;q<p;q++){
+     const k=vertical?q*n+line:line*n+q;
+     if(!vertical||width<widths[k]){widths[k]=width;offsets[k]=Math.abs(q+.5-(start+p)/2)/scale}
+    }
+    start=p+1
+   }
+  }
+  for(let k=0;k<widths.length;k++){
+   const width=widths[k]/scale,x=k%n,z=Math.floor(k/n),variation=Math.sin(x*.087+Math.sin(z*.09))*Math.cos(z*.067);
+   const distance=offsets[k]-Math.min(.83,width*.22)-variation*.09;
+   rgba[4*k]=65;rgba[4*k+1]=52;rgba[4*k+2]=41;
+   rgba[4*k+3]=width>1&&width<22?Math.round((48+12*variation)*Math.exp(-distance*distance/.13)):0
+  }
+  ctx.putImageData(pixels,0,0);
+  const surface=document.createElement('canvas');surface.width=texture.image.width;surface.height=texture.image.height;
+  const paint=surface.getContext('2d');paint.drawImage(texture.image,0,0);
+  paint.drawImage(mask,0,0,surface.width,surface.height);texture.image=surface;texture.needsUpdate=true
+ }
  const [ground,roofs]=await Promise.all([texture(placeAsset(row,'ground.webp')),texture(placeAsset(row,'roof.webp'))]);
  const groundMesh=terrain(data,ground),houses=makeBuildings(data,data.historical,roofs);
  if(params.get('surround')==='white'){
@@ -132,6 +171,7 @@ try{
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));g.setIndex(indices);g.computeVertexNormals();const surround=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xf5f5f2,roughness:1,side:THREE.DoubleSide}));surround.receiveShadow=true;scene.add(surround);
  }
  const vectors=await json(placeAsset(row,'vectors.geojson')).catch(()=>null),roads=data.walkways?.length?data.walkways:historicalWalkways(data,vectors),water=historicalWalkways(data,vectors,'water'),originalBridges=(data.bridges||[]).map(b=>({...b}));data.bridges=updateBridges(data,roads,water);
+ applyRoadWear(ground,roads,data.size);
  let specialGroup=historicalSpecials(data,ground,roofs);scene.add(groundMesh,houses,specialGroup);renderer.shadowMap.needsUpdate=true;
  const bridgeButton=document.createElement('button');bridgeButton.textContent='Brücken aktualisieren';bridgeButton.style.cssText='position:absolute;top:52px;right:12px;z-index:7';$('view').append(bridgeButton);bridgeButton.onclick=()=>{try{data.bridges=updateBridges({...data,bridges:originalBridges},roads,water);const old=specialGroup;specialGroup=historicalSpecials(data,ground,roofs);scene.add(specialGroup);old.removeFromParent();old.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of Array.isArray(o.material)?o.material:[o.material]){if(m.map!==ground&&m.map!==roofs)m.map?.dispose();m.dispose()}}});game?.refreshBridges();const list=[...personRecords.values()];if(list.length)loadPeople?.(list);renderer.shadowMap.needsUpdate=true;dirty=true;bridgeButton.textContent='Brücken aktualisiert ('+data.bridges.length+')';setTimeout(()=>bridgeButton.textContent='Brücken aktualisieren',2500)}catch(e){bridgeButton.textContent='Brücken: '+e.message}};
  const centers=data.historical.map(b=>{const pts=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);return pts.length?new THREE.Box3().setFromPoints(pts.map(v=>new THREE.Vector3(v[0],v[1]-data.minElevation,v[2]))).getCenter(new THREE.Vector3()):null}).filter(Boolean);
