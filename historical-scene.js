@@ -743,23 +743,33 @@ function makeCrops(data,details){
  for(const p of fields){const [x0,z0,x1,z1]=regionBounds(p);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(p)}}
  const fieldAt=(x,z)=>(cells.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
  const max=24000,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[],geometries=[],chunks=new Map();
- const cropMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1});
+ const cropMats=[];
  const wind={value:0};
+ for(let lod=0;lod<5;lod++){
+ const cropMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1});cropMats.push(cropMat);
+ cropMat.customProgramCacheKey=()=> 'crop-distance-'+lod;
  cropMat.onBeforeCompile=shader=>{
   shader.uniforms.cropTime=wind;
-  shader.vertexShader='uniform float cropTime;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+  shader.vertexShader='uniform float cropTime;\nvarying float cropDistance;\n'+shader.vertexShader.replace('#include <project_vertex>',`
    vec4 mvPosition=instanceMatrix*vec4(transformed,1.);
    vec2 field=mvPosition.xz;
    float gust=.55*sin(dot(field,vec2(.078,.038))-cropTime*1.45+.8*sin(field.y*.057))+.31*sin(dot(field,vec2(.045,-.061))-cropTime*.92);
    mvPosition.xz+=vec2(.24,.11)*gust*position.y*position.y;
+   cropDistance=length((modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz);
    gl_Position=projectionMatrix*(mvPosition=modelViewMatrix*mvPosition);
-  `)
+  `);
+  const ranges=[[0,0,85,125],[85,125,170,235],[170,235,310,410],[310,410,540,700],[540,700,100000,100001]][lod];
+  shader.fragmentShader='varying float cropDistance;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+   float fade=${lod===0?'1.0':`smoothstep(${ranges[0]}.0,${ranges[1]}.0,cropDistance)`}*${lod===4?'1.0':`(1.0-smoothstep(${ranges[2]}.0,${ranges[3]}.0,cropDistance))`};
+   float noise=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+   if(${lod%2===0?'noise>=fade':'noise<1.0-fade'})discard;`);
  };
- for(const count of [80,44,22]){
+ }
+ for(const [count,width] of [[80,1],[52,1.35],[30,1.9],[14,3.0],[6,5.0]]){
   const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0xb3a06b);
   function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
   for(let i=0;i<count;i++){
-   const x=(rng()-.5)*.98,z=(rng()-.5)*.98,hh=.88+rng()*.46,w=.012+rng()*.005;
+   const x=(rng()-.5)*.98,z=(rng()-.5)*.98,hh=.88+rng()*.46,w=(.012+rng()*.005)*width;
    for(const a of [0,Math.PI/2]){
     const dx=Math.cos(a)*w,dz=Math.sin(a)*w;
     const p=[x-dx,0,z-dz],q=[x+dx,0,z+dz],r=[x+dx,hh,z+dz],s=[x-dx,hh,z-dz];
@@ -772,9 +782,9 @@ function makeCrops(data,details){
  const half=data.size/2,step=Math.max(1.15,data.size/Math.sqrt(max)),limit=Math.ceil(half/step);let n=0;
  for(let xi=-limit;xi<=limit&&n<max;xi++)for(let zi=-limit;zi<=limit&&n<max;zi++){const jitter=histRandom((Math.imul(xi,1597334677)^Math.imul(zi,3812015801)^739)>>>0),x=(xi+(jitter()-.5)*.88)*step,z=(zi+(jitter()-.5)*.88)*step;if(Math.abs(x)>half||Math.abs(z)>half)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.15,.15],[.15,-.15],[-.15,.15],[-.15,-.15]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
  const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(step*(.85+jitter()*.3),.9+k*.4,step*(.85+jitter()*.3));o.updateMatrix();const key=Math.floor(x/48)+':'+Math.floor(z/48);if(!chunks.has(key))chunks.set(key,[]);chunks.get(key).push({matrix:o.matrix.clone(),color:tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24).clone()});n++}
- for(const items of chunks.values())for(const [lod,g] of geometries.entries()){const mesh=new THREE.InstancedMesh(g,cropMat,items.length);items.forEach((v,i)=>{mesh.setMatrixAt(i,v.matrix);mesh.setColorAt(i,v.color)});mesh.receiveShadow=true;mesh.userData.cropLod=lod;group.add(mesh);meshes.push(mesh)}
+ for(const items of chunks.values())for(const [lod,g] of geometries.entries()){const mesh=new THREE.InstancedMesh(g,cropMats[lod],items.length);items.forEach((v,i)=>{mesh.setMatrixAt(i,v.matrix);mesh.setColorAt(i,v.color)});mesh.receiveShadow=true;mesh.castShadow=false;mesh.userData.cropLod=lod;group.add(mesh);meshes.push(mesh)}
  for(const mesh of meshes){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();mesh.frustumCulled=true;mesh.visible=false}
- let lastLod=-1;return {group,update(distance,t){wind.value=t;const lod=distance<180?0:distance<550?1:2;if(lod===lastLod)return false;lastLod=lod;meshes.forEach(m=>m.visible=m.userData.cropLod===lod);return true}};
+ const ranges=[[0,125],[85,235],[170,410],[310,700],[540,Infinity]],center=new THREE.Vector3();return {group,update(distance,t,camera){wind.value=t;for(const m of meshes){const [lo,hi]=ranges[m.userData.cropLod],sphere=m.boundingSphere;const d=camera?center.copy(sphere.center).applyMatrix4(m.matrixWorld).distanceTo(camera.position):distance; m.visible=d+sphere.radius>=lo&&d-sphere.radius<=hi;}return true}};
 }
 
 function makeSmoke(origins){
@@ -909,12 +919,12 @@ export function historicalLife(data,details={},treeMode=false){
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));sprite.position.set(x,ground(x,z)+22,z);sprite.scale.set(112,21,1);sprite.renderOrder=12;group.add(sprite);labels.push(sprite)
  }
  let last=-Infinity;
- group.traverse(o=>{if(o.isMesh&&!(Array.isArray(o.material)?o.material.some(m=>m.transparent):o.material?.transparent)){o.castShadow=true;o.receiveShadow=true;}});
+ group.traverse(o=>{if(o.isMesh&&o.userData.cropLod===undefined&&!(Array.isArray(o.material)?o.material.some(m=>m.transparent):o.material?.transparent)){o.castShadow=true;o.receiveShadow=true;}});
  return {group,setPeople:people=>animals.setPeople(people),update(now,distance=500,target=null,camera=null){if(now-last<50)return false;last=now;const t=now/1000;for(const w of wheels)w.rotation.z=reduced?0:-t*.75;
   if(smoke){smoke.visible=distance<850;if(smoke.visible){smoke.material.uniforms.time.value=t;smoke.material.uniforms.pixelHeight.value=Math.min(1800,window.innerHeight*(window.devicePixelRatio||1))}}
   if(birds)birds.update(t,distance);
   const animalsChanged=!reduced&&animals.update(t,distance,camera);
-  const cropsChanged=crops?.update(distance,reduced?0:t);
+  const cropsChanged=crops?.update(distance,reduced?0:t,camera);
 
 
   for(const l of labels){l.material.opacity=THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
