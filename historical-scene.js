@@ -172,7 +172,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   }
   if(vertices.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));g.computeVertexNormals();fences=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x74604b,roughness:1,side:THREE.DoubleSide}));fences.receiveShadow=true;fences.visible=isHistorical();scene.add(fences)}
  }
- const landLabel=p=>({building:'Gebäudegrundstück',water:'Gewässer',vegetation:'Wiese',field:'Acker',forest:'Wald',garden:'Garten',road:'Straße / Weg',yard:'Hof / Platz',unknown:'Fläche (Nutzung unklar)'})[p?.land_use]||'Fläche (Nutzung unklar)';
+ const landLabel=p=>({building:'Gebäudegrundstück',water:'Gewässer',vegetation:'Wiese',field:'Acker',forest:'Wald',garden:'Garten',cemetery:'Friedhof',road:'Straße / Weg',yard:'Hof / Platz',unknown:'Fläche (Nutzung unklar)'})[p?.land_use]||'Fläche (Nutzung unklar)';
  function plotPoints(p){
   const points=[];for(let i=0;i<p.ring.length;i++){const a=p.ring[i],b=p.ring[(i+1)%p.ring.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/2));for(let k=0;k<n;k++){let x=a[0]+(b[0]-a[0])*k/n,z=a[1]+(b[1]-a[1])*k/n;points.push([x,height(x,z)+.35,z])}}
   return points;
@@ -208,8 +208,8 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   const d=isHistorical()?details?.buildings?.[i]:null;if(d?.number!=null)housesList.value=String(i);
   for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;
    const edges=new THREE.EdgesGeometry(g,20);g.dispose();const l=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xffe254,depthTest:false}));l.renderOrder=11;overlay.add(l)}
-  const buildingKind=['watermill','mill'].includes(d?.historical_object?.kind)?'Mühle':d?.historical_object?.kind==='church'||d?.modern_kind==='church'?'Kirche / Kapelle':d?.modern_kind==='castle'?'Burg / Schloss':isHistorical()?'Historisches Gebäude':'Heutiges Gebäude';
-  title(d?.historical_name||d?.modern_name|| (d?.number?'Haus '+d.number:buildingKind));
+  const buildingKind=(d?.special_kind||b.special_kind)==='cemetery_chapel'?'Friedhofskapelle':(d?.special_kind||b.special_kind)==='church'?'Kirche': ['watermill','mill'].includes(d?.historical_object?.kind)?'Mühle':d?.historical_object?.kind==='church'||d?.modern_kind==='church'?'Kirche / Kapelle':d?.modern_kind==='castle'?'Burg / Schloss':isHistorical()?'Historisches Gebäude':'Heutiges Gebäude';
+  title((d?.special_kind||b.special_kind)==='cemetery_chapel'?'Friedhofskapelle':d?.historical_name||d?.modern_name|| ((d?.special_kind||b.special_kind)==='church'?buildingKind:d?.number?'Haus '+d.number:buildingKind));
   if(d?.historical_name||d?.modern_name){row('Art',buildingKind);if(d.historical_name)row('Historischer Kartenname',d.historical_name);if(d.modern_name)row('Heutiger Name (OSM)',d.modern_name);if(d.number)row('Hausnummer',String(d.number));}
   row('Grundfläche',format(d?.area_m2??area(b)));
   if(d?.historical_object){const o=d.historical_object;if(o.start)row('Datierung / Beginn',String(o.start));row('Historischer Nachweis',o.source+' · '+o.license);if(o.url){const a=document.createElement('a');a.href=o.url;a.target='_blank';a.rel='noopener';a.textContent='Quelle öffnen';panel.append(a)}if(d.waterwheel)row('Mühlrad','Modellierte Lage und Bewegung (Näherung)')}
@@ -219,7 +219,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    if(d?.number){
     const related=(details?.parcels||[]).filter(p=>normNumber(p.house_number)===normNumber(d.number)&&p.evidence);
     const same=(details?.parcels||[]).filter(p=>normNumber(p.number)===normNumber(d.number)&&!related.includes(p));
-    const total=[...related,...same].filter(p=>p.label_kind!=='house'&&!p.ownership_excluded&&!['building','road','water'].includes(p.land_use));
+    const total=[...related,...same].filter(p=>p.label_kind!=='house'&&!p.ownership_excluded&&!['building','road','water','cemetery'].includes(p.land_use));
     const gardens=total.filter(p=>p.land_use==='garden');
     const fields=total.filter(p=>p.land_use==='field'&&!gardens.includes(p));
     const other=total.filter(p=>!gardens.includes(p)&&!fields.includes(p));
@@ -236,7 +236,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   }
   onChange();
  }
- function selectParcel(i){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title(p.historical_name||p.modern_name||landLabel(p));if(p.historical_name||p.modern_name)row('Art',landLabel(p));if(p.historical_name)row('Historischer Kartenname',p.historical_name);if(p.modern_name)row('Heutiger Name (OSM)',p.modern_name);if(p.number&&!p.ownership_excluded)row('Flurnummer',String(p.number));if(p.land_use==='garden')row('Zaun','Veranschaulichung, historisch nicht belegt');row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));if(p.boundary_uncertain)row('Grenze','Unsicher / teilweise rekonstruiert');if(p.ownership_excluded||['road','water'].includes(p.land_use)){onChange();return}const matches=(details?.buildings||[]).map((b,j)=>[b,j]).filter(([b])=>b.number&&normNumber(b.number)===normNumber(p.number));row('Hausbezug',matches.length?'Haus '+p.number+' (Nummernübereinstimmung)':p.house_number?'Gelesener Verweis auf Haus '+p.house_number:'Nicht belegt');if(matches.length===1){const btn=document.createElement('button');btn.textContent='Zu Haus '+matches[0][0].number;btn.onclick=()=>selectHouse(matches[0][1]);btn.style.marginTop='8px';panel.append(btn)}if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
+ function selectParcel(i){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title(p.historical_name||p.modern_name||landLabel(p));if(p.historical_name||p.modern_name)row('Art',landLabel(p));if(p.historical_name)row('Historischer Kartenname',p.historical_name);if(p.modern_name)row('Heutiger Name (OSM)',p.modern_name);if(p.number&&!p.ownership_excluded)row('Flurnummer',String(p.number));if(p.land_use==='garden')row('Zaun','Veranschaulichung, historisch nicht belegt');row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));if(p.boundary_uncertain)row('Grenze','Unsicher / teilweise rekonstruiert');if(p.ownership_excluded||['road','water','cemetery'].includes(p.land_use)){onChange();return}const matches=(details?.buildings||[]).map((b,j)=>[b,j]).filter(([b])=>b.number&&normNumber(b.number)===normNumber(p.number));row('Hausbezug',matches.length?'Haus '+p.number+' (Nummernübereinstimmung)':p.house_number?'Gelesener Verweis auf Haus '+p.house_number:'Nicht belegt');if(matches.length===1){const btn=document.createElement('button');btn.textContent='Zu Haus '+matches[0][0].number;btn.onclick=()=>selectHouse(matches[0][1]);btn.style.marginTop='8px';panel.append(btn)}if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
  function contains(r,x,z){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
  canvas.addEventListener('pointerdown',e=>{pointers.add(e.pointerId);if(pointers.size===1&&e.button===0){down=[e.clientX,e.clientY,e.pointerId];moved=false}else moved=true},{signal:events.signal});
  canvas.addEventListener('pointermove',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>7)moved=true},{signal:events.signal});
@@ -271,7 +271,7 @@ export function historicalLife(data,details={}){
   const d=details.buildings?.[i]||{},obj=d.historical_object,faces=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)),pts=faces.flatMap(f=>f.rings?.[0]||[]);
   if(!pts.length)continue;
   const box=new THREE.Box3().setFromPoints(pts.map(p=>new THREE.Vector3(...p))),center=box.getCenter(new THREE.Vector3()),area=d.area_m2||((box.max.x-box.min.x)*(box.max.z-box.min.z));
-  const nonResidential=b.type==='ruin'||['church','castle'].includes(obj?.kind)||['church','castle'].includes(d.modern_kind)||(data.castle&&Math.hypot(center.x-data.castle[0],center.z-data.castle[1])<65);
+  const nonResidential=!!b.special_kind||!!d.special_kind||b.type==='ruin'||['church','castle'].includes(obj?.kind)||['church','castle'].includes(d.modern_kind)||(data.castle&&Math.hypot(center.x-data.castle[0],center.z-data.castle[1])<65);
   if(!nonResidential&&area>=9){
    const triangles=[];
    for(const f of faces){const g=faceGeometry(f,data.minElevation,s);if(!g)continue;const a=g.attributes.position;for(let j=0;j<a.count;j+=3){const p=new THREE.Vector3().fromBufferAttribute(a,j),q=new THREE.Vector3().fromBufferAttribute(a,j+1),r=new THREE.Vector3().fromBufferAttribute(a,j+2),area=Math.abs((q.x-p.x)*(r.z-p.z)-(q.z-p.z)*(r.x-p.x))/2;if(area>.8)triangles.push({p:p.add(q).add(r).multiplyScalar(1/3),area})}g.dispose()}
@@ -301,4 +301,65 @@ export function historicalLife(data,details={}){
   for(const l of labels){l.material.opacity=THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
   return !!(wheels.length||smoke?.visible||labels.length);
  },dispose(){group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.removeFromParent()}};
+}
+
+/** A small dry-bank shoulder on the existing official DGM; no holes or water excavation. */
+export function historicalTerrainData(data){
+ if(!data.shore_relief?.length)return data;
+ const h=data.elevation.map(r=>r.slice()),n=h.length;
+ for(const [i,d] of data.shore_relief)if(i>=0&&i<n*n)h[Math.floor(i/n)][i%n]+=d;
+ return {...data,elevation:h};
+}
+export function updateTerrain(mesh,data){
+ const h=data.elevation,n=h.length,p=mesh.geometry.attributes.position;
+ for(let i=0;i<p.count;i++)p.setY(i,h[Math.floor(i/n)][i%n]-data.minElevation);
+ p.needsUpdate=true;mesh.geometry.computeVertexNormals();mesh.geometry.computeBoundingSphere();
+}
+function terrainHeight(data,x,z){
+ const h=data.elevation,n=h.length,s=data.size,u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),fx=u-i,fz=v-j;
+ return fx+fz<=1?h[j][i]+fx*(h[j][i+1]-h[j][i])+fz*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-fx)*(h[j+1][i]-h[j+1][i+1])+(1-fz)*(h[j+1][i]-h[j+1][i+1]);
+}
+/** Bridge decks follow the recognized footprint. No invented masonry arches. */
+export function historicalSpecials(data,groundTexture){
+ const group=new THREE.Group(),wood=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.96,side:THREE.DoubleSide}),woodSide=new THREE.MeshStandardMaterial({color:0x66513b,roughness:1,side:THREE.DoubleSide}),stone=new THREE.MeshStandardMaterial({color:0x9b9180,roughness:.96,side:THREE.DoubleSide}),oldStone=new THREE.MeshStandardMaterial({color:0xffffff,map:groundTexture,roughness:.97,side:THREE.DoubleSide}),rail=new THREE.MeshStandardMaterial({color:0x66513b,roughness:.96}),grave=new THREE.MeshStandardMaterial({color:0x8e8d80,roughness:1});
+ const canvas=document.createElement('canvas');canvas.width=128;canvas.height=64;const ctx=canvas.getContext('2d');ctx.fillStyle='#9a8060';ctx.fillRect(0,0,128,64);for(let y=0;y<64;y+=4){ctx.fillStyle=y%8?'#887052':'#a28a69';ctx.globalAlpha=.35;ctx.fillRect(0,y,128,1)}ctx.globalAlpha=1;ctx.fillStyle='#62513b';ctx.fillRect(0,0,3,64);ctx.fillRect(125,0,3,64);wood.map=new THREE.CanvasTexture(canvas);wood.map.colorSpace=THREE.SRGBColorSpace;wood.map.wrapS=wood.map.wrapT=THREE.RepeatWrapping;
+ const elements=[],graves=[],box=new THREE.BoxGeometry(1,1,1),dummy=new THREE.Object3D();
+ function bar(a,b,width,height){const diff=new THREE.Vector3().subVectors(b,a),center=a.clone().add(b).multiplyScalar(.5);elements.push({center,scale:new THREE.Vector3(width,height,diff.length()),q:new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),diff.normalize())})}
+ for(const b of data.bridges||[]){
+  if(!b.ring||b.ring.length<3||b.kind==='unknown')continue;
+  const axis=b.axis||[1,0],dot=p=>p[0]*axis[0]+p[1]*axis[1],t0=Math.min(...b.ring.map(dot)),t1=Math.max(...b.ring.map(dot)),len=t1-t0;if(len<1)continue;
+  const center=b.ring.reduce((a,p)=>[a[0]+p[0]/b.ring.length,a[1]+p[1]/b.ring.length],[0,0]);
+  const end=t=>[center[0]+axis[0]*(t-dot(center)),center[1]+axis[1]*(t-dot(center))];
+  const e0=end(t0),e1=end(t1),y0=terrainHeight(data,...e0)+.16,y1=terrainHeight(data,...e1)+.16;
+  const top=(x,z)=>{const u=THREE.MathUtils.clamp((dot([x,z])-t0)/len,0,1),rise=Math.sin(Math.PI*u)*Math.min(b.kind==='stone'?.65:.42,len*.025);return Math.max(terrainHeight(data,x,z)+.12,y0+(y1-y0)*u+rise)};
+  const rings=[b.ring,...(b.holes||[])].map(r=>r.map(([x,z])=>new THREE.Vector2(x,z))),pts=rings.flat(),tri=THREE.ShapeUtils.triangulateShape(rings[0],rings.slice(1)),positions=[],uv=[];
+  function vertex(p){positions.push(p.x,top(p.x,p.y)-data.minElevation,p.y);if(b.kind==='wood')uv.push((dot([p.x,p.y])-t0)/.34,(-p.x*axis[1]+p.y*axis[0])/2.0);else uv.push(p.x/data.size+.5,.5-p.y/data.size)}
+  // Split long triangles so a subtle raised deck follows the banks instead of being flat.
+  function split(a,c,d,depth=0){const lengths=[a.distanceTo(c),c.distanceTo(d),d.distanceTo(a)],mx=Math.max(...lengths);if(mx<=3||depth>=8){vertex(a);vertex(c);vertex(d);return}const k=lengths.indexOf(mx);if(k===0){const m=a.clone().lerp(c,.5);split(a,m,d,depth+1);split(m,c,d,depth+1)}else if(k===1){const m=c.clone().lerp(d,.5);split(a,c,m,depth+1);split(a,m,d,depth+1)}else{const m=d.clone().lerp(a,.5);split(a,c,m,depth+1);split(m,c,d,depth+1)}}
+  for(const [a,c,d] of tri)split(pts[a],pts[c],pts[d]);
+  if(!positions.length)continue;
+  const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geom.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geom.computeVertexNormals();const deck=new THREE.Mesh(geom,b.kind==='wood'?wood:b.preserved&&groundTexture?oldStone:stone);deck.castShadow=deck.receiveShadow=true;group.add(deck);
+  const sidePositions=[];const thickness=b.kind==='wood'?.24:.42;
+  for(const ring of [b.ring,...(b.holes||[])])for(let i=0;i<ring.length;i++){
+   const a=ring[i],c=ring[(i+1)%ring.length],span=Math.hypot(c[0]-a[0],c[1]-a[1]);if(span<.06)continue;const n=Math.max(1,Math.ceil(span/1.5)),at=t=>[a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t];
+   for(let j=0;j<n;j++){const v=at(j/n),w=at((j+1)/n),p=[v[0],top(...v)-data.minElevation,v[1]],q=[w[0],top(...w)-data.minElevation,w[1]],r=[q[0],q[1]-thickness,q[2]],f=[p[0],p[1]-thickness,p[2]];sidePositions.push(...p,...q,...r,...p,...r,...f)}
+   if(b.kind==='wood'&&ring===b.ring&&Math.abs(dot(c)-dot(a))/span>.68&&span>.55){
+    const steps=Math.max(1,Math.ceil(span/2.1));let prev=null;
+    for(let j=0;j<=steps;j++){const v=at(j/steps),y=top(...v)-data.minElevation,p=new THREE.Vector3(v[0],y+.88,v[1]);elements.push({center:new THREE.Vector3(v[0],y+.44,v[1]),scale:new THREE.Vector3(.11,.88,.11),q:new THREE.Quaternion()});if(prev)bar(prev,p,.10,.12);prev=p}
+   }
+  }
+  if(sidePositions.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(sidePositions,3));g.computeVertexNormals();const side=new THREE.Mesh(g,b.kind==='wood'?woodSide:stone);side.castShadow=true;group.add(side)}
+ }
+ for(const c of data.cemeteries||[])for(const [x,z] of c.grave_markers||[]){const y=terrainHeight(data,x,z)-data.minElevation;graves.push({center:new THREE.Vector3(x,y+.32,z),scale:new THREE.Vector3(.10,.64,.12),q:new THREE.Quaternion()},{center:new THREE.Vector3(x,y+.45,z),scale:new THREE.Vector3(.39,.10,.12),q:new THREE.Quaternion()})}
+ for(const [items,mat] of [[elements,rail],[graves,grave]])if(items.length){const mesh=new THREE.InstancedMesh(box,mat,items.length);items.forEach((v,i)=>{dummy.position.copy(v.center);dummy.scale.copy(v.scale);dummy.quaternion.copy(v.q);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)});mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh)}
+ return group;
+}
+/** Only the raised shoreline cells are drawn over the native hybrid terrain. */
+export function historicalBankOverlay(data,texture,baseHeight){
+ if(!data.shore_relief?.length||!texture)return null;
+ const n=data.elevation.length,s=data.size,relief=new Map(data.shore_relief),cells=new Set(),positions=[],uv=[],cache=new Map();
+ for(const [i] of relief){const x=i%n,z=Math.floor(i/n);for(let j=z-1;j<=z;j++)for(let k=x-1;k<=x;k++)if(j>=0&&k>=0&&j<n-1&&k<n-1)cells.add(j*n+k)}
+ function vertex(i){let p=cache.get(i);if(!p){const x=(i%n/(n-1)-.5)*s,z=(Math.floor(i/n)/(n-1)-.5)*s;p=[x,baseHeight(x,z)-data.minElevation+(relief.get(i)||0)+.10,z];cache.set(i,p)}positions.push(...p);uv.push(p[0]/s+.5,.5-p[2]/s)}
+ for(const i of cells)for(const j of [i,i+n,i+1,i+1,i+n,i+n+1])vertex(j);
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();return new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide}));
 }
