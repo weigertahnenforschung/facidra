@@ -1,0 +1,68 @@
+name: Open World · Kallmünz–Hohenfels
+on:
+  workflow_dispatch:
+    inputs:
+      bestaetigt:
+        description: 'Gemini-Aufrufe und Veröffentlichung aller sechs Bodenkacheln bestätigen'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: historical-corridor-kallmuenz-hohenfels
+  cancel-in-progress: false
+jobs:
+  corridor:
+    if: inputs.bestaetigt && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        tile: [1, 2, 3, 4, 5, 6]
+    env:
+      PYTHONUNBUFFERED: '1'
+      FACIDRA_EXTENT: castle
+      FACIDRA_RECONSTRUCTION: gemini
+      FACIDRA_GENERATED_ONLY: '1'
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GOOGLE_API_KEY }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      TILE: ${{ matrix.tile }}
+    defaults:
+      run:
+        working-directory: historical-map-test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: historical-map-test
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Korridorkachel registrieren (keine Änderung an Kallmünz oder Hohenfels)
+        run: |
+          python - <<'PY'
+          import os
+          from place_registry import register, BUILTIN
+          from auto_reconstruction import validate_extent
+          n=int(os.environ["TILE"])
+          _,a,b,_=BUILTIN["kallmuenz"]
+          _,c,d,_=BUILTIN["hohenfels"]
+          t=(n-.5)/6
+          lon,lat,size=validate_extent({"lon":a+(c-a)*t,"lat":b+(d-b)*t,"size":2000})
+          slug=f"corridor-kh-{n:02}"
+          register(slug,(f"Kallmünz–Hohenfels · Kachel {n}",lon,lat,size))
+          with open(os.environ["GITHUB_ENV"],"a") as out:
+              print("FACIDRA_PLACE="+slug,file=out)
+          PY
+      - name: Uraufnahme, Satellitenbild und Gelände
+        run: python pipeline.py --private-test
+      - name: Historischen Boden und 3D-Modell generieren
+        run: |
+          python reconstruction.py
+          python -c 'import os,sys; from auto_reconstruction import Dashboard; sys.exit(0 if Dashboard().complete(os.environ["FACIDRA_PLACE"]) else "Rekonstruktion unvollständig")'
+      - name: Nur generierte Fläche veröffentlichen
+        run: python auto_publish.py "$FACIDRA_PLACE"
