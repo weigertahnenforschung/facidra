@@ -176,7 +176,29 @@ export function makeBuildings(data,items,texture){
   }
  }
  function wallIndex(b,center){let hash=2166136261;for(const c of String(b.id)+'@'+center.map(v=>v.toFixed(2)).join(',')){hash=Math.imul(hash^c.charCodeAt(0),16777619)}return (hash>>>0)%walls.length}
- items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}const roofEdges=new Map();
+ // Repair short raster chamfers only when two much longer wall directions
+ // meet close to a right angle. Preserve deliberate curves and irregular plans.
+ function sharpenRasterCorners(b){
+  if(b.type==='ruin'||/tower|church|chapel|castle/i.test(String(b.special_kind||'')))return b;
+  const ring=b.outline;if(!Array.isArray(ring)||ring.length<5)return b;
+  const p=ring.slice();if(Math.hypot(p[0][0]-p.at(-1)[0],p[0][1]-p.at(-1)[1])<.001)p.pop();
+  const n=p.length,changes=[],len=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
+  for(let i=0;i<n;i++){
+   const a=p[(i+n-1)%n],u=p[i],v=p[(i+1)%n],d=p[(i+2)%n],l=len(a,u),m=len(u,v),r=len(v,d);
+   if(m<.08||m>1.8||Math.min(l,r)<Math.max(2.5,m*2.7))continue;
+   const ax=(u[0]-a[0])/l,az=(u[1]-a[1])/l,bx=(d[0]-v[0])/r,bz=(d[1]-v[1])/r,det=ax*bz-az*bx;
+   if(Math.abs(ax*bx+az*bz)>.28||Math.abs(det)<.8)continue;
+   const t=((v[0]-u[0])*bz-(v[1]-u[1])*bx)/det,q=[u[0]+t*ax,u[1]+t*az];
+   if(t<.03||len(q,u)>1.4||len(q,v)>1.4||((v[0]-q[0])*bx+(v[1]-q[1])*bz)<.03)continue;
+   if(changes.some(e=>len(e.from,u)<.01||len(e.from,v)<.01))continue;
+   changes.push({from:u,to:q},{from:v,to:q});
+  }
+  if(!changes.length)return b;
+  const snap=(x,z)=>{const e=changes.find(e=>Math.hypot(x-e.from[0],z-e.from[1])<.09);return e?e.to:[x,z]};
+  const faces=(b.faces||[]).map(f=>({...f,rings:(f.rings||[]).map(r=>{const out=[];for(const [x,y,z] of r){const q=snap(x,z),v=[q[0],y,q[1]];if(!out.length||Math.hypot(...v.map((a,i)=>a-out.at(-1)[i]))>.001)out.push(v)}if(out.length>1&&Math.hypot(...out[0].map((a,i)=>a-out.at(-1)[i]))<.001)out.pop();return out}).filter(r=>r.length>=3)})).filter(f=>f.rings.length);
+  return {...b,faces};
+ }
+ items.forEach((original,i)=>{const b=sharpenRasterCorners(original);buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}const roofEdges=new Map();
   const radius=Math.max(1,...all.map(p=>Math.hypot(p[0]-center[0],p[2]-center[1])));
   const expand=p=>[p[0]+(p[0]-center[0])*.42/radius,p[1],p[2]+(p[2]-center[1])*.42/radius];
   for(const f of b.faces||[]){
