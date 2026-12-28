@@ -44,7 +44,7 @@ export function terrain(data,texture){
  const pos=geom.attributes.position;for(let i=0;i<pos.count;i++)pos.setY(i,h[Math.floor(i/n)][i%n]-data.minElevation);
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
- const cloudTime={value:0};mat.onBeforeCompile=shader=>{shader.uniforms.cloudTime=cloudTime;shader.vertexShader='varying vec3 cloudWorld;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');shader.fragmentShader='varying vec3 cloudWorld; uniform float cloudTime;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','vec2 cp=cloudWorld.xz/105.0+vec2(cloudTime*.009,cloudTime*.004);float cl=sin(cp.x+sin(cp.y*.8))*sin(cp.y+cos(cp.x*.6))+.35*sin(cp.x*1.7+cp.y*.9);outgoingLight*=1.0-.17*smoothstep(.12,.85,cl);\n#include <opaque_fragment>');};mat.customProgramCacheKey=()=> 'historical-cloud-shadow-v1';
+ const cloudTime={value:0};mat.onBeforeCompile=shader=>{shader.uniforms.cloudTime=cloudTime;shader.vertexShader='varying vec3 cloudWorld;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');shader.fragmentShader='varying vec3 cloudWorld; uniform float cloudTime;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','vec2 cp=cloudWorld.xz/105.0+vec2(cloudTime*.009,cloudTime*.004);float cl=sin(cp.x+sin(cp.y*.8))*sin(cp.y+cos(cp.x*.6))+.35*sin(cp.x*1.7+cp.y*.9);outgoingLight*=1.0-.045*smoothstep(.12,.85,cl);\n#include <opaque_fragment>');};mat.customProgramCacheKey=()=> 'historical-cloud-shadow-v1';
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;
  mesh.onBeforeRender=()=>{cloudTime.value=matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000};
  return mesh;
@@ -62,13 +62,11 @@ function faceGeometry(face,datum,size){
  if(!pts.length)return null;let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();return g;
 }
 function historicSurface(kind){
- const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d'),rng=histRandom(913+kind.length);
- ctx.fillStyle=kind==='stone'?'#777777':'#c8c8c8';ctx.fillRect(0,0,256,256);
- if(kind==='stone'||kind==='tile'||kind==='shingle'){const h=kind==='stone'?32:kind==='tile'?32:24,w=kind==='stone'?48:kind==='tile'?20:24;
- for(let y=-h;y<256;y+=h)for(let x=-w;x<256;x+=w){const xx=x+((y/h)%2)*w/2,v=155+Math.floor(rng()*65);ctx.fillStyle='rgb('+v+','+v+','+v+')';ctx.fillRect(xx+1,y+1,w-2,h-2);ctx.fillStyle='#777777';ctx.fillRect(xx+1,y+h-3,w-2,2)}}
- else if(kind==='thatch'){for(let i=0;i<2300;i++){const x=rng()*256,y=rng()*256,v=130+Math.floor(rng()*100);ctx.strokeStyle='rgb('+v+','+v+','+v+')';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+2,y+5+rng()*18);ctx.stroke()}}
- for(let i=0;i<9000;i++){const v=150+Math.floor(rng()*100);ctx.fillStyle='rgba('+v+','+v+','+v+',.25)';ctx.fillRect(rng()*256,rng()*256,1+rng()*2,1+rng()*2)}
- const tex=new THREE.CanvasTexture(c);tex.wrapS=tex.wrapT=THREE.RepeatWrapping;return tex;
+ const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d'),rng=histRandom(913+kind.length),base=kind==='stone'?151:kind==='plaster'?201:178;
+ ctx.fillStyle='rgb('+base+','+base+','+base+')';ctx.fillRect(0,0,256,256);
+ for(let i=0;i<320;i++){const x=rng()*256,y=rng()*256,r=3+rng()*19,v=base+(rng()-.5)*24;const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,'rgba('+Math.round(v)+','+Math.round(v)+','+Math.round(v)+',.35)');g.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)}
+ const image=ctx.getImageData(0,0,256,256);for(let i=0;i<image.data.length;i+=4){const d=(rng()-.5)*9;for(let k=0;k<3;k++)image.data[i+k]+=d}ctx.putImageData(image,0,0);
+ const tex=new THREE.CanvasTexture(c);tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.anisotropy=8;return tex;
 }
 export function makeBuildings(data,items,texture){
  const explicitCastle=(data.historical||[]).some(b=>['castle_ruin','castle_tower'].includes(b.special_kind));
@@ -81,7 +79,7 @@ export function makeBuildings(data,items,texture){
  const barnWalls=[0xc4b49e,0xa99a85,0xd4c0a3,0x948677].map(c=>material(c,plankTex)),barnRoof=[0x675247,0x604a3b,0x765844,0x7e6752].map(c=>material(c)),barnDoor=material(0x48392b),barnTrim=material(0x9a8060);
  const castleStone=material(0x968a76),castleTop=material(0xb1a28d);
  const plaster=historicSurface("plaster"),stone=historicSurface("stone"),tiles=historicSurface("tile"),shingles=historicSurface("shingle"),thatch=historicSurface("thatch");
- const surface=new Map();function finish(m,t,scale,bump){m.bumpMap=t;m.bumpScale=bump;surface.set(m,scale)}
+ const surface=new Map();function finish(m,t,scale,bump){m.bumpMap=t;m.bumpScale=bump*.22;surface.set(m,scale)}
  walls.forEach(m=>finish(m,plaster,0.65,.035));[castleStone,castleTop].forEach(m=>{m.map=stone;finish(m,stone,2,.055)});
  const oldRoofs=[...estimated, ...barnRoof];oldRoofs.forEach((m,i)=>{const t=i===3||i===5?shingles:i===7?thatch:tiles;m.map=t;finish(m,t,1.65,.075)});barnRoof[3].color.setHex(0x9b865d);estimated[3].color.setHex(0x71665a);
  const frameMat=material(0x9a8d7a),glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0;group.userData.items=items;
@@ -633,7 +631,7 @@ function buildFootprintIndex(data){
 }
 function noiseTexture(base,seed,rows=false){
  const c=document.createElement('canvas');c.width=c.height=128;const ctx=c.getContext('2d'),rng=histRandom(seed),image=ctx.createImageData(128,128);
- for(let y=0;y<128;y++)for(let x=0;x<128;x++){const i=(y*128+x)*4,v=(rng()-.5)*24+Math.sin(x*.31+y*.12)*3+(rows?Math.sin(x*Math.PI/4)*7:0);for(let k=0;k<3;k++)image.data[i+k]=base[k]+v;image.data[i+3]=255}ctx.putImageData(image,0,0);
+ for(let y=0;y<128;y++)for(let x=0;x<128;x++){const i=(y*128+x)*4,v=(rng()-.5)*12;for(let k=0;k<3;k++)image.data[i+k]=base[k]+v;image.data[i+3]=255}ctx.putImageData(image,0,0);
  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=tex.wrapT=THREE.RepeatWrapping;return tex;
 }
 function meshFromTriangles(group,positions,mat,uv=null,shadow=true){
@@ -920,7 +918,7 @@ export function historicalLife(data,details={},treeMode=false){
    triangles.sort((a,b)=>b.area-a.area);
    const spots=[],count=area>260?3:area>110?2:1;
    for(const t of triangles){if(spots.length>=count)break;if(spots.some(p=>p.distanceTo(t.p)<3))continue;spots.push(t.p)}
-   for(const p of spots){const h=.95+(i%4)*.12;chimneys.push({x:p.x,y:p.y+h*.15,z:p.z,h});smokePoints.push(new THREE.Vector3(p.x,p.y+h*.8+.06,p.z))}
+   for(const p of spots){const scale=THREE.MathUtils.clamp(Math.sqrt(area/65),.75,2.1),h=(.95+(i%4)*.12)*scale,w=.58*Math.pow(scale,.8);chimneys.push({x:p.x,y:p.y+h*.15,z:p.z,h,w});smokePoints.push(new THREE.Vector3(p.x,p.y+h*.65+.12,p.z))}
   }
   if(d.waterwheel){const a=d.waterwheel.wall,c=d.waterwheel.water;let dx=c[0]-a[0],dz=c[1]-a[1];if(Math.hypot(dx,dz)<.1){dx=a[0]-center.x;dz=a[1]-center.z}const len=Math.hypot(dx,dz);if(len<.1)continue;dx/=len;dz/=len;
    const wheel=new THREE.Group(),spin=new THREE.Group();wheel.add(spin);wheel.position.set(a[0]+dx*.8,Math.max(ground(a[0],a[1]),ground(c[0],c[1]))+1.35,a[1]+dz*.8);wheel.rotation.y=Math.atan2(dx,dz);
@@ -929,7 +927,7 @@ export function historicalLife(data,details={},treeMode=false){
    group.add(wheel);wheels.push(spin);
   }
  }
- if(chimneys.length){const body=new THREE.InstancedMesh(cube,brick,chimneys.length),top=new THREE.InstancedMesh(cube,cap,chimneys.length);chimneys.forEach((v,i)=>{dummy.position.set(v.x,v.y,v.z);dummy.scale.set(.58,v.h,.58);dummy.updateMatrix();body.setMatrixAt(i,dummy.matrix);dummy.position.y=v.y+v.h/2;dummy.scale.set(.73,.15,.73);dummy.updateMatrix();top.setMatrixAt(i,dummy.matrix)});body.castShadow=top.castShadow=true;group.add(body,top)}
+ if(chimneys.length){const body=new THREE.InstancedMesh(cube,brick,chimneys.length),top=new THREE.InstancedMesh(cube,cap,chimneys.length);chimneys.forEach((v,i)=>{dummy.position.set(v.x,v.y,v.z);dummy.scale.set(v.w,v.h,v.w);dummy.updateMatrix();body.setMatrixAt(i,dummy.matrix);dummy.position.y=v.y+v.h/2;dummy.scale.set(v.w*1.25,.15,v.w*1.25);dummy.updateMatrix();top.setMatrixAt(i,dummy.matrix)});body.castShadow=top.castShadow=true;group.add(body,top)}
  const smoke=!reduced?makeSmoke(smokePoints):null;if(smoke)group.add(smoke);
  const birds=!reduced?makeBirds(data):null;if(birds)group.add(birds.group);
  group.add(farmProps(data,details,ground));
