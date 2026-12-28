@@ -260,7 +260,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    // Keep the existing seeded planting locations and hedge spacing unchanged.
    for(let i=0;i<14;i++)rng();
   }
-  function tree(x,z,h,r,rng){
+  function tree(x,z,h,r,rng,tint){
    const random=histRandom(visualSeed(x,z)),variant=Math.floor(random()*treeSets.length),angle=random()*Math.PI*2;
    const y=height(x,z),leanX=(random()-.5)*h*.065,leanZ=(random()-.5)*h*.065;
    const start=new THREE.Vector3(x,y-.04,z),fork=new THREE.Vector3(x+leanX,y+h*.38,z+leanZ),tip=new THREE.Vector3(x+leanX*1.35,y+h*.68,z+leanZ*1.35);
@@ -270,7 +270,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     const end=new THREE.Vector3(x+Math.cos(a)*r*(.5+random()*.18),y+h*(.62+random()*.12),z+Math.sin(a)*r*(.5+random()*.18));
     branch(root,end,h*(.009+random()*.004),0x6a563e);
    }
-   treeSets[variant].push({p:[x+leanX,y,z+leanZ],s:[r,h,r*(.87+random()*.17)],a:angle,c:treePalette[Math.floor(random()*treePalette.length)]});
+   treeSets[variant].push({p:[x+leanX,y,z+leanZ],s:[r,h,r*(.87+random()*.17)],a:angle,c:tint??treePalette[Math.floor(random()*treePalette.length)]});
    for(let i=0;i<23;i++)rng();
   }
   // Procedural bark/foliage models are shared between instances. Each leaf mass
@@ -334,7 +334,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   }};
  }
  function clearFences(){
-  if(!fences)return;fences.removeFromParent();const maps=new Set();fences.traverse(o=>{o.geometry?.dispose();if(o.material?.map)maps.add(o.material.map);o.material?.dispose()});for(const tex of maps)tex.dispose();fences=null;
+  if(!fences)return;fences.removeFromParent();const maps=new Set();fences.traverse(o=>{o.geometry?.dispose();if(o.material?.map&&o.material.map!==ground?.material?.map)maps.add(o.material.map);o.material?.dispose()});for(const tex of maps)tex.dispose();fences=null;
  }
  function rebuildFences(){
   clearFences();
@@ -376,6 +376,37 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   }
   fences=new THREE.Group();
   if(vertices.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));g.computeVertexNormals();const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x74604b,roughness:1,side:THREE.DoubleSide}));mesh.castShadow=mesh.receiveShadow=true;fences.add(mesh)}
+  const woods=data.forestRegions?.length?data.forestRegions:(details?.parcels||[]).filter(p=>p.land_use==='forest');
+  const map=ground?.material?.map;
+  if(woods.length&&map?.image){
+   const canopy=drapedPatches(fences,data,woods,new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide,roughness:1}),12,5.1,360000);
+   if(canopy){
+    const {position,uv}=canopy.geometry.attributes;
+    for(let i=0;i<position.count;i++)uv.setXY(i,.5+position.getX(i)/data.size,.5-position.getZ(i)/data.size);
+    canopy.castShadow=true;
+   }
+   const sample=document.createElement('canvas');sample.width=sample.height=256;
+   const ctx=sample.getContext('2d');ctx.drawImage(map.image,0,0,256,256);
+   const pixels=ctx.getImageData(0,0,256,256).data,used=new Set();
+   for(const patch of woods)for(const ring of [patch.ring,...(patch.holes||[])]){
+    if(!ring?.length)continue;
+    let carry=0;
+    for(let i=0;i<ring.length;i++){
+     const a=ring[i],b=ring[(i+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+     if(!length)continue;
+     for(;carry<length;carry+=3.1){
+      const x=a[0]+dx*carry/length,z=a[1]+dz*carry/length,key=Math.round(x/2)+','+Math.round(z/2);
+      if(used.has(key)||!plants.boxFree(x,z,.65))continue;used.add(key);
+      const side=inRegion(patch,x-dz/length,z+dx/length)?1:-1;
+      const pixel=v=>Math.max(0,Math.min(255,Math.floor((v/data.size+.5)*256)));
+      const k=4*(pixel(z+side*dx/length*2)*256+pixel(x-side*dz/length*2));
+      const rng=histRandom(hash(x,z)),color=(pixels[k]<<16)|(pixels[k+1]<<8)|pixels[k+2];
+      plants.tree(x,z,6.6+rng()*1.25,3.2+rng()*.65,rng,color);
+     }
+     carry-=length
+    }
+   }
+  }
   plants.finish(fences);fences.visible=isHistorical();scene.add(fences);renderer.shadowMap.needsUpdate=true;
  }
  const landLabel=p=>({building:'Gebäudegrundstück',water:'Gewässer',vegetation:'Wiese',field:'Acker',forest:'Wald',garden:'Garten',cemetery:'Friedhof',road:'Straße / Weg',yard:'Hof / Platz',unknown:'Fläche (Nutzung unklar)'})[p?.land_use]||'Fläche (Nutzung unklar)';
@@ -623,6 +654,17 @@ function makeCrops(data,details){
  const fieldAt=(x,z)=>(cells.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
  const max=24000,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[];
  const cropMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1});
+ const wind={value:0};
+ cropMat.onBeforeCompile=shader=>{
+  shader.uniforms.cropTime=wind;
+  shader.vertexShader='uniform float cropTime;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+   vec4 mvPosition=instanceMatrix*vec4(transformed,1.);
+   vec2 field=mvPosition.xz;
+   float gust=.55*sin(dot(field,vec2(.078,.038))-cropTime*1.45+.8*sin(field.y*.057))+.31*sin(dot(field,vec2(.045,-.061))-cropTime*.92);
+   mvPosition.xz+=vec2(.24,.11)*gust*position.y*position.y;
+   gl_Position=projectionMatrix*(mvPosition=modelViewMatrix*mvPosition);
+  `)
+ };
  for(const count of [28,16,9]){
   const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0x9e9162),ear=new THREE.Color(0xc5ae78);
   function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
@@ -634,7 +676,7 @@ function makeCrops(data,details){
  for(let xi=-limit;xi<=limit&&n<max;xi++)for(let zi=-limit;zi<=limit&&n<max;zi++){const jitter=histRandom((Math.imul(xi,1597334677)^Math.imul(zi,3812015801)^739)>>>0),x=(xi+(jitter()-.5)*.88)*step,z=(zi+(jitter()-.5)*.88)*step;if(Math.abs(x)>half||Math.abs(z)>half)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.15,.15],[.15,-.15],[-.15,.15],[-.15,-.15]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
  const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(step*(.85+jitter()*.3),.9+k*.4,step*(.85+jitter()*.3));o.updateMatrix();for(const mesh of meshes){mesh.setMatrixAt(n,o.matrix);mesh.setColorAt(n,tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24))}n++}
  for(const mesh of meshes){mesh.count=n;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();mesh.frustumCulled=true;mesh.visible=false}
- let lastLod=-1;return {group,update(distance){const lod=distance<180?0:distance<550?1:2;if(lod===lastLod)return false;lastLod=lod;meshes.forEach((m,i)=>m.visible=i===lod);return true}};
+ let lastLod=-1;return {group,update(distance,t){wind.value=t;const lod=distance<180?0:distance<550?1:2;if(lod===lastLod)return false;lastLod=lod;meshes.forEach((m,i)=>m.visible=i===lod);return true}};
 }
 
 function makeSmoke(origins){
@@ -655,7 +697,7 @@ function makeSmoke(origins){
  const smoke=new THREE.Points(g,mat);smoke.frustumCulled=false;smoke.renderOrder=5;return smoke;
 }
 function makeBirds(data){
- const group=new THREE.Group(),flocks=3,per=6,count=flocks*per,s=data.size,rng=histRandom(1978),seeds=Array.from({length:flocks},()=>[rng(),rng(),rng()]);
+ const group=new THREE.Group(),flocks=7,per=6,count=flocks*per,s=data.size,rng=histRandom(1978),seeds=Array.from({length:flocks},()=>[rng(),rng(),rng()]);
  // One tiny swept-wing triangle pair per bird, flapping in vertex shader.
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute([0,0,.24,-.52,0,-.08,-.08,0,-.14,0,0,.24,.08,0,-.14,.52,0,-.08,0,0,.29,-.07,0,-.35,.07,0,-.35],3));
  const mat=new THREE.MeshStandardMaterial({color:0x42413a,side:THREE.DoubleSide,roughness:1});
@@ -665,7 +707,7 @@ function makeBirds(data){
   for(let f=0;f<flocks;f++){const [a,b,c]=seeds[f],r=s*(.12+a*.08),phase=t*.10+a*6.28,x0=(b-.5)*s*.45,z0=(c-.5)*s*.45;
    const visible=(t+f*21)%58<36;
    for(let i=0;i<per;i++){const off=i*.018,theta=phase-off,x=x0+Math.cos(theta)*r+(i%2?1:-1)*i*1.8,z=z0+Math.sin(theta)*r*.68,alt=terrainHeight(data,x,z)-data.minElevation+20+f*6+Math.sin(theta*2)*4;
-    o.position.set(x,alt,z);o.rotation.set(0,Math.atan2(-Math.sin(theta),Math.cos(theta)*.68),.15);o.scale.setScalar(visible?.85+i*.035:.0001);o.updateMatrix();mesh.setMatrixAt(f*per+i,o.matrix)}}
+    o.position.set(x,alt,z);o.rotation.set(0,Math.atan2(-Math.sin(theta),Math.cos(theta)*.68),.15);o.scale.setScalar(visible&&(f<4||i===0)?.85+i*.035:.0001);o.updateMatrix();mesh.setMatrixAt(f*per+i,o.matrix)}}
   mesh.instanceMatrix.needsUpdate=true;
  }};
 }
@@ -774,7 +816,7 @@ export function historicalLife(data,details={},treeMode=false){
   if(smoke){smoke.visible=distance<850;if(smoke.visible){smoke.material.uniforms.time.value=t;smoke.material.uniforms.pixelHeight.value=Math.min(1800,window.innerHeight*(window.devicePixelRatio||1))}}
   if(birds)birds.update(t,distance);
   const animalsChanged=!reduced&&animals.update(t,distance,camera);
-  const cropsChanged=crops?.update(distance,target);
+  const cropsChanged=crops?.update(distance,reduced?0:t);
 
 
   for(const l of labels){l.material.opacity=THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
@@ -873,7 +915,7 @@ export function historicalWalkways(data,vectors,kind='road'){
  function local([lon,lat]){let dx=lon-nw[0],dy=lat-nw[1],u=(dx*by-dy*bx)/det,v=(ax*dy-ay*dx)/det;
   for(let i=0;i<3;i++){const ex=ax*u+bx*v+cx*u*v-dx,ey=ay*u+by*v+cy*u*v-dy,a=ax+cx*v,b=bx+cx*u,d=ay+cy*v,e=by+cy*u,k=a*e-b*d;if(Math.abs(k)<1e-14)break;u-=(ex*e-ey*b)/k;v-=(a*ey-d*ex)/k}
   return [(u-.5)*data.size,(v-.5)*data.size]}
- const out=[];for(const f of vectors?.features||[]){if(!(kind==='water'?/^(wasser|water)$/i:/^(weg|road|path|straße|strasse)$/i).test(String(f.properties?.class||'')))continue;
+ const out=[];for(const f of vectors?.features||[]){if(!(kind==='forest'?/^(wald|forest|wood|waldfläche)$/i:kind==='water'?/^(wasser|water)$/i:/^(weg|road|path|straße|strasse)$/i).test(String(f.properties?.class||'')))continue;
   const g=f.geometry,polys=g?.type==='Polygon'?[g.coordinates]:g?.type==='MultiPolygon'?g.coordinates:[];
   for(const p of polys)if(p[0]?.length>=4)out.push({ring:p[0].map(local),holes:p.slice(1).map(r=>r.map(local))})}
  return out;
