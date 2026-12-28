@@ -457,6 +457,29 @@ def record_modern(b,terrain):
     if b["faces"]:return {"id":b["id"],"type":"lod2","faces":b["faces"]}
     return model_building(max(parts(b["poly"]),key=lambda g:g.area),terrain,b["id"],b["tags"])
 
+def fit_building_outline(g):
+    coarse = g.simplify(max(.30, S * 1.65), preserve_topology=True)
+    if g.interiors or coarse.geom_type != "Polygon":
+        return coarse
+    # Long facade runs vote for an axis modulo 90 degrees. Median wall
+    # positions reject the stair steps and the short diagonal corner cuts.
+    points = np.asarray(coarse.exterior.coords)
+    edges = np.diff(points, axis=0)
+    lengths = np.linalg.norm(edges, axis=1)
+    angles = np.arctan2(edges[:, 1], edges[:, 0])
+    vote = np.sum(lengths ** 2 * np.exp(4j * angles))
+    if abs(vote) < .75 * np.sum(lengths ** 2):
+        return coarse
+    theta = np.angle(vote) / 4
+    axes = np.array([[math.cos(theta), -math.sin(theta)], [math.sin(theta), math.cos(theta)]])
+    outline = np.asarray(g.exterior.coords) @ axes
+    lo, hi = np.percentile(outline, [3, 97], axis=0)
+    candidate = Polygon(np.array([[lo[0],lo[1]], [hi[0],lo[1]], [hi[0],hi[1]], [lo[0],hi[1]]]) @ axes.T)
+    if candidate.area and candidate.intersection(g).area / candidate.union(g).area >= .90 and candidate.hausdorff_distance(g) <= max(.45, 2.2*S):
+        return candidate
+    return coarse
+
+
 def prepare(refresh_mask=False):
     OUT.mkdir(parents=True,exist_ok=True)
     original=rgb("historic.png"); photo=rgb("dop.png")
@@ -495,7 +518,7 @@ def prepare(refresh_mask=False):
                     # Remove raster stair steps with a tolerance tied to pixel size.
                     # Preserve diagonal walls, real corners and irregular footprints.
                     # Simplify the vector boundary, not the semantic raster.
-                    for part in parts(g.simplify(max(.30,S*1.65),preserve_topology=True)):
+                    for part in parts(fit_building_outline(g)):
                         if part.area>=min_area:hist.append((.7,part))
         semantic=np.take(np.array([6,1,2,3,4,2,5,5,7,6,6,2,5,5,6,6,6],np.uint8),ids)
         route=(ids==6)|historic_bridge
