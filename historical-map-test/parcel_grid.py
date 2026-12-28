@@ -246,10 +246,10 @@ def refine_buildings(meta,parcels):
             compactness=4*math.pi*fp.area/max(fp.length**2,.01)
             # Curved paths can have a wide bounding box despite being thin.
             strip_width=2*fp.area/max(fp.length,.01)
-            if coverage<.15 and b.get('type')=='estimated' and length>=15 and ((length/max(min(dims),.01)>=5 and effective<4) or (compactness<.18 and strip_width<4)):
+            if coverage<.15 and not b.get('special_kind') and b.get('type')=='estimated' and length>=15 and ((length/max(min(dims),.01)>=5 and effective<4) or (compactness<.18 and strip_width<4)):
                 reject(b,fp,'Wegverdacht: schmaler oder gekrümmter Streifen ohne passenden Grenzumriss');continue
             output.append(b);continue
-        if b.get('type')!='estimated':
+        if b.get('type')!='estimated' or b.get("special_kind"):
             # Preserve original detailed roof, tower and wall geometry.
             output.append(b);continue
         pieces=[]
@@ -265,7 +265,7 @@ def refine_buildings(meta,parcels):
     clean=[]
     for b in output:
         fp=footprint(b)
-        if b.get("type")=="estimated" and not fp.is_empty:
+        if b.get("type")=="estimated" and not b.get("special_kind") and not fp.is_empty:
             rect=fp.minimum_rotated_rectangle
             if rect.geom_type=="Polygon":
                 c=list(rect.exterior.coords)
