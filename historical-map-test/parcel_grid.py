@@ -31,7 +31,9 @@ def request(key,payload,name):
         error=exc.read(65536).decode(errors="replace").replace(key,"[API-Key]")
         (OUT/(name+"-error.txt")).write_text(error);raise RuntimeError(f"Gemini HTTP {exc.code}; Details in {name}-error.txt. Kein Neuversuch.") from None
     except (URLError,TimeoutError):raise RuntimeError("Gemini-Verbindung/Timeout; kein automatischer Neuversuch.") from None
-    if response.get("status") not in (None,"completed"):raise RuntimeError("Gemini-Antwort unvollständig; kein Neuversuch.")
+    if response.get("status") not in (None,"completed"):
+        write_json(OUT/(name+"-incomplete.json"),response)
+        raise RuntimeError(f"Gemini-Antwort unvollständig ({response.get('status')}); Details in {name}-incomplete.json. Erfolgreiche Abschnitte bleiben gespeichert.")
     return [c for s in response.get("steps",[]) if s.get("type")=="model_output" for c in s.get("content",[])],response.get("usage",{})
 def atomic_bytes(path,data):
     tmp=path.with_suffix(".tmp");tmp.write_bytes(data);tmp.replace(path)
@@ -122,10 +124,10 @@ def read_tiled(key,model,original,grid,region,osig,preview=False):
                 raw=read(file)
                 print(f"Abschnitt {row*2+col+1}/4 · gespeicherte OCR-Antwort",flush=True)
             else:
-                print(f"Gemini Nummern · Abschnitt {row*2+col+1}/4 (Flächen-IDs)",flush=True)
+                print(f"Gemini Nummern · Abschnitt {row*2+col+1}/4 (nur Nummern und Koordinaten)",flush=True)
                 core=[(x0-a)/(c-a)*1000,(y0-b)/(d-b)*1000,(x1-a)/(c-a)*1000,(y1-b)/(d-b)*1000]
                 prompt="Read every visible printed or handwritten numeric identifier in this original historical map crop. Return JSON readings with exact number and point [x,y] at the center of the actual ink, normalized 0..1000 over the entire image, x right y down. Do not classify or associate with buildings; return only number and point. Preserve repeated numbers at distinct positions. Scan systematically, including tiny labels. Do not invent illegible numbers. Only report centers inside this central rectangle: "+str(core)
-                content,usage=request(key,{"model":model,"input":[image_input(crop),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high","max_output_tokens":16384},"response_format":{"type":"text","mime_type":"application/json","schema":{"type":"object","properties":{"readings":{"type":"array","items":{"type":"object","properties":{"number":{"type":"string"},"point":{"type":"array","items":{"type":"number"}}},"required":["number","point"]}}},"required":["readings"]}}},f"parcel-ocr-{row}-{col}")
+                content,usage=request(key,{"model":model,"input":[image_input(crop),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"medium","max_output_tokens":32768},"response_format":{"type":"text","mime_type":"application/json","schema":{"type":"object","properties":{"readings":{"type":"array","items":{"type":"object","properties":{"number":{"type":"string"},"point":{"type":"array","items":{"type":"number"}}},"required":["number","point"]}}},"required":["readings"]}}},f"parcel-ocr-{row}-{col}")
                 txt="".join(v.get("text","") for v in content if v.get("type")=="text")
                 atomic_bytes(cache/f"{row}-{col}-response.txt",txt.encode())
                 raw=json.loads(txt)
@@ -473,7 +475,7 @@ def main():
     print(f"{len(parcels)} Flächen aus zusammenhängenden Bildregionen — einschließlich kleiner und unnummerierter Flächen.",flush=True)
     osig=ocr_signature()
     if need_ocr:
-        if args.refresh_ocr or args.refresh:
+        if args.refresh:
             for f in (OUT/"parcel-grid-ocr-tiles").glob("*.json"):f.unlink()
         from pipeline import historical, Z
         hd=SOURCE/"historic-ocr-z19.png"
