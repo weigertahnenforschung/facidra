@@ -2,7 +2,19 @@
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Historische Ansicht · Facidra</title>
 <style>
 *{box-sizing:border-box}html,body,#view{margin:0;width:100%;height:100%;overflow:hidden}body{font:13px system-ui;background:#b9c7c8;color:#24312c}canvas{display:block;touch-action:none}header{position:absolute;top:18px;left:50%;transform:translateX(-50%);z-index:2;text-align:center;color:#fff;text-shadow:0 1px 5px #000b,0 0 16px #0009;pointer-events:none}h1{font:600 clamp(26px,5vw,46px) Georgia,serif;margin:0}header small{font-size:15px}#status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:12px 18px;background:#fffc;border-radius:8px;max-width:85%;text-align:center;z-index:3}#controls{position:absolute;left:12px;bottom:40px;display:flex;gap:6px;z-index:3}button{border:1px solid #fff9;border-radius:7px;background:#fffe;padding:9px 12px;color:#24312c;font:inherit;cursor:pointer}footer{position:absolute;bottom:0;right:0;left:0;padding:4px 8px;background:#fffe;font-size:10px;text-align:right;line-height:1.35}footer a{color:inherit}body.embed header,body.embed #controls{display:none}[hidden]{display:none!important}
-</style><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/controls/OrbitControls.js":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js"}}</script></head>
+</style><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/controls/OrbitControls.js":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js"}}</script><script>
+(()=>{const selector="#view";let hovered=false,gesture=false;
+const inside=e=>{const el=document.querySelector(selector);return !!el&&(el.contains(e.target)||(Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&el.contains(document.elementFromPoint(e.clientX,e.clientY))));};
+document.addEventListener('pointermove',e=>{hovered=inside(e)},{capture:true,passive:true});
+document.addEventListener('wheel',e=>{if(inside(e)&&(e.ctrlKey||e.metaKey))e.preventDefault()},{capture:true,passive:false});
+document.addEventListener('gesturestart',e=>{gesture=inside(e)||hovered;if(gesture)e.preventDefault()},{capture:true,passive:false});
+document.addEventListener('gesturechange',e=>{if(gesture||inside(e))e.preventDefault()},{capture:true,passive:false});
+document.addEventListener('gestureend',e=>{if(gesture)e.preventDefault();gesture=false},{capture:true,passive:false});
+document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+','=','-','_'].includes(e.key))e.preventDefault()},{capture:true});
+})();
+</script>
+<style>#view {overscroll-behavior:contain;} #view canvas, #view svg#tree-svg {touch-action:none;}</style>
+</head>
 <body><div id="view"></div><header><h1 id="name">Historische Ansicht</h1><small id="year"></small></header><div id="status" role="status">Historisches Ortsmodell wird geladen …</div><div id="controls"><button id="orbit">Rotation pausieren</button><button id="reset">Ansicht zurücksetzen</button></div><footer>Datenquelle: Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">www.geodaten.bayern.de</a> (CC BY 4.0) · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL) · Historische Näherung · <a id="sources" target="_blank" rel="noopener">Quellen</a> · <a id="geojson" target="_blank" rel="noopener">GeoJSON</a></footer>
 <script type="module">
 import * as THREE from 'three';
