@@ -1,6 +1,6 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
 import {placeAsset} from './historical-catalog.js';
-import {terrain,makeBuildings,installBuildingPicker,legacyBuildingDetails,historicalLife} from './historical-scene.js?v=historical-life-2';
+import {terrain,makeBuildings,installBuildingPicker,legacyBuildingDetails,historicalLife,historicalSpecials,historicalBankOverlay} from './historical-scene.js?v=historical-specials-1';
 
 const ID='facidra-historic-model',RASTER='facidra-historic-ground';
 const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error('Historical asset unavailable');return r.json()};
@@ -19,14 +19,15 @@ async function load(row){
    if(meta.crs==='EPSG:25832')proj4.defs(meta.crs,'+proj=utm +zone=32 +ellps=GRS80 +units=m +no_defs');
    corners=[[b[0],b[3]],[b[2],b[3]],[b[2],b[1]],[b[0],b[1]]].map(p=>proj4(meta.crs,'EPSG:4326',p));
   }
-  return {data,details:details||await json(placeAsset(row,'vectors.geojson')).then(v=>legacyBuildingDetails(data,v)).catch(()=>({buildings:[],parcels:[]})),roof,corners};
+  const ground=(data.bridges?.length||data.shore_relief?.length)?await texture(placeAsset(row,'ground.webp')).catch(()=>null):null;
+  return {data,ground,details:details||await json(placeAsset(row,'vectors.geojson')).then(v=>legacyBuildingDetails(data,v)).catch(()=>({buildings:[],parcels:[]})),roof,corners};
  })().catch(e=>{cache.delete(key);throw e}));
  return cache.get(key);
 }
 export function preloadHistorical(row){return load(row)}
 export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid=()=>true}={}){
  const asset=await load(row);if(!valid())return null;
- const {data:original,details,roof,corners}=asset,lib=window.maplibregl,MC=lib.MercatorCoordinate;
+ const {data:original,details,roof,ground:groundTexture,corners}=asset,lib=window.maplibregl,MC=lib.MercatorCoordinate;
  const s=original.size,ps=corners.map(v=>MC.fromLngLat(v)),nw=ps[0],ne=ps[1],sw=ps[3];
  const center=new MC((nw.x+ps[2].x)/2,(nw.y+ps[2].y)/2),unit=center.meterInMercatorCoordinateUnits();
  const dx=[(ne.x-nw.x)/s,(ne.y-nw.y)/s],dz=[(sw.x-nw.x)/s,(sw.y-nw.y)/s];
@@ -37,14 +38,16 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
  const buildingLayer='facidra-place-buildings',oldFilter=map.getFilter(buildingLayer);
  // A modest buffer prevents modern boundary-crossing buildings overlapping the historic edge.
  const pad=12*unit,exclude={type:'Polygon',coordinates:[[[bounds.minX-pad,bounds.minY-pad],[bounds.maxX+pad,bounds.minY-pad],[bounds.maxX+pad,bounds.maxY+pad],[bounds.minX-pad,bounds.maxY+pad],[bounds.minX-pad,bounds.minY-pad]].map(([x,y])=>{const p=new MC(x,y).toLngLat();return [p.lng,p.lat]})]};
- let scene,renderer,camera,picker,life,ground,houses,sun,ambient,credits,disposed=false,start=performance.now(),last=0,localData,originY=0,timer=0,filterTimer=0,filterKey='';
+ let scene,renderer,camera,picker,life,ground,houses,sun,ambient,credits,disposed=false,start=performance.now(),last=0,localData,baseGrid,originY=0,timer=0,filterTimer=0,filterKey='';
  const combined=new THREE.Matrix4(),inv=new THREE.Matrix4(),clipNear=new THREE.Vector3(),clipFar=new THREE.Vector3();
  function rayAt(ray,p){clipNear.set(p.x,p.y,-1).applyMatrix4(inv);clipFar.set(p.x,p.y,1).applyMatrix4(inv);ray.ray.origin.copy(clipNear);ray.ray.direction.copy(clipFar).sub(clipNear).normalize();ray.camera=camera}
  function sample(h,x,z){const n=h.length,u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),fx=u-i,fz=v-j;return fx+fz<=1?h[j][i]+fx*(h[j][i+1]-h[j][i])+fz*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-fx)*(h[j+1][i]-h[j+1][i+1])+(1-fz)*(h[j+1][i]-h[j+1][i+1])}
  function elevationAt(p){return typeof map.queryTerrainElevation==='function'?map.queryTerrainElevation(p):map.terrain?.getElevationForLngLatZoom?.(p,map.transform?.tileZoom??Math.floor(map.getZoom()))}
  function rebased(){
   const elevation=original.elevation,n=33,centerGround=elevationAt(ll(0,0)),base=Number.isFinite(centerGround)?centerGround:sample(elevation,0,0)*1.8;
-  const h=Array.from({length:n},(_,j)=>Array.from({length:n},(_,i)=>{const x=s*(i/(n-1)-.5),z=s*(j/(n-1)-.5),v=elevationAt(ll(x,z));return Number.isFinite(v)?v:base+1.8*(sample(elevation,x,z)-sample(elevation,0,0))}));
+  baseGrid=Array.from({length:n},(_,j)=>Array.from({length:n},(_,i)=>{const x=s*(i/(n-1)-.5),z=s*(j/(n-1)-.5),v=elevationAt(ll(x,z));return Number.isFinite(v)?v:base+1.8*(sample(elevation,x,z)-sample(elevation,0,0))}));
+  let h=baseGrid;
+  if(original.shore_relief?.length){const count=elevation.length;h=Array.from({length:count},(_,j)=>Array.from({length:count},(_,i)=>sample(baseGrid,s*(i/(count-1)-.5),s*(j/(count-1)-.5))));for(const [i,d] of original.shore_relief)if(i>=0&&i<count*count)h[Math.floor(i/count)][i%count]+=d;}
   // Building heights stay in real metres, only terrain elevation conforms to hybrid DEM.
   originY=base;
   const historical=original.historical.map(b=>({...b,faces:(b.faces||[]).map(f=>({...f,rings:f.rings.map(r=>r.map(([x,y,z])=>[x,y-sample(elevation,x,z)+sample(h,x,z),z]))}))}));
@@ -76,7 +79,8 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
   ambient=new THREE.HemisphereLight(0xfff0da,0xa0aaa1,1.35);scene.add(ambient);
   sun=new THREE.DirectionalLight(0xffe6c2,2.2);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-s*.65,right:s*.65,top:s*.65,bottom:-s*.65,near:1,far:s*3});sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.5;sun.shadow.bias=-.0002;scene.add(sun,sun.target);
   ground=terrain(localData,null);ground.material.dispose();ground.material=new THREE.ShadowMaterial({opacity:.27,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});ground.castShadow=false;ground.receiveShadow=true;ground.position.y=.2;scene.add(ground);
-  houses=makeBuildings(localData,localData.historical,roof);scene.add(houses);
+  houses=makeBuildings(localData,localData.historical,roof);scene.add(houses,historicalSpecials(localData,groundTexture));
+  const bank=historicalBankOverlay(localData,groundTexture,(x,z)=>{const actual=elevationAt(ll(x,z));return Number.isFinite(actual)?actual:sample(baseGrid,x,z)});if(bank)scene.add(bank);
   life=historicalLife(localData,details);scene.add(life.group);
   picker=installBuildingPicker({renderer,camera,scene,data:localData,getGroup:()=>houses,ground,container:container||map.getContainer(),rayForNDC:rayAt,onChange:()=>map.triggerRepaint()});picker.setDetails(details);
   credits=document.createElement('a');credits.href=placeAsset(row,'sources.json');credits.target='_blank';credits.rel='noopener';credits.textContent='Historische Rekonstruktion · Quellen / Lizenzen';credits.style.cssText='position:absolute;bottom:26px;left:8px;z-index:3;font:10px system-ui;background:#fffd;padding:3px 6px;border-radius:4px;color:#24312c';(container||map.getContainer()).append(credits);
@@ -95,7 +99,7 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
   life.update(now,distance);last=now;
   renderer.resetState();renderer.render(scene,camera);renderer.resetState();
   if(!timer&&!document.hidden&&map.getZoom()>13.5&&(!reduced||t<1))timer=setTimeout(()=>{timer=0;if(!disposed)map.triggerRepaint()},75);
- },onRemove(){disposed=true;clearTimeout(timer);clearTimeout(filterTimer);map.off('sourcedata',onSource);credits?.remove();picker?.dispose();life?.dispose();scene?.traverse(o=>{o.geometry?.dispose();if(o.material){if(o.material.map!==roof)o.material.map?.dispose();o.material.dispose()}});renderer?.dispose()}};
+ },onRemove(){disposed=true;clearTimeout(timer);clearTimeout(filterTimer);map.off('sourcedata',onSource);credits?.remove();picker?.dispose();life?.dispose();scene?.traverse(o=>{o.geometry?.dispose();if(o.material){if(o.material.map!==roof&&o.material.map!==groundTexture)o.material.map?.dispose();o.material.dispose()}});renderer?.dispose()}};
  try{map.addLayer(layer)}catch(e){clearTimeout(filterTimer);map.off('sourcedata',onSource);if(map.getLayer(RASTER))map.removeLayer(RASTER);if(map.getSource(RASTER))map.removeSource(RASTER);if(map.getLayer(buildingLayer))map.setFilter(buildingLayer,oldFilter||null);delete map.__facidraHistoricalBounds;map.fire('facidra-historical-bounds');throw e}
  return {remove(){if(disposed)return;if(map.getLayer(ID))map.removeLayer(ID);if(map.getLayer(RASTER))map.removeLayer(RASTER);if(map.getSource(RASTER))map.removeSource(RASTER);if(map.getLayer(buildingLayer))map.setFilter(buildingLayer,oldFilter||null);delete map.__facidraHistoricalBounds;map.fire('facidra-historical-bounds');map.triggerRepaint()}};
 }
