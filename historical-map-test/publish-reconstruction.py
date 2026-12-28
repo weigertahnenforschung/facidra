@@ -80,8 +80,8 @@ def publish(slug,year,key,selected=None):
     files["scene.json"]=(json_bytes(data),"application/json")
     object_files=fetch_objects(path,meta,year)
     for f in object_files:
-        if f.exists():files[f.name]=(f.read_bytes(),"application/json")
-    files["details.json"]=(json_bytes(build_details(path,scene,meta)),"application/json")
+        if f.exists() and json.loads(f.read_text()).get('year')==year:files[f.name]=(f.read_bytes(),"application/json")
+    files["details.json"]=(json_bytes(build_details(path,scene,{**meta,'historical_year':year})),"application/json")
     sources={"name":name,"year":year,"year_is_approximate":True,"bbox":meta.get("bbox"),"crs":meta.get("crs"),
              "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)","OpenHistoricalMap und Wikidata (CC0)","GOV / CompGen (CC BY-SA 4.0; historische Ortsdaten und deren Ableitungen), https://gov.genealogy.net"],
              "note":"Rekonstruierte historische Näherung, Gebäudehöhen, Dachformen und Boden teilweise modelliert."}
