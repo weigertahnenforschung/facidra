@@ -37,7 +37,7 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <button id="photoCapture" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h4l2-3h6l2 3h4v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button><section id="photoStudio" hidden><button id="photoClose" style="float:right">×</button><h2>Photo Studio</h2><img id="photoPreview" alt="Aktuelle Ansicht"><select id="photoEffect"><option value="realistic">Make it realistic · 1830</option><option value="depth">Depth Map</option><option value="two">Two Colors</option><option value="painting">Oil Painting</option><option value="engraving">Copper Engraving</option></select><button id="photoGenerate">Generate with Gemini</button><button id="photoCompare" hidden>Original / Ergebnis</button><button id="photoDownload">Download</button><div id="photoProgress" hidden style="display:flex;align-items:center;gap:10px;margin:12px 0"><span class="photoSpinner"></span><span id="photoElapsed"></span></div><p id="photoStatus" role="status" aria-live="polite"></p><small>KI-Rekonstruktion, kein historisches Original. Bildgenerierung kann Kosten verursachen.</small></section><script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents} from './historical-scene.js?v=woodland-line-5';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents} from './historical-scene.js?v=road-routing-6';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 import {installHistoricalGame,placeStatus} from './historical-game.js?v=3';
 import {updateBridges} from './historical-bridges.js?v=2';
@@ -180,15 +180,23 @@ try{
    }
   }
   for(let k=0;k<widths.length;k++){
-   const width=widths[k]/scale,x=k%n,z=Math.floor(k/n),variation=Math.sin(x*.087+Math.sin(z*.09))*Math.cos(z*.067);
-   const distance=offsets[k]-Math.min(.83,width*.22)-variation*.09;
-   rgba[4*k]=65;rgba[4*k+1]=52;rgba[4*k+2]=41;
-   rgba[4*k+3]=width>1&&width<22?Math.round((48+12*variation)*Math.exp(-distance*distance/.13)):0
+   const width=widths[k]/scale,x=(k%n)/scale,z=Math.floor(k/n)/scale;
+   const variation=Math.sin(x*.31+Math.sin(z*.27))*Math.cos(z*.23);
+   const mud=Math.max(0,Math.sin(x*.19+z*.13+Math.sin(z*.31))*Math.cos(z*.17-x*.09));
+   const merge=THREE.MathUtils.smoothstep(mud,.35,.85);
+   const center=Math.min(.83,width*.22)*(1-.9*merge)+variation*.18;
+   const spread=.075+.22*(variation*.5+.5)+merge*.8;
+   const distance=offsets[k]-Math.max(0,center);
+   const grain=.85+.15*Math.sin(x*17.3+z*13.7);
+   const rut=Math.exp(-distance*distance/spread);
+   rgba[4*k]=39;rgba[4*k+1]=28;rgba[4*k+2]=20;
+   rgba[4*k+3]=width>1&&width<35?Math.round(Math.min(180,(95+45*merge)*rut*grain+merge*45)):0;
   }
   ctx.putImageData(pixels,0,0);
   const surface=document.createElement('canvas');surface.width=texture.image.width;surface.height=texture.image.height;
   const paint=surface.getContext('2d');paint.drawImage(texture.image,0,0);
-  paint.drawImage(mask,0,0,surface.width,surface.height);texture.image=surface;texture.needsUpdate=true
+  paint.drawImage(mask,0,0,surface.width,surface.height);texture.image=surface;texture.needsUpdate=true;
+  const relief=document.createElement('canvas');relief.width=relief.height=n;const rc=relief.getContext('2d');rc.fillStyle='#bcbcbc';rc.fillRect(0,0,n,n);rc.drawImage(mask,0,0);const bump=new THREE.CanvasTexture(relief);groundMesh.material.bumpMap=bump;groundMesh.material.bumpScale=.38;groundMesh.material.needsUpdate=true
  }
  const [ground,roofs]=await Promise.all([texture(placeAsset(row,'ground.webp')),texture(placeAsset(row,'roof.webp'))]);
  const groundMesh=terrain(data,ground),houses=makeBuildings(data,data.historical,roofs);
