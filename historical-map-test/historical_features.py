@@ -5,9 +5,9 @@ from shapely.ops import unary_union
 from shapely import make_valid
 from rasterio.features import shapes,rasterize
 
-CHURCH,CEMETERY,WOOD,STONE=10,11,12,13
+CHURCH,CEMETERY,WOOD,STONE,ECONOMY=10,11,12,13,14
 BRIDGES=(7,WOOD,STONE)
-SPECIAL_COLORS={CHURCH:(64,64,64),CEMETERY:(0,166,166),WOOD:(192,96,32),STONE:(112,128,224),7:(255,128,0)}
+SPECIAL_COLORS={ECONOMY:(212,0,0),CHURCH:(64,64,64),CEMETERY:(0,166,166),WOOD:(192,96,32),STONE:(112,128,224),7:(255,128,0)}
 def parts(g):
     if g.is_empty:return []
     if g.geom_type=="Polygon":return [g]
@@ -48,7 +48,7 @@ def decorations(ids,grid,bounds,preserved,modern_water,modern_cemetery,building_
             crossing=m&nearby
             if crossing.sum()<max(2,m.sum()*.12):continue
             keep=kind!="wood" and (preserved&m).sum()/m.sum()>=.45
-            if not keep and kind!='unknown':under|=crossing
+            if kind=='stone' or (not keep and kind!='unknown'):under|=crossing
             axis=edges[int(lengths.argmax())]/max(length,.001)
             # Convert UTM axis to scene X/Z coordinates.
             bridges.append({"ring":ring(g.exterior),"holes":[ring(r) for r in g.interiors],"kind":kind,"preserved":bool(keep),"axis":[float(axis[0]),float(-axis[1])],"length":round(length,2),"width":round(width,2)})
@@ -87,3 +87,22 @@ def bank_relief(water,buildings,bridges,s,grid_n=257):
     h[cv2.resize((water|protected).astype(np.uint8),(grid_n,grid_n),interpolation=cv2.INTER_NEAREST)>0]=0
     h[:1,:]=h[-1:,:]=h[:,:1]=h[:,-1:]=0
     return [[int(i),round(float(v),3)] for i,v in enumerate(h.ravel()) if v>=.025]
+
+def field_regions(mask,grid,bounds):
+    """Compact scene-local historical arable polygons, including holes."""
+    cx=(bounds[0]+bounds[2])/2;cy=(bounds[1]+bounds[3])/2
+    def ring(r):
+        return [[round(x-cx,2),round(cy-y,2)] for x,y in list(r.coords)[:-1]]
+    fields=[]
+    for g in sorted(polygons(mask,grid,18),key=lambda q:q.area,reverse=True)[:500]:
+        for q in parts(g.simplify(.65,preserve_topology=True)):
+            if q.area>=18:fields.append({"ring":ring(q.exterior),"holes":[ring(h) for h in q.interiors],"area_m2":round(q.area,1)})
+    return fields
+
+def fields_from_saved_mask(path,meta):
+    """Upgrade published cached scenes without Gemini or PatchMatch."""
+    from PIL import Image
+    from rasterio.transform import from_bounds
+    if not (path/"mask.png").exists():return []
+    a=np.asarray(Image.open(path/"mask.png").convert("RGB"))
+    return field_regions(np.all(a==(255,255,0),axis=2),from_bounds(*meta["bbox"],a.shape[1],a.shape[0]),meta["bbox"])
