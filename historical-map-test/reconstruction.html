@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {cadastrePreview} from '/cadastre-preview.js';
-import {terrain,makeBuildings,historicalTerrainData,updateTerrain,historicalSpecials,historicalLife,installBuildingPicker} from '/historical-scene.js?v=historical-design-3';
+import {terrain,makeBuildings,historicalTerrainData,updateTerrain,historicalSpecials,historicalLife,installBuildingPicker} from '/historical-scene.js?v=historical-life-4';
 
 // Lightweight atmospheric sky: one sphere, no postprocessing passes or assets.
 function atmosphere(scene,size){
@@ -80,7 +80,7 @@ async function init3D(){
  solar.append(publish);document.getElementById('shade')?.after(solar);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-extent*.85,right:extent*.85,top:extent*.85,bottom:-extent*.85,near:1,far:extent*3});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-0.00015;sun.shadow.normalBias=.35;scene.add(sun,sun.target);
  camera=new THREE.PerspectiveCamera(43,1,1,3000);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=40;controls.maxDistance=2400;controls.maxPolarAngle=Math.PI/2-.025;resetCamera();
  maps.today=await mapTexture('/data/dop.png');maps.historical=await mapTexture(groundURL(info));
- baseElevation=data.elevation;const historicData=historicalTerrainData(data);historicElevation=historicData.elevation;terrainMesh=terrain(historicData,maps.historical);specials=historicalSpecials(historicData,maps.historical,maps.today);scene.add(terrainMesh,specials);
+ baseElevation=data.elevation;const historicData=historicalTerrainData(data);data.historical=historicData.historical;historicElevation=historicData.elevation;terrainMesh=terrain(historicData,maps.historical);specials=historicalSpecials(historicData,maps.historical,maps.today);scene.add(terrainMesh,specials);
  groups.today=makeBuildings(data,data.today,maps.today);groups.historical=makeBuildings(historicData,data.historical,maps.today);scene.add(groups.today,groups.historical);selectMode(mode);
  picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>groups[mode],ground:terrainMesh,container:$('scene'),isHistorical:()=>mode==='historical'});
  fetch('/reconstruction/details.json',noCache).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(d=>{cadastreData=d;picker.setDetails(d);life?.dispose();life=historicalLife({...data,elevation:historicElevation},d);scene.add(life.group);life.group.visible=mode==='historical';renderer.shadowMap.needsUpdate=true;if(view==='parcels')show('parcels');$('cadastreStatus').textContent=d.annotated?'Kataster geladen: '+d.buildings.filter(b=>b.number).length+' Hausnummern · '+d.parcels.length+' Flurstücke.':'Keine gespeicherte Katasterauswertung für diesen Ort.'}).catch(e=>{$('cadastreStatus').textContent='Kataster konnte nicht geladen werden: '+e.message;$('cadastreStatus').classList.add('bad');console.error(e)});
