@@ -428,12 +428,24 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      if(!length)continue;
      for(;carry<length;carry+=3.1){
       const bx=a[0]+dx*carry/length,bz=a[1]+dz*carry/length;
-      const rng=histRandom(hash(bx,bz)),small=!large(patch),h=small?4.5+rng()*2:9.1+rng()*1.5,r=small?Math.min(2.4,Math.max(.45,Math.sqrt(patchArea(patch))*.19)):3.2+rng()*.65;
+      const rng=histRandom(hash(bx,bz)),small=!large(patch),h=small?4.5+rng()*2:9.1+rng()*1.5;let r=small?Math.min(2.4,Math.max(.45,Math.sqrt(patchArea(patch))*.19)):3.2+rng()*.65;
       const nx=-dz/length,nz=dx/length;
       let spot=null;
       for(const sign of [1,-1])for(const inset of [r*1.35,r*1.65,r*2]){
        const x=bx+nx*sign*inset,z=bz+nz*sign*inset;
        if(!spot&&inRegion(patch,x,z)&&plants.boxFree(x,z,r)&&Array.from({length:16},(_,j)=>j*Math.PI/8).every(t=>inRegion(patch,x+Math.cos(t)*r*1.28,z+Math.sin(t)*r*1.28)))spot=[x,z];
+      }
+      if(!spot){
+       // A narrow strip has no full-size crown inset: follow its local medial line.
+       let best=null;
+       for(const sign of [1,-1])for(let d=.15;d<=7;d+=.25){
+        const x=bx+nx*sign*d,z=bz+nz*sign*d;
+        if(!inRegion(patch,x,z))continue;
+        const clearance=distanceToEdge(patch,x,z);
+        if(!plants.boxFree(x,z,.2))continue;
+        if(!best||clearance>best.clearance)best={x,z,clearance};
+       }
+       if(best){r=Math.min(r,Math.max(.12,best.clearance/1.35));spot=[best.x,best.z]}
       }
       if(!spot)continue;
       const [x,z]=spot,key=Math.round(x/2)+','+Math.round(z/2);
