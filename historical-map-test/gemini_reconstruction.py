@@ -47,6 +47,19 @@ def api_request(action,payload,key,timeout):
                 method="POST")
     with urlopen(req,timeout=timeout) as f:return json.load(f)
 
+def upload_image(data,mime,key):
+    headers={"x-goog-api-key":key,"X-Goog-Upload-Protocol":"resumable","X-Goog-Upload-Command":"start","X-Goog-Upload-Header-Content-Length":str(len(data)),"X-Goog-Upload-Header-Content-Type":mime,"Content-Type":"application/json"}
+    req=Request(f"{API_BASE}/upload/v1beta/files",data=json.dumps({"file":{"display_name":"historical-map"}}).encode(),headers=headers,method="POST")
+    with urlopen(req,timeout=60) as f:
+        upload_url=f.headers.get("X-Goog-Upload-URL")
+    if not upload_url:raise RuntimeError("Gemini Files API lieferte keine Upload-URL.")
+    req=Request(upload_url,data=data,headers={"X-Goog-Upload-Offset":"0","X-Goog-Upload-Command":"upload, finalize","Content-Type":mime},method="POST")
+    with urlopen(req,timeout=120) as f:
+        file=json.load(f).get("file",{})
+    if not file.get("uri") or file.get("state","ACTIVE")!="ACTIVE":
+        raise RuntimeError("Gemini-Datei ist nicht verfügbar; keine Bildgenerierung ausgeführt.")
+    return file["uri"]
+
 def error_detail(exc,key):
     detail="Keine zusätzliche Fehlermeldung."
     error_status=""
@@ -92,12 +105,16 @@ def whole_mask(source,out,n,log,refresh=False):
                 payload_image=buf.getvalue();mime="image/jpeg"
                 source_size=list(image.size)
             prompt=nano_prompt()
-            contents=[{"role":"user","parts":[{"inlineData":{"mimeType":mime,"data":base64.b64encode(payload_image).decode("ascii")}},{"text":prompt}]}]
-            payload={"model":MODEL,"input":[{"type":"image","mime_type":mime,"data":base64.b64encode(payload_image).decode("ascii")},{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"2K","aspect_ratio":"1:1"}}
             log(f"Nano Banana 3: vollständige Karte ({source_size[0]} × {source_size[1]}, {len(payload_image)/1024/1024:.2f} MiB JPEG), {len(prompt)} Prompt-Zeichen, Interactions API; 2K-Rasterausgabe.")
-            stage="countTokens"
+            stage="filesUpload"
             estimated=None
             try:
+                save_status("Historische Karte wird über die Gemini Files API hochgeladen …")
+                uri=upload_image(payload_image,mime,key)
+                log("Gemini Files API: Bild hochgeladen; Generierung referenziert Datei-URI statt Base64.")
+                contents=[{"role":"user","parts":[{"fileData":{"mimeType":mime,"fileUri":uri}},{"text":prompt}]}]
+                payload={"model":MODEL,"input":[{"type":"image","mime_type":mime,"uri":uri},{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"2K","aspect_ratio":"1:1"}}
+                stage="countTokens"
                 save_status("Gemini prüft die Eingabetoken vor der Bildgenerierung …")
                 try:
                     count=api_request("countTokens",{"contents":contents},key,60)
@@ -139,7 +156,7 @@ def whole_mask(source,out,n,log,refresh=False):
                 raise RuntimeError(f"Gemini lieferte {len(images)} statt einer Bildmaske (Status: {response.get('status')}); kein Neuversuch.")
             raw=base64.b64decode(images[0]["data"],validate=True)
             usage=response.get("usage",{})
-            meta={"model":MODEL,"requested_size":"2K","source_sha256":digest,"usage":usage,"palette_version":4,"image_transport":"interactions_inline_image","source_size":source_size,"input_mime":mime,"input_bytes":len(payload_image),"estimated_input_tokens":estimated}
+            meta={"model":MODEL,"requested_size":"2K","source_sha256":digest,"usage":usage,"palette_version":4,"image_transport":"interactions_files_uri","source_size":source_size,"input_mime":mime,"input_bytes":len(payload_image),"estimated_input_tokens":estimated}
             # Save the paid answer before any validation or decoding can fail.
             tmp=pending.with_suffix(".tmp");tmp.write_bytes(raw);tmp.replace(pending)
             tmp=pending_meta.with_suffix(".tmp");tmp.write_text(json.dumps(meta));tmp.replace(pending_meta)
