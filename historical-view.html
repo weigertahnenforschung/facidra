@@ -37,7 +37,7 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <button id="photoCapture" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h4l2-3h6l2 3h4v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button><section id="photoStudio" hidden><button id="photoClose" style="float:right">×</button><h2>Photo Studio</h2><img id="photoPreview" alt="Aktuelle Ansicht"><select id="photoEffect"><option value="realistic">Make it realistic · 1830</option><option value="depth">Depth Map</option><option value="two">Two Colors</option><option value="painting">Oil Painting</option><option value="engraving">Copper Engraving</option></select><button id="photoGenerate">Generate with Gemini</button><button id="photoCompare" hidden>Original / Ergebnis</button><button id="photoDownload">Download</button><div id="photoProgress" hidden style="display:flex;align-items:center;gap:10px;margin:12px 0"><span class="photoSpinner"></span><span id="photoElapsed"></span></div><p id="photoStatus" role="status" aria-live="polite"></p><small>KI-Rekonstruktion, kein historisches Original. Bildgenerierung kann Kosten verursachen.</small></section><script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex} from './historical-scene.js?v=landscape-3';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents} from './historical-scene.js?v=village-population-1';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 import {installHistoricalGame,placeStatus} from './historical-game.js?v=3';
 import {updateBridges} from './historical-bridges.js?v=2';
@@ -258,7 +258,7 @@ try{
   crowd.update(performance.now(),camera.position.distanceTo(controls.target));dirty=true;signal('people-ready',{count:crowd.count});if(houseTarget&&!houseFlight&&!houseCancelled)houseAt=performance.now()+650;
   if(pendingFocus){if(!focusPerson(pendingFocus))showPerson(pendingFocus);pendingFocus=null}
  };
- if(queuedPeople)loadPeople(queuedPeople);else if(!embedded){const male=['Johann','Georg','Michael','Josef','Andreas','Martin','Franz','Jakob','Sebastian','Peter'],female=['Maria','Anna','Katharina','Barbara','Margaretha','Elisabeth','Theresia','Magdalena','Eva','Walburga'],last=['Bauer','Müller','Schmid','Fischer','Weber','Wagner','Huber','Meyer','Schneider','Wolf','Kraus','Lang','Beck','Hofmann','Schuster','Brunner'];const pick=a=>a[Math.floor(Math.random()*a.length)];loadPeople(Array.from({length:200},(_,i)=>{const sex=Math.random()<.5?'male':'female';return {id:'npc-'+i,name:pick(sex==='male'?male:female)+' '+pick(last),sex,events:[],houses:[],fictional:true}}));}
+ if(queuedPeople)loadPeople(queuedPeople);else if(!embedded){loadPeople(estimatedVillageResidents(data,details||{}));}
  resize();reset();window.addEventListener('resize',resize);
  let originalPhoto='',editedPhoto='',photoRequest=null,photoTimer=null,photoStarted=0;
  $('photoCapture').hidden=false;
