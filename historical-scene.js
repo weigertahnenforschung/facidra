@@ -863,7 +863,7 @@ export function historicalHouseIndex(data,details,number){
  return -1;
 }
 export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
- const group=new THREE.Group(),s=data.size,half=s/2,rng=histRandom(92437),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const group=new THREE.Group(),s=data.size,half=s/2,rng=histRandom(92437),reduced=false;
  const resolution=Math.min(2048,Math.max(128,Math.ceil(s/.72))),canvas=document.createElement('canvas');canvas.width=canvas.height=resolution;
  const ctx=canvas.getContext('2d',{willReadFrequently:true}),pixel=resolution/s;
  function draw(p,color,stroke=false){if(!p.ring?.length)return;ctx.beginPath();for(const r of [p.ring,...(p.holes||[])]){if(r.length<3)continue;r.forEach(([x,z],i)=>{const a=(x+half)*pixel,b=(z+half)*pixel;i?ctx.lineTo(a,b):ctx.moveTo(a,b)});ctx.closePath()}ctx.fillStyle=color;ctx.fill('evenodd');if(stroke){ctx.strokeStyle=color;ctx.lineWidth=.65*pixel;ctx.stroke()}}
@@ -940,7 +940,7 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
  const marker=new THREE.Mesh(new THREE.RingGeometry(.62,.85,24),new THREE.MeshBasicMaterial({color:0xffcc58,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;marker.visible=false;group.add(marker);
  let selected=-1,last=-Infinity,lastBounds=-Infinity;
  function set(mesh,i,x,y,z,angle,scale=1,swing=0){dummy.position.set(x,y,z);dummy.rotation.set(swing,angle,0,'YXZ');dummy.scale.setScalar(scale);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
- function update(now,distance=300,camera=null){const interval=distance>650?1000:distance>300?220:65;if(now-last<interval)return false;const initial=last===-Infinity; if(distance>650&&!initial&&selected<0){last=previousTime=now;return false}const frustum=camera?new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;const probe=new THREE.Vector3();const dt=previousTime?Math.min(.1,(now-previousTime)/1000):0;last=previousTime=now;const visual=THREE.MathUtils.clamp(1+(distance-160)/800,1,1.9);
+ function update(now,distance=300,camera=null){const interval=distance>650?250:distance>300?120:65;if(now-last<interval)return false;const initial=last===-Infinity; const frustum=camera?new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;const probe=new THREE.Vector3();const dt=previousTime?Math.min(.5,(now-previousTime)/1000):0;last=previousTime=now;const visual=THREE.MathUtils.clamp(1+(distance-160)/800,1,1.9);
   for(let i=0;i<count;i++){const w=walkers[i];if(!initial&&i!==selected&&frustum&&!frustum.containsPoint(probe.set(w.x,yAt(w.x,w.z)+1,w.z)))continue;if(!reduced&&!w.to&&!w.boat&&now>=w.waitUntil)next(w);if(w.boat&&!reduced){const b=w.boat,to=b.dock.route[b.index],len=Math.hypot(to.x-b.from.x,to.z-b.from.z);b.progress+=dt*.95/Math.max(.15,len);const t=Math.min(1,b.progress);w.x=b.from.x+(to.x-b.from.x)*t;w.z=b.from.z+(to.z-b.from.z)*t;w.angle=Math.atan2(to.x-b.from.x,to.z-b.from.z);
     const afloat=b.index>0&&b.index<b.dock.route.length-1;b.slot.model.visible=afloat;b.slot.model.position.set(w.x,terrainHeight(data,w.x,w.z)-data.minElevation+.08,w.z);b.slot.model.rotation.y=w.angle;
     if(t>=1){b.from=to;b.index++;b.progress=0;if(b.index>=b.dock.route.length){b.slot.model.visible=false;b.slot.used=false;w.boat=null;w.lastBoat=now;next(w)}}
