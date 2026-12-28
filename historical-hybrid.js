@@ -1,6 +1,6 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
 import {placeAsset} from './historical-catalog.js';
-import {configureHistoricalShadows,terrain,makeBuildings,installBuildingPicker,legacyBuildingDetails,historicalLife,historicalSpecials,historicalBankOverlay} from './historical-scene.js?v=solar-garden-1';
+import {configureHistoricalShadows,terrain,makeBuildings,installBuildingPicker,legacyBuildingDetails,historicalLife,historicalSpecials,historicalBankOverlay} from './historical-scene.js?v=parcel-field-water-2';
 
 const ID='facidra-historic-model',RASTER='facidra-historic-ground';
 const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error('Historical asset unavailable');return r.json()};
