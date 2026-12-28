@@ -243,7 +243,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  // Instanced fruit-tree and hedge models: asymmetric branching, rough leaf
  // silhouettes and muted aerial-photo colours; no external assets or downloads.
  function gardenPlants(){
-  const occupied=buildFootprintIndex(data),half=data.size/2,branches=[],treeSets=[[],[],[]],shrubSets=[[],[]];
+  const occupied=buildFootprintIndex(data),half=data.size/2,branches=[],treeSets=[[],[],[]],forestSets=[[],[],[]],shrubSets=[[],[]];
   const mobile=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
   const treePalette=[0x46523a,0x4d583c,0x3f5038,0x51583c,0x43523d,0x596044];
   const shrubPalette=[0x3e4c34,0x46513a,0x414f37,0x4b563f,0x50563d];
@@ -270,7 +270,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     const end=new THREE.Vector3(x+Math.cos(a)*r*(.5+random()*.18),y+h*(.62+random()*.12),z+Math.sin(a)*r*(.5+random()*.18));
     branch(root,end,h*(.009+random()*.004),0x6a563e);
    }
-   treeSets[variant].push({p:[x+leanX,y,z+leanZ],s:[r,h,r*(.87+random()*.17)],a:angle,c:tint??treePalette[Math.floor(random()*treePalette.length)]});
+   (tint?.map?forestSets:treeSets)[variant].push({p:[x+leanX,y,z+leanZ],s:[r,h,r*(.87+random()*.17)],a:angle,c:tint?.map?0xffffff:tint??treePalette[Math.floor(random()*treePalette.length)]});
    for(let i=0;i<23;i++)rng();
   }
   // Procedural bark/foliage models are shared between instances. Each leaf mass
@@ -327,9 +327,25 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   }
   return {boxFree,shrub,tree,finish(group){
    addMesh(group,branches,new THREE.CylinderGeometry(.56,1,1,7),new THREE.MeshStandardMaterial({color:0xffffff,roughness:1}));
-   if(!treeSets.some(s=>s.length)&&!shrubSets.some(s=>s.length))return;
+   if(!treeSets.some(s=>s.length)&&!forestSets.some(s=>s.length)&&!shrubSets.some(s=>s.length))return;
    const tex=leafTexture(),mat=()=>new THREE.MeshStandardMaterial({color:0xffffff,map:tex,vertexColors:true,roughness:1,metalness:0});
    treeSets.forEach((items,i)=>{if(items.length)addMesh(group,items,crownGeometry(241+i*53,false),mat())});
+   const forestMap=ground?.material?.map;
+   if(forestMap)forestSets.forEach((items,i)=>{
+    if(!items.length)return;
+    const material=new THREE.MeshStandardMaterial({color:0xffffff,map:forestMap,roughness:1,metalness:0});
+    material.onBeforeCompile=shader=>{
+     shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
+      #include <uv_vertex>
+      #ifdef USE_MAP
+       vec4 forestWorld=instanceMatrix*vec4(position,1.0);
+       vMapUv=vec2(.5+forestWorld.x/${Number(data.size).toFixed(6)},.5-forestWorld.z/${Number(data.size).toFixed(6)});
+      #endif
+     `);
+    };
+    material.customProgramCacheKey=()=> 'forest-ground-projection-'+data.size;
+    addMesh(group,items,crownGeometry(241+i*53,false),material);
+   });
    shrubSets.forEach((items,i)=>{if(items.length)addMesh(group,items,crownGeometry(831+i*71,true),mat())});
   }};
  }
@@ -385,9 +401,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     for(let i=0;i<position.count;i++)uv.setXY(i,.5+position.getX(i)/data.size,.5-position.getZ(i)/data.size);
     canopy.castShadow=true;
    }
-   const sample=document.createElement('canvas');sample.width=sample.height=256;
-   const ctx=sample.getContext('2d');ctx.drawImage(map.image,0,0,256,256);
-   const pixels=ctx.getImageData(0,0,256,256).data,used=new Set();
+   const used=new Set();
    for(const patch of woods)for(const ring of [patch.ring,...(patch.holes||[])]){
     if(!ring?.length)continue;
     let carry=0;
@@ -397,11 +411,8 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      for(;carry<length;carry+=3.1){
       const x=a[0]+dx*carry/length,z=a[1]+dz*carry/length,key=Math.round(x/2)+','+Math.round(z/2);
       if(used.has(key)||!plants.boxFree(x,z,.65))continue;used.add(key);
-      const side=inRegion(patch,x-dz/length,z+dx/length)?1:-1;
-      const pixel=v=>Math.max(0,Math.min(255,Math.floor((v/data.size+.5)*256)));
-      const k=4*(pixel(z+side*dx/length*2)*256+pixel(x-side*dz/length*2));
-      const rng=histRandom(hash(x,z)),color=(pixels[k]<<16)|(pixels[k+1]<<8)|pixels[k+2];
-      plants.tree(x,z,6.6+rng()*1.25,3.2+rng()*.65,rng,color);
+      const rng=histRandom(hash(x,z));
+      plants.tree(x,z,6.6+rng()*1.25,3.2+rng()*.65,rng,{map:true});
      }
      carry-=length
     }
