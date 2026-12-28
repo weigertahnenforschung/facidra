@@ -37,7 +37,7 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
  const buildingLayer='facidra-place-buildings',oldFilter=map.getFilter(buildingLayer);
  // A modest buffer prevents modern boundary-crossing buildings overlapping the historic edge.
  const pad=12*unit,exclude={type:'Polygon',coordinates:[[[bounds.minX-pad,bounds.minY-pad],[bounds.maxX+pad,bounds.minY-pad],[bounds.maxX+pad,bounds.maxY+pad],[bounds.minX-pad,bounds.maxY+pad],[bounds.minX-pad,bounds.minY-pad]].map(([x,y])=>{const p=new MC(x,y).toLngLat();return [p.lng,p.lat]})]};
- let scene,renderer,camera,picker,life,ground,houses,sun,ambient,disposed=false,start=performance.now(),last=0,localData,originY=0,timer=0,filterTimer=0,filterKey='';
+ let scene,renderer,camera,picker,life,ground,houses,sun,ambient,credits,disposed=false,start=performance.now(),last=0,localData,originY=0,timer=0,filterTimer=0,filterKey='';
  const combined=new THREE.Matrix4(),inv=new THREE.Matrix4(),clipNear=new THREE.Vector3(),clipFar=new THREE.Vector3();
  function rayAt(ray,p){clipNear.set(p.x,p.y,-1).applyMatrix4(inv);clipFar.set(p.x,p.y,1).applyMatrix4(inv);ray.ray.origin.copy(clipNear);ray.ray.direction.copy(clipFar).sub(clipNear).normalize();ray.camera=camera}
  function sample(h,x,z){const n=h.length,u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),fx=u-i,fz=v-j;return fx+fz<=1?h[j][i]+fx*(h[j][i+1]-h[j][i])+fz*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-fx)*(h[j+1][i]-h[j+1][i+1])+(1-fz)*(h[j+1][i]-h[j+1][i+1])}
@@ -50,7 +50,7 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
   const historical=original.historical.map(b=>({...b,faces:(b.faces||[]).map(f=>({...f,rings:f.rings.map(r=>r.map(([x,y,z])=>[x,y-sample(elevation,x,z)+sample(h,x,z),z]))}))}));
   return {...original,elevation:h,minElevation:originY,historical};
  }
- map.addSource(RASTER,{type:'image',url:placeAsset(row,'ground.webp'),coordinates:corners,attribution:'Historische Rekonstruktion · Bayerische Vermessungsverwaltung (CC BY 4.0) · OpenHistoricalMap / Wikidata (CC0) · GOV / CompGen (CC BY-SA 4.0)'});
+ map.addSource(RASTER,{type:'image',url:placeAsset(row,'ground.webp'),coordinates:corners});
  map.addLayer({id:RASTER,type:'raster',source:RASTER,paint:{'raster-fade-duration':0,'raster-opacity':1}},map.getLayer(buildingLayer)?buildingLayer:undefined);
  function filterBuildings(){
   filterTimer=0;if(disposed||!map.getLayer(buildingLayer))return;
@@ -79,6 +79,7 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
   houses=makeBuildings(localData,localData.historical,roof);scene.add(houses);
   life=historicalLife(localData,details);scene.add(life.group);
   picker=installBuildingPicker({renderer,camera,scene,data:localData,getGroup:()=>houses,ground,container:container||map.getContainer(),rayForNDC:rayAt,onChange:()=>map.triggerRepaint()});picker.setDetails(details);
+  credits=document.createElement('a');credits.href=placeAsset(row,'sources.json');credits.target='_blank';credits.rel='noopener';credits.textContent='Historische Rekonstruktion · Quellen / Lizenzen';credits.style.cssText='position:absolute;bottom:26px;left:8px;z-index:3;font:10px system-ui;background:#fffd;padding:3px 6px;border-radius:4px;color:#24312c';(container||map.getContainer()).append(credits);
   if(house){const norm=v=>String(v??'').toLowerCase().replace(/\s+/g,'');const hits=(details.buildings||[]).map((b,i)=>({b,i})).filter(({b})=>norm(b.number)===norm(house));if(hits.length===1){const {b,i}=hits[0],p=b.point||localData.historical[i]?.faces?.[0]?.rings?.[0]?.[0]?.filter((_,j)=>j!==1);if(p){picker.selectHouse(i);const pos=ll(...p);map.easeTo({center:pos,zoom:Math.max(map.getZoom(),18.6),duration:800});onHouse?.(b.number,pos)}}}
  },render(gl,args){
   if(disposed||!renderer)return;const m=args?.defaultProjectionData?.mainMatrix||args;if(!m||m.length!==16)return;
@@ -89,12 +90,12 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
   camera.position.copy(clipNear);camera.up.set(0,1,0);camera.lookAt(clipFar);camera.updateMatrixWorld(true);
   camera.projectionMatrix.copy(combined).multiply(camera.matrixWorld);camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   const now=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,t=reduced?1:Math.min(1,(now-start)/4800),ease=1-(1-t)**3,solar=original.solar||{azimuth:305,elevation:47},a=(solar.azimuth-22*(1-ease))*Math.PI/180,e=(3+(solar.elevation-3)*ease)*Math.PI/180;
-  if(t<1||!last){sun.position.set(s*Math.sin(a)*Math.cos(e),s*Math.sin(e),-s*Math.cos(a)*Math.cos(e));sun.color.set(0xffba86).lerp(new THREE.Color(0xfff4df),ease);sun.intensity=.8+1.65*ease;renderer.shadowMap.needsUpdate=true}
+  if(t<1||!last||last<start+4800){sun.position.set(s*Math.sin(a)*Math.cos(e),s*Math.sin(e),-s*Math.cos(a)*Math.cos(e));sun.color.set(0xffba86).lerp(new THREE.Color(0xfff4df),ease);sun.intensity=.8+1.65*ease;renderer.shadowMap.needsUpdate=true}
   const distance=40075016.68557849*Math.cos(row.latitude*Math.PI/180)/(512*2**map.getZoom())*map.getCanvas().clientHeight;
   life.update(now,distance);last=now;
   renderer.resetState();renderer.render(scene,camera);renderer.resetState();
   if(!timer&&!document.hidden&&map.getZoom()>13.5&&(!reduced||t<1))timer=setTimeout(()=>{timer=0;if(!disposed)map.triggerRepaint()},75);
- },onRemove(){disposed=true;clearTimeout(timer);clearTimeout(filterTimer);map.off('sourcedata',onSource);picker?.dispose();life?.dispose();scene?.traverse(o=>{o.geometry?.dispose();if(o.material){if(o.material.map!==roof)o.material.map?.dispose();o.material.dispose()}});renderer?.dispose()}};
+ },onRemove(){disposed=true;clearTimeout(timer);clearTimeout(filterTimer);map.off('sourcedata',onSource);credits?.remove();picker?.dispose();life?.dispose();scene?.traverse(o=>{o.geometry?.dispose();if(o.material){if(o.material.map!==roof)o.material.map?.dispose();o.material.dispose()}});renderer?.dispose()}};
  try{map.addLayer(layer)}catch(e){clearTimeout(filterTimer);map.off('sourcedata',onSource);if(map.getLayer(RASTER))map.removeLayer(RASTER);if(map.getSource(RASTER))map.removeSource(RASTER);if(map.getLayer(buildingLayer))map.setFilter(buildingLayer,oldFilter||null);delete map.__facidraHistoricalBounds;map.fire('facidra-historical-bounds');throw e}
  return {remove(){if(disposed)return;if(map.getLayer(ID))map.removeLayer(ID);if(map.getLayer(RASTER))map.removeLayer(RASTER);if(map.getSource(RASTER))map.removeSource(RASTER);if(map.getLayer(buildingLayer))map.setFilter(buildingLayer,oldFilter||null);delete map.__facidraHistoricalBounds;map.fire('facidra-historical-bounds');map.triggerRepaint()}};
 }
