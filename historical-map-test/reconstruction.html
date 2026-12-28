@@ -59,17 +59,27 @@ let sun,ambient,air,fitShadows;let shadeEnabled=true;
 function updateShading(){if(sun){sun.castShadow=shadeEnabled;sun.intensity=shadeEnabled?2.0:0;ambient.intensity=shadeEnabled?1.45:3.0;air?.update(sun,ambient,shadeEnabled);renderer.shadowMap.enabled=shadeEnabled;renderer.shadowMap.needsUpdate=true;scene.traverse(o=>{if(o.isMesh)o.material.needsUpdate=true})}$('shade').hidden=false;$('shade').textContent='Sonne & Schatten: '+(shadeEnabled?'An':'Aus')}
 $('shade').onclick=()=>{shadeEnabled=!shadeEnabled;updateShading()};
 function mapTexture(url){return new Promise((ok,fail)=>loader.load(url,t=>{t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());ok(t)},undefined,fail))}
-// Keep the orbit direction intact: only translate the camera and its target
-// together if the actual terrain surface would intersect the camera.
-function keepCameraAboveGround(){
- if(!data?.elevation||!camera||!controls)return;
- const h=data.elevation,n=h.length,s=data.size;
- const x=(camera.position.x/s+.5)*(n-1),z=(camera.position.z/s+.5)*(n-1);
- if(x<0||z<0||x>n-1||z>n-1)return;
+// Stop inward dolly at the terrain, without changing orbit inclination.
+const previousCameraPosition=new THREE.Vector3(),previousOrbitTarget=new THREE.Vector3();
+function cameraClearance(p){
+ const h=data?.elevation;if(!h||h.length<2)return Infinity;
+ const n=h.length,s=data.size,x=(p.x/s+.5)*(n-1),z=(p.z/s+.5)*(n-1);
+ if(x<0||z<0||x>n-1||z>n-1)return Infinity;
  const i=Math.min(n-2,Math.floor(x)),j=Math.min(n-2,Math.floor(z)),u=x-i,v=z-j;
- const ground=(h[j][i]*(1-u)+h[j][i+1]*u)*(1-v)+(h[j+1][i]*(1-u)+h[j+1][i+1]*u)*v-data.minElevation;
- const lift=ground+1.25-camera.position.y;
- if(lift>0){camera.position.y+=lift;controls.target.y+=lift;camera.updateMatrixWorld();}
+ const ground=(u+v<=1?h[j][i]+u*(h[j][i+1]-h[j][i])+v*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-u)*(h[j+1][i]-h[j+1][i+1])+(1-v)*(h[j][i+1]-h[j+1][i+1]))-data.minElevation;
+ return p.y-ground;
+}
+function updateCamera(){
+ previousCameraPosition.copy(camera.position);previousOrbitTarget.copy(controls.target);
+ controls.update();
+ if(cameraClearance(camera.position)>=.65)return;
+ if(cameraClearance(previousCameraPosition)<.65)return;
+ const end=camera.position.clone(),endTarget=controls.target.clone(),probe=new THREE.Vector3();
+ let lo=0,hi=1;
+ for(let i=0;i<16;i++){const m=(lo+hi)/2;probe.lerpVectors(previousCameraPosition,end,m);if(cameraClearance(probe)>=.65)lo=m;else hi=m;}
+ camera.position.lerpVectors(previousCameraPosition,end,lo);
+ controls.target.lerpVectors(previousOrbitTarget,endTarget,lo);
+ camera.lookAt(controls.target);camera.updateMatrixWorld();
 }
 function resetCamera(){if(!camera)return;const s=data?.size||840;camera.position.set(s*.78,s*.71,s*.82);controls.target.set(0,20,0);controls.update()}
 function resize(){if(!renderer||$('scene').hidden)return;let w=$('scene').clientWidth,h=$('scene').clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
@@ -104,14 +114,14 @@ async function init3D(){
  try{const image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file)});await post('/api/import-mask',{place,image,consent:true,palette:4});const d=await post('/api/rebuild',{place,action:'model',consent:true});waiting=!!d.started;await pollJob()}catch(e){jobStatus.textContent=e.message}finally{if(!waiting){for(const b of actionButtons)b.disabled=false;publish.disabled=false}}};
  actions.append(jobStatus);const toolsPanel=document.createElement('details');toolsPanel.style.cssText='border-bottom:1px solid #deded8;background:#fafbf8';const toolsTitle=document.createElement('summary');toolsTitle.textContent='Bearbeiten & neu berechnen';toolsTitle.style.cssText='padding:12px 16px;cursor:pointer;font-weight:600';toolsPanel.append(toolsTitle,actions);document.querySelector('.tabs').after(toolsPanel);pollJob();setInterval(pollJob,1500);
  solar.append(publish);document.getElementById('shade')?.after(solar);
- camera=new THREE.PerspectiveCamera(43,1,1,3000);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=2;controls.maxDistance=2400;controls.maxPolarAngle=Math.PI/2-.001;resetCamera();
+ camera=new THREE.PerspectiveCamera(43,1,1,3000);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=.8;controls.maxDistance=2400;controls.maxPolarAngle=Math.PI/2-.001;resetCamera();
  maps.today=await mapTexture('/data/dop.png');maps.historical=await mapTexture(groundURL(info));
  baseElevation=data.elevation;const historicData=historicalTerrainData(data);data.historical=historicData.historical;historicElevation=historicData.elevation;terrainMesh=terrain(historicData,maps.historical);specials=historicalSpecials(historicData,maps.historical,maps.today);scene.add(terrainMesh,specials);
  groups.today=makeBuildings(data,data.today,maps.today);groups.historical=makeBuildings(historicData,data.historical,maps.today);scene.add(groups.today,groups.historical);selectMode(mode);
  picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>groups[mode],ground:terrainMesh,container:$('scene'),isHistorical:()=>mode==='historical'});
  fetch('/reconstruction/details.json',noCache).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(d=>{cadastreData=d;picker.setDetails(d);life?.dispose();life=historicalLife({...data,elevation:historicElevation},d);scene.add(life.group);life.group.visible=mode==='historical';renderer.shadowMap.needsUpdate=true;if(view==='parcels')show('parcels');$('cadastreStatus').textContent=d.annotated?'Kataster geladen: '+d.buildings.filter(b=>b.number).length+' Hausnummern · '+d.parcels.length+' Flurstücke.':'Keine gespeicherte Katasterauswertung für diesen Ort.'}).catch(e=>{$('cadastreStatus').textContent='Kataster konnte nicht geladen werden: '+e.message;$('cadastreStatus').classList.add('bad');console.error(e)});
  new ResizeObserver(resize).observe($('scene'));resize();
- renderer.setAnimationLoop(now=>{if(view==='3d'){if(sunriseStart!==null){if(sunriseStart===-1)sunriseStart=now;const t=Math.min(1,(now-sunriseStart)/4800);moveSun(1-(1-t)**3);if(t===1)sunriseStart=null}controls.update();keepCameraAboveGround();if(life){life.group.visible=mode==='historical';if(mode==='historical')life.update(now,camera.position.distanceTo(controls.target),controls.target);}air.draw(camera);renderer.render(scene,camera)}});
+ renderer.setAnimationLoop(now=>{if(view==='3d'){if(sunriseStart!==null){if(sunriseStart===-1)sunriseStart=now;const t=Math.min(1,(now-sunriseStart)/4800);moveSun(1-(1-t)**3);if(t===1)sunriseStart=null}updateCamera();if(life){life.group.visible=mode==='historical';if(mode==='historical')life.update(now,camera.position.distanceTo(controls.target),controls.target);}air.draw(camera);renderer.render(scene,camera)}});
 }
 function selectMode(m){if(mode!==m)picker?.clear();mode=m;picker?.updateMode();updateShading();$('now').classList.toggle('active',m==='today');$('historic').classList.toggle('active',m==='historical');if(terrainMesh){data.elevation=m==='historical'?historicElevation:baseElevation;updateTerrain(terrainMesh,data);if(specials)specials.visible=m==='historical';terrainMesh.material.map=maps[m];terrainMesh.material.map.needsUpdate=true;terrainMesh.material.needsUpdate=true;renderer.shadowMap.needsUpdate=true;groups.today.visible=m==='today';groups.historical.visible=m==='historical'}if(view==='ground')show('ground')}
 const sources={removed:[['/reconstruction/removed-buildings.png','Rot = entfernte Gebäude · historische Karte'],['/reconstruction/registered.png','Historische Karte ohne Markierung']],linegrid:[['/data/historic.png','Original – unverändert'],['/reconstruction/parcel-grid-raw.png','Gemini – Schwarz-Weiß-Grenzbild (2K)']],parcels:[['/reconstruction/registered.png','Historische Karte'],['/reconstruction/parcel-boundaries.png','Erkannte Flurstücksgrenzen']],compare:[['/data/historic.png','Uraufnahme'],['/reconstruction/mask.png','Historische Klassen']],landuse:[['/reconstruction/modern-land.png','Heutige Flächennutzung'],['/reconstruction/target.png','Historischer Sollzustand']],difference:[['/reconstruction/difference.png','Weiß = vollständig neu zu gestalten']],registered:[['/reconstruction/registered.png','Korrigierte Uraufnahme'],['/data/dop.png','Heute']]};
