@@ -939,7 +939,7 @@ document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&['+','=','-',
 })();
 </script>
 <style>#viewport-container {overscroll-behavior:contain;} #viewport-container canvas, #viewport-container svg#tree-svg {touch-action:none;}</style>
-</head>
+<style>body.historical-photo-open #tree-place-map-tools,body.historical-photo-open #tree-place-map-heading,body.historical-photo-open #tree-place-history-links{visibility:hidden!important}body.historical-photo-open #tree-place-history{z-index:100!important}@media(max-width:768px){body.historical-photo-open #viewport-container{position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;max-height:none!important;z-index:19000!important;background:#fff}body.historical-photo-open #tree-place-viewport{z-index:19001!important}}</style></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
@@ -6323,7 +6323,7 @@ function personRecordEvents(person){
                 setTreePlaceLinkState(line,person,kind);
             }
         }
-        function closeTreePlace(){
+        function closeTreePlace(){document.body.classList.remove('historical-photo-open');
             treePlaceToken++;treePlaceSelection=null;$('tree-place-map-year').hidden=true;$('tree-place-map-tools').querySelector('[data-place-map-style="reconstruction"]').hidden=true;treePlaceInputAbort?.abort();treePlaceInputAbort=null;cancelAnimationFrame(treePlaceAnimation);treePlaceAnimation=0;clearTimeout(treePlaceStyleTimer);$('tree-place-map-heading').hidden=true;$('tree-place-map-tools').hidden=true;$('tree-place-orbit').onclick=null;for(const b of $('tree-place-map-tools').querySelectorAll('[data-place-map-style]'))b.onclick=null;
             $('tree-place-history').hidden=true;$('tree-place-history-frame').hidden=true;$('tree-place-history-frame').removeAttribute('src');$('tree-place-history-message').hidden=true;$('tree-place-history-links').hidden=true;$('tree-place-map').hidden=false;
             treePlaceMarker?.remove();treePlaceMarker=null;
@@ -6469,10 +6469,10 @@ function personRecordEvents(person){
                     frame.hidden=false;frame.title='Historical 3D reconstruction';
                     const query=new URLSearchParams({place:historicalPlace.slug,embed:'1',rotate:rotating?'1':'0',surround:'white'});
                     if(historicalHouse)query.set('house',historicalHouse);
-                    query.set('v','historical-navigation-7');frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
+                    query.set('v','historical-photo-8');frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
                     window.addEventListener('message',e=>{if(!valid()||styleVersion!==version||e.origin!==location.origin||e.source!==frame.contentWindow)return;if(e.data?.type==='facidra-historical-orbit'){rotating=!!e.data.rotating;refreshOrbitButton();}if(e.data?.type==='facidra-historical-house')$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+e.data.number;
                     if(e.data?.type==='facidra-historical-ready'){historyReady=true;frame.contentWindow?.postMessage({type:'facidra-historical-people',people:ancestors},location.origin);if(pendingAncestor!==null){sendAncestorFocus(pendingAncestor);pendingAncestor=null}}
-                    if(e.data?.type==='facidra-historical-photo-request'){const request=e.data,source=e.source;const progress=stage=>{if(valid()&&styleVersion===version)source.postMessage({type:'facidra-historical-photo-progress',id:request.id,stage},location.origin)};(async()=>{try{const {data}=await supabaseClient.auth.getSession();if(!data.session?.access_token)throw Error('Please sign in first.');progress('Sending image to Gemini · waiting for generation…');const response=await fetch(HERITAGEPRINT_API+'/api/facidra-historical-photo',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify({image:request.image,effect:request.effect}),signal:AbortSignal.timeout(120000)});progress('Receiving response…');const result=await response.json();if(!response.ok)throw Error(result.error||'Image generation failed.');if(valid()&&styleVersion===version)source.postMessage({type:'facidra-historical-photo-result',id:request.id,image:result.image},location.origin)}catch(error){if(valid()&&styleVersion===version)source.postMessage({type:'facidra-historical-photo-result',id:request.id,error:error.message},location.origin)}})();}
+                    if(e.data?.type==='facidra-historical-photo-open'){document.body.classList.add('historical-photo-open');}if(e.data?.type==='facidra-historical-photo-close'){document.body.classList.remove('historical-photo-open');}if(e.data?.type==='facidra-historical-photo-request'){const request=e.data,source=e.source;const progress=stage=>{if(valid()&&styleVersion===version)source.postMessage({type:'facidra-historical-photo-progress',id:request.id,stage},location.origin)};(async()=>{try{const {data}=await supabaseClient.auth.getSession();if(!data.session?.access_token)throw Error('Please sign in first.');progress('Sending image to Gemini · waiting for generation…');const response=await fetch(HERITAGEPRINT_API+'/api/facidra-historical-photo',{method:'POST',headers:{Authorization:'Bearer '+data.session.access_token,'Content-Type':'application/json'},body:JSON.stringify({image:request.image,effect:request.effect}),signal:AbortSignal.timeout(120000)});progress('Receiving response…');const result=await response.json();if(!response.ok)throw Error(result.error||'Image generation failed.');if(valid()&&styleVersion===version)source.postMessage({type:'facidra-historical-photo-result',id:request.id,image:result.image,model:result.model},location.origin)}catch(error){if(valid()&&styleVersion===version)source.postMessage({type:'facidra-historical-photo-result',id:request.id,error:error.message},location.origin)}})();}
                     if(e.data?.type==='facidra-historical-person')markAncestor(e.data.id);},{signal:treePlaceInputAbort.signal});
                 }
                 function startStyleTimer(version,key){
