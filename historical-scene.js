@@ -33,12 +33,12 @@ export function makeBuildings(data,items,texture){
  const frameMat=material(0x9a8d7a),glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0;group.userData.items=items;
  function append(g,mat){if(barnWalls.includes(mat)){const a=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv;for(let i=0;i<a.count;i++){const t=Math.abs(n.getX(i))>Math.abs(n.getZ(i))?a.getZ(i):a.getX(i);u.setXY(i,t/2.0,a.getY(i)/4)}}let b=buckets.get(mat);if(!b){b={p:[],uv:[],n:[],ranges:[]};buckets.set(mat,b)}const start=b.p.length/9;for(const v of g.attributes.position.array)b.p.push(v);const last=b.ranges.at(-1);if(last?.index===buildingIndex)last.end=b.p.length/9;else b.ranges.push({start,end:b.p.length/9,index:buildingIndex});for(const v of g.attributes.uv.array)b.uv.push(v);for(const v of g.attributes.normal.array)b.n.push(v);g.dispose()}
  function inside(poly,x,y){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
- function windows(f,center,economy=false,mainDoor=false){
+ function windows(f,center,economy=false,mainDoor=false,church=false){
   if(f.kind!=='wall'||!f.rings?.[0]||f.rings[0].length<4)return;
   // Do not embellish the castle ruin with guessed residential windows.
   if(data.castle&&!explicitCastle&&Math.hypot(center[0]-data.castle[0],center[1]-data.castle[1])<95)return;
   const r=f.rings[0],yMin=Math.min(...r.map(x=>x[1])),yMax=Math.max(...r.map(x=>x[1]));
-  if(yMax-yMin<2.6||yMax-yMin>17)return;
+  if(yMax-yMin<2.6||(!church&&yMax-yMin>22))return;
   let a=r[0],b=r[1],width=0;
   for(let i=0;i<r.length;i++)for(let j=i+1;j<r.length;j++){let d=Math.hypot(r[j][0]-r[i][0],r[j][2]-r[i][2]);if(d>width){width=d;a=r[i];b=r[j]}}
   if(width<2.7||width>34)return;
@@ -55,12 +55,22 @@ export function makeBuildings(data,items,texture){
    const ventY=Math.min(yMax-yMin-.5,3.8);if(ventY>1.9)for(let k=1;k<=Math.min(3,Math.floor(width/3));k++){let x=k*width/(Math.min(3,Math.floor(width/3))+1);if([[-.17,-.28],[.17,-.28],[.17,.28],[-.17,.28]].every(([dx,dy])=>inside(poly,x+dx,ventY+dy)))quad(x,ventY,.34,.56,.05,barnDoor)}
    return;
   }
-  const cols=Math.floor((width-1.0)/2.3);if(cols<1)return;
-  const floors=Math.min(5,Math.floor((yMax-yMin-.5)/2.5));
+  const seed=(Math.imul(buildingIndex+1,2654435761)>>>0),style=seed%4,w=[.87,1.10,.77,.95][style],h=[1.30,1.16,1.48,1.36][style];
+  if(church){
+   const cols=Math.max(1,Math.floor(width/3.5)),ww=Math.min(1.35,width/(cols+1)*.66),hh=Math.min(4.5,(yMax-yMin)*.53);
+   function arch(u,v,w,h,off,mat){const rr=[[-.5,-.5],[.5,-.5],[.5,.20],[.29,.36],[0,.5],[-.29,.36],[-.5,.20]].map(([i,j])=>[a[0]+ux*(u+i*w)+nx*off,yMin+v+j*h,a[2]+uz*(u+i*w)+nz*off]);const g=faceGeometry({rings:[rr]},data.minElevation,data.size);if(g)append(g,mat)}
+   for(let i=0;i<cols;i++){const u=(i+1)*width/(cols+1),v=Math.min(yMax-yMin-hh/2-.3,Math.max(hh/2+1.1,(yMax-yMin)*.46));if(![[-ww/2,-hh/2],[ww/2,-hh/2],[ww/2,hh*.2],[-ww/2,hh*.2],[0,hh/2]].every(([dx,dy])=>inside(poly,u+dx,v+dy)))continue;arch(u,v,ww,hh,.045,frameMat);arch(u,v,ww*.77,hh*.87,.057,glassMat);quad(u,v-.07,.065,hh*.76,.072,frameMat);quad(u,v-.18,ww*.76,.07,.073,frameMat)}return;
+  }
+  const cols=Math.floor((width-.8)/(w+1.15));if(cols<1)return;
+  const floors=Math.min(5,Math.floor((yMax-yMin-.5)/2.5)),shift=(seed%3-1)*.13;
   for(let j=0;j<floors;j++)for(let i=0;i<cols;i++){
-   let u=(i+1)*width/(cols+1),v=1.5+j*2.6;
-   if(![[-.46,-.65],[.46,-.65],[.46,.65],[-.46,.65]].every(([dx,dy])=>inside(poly,u+dx,v+dy)))continue;
-   quad(u,v,.91,1.26,.045,frameMat);quad(u,v,.69,1.04,.057,glassMat);
+   let u=(i+1)*width/(cols+1)+shift,v=1.5+j*2.6;
+   if(cols>2&&((seed+i*17+j*31)%23===0))continue;
+   if(![[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]].every(([dx,dy])=>inside(poly,u+dx,v+dy)))continue;
+   if(yMin+v-h/2<heightAt(a[0]+ux*u,a[2]+uz*u)+.18)continue;
+   quad(u,v,w,h,.045,frameMat);quad(u,v,w*.77,h*.83,.057,glassMat);
+   if(seed%11!==0)quad(u,v,.052,h*.83,.071,frameMat);
+   if(seed%3===0)quad(u,v,w*.77,.052,.072,frameMat);
   }
  }
  // Use the very same triangulated heightfield as the ground mesh, not a
@@ -89,7 +99,7 @@ export function makeBuildings(data,items,texture){
  }
  // Seal only exposed roof edges that have no matching wall. Keep real
  // LoD2 facades/towers and roofless ruins; do not extrude every roof face.
- function closeMissingWalls(b,mat,renderedWalls){
+ function closeMissingWalls(b,mat,renderedWalls,center,economy,church){
   if(b.type==='ruin')return;
   const roofs=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind));
   const walls=renderedWalls;
@@ -110,18 +120,15 @@ export function makeBuildings(data,items,texture){
     let a=new THREE.Vector3(...r[0]),n=null;for(let i=1;i<r.length-1;i++){let c=new THREE.Vector3(...r[i]).sub(a).cross(new THREE.Vector3(...r[i+1]).sub(a));if(Math.abs(c.y)>1e-5){n=c;break}}if(!n)continue;let h=a.y-(n.x*(x-a.x)+n.z*(z-a.z))/n.y;if(h<y-.15)base=Math.max(base,h);
    }return Math.min(base,y);
   }
-  for(const edge of edges){const {a,q,f}=edge,len=Math.hypot(q[0]-a[0],q[2]-a[2]),n=Math.max(1,Math.ceil(len/1.5));const at=t=>a.map((v,i)=>v+(q[i]-v)*t);
-   for(let i=0;i<n;i++){const p=at(i/n),v=at((i+1)/n),m=at((i+.5)/n),[x,y,z]=m;
-    // Internal roof seams (including split gables) do not need walls.
-    if(edges.some(e=>{if(e.f===f)return false;const t=nearLine(e.a,e.q,x,z,.12);return t!==null&&Math.abs(e.a[1]+(e.q[1]-e.a[1])*t-y)<.25}))continue;
-    if(wallTop(x,z,y)>=y-.35)continue;
-    const bp=Math.max(roofBelow(p[0],p[2],p[1],f),wallTop(p[0],p[2],p[1])),bv=Math.max(roofBelow(v[0],v[2],v[1],f),wallTop(v[0],v[2],v[1]));if(p[1]-bp<.2&&v[1]-bv<.2)continue;
-    const g=faceGeometry({rings:[[p,v,[v[0],bv,v[2]],[p[0],bp,p[2]]]]},data.minElevation,data.size);if(g)append(g,mat);
-   }
+  for(const edge of edges){const {a,q,f}=edge,len=Math.hypot(q[0]-a[0],q[2]-a[2]),n=Math.max(1,Math.ceil(len/1.1));const at=t=>a.map((v,i)=>v+(q[i]-v)*t);let run=-1;
+   function cap(first,last){if(last<=first)return;const top=[],bottom=[];for(let j=first;j<=last;j++){const v=at(j/n);top.push(v);bottom.push([v[0],Math.min(v[1]-.02,roofBelow(v[0],v[2],v[1],f)),v[2]])}const face={kind:'wall',rings:[top.concat(bottom.reverse())]},g=faceGeometry(face,data.minElevation,data.size);if(g){append(g,mat);windows(face,center,economy,false,church)}}
+   for(let i=0;i<n;i++){const [x,y,z]=at((i+.5)/n);const seam=edges.some(e=>{if(e.f===f)return false;const t=nearLine(e.a,e.q,x,z,.12);return t!==null&&Math.abs(e.a[1]+(e.q[1]-e.a[1])*t-y)<.25});const missing=!seam&&wallTop(x,z,y)<y-.18;
+    if(missing&&run<0)run=i;if(!missing&&run>=0){cap(run,i);run=-1}}
+   if(run>=0)cap(run,n);
   }
  }
  function wallIndex(b,center){let hash=2166136261;for(const c of String(b.id)+'@'+center.map(v=>v.toFixed(2)).join(',')){hash=Math.imul(hash^c.charCodeAt(0),16777619)}return (hash>>>0)%walls.length}
- items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;if(f.kind==='wall')renderedWalls.push(f);append(g,f.kind==='masonry-top'?castleTop:f.kind==='roof'?roof:f.kind==='estimated-roof'?(economy?barnRoof[i%4]:estimated[i%4]):wall);foundation(f,wall);if(!masonry)windows(f,center,economy,f===doorWall)}closeMissingWalls(b,wall,renderedWalls)});
+ items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;if(f.kind==='wall')renderedWalls.push(f);append(g,f.kind==='masonry-top'?castleTop:f.kind==='roof'?roof:f.kind==='estimated-roof'?(economy?barnRoof[i%4]:estimated[i%4]):wall);foundation(f,wall);if(!masonry)windows(f,center,economy,f===doorWall,church)}closeMissingWalls(b,wall,renderedWalls,center,economy,church)});
 
  for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
  return group;
@@ -424,35 +431,24 @@ function addMasonryBridge(group,data,b,axis,t0,t1,top,stone){
 }
 function makeCrops(data,details){
  const fields=(data.fields?.length?data.fields:(details.parcels||[]).filter(p=>p.land_use==='field')).filter(p=>p.ring?.length>=3&&(p.area_m2||0)>=15);if(!fields.length)return null;
- const group=new THREE.Group(),texture=noiseTexture([190,163,91],741,true),mat=new THREE.MeshStandardMaterial({map:texture,color:0xffffff,roughness:1,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
- const area=fields.reduce((a,p)=>a+p.area_m2,0);
- // Full-area golden textured canopy stays at all zoom levels. Mipmaps filter its detail.
- // The former call accidentally omitted its material, step and offset were shifted.
- drapedPatches(group,data,fields,mat,Math.max(4,data.size/(data.elevation.length-1)*1.8,Math.sqrt(area/11000)),.10,210000);
- const occupied=buildFootprintIndex(data),cells=new Map(),cell=24;
- for(const p of fields){const [x0,z0,x1,z1]=regionBounds(p);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(p)}}
- const fieldAt=(x,z)=>(cells.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
- const max=5200,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[];
- const cropMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1});
- for(const count of [12,5,2]){
-  const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0x99914c),ear=new THREE.Color(0xd6b664);
-  function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
-  for(let i=0;i<count;i++){const x=(rng()-.5)*.88,z=(rng()-.5)*.88,hh=.65+rng()*.42;for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.022,0,z-dz*.022],[x+dx*.022,0,z+dz*.022],[x+dx*.035,hh,z+dz*.035],stem.toArray());tri([x-dx*.05,hh-.16,z-dz*.05],[x+dx*.05,hh-.16,z+dz*.05],[x,hh+.14,z],ear.toArray())}}
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
-  const mesh=new THREE.InstancedMesh(g,cropMat,max);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.receiveShadow=true;group.add(mesh);meshes.push(mesh)
- }
- let lastX=Infinity,lastZ=Infinity,lastStep=0,lastLod=-1;
- return {group,update(distance,target){if(!target||distance>data.size*2){if(lastLod!==-1){meshes.forEach(m=>m.count=0);lastLod=-1;return true}return false}
-  const lod=distance<115?0:distance<290?1:2;
-  // Coverage grows with the visible map, density decreases instead of a tiny fixed circle.
-  const radius=Math.min(data.size*.78,Math.max(155,distance*1.12)),step=Math.max([1.25,2.4,5][lod],Math.ceil(radius*Math.sqrt(Math.PI/max)*2)/2);
-  if(lastLod===lod&&lastStep===step&&Math.hypot(target.x-lastX,target.z-lastZ)<Math.max(10,step*2))return false;
-  lastX=target.x;lastZ=target.z;lastStep=step;lastLod=lod;meshes.forEach(m=>m.count=0);const mesh=meshes[lod];
-  const half=data.size/2,x0=Math.ceil(Math.max(-half,target.x-radius)/step),x1=Math.floor(Math.min(half,target.x+radius)/step),z0=Math.ceil(Math.max(-half,target.z-radius)/step),z1=Math.floor(Math.min(half,target.z+radius)/step);let i=0;
-  for(let xi=x0;xi<=x1&&i<max;xi++)for(let zi=z0;zi<=z1&&i<max;zi++){const x=xi*step,z=zi*step;if(Math.hypot(x-target.x,z-target.z)>radius)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.4,.4],[.4,-.4],[-.4,.4],[-.4,-.4]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
-   const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(Math.min(step,3.8),.76+k*.36,Math.min(step,3.8));o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24));i++}
-  mesh.count=i;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;return true;
- }};
+ const group=new THREE.Group(),area=fields.reduce((a,p)=>a+p.area_m2,0),texture=noiseTexture([190,163,91],741,true);
+ const palette=[0xd5c48d,0xc0ad7b,0xcac19b,0xb6b081,0xd1bb93,0xc3b7a3],sets=palette.map(()=>[]);
+ const fieldIndex=new Map(),cell=24,shade=new Map();
+ for(const [i,p] of fields.entries()){const [x0,z0,x1,z1]=regionBounds(p);const k=Math.abs(Math.imul(Math.round(x0*10),73856093)^Math.imul(Math.round(z0*10),19349663))%palette.length;sets[k].push(p);shade.set(p,k);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!fieldIndex.has(key))fieldIndex.set(key,[]);fieldIndex.get(key).push(p)}}
+ for(let i=0;i<sets.length;i++)if(sets[i].length){const mat=new THREE.MeshStandardMaterial({map:texture,color:palette[i],transparent:true,opacity:.13,depthWrite:false,roughness:1,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});drapedPatches(group,data,sets[i],mat,Math.max(4,data.size/(data.elevation.length-1)*1.8,Math.sqrt(area/11000)),.10,100000)}
+ const occupied=buildFootprintIndex(data),fieldAt=(x,z)=>(fieldIndex.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
+ // A single, stable full-map distribution: no density changes or popping while zooming.
+ const max=34000,step=Math.max(.85,Math.sqrt(area/(max*.88))),half=data.size/2,positions=[],colors=[],rng=histRandom(739);
+ const stem=new THREE.Color(0x9a914e),ear=new THREE.Color(0xc9ac65);
+ function tri(a,b,c,color){positions.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
+ for(let i=0;i<5;i++){const x=(rng()-.5)*.8,z=(rng()-.5)*.8,h=.58+rng()*.39;for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.034,0,z-dz*.034],[x+dx*.034,0,z+dz*.034],[x,h,z],stem.toArray());tri([x-dx*.057,h-.16,z-dz*.057],[x+dx*.057,h-.16,z+dz*.057],[x,h+.07,z],ear.toArray())}}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
+ const mat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:1}),mesh=new THREE.InstancedMesh(g,mat,max),o=new THREE.Object3D(),tint=new THREE.Color();let i=0;
+ for(let xi=Math.ceil(-half/step);xi*step<half&&i<max;xi++)for(let zi=Math.ceil(-half/step);zi*step<half&&i<max;zi++){const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),x=(xi+(rand()-.5)*.36)*step,z=(zi+(rand()-.5)*.36)*step,p=fieldAt(x,z);if(!p||occupied(x,z))continue;
+ const spread=Math.min(2.5,step*.9);if(![[.4,.4],[.4,-.4],[-.4,.4],[-.4,-.4]].every(([a,b])=>inRegion(p,x+a*spread,z+b*spread)&&!occupied(x+a*spread,z+b*spread)))continue;
+ o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.08,z);o.rotation.y=rand()*Math.PI;o.scale.set(spread,.70+rand()*.32,spread);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);tint.setHex(palette[shade.get(p)]).lerp(new THREE.Color(0xffffff),.55+rand()*.3);mesh.setColorAt(i,tint);i++}
+ mesh.count=i;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.receiveShadow=true;group.add(mesh);
+ return {group,update(){return false}};
 }
 function makeSmoke(origins){
  if(!origins.length)return null;const points=[],phase=[],rng=histRandom(876),count=Math.min(320,origins.length),stride=origins.length/count;
@@ -620,20 +616,20 @@ export function historicalBankOverlay(data,texture,baseHeight){
 
 // Convert the published georeferenced vector roads to the same square scene.
 // The official projection corners allow old publications to work without rebuilding.
-export function historicalWalkways(data,vectors){
+export function historicalWalkways(data,vectors,kind='road'){
  const c=data.corners;if(!Array.isArray(c)||c.length!==4)return [];
  const [nw,ne,se,sw]=c,ax=ne[0]-nw[0],ay=ne[1]-nw[1],bx=sw[0]-nw[0],by=sw[1]-nw[1],cx=se[0]-ne[0]-sw[0]+nw[0],cy=se[1]-ne[1]-sw[1]+nw[1],det=ax*by-ay*bx;
  if(Math.abs(det)<1e-14)return [];
  function local([lon,lat]){let dx=lon-nw[0],dy=lat-nw[1],u=(dx*by-dy*bx)/det,v=(ax*dy-ay*dx)/det;
   for(let i=0;i<3;i++){const ex=ax*u+bx*v+cx*u*v-dx,ey=ay*u+by*v+cy*u*v-dy,a=ax+cx*v,b=bx+cx*u,d=ay+cy*v,e=by+cy*u,k=a*e-b*d;if(Math.abs(k)<1e-14)break;u-=(ex*e-ey*b)/k;v-=(a*ey-d*ex)/k}
   return [(u-.5)*data.size,(v-.5)*data.size]}
- const out=[];for(const f of vectors?.features||[]){if(!/^(weg|road|path|straße|strasse)$/i.test(String(f.properties?.class||'')))continue;
+ const out=[];for(const f of vectors?.features||[]){if(!(kind==='water'?/^(wasser|water)$/i:/^(weg|road|path|straße|strasse)$/i).test(String(f.properties?.class||'')))continue;
   const g=f.geometry,polys=g?.type==='Polygon'?[g.coordinates]:g?.type==='MultiPolygon'?g.coordinates:[];
   for(const p of polys)if(p[0]?.length>=4)out.push({ring:p[0].map(local),holes:p.slice(1).map(r=>r.map(local))})}
  return out;
 }
 /** Browser-only illustrative walkers: one per ancestor, on a connected historical road grid. */
-export function ancestorWalkers(data,details,people,roads=[]){
+export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
  const group=new THREE.Group(),s=data.size,half=s/2,rng=histRandom(92437),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const resolution=Math.min(2048,Math.max(128,Math.ceil(s/.72))),canvas=document.createElement('canvas');canvas.width=canvas.height=resolution;
  const ctx=canvas.getContext('2d',{willReadFrequently:true}),pixel=resolution/s;
@@ -661,27 +657,54 @@ export function ancestorWalkers(data,details,people,roads=[]){
  const empty={group,count:0,update:()=>false,pick:()=>null,focus:()=>null,select:()=>{},dispose(){}};
  if(!people.length||!core.length)return empty;
  function pickStart(pool,used){if(!pool.length)pool=town;for(let i=0;i<24;i++){const v=pool[Math.floor(rng()*pool.length)];if(!used.has(v.id)){used.add(v.id);return v}}return pool[Math.floor(rng()*pool.length)]}
+ // Water routes use the historical mask, with a conservative minimum channel width.
+ const docks=new Map(),boatSlots=[],boatLimit=Math.min(6,Math.ceil(people.length*.045));
+ const water=waterRegions.length?waterRegions:(details?.parcels||[]).filter(p=>p.land_use==='water');
+ if(water.length&&boatLimit){
+  ctx.clearRect(0,0,resolution,resolution);for(const r of water)draw(r,'white');for(const b of bridges)draw(b,'black',true);
+  const wm=ctx.getImageData(0,0,resolution,resolution).data;
+  const wet=(x,z)=>{const u=Math.floor((x+half)*pixel),v=Math.floor((z+half)*pixel);return u>=0&&v>=0&&u<resolution&&v<resolution&&wm[(v*resolution+u)*4]>200&&wm[(v*resolution+u)*4+3]>200};
+  const dirs=Array.from({length:8},(_,i)=>[Math.cos(i*Math.PI/4),Math.sin(i*Math.PI/4)]);
+  const wide=(x,z)=>wet(x,z)&&dirs.every(([a,b])=>wet(x+a*4.5,z+b*4.5));
+  const lineWet=(a,b)=>{const n=Math.max(1,Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)));for(let i=0;i<=n;i++){const t=i/n;if(!wet(a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t))return false}return true};
+  // Select accessible banks only; no boarding from buildings or bridge decks.
+  for(let k=0;k<core.length&&docks.size<45;k+=Math.max(1,Math.floor(core.length/2200))){const v=core[k];if(bridgeAt(v.x,v.z)||!v.d||[...docks.values()].some(d=>Math.hypot(d.node.x-v.x,d.node.z-v.z)<9))continue;
+   for(const [dx,dz] of dirs){let shore=null,deep=null,blocked=false;for(let j=1;j<=15;j++){const x=v.x+dx*j,z=v.z+dz*j;if(occupied(x,z)||bridgeAt(x,z)){blocked=true;break}if(wet(x,z)){if(!shore){if(j>4){blocked=true;break}shore={x,z}}if(wide(x,z)){deep={x,z};break}}else if(shore){blocked=true;break}}
+    if(blocked||!shore||!deep||!lineWet(shore,deep))continue;
+    const route=[shore,deep];let p=deep,angle=Math.atan2(dx,dz);for(let j=0;j<20;j++){let best=null,score=-Infinity;for(const [a,b] of dirs){const q={x:p.x+a*4,z:p.z+b*4};if(!wide(q.x,q.z)||!lineWet(p,q)||route.some(r=>Math.hypot(r.x-q.x,r.z-q.z)<2.8))continue;const dir=Math.atan2(a,b),rank=Math.cos(dir-angle)+rng()*.7;if(rank>score){best=q;score=rank}}if(!best)break;angle=Math.atan2(best.x-p.x,best.z-p.z);route.push(best);p=best}
+    if(route.length<6)continue;docks.set(v.id,{node:v,route:[...route,...route.slice(0,-1).reverse(),{x:v.x,z:v.z}]});break;
+   }
+  }
+  if(docks.size){const shape=new THREE.Shape();shape.moveTo(0,-1.65);shape.lineTo(.60,-.85);shape.lineTo(.57,.85);shape.lineTo(.29,1.42);shape.lineTo(-.29,1.42);shape.lineTo(-.57,.85);shape.lineTo(-.60,-.85);shape.closePath();
+   const hullG=new THREE.ExtrudeGeometry(shape,{depth:.20,bevelEnabled:false});hullG.rotateX(-Math.PI/2);const hullMat=new THREE.MeshStandardMaterial({color:0x705038,roughness:.95}),rimMat=new THREE.MeshStandardMaterial({color:0xa08058,roughness:.95}),benchG=new THREE.BoxGeometry(1.02,.12,.27);
+   for(let i=0;i<boatLimit;i++){const model=new THREE.Group(),hull=new THREE.Mesh(hullG,hullMat),bench=new THREE.Mesh(benchG,rimMat);bench.position.set(0,.27,0);model.add(hull,bench);model.visible=false;group.add(model);boatSlots.push({model,used:false})}
+  }
+ }
  const used=new Set(),walkers=people.map((p,i)=>{const start=pickStart(i<Math.round(people.length*.4)&&bridgeNodes.length?bridgeNodes:town,used);return {p,node:start,to:null,previous:null,progress:0,x:start.x,z:start.z,angle:rng()*Math.PI*2,goalAngle:rng()*Math.PI*2,steps:0,speed:.83+rng()*.52,h:1.55+rng()*.20+(p.sex==='male'?.05:p.sex==='female'?-.025:0),phase:rng()*Math.PI*2}});
- function next(w){if(w.steps<=0){w.goalAngle=rng()*Math.PI*2;w.steps=6+Math.floor(rng()*17)}
+ function next(w){const dock=docks.get(w.node.id),slot=boatSlots.find(b=>!b.used);if(!reduced&&dock&&slot&&rng()<.22&&(!w.lastBoat||w.lastBoat<previousTime-90000)){slot.used=true;w.boat={dock,slot,index:0,progress:0,from:{x:w.node.x,z:w.node.z}};return}if(w.steps<=0){w.goalAngle=rng()*Math.PI*2;w.steps=6+Math.floor(rng()*17)}
   let best=null,score=-Infinity;for(const v of w.node.edges){const angle=Math.atan2(v.x-w.node.x,v.z-w.node.z),rank=Math.cos(angle-w.goalAngle)*1.6+Math.cos(angle-w.angle)*.65+Math.min(v.d,12)*.025+rng()*.65-(v===w.previous?2.3:0);if(rank>score){best=v;score=rank}}
   w.to=best;w.progress=0;w.steps--;if(best)w.angle=Math.atan2(best.x-w.node.x,best.z-w.node.z)
  }
  const count=walkers.length,m=new THREE.MeshStandardMaterial({roughness:1}),skin=new THREE.MeshStandardMaterial({roughness:.95}),cloth=new THREE.MeshStandardMaterial({roughness:1}),body=new THREE.InstancedMesh(new THREE.CylinderGeometry(.17,.24,.64,6),m,count),heads=new THREE.InstancedMesh(new THREE.SphereGeometry(.156,7,5),skin,count),legs=new THREE.InstancedMesh(new THREE.BoxGeometry(.128,.62,.14),cloth,count*2),arms=new THREE.InstancedMesh(new THREE.BoxGeometry(.105,.50,.11),m,count*2);
  for(const a of [body,heads,legs,arms]){a.instanceMatrix.setUsage(THREE.DynamicDrawUsage);a.frustumCulled=false;group.add(a)}
+ let previousTime=0;
  const palette=[0x675448,0x737968,0x726556,0x4f616a,0x947b68,0x8c8a75,0x76616c,0x535953],skinTones=[0xc9a389,0xb98d72,0xd4b39a,0x987861],dummy=new THREE.Object3D(),color=new THREE.Color();
  for(let i=0;i<count;i++){const c=color.setHex(palette[Math.floor(rng()*palette.length)]);body.setColorAt(i,c);arms.setColorAt(i*2,c);arms.setColorAt(i*2+1,c);heads.setColorAt(i,color.setHex(skinTones[Math.floor(rng()*skinTones.length)]));color.setHex(0x514b44);legs.setColorAt(i*2,color);legs.setColorAt(i*2+1,color);next(walkers[i])}
  const marker=new THREE.Mesh(new THREE.RingGeometry(.62,.85,24),new THREE.MeshBasicMaterial({color:0xffcc58,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;marker.visible=false;group.add(marker);
- let selected=-1,last=-Infinity,previousTime=0,lastBounds=-Infinity;
+ let selected=-1,last=-Infinity,lastBounds=-Infinity;
  function set(mesh,i,x,y,z,angle,scale=1,swing=0){dummy.position.set(x,y,z);dummy.rotation.set(swing,angle,0,'YXZ');dummy.scale.setScalar(scale);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
  function update(now,distance=300){if(now-last<45)return false;const dt=previousTime?Math.min(.1,(now-previousTime)/1000):0;last=previousTime=now;const visual=THREE.MathUtils.clamp(1+(distance-160)/800,1,1.9);
-  for(let i=0;i<count;i++){const w=walkers[i];if(!reduced&&w.to){const len=Math.hypot(w.to.x-w.node.x,w.to.z-w.node.z);w.progress+=dt*w.speed/Math.max(.01,len);if(w.progress>=1){w.previous=w.node;w.node=w.to;next(w)}const t=Math.min(1,w.progress);w.x=w.node.x+(w.to.x-w.node.x)*t;w.z=w.node.z+(w.to.z-w.node.z)*t}
-   const x=w.x,z=w.z,y=yAt(x,z),scale=w.h/1.66*visual,angle=w.angle,rx=Math.cos(angle),rz=-Math.sin(angle),stride=reduced?0:Math.sin(now*.006*w.speed+w.phase)*.43;
-   set(body,i,x,y+1.00*scale,z,angle,scale);set(heads,i,x,y+1.48*scale,z,angle,scale);
-   for(let j=0;j<2;j++){const sign=j?1:-1;set(legs,i*2+j,x+rx*sign*.092*scale,y+.32*scale,z+rz*sign*.092*scale,angle,scale,stride*sign);set(arms,i*2+j,x+rx*sign*.23*scale,y+1.01*scale,z+rz*sign*.23*scale,angle,scale,-stride*sign)}
+  for(let i=0;i<count;i++){const w=walkers[i];if(w.boat&&!reduced){const b=w.boat,to=b.dock.route[b.index],len=Math.hypot(to.x-b.from.x,to.z-b.from.z);b.progress+=dt*.95/Math.max(.15,len);const t=Math.min(1,b.progress);w.x=b.from.x+(to.x-b.from.x)*t;w.z=b.from.z+(to.z-b.from.z)*t;w.angle=Math.atan2(to.x-b.from.x,to.z-b.from.z);
+    const afloat=b.index>0&&b.index<b.dock.route.length-1;b.slot.model.visible=afloat;b.slot.model.position.set(w.x,terrainHeight(data,w.x,w.z)-data.minElevation+.08,w.z);b.slot.model.rotation.y=w.angle;
+    if(t>=1){b.from=to;b.index++;b.progress=0;if(b.index>=b.dock.route.length){b.slot.model.visible=false;b.slot.used=false;w.boat=null;w.lastBoat=now;next(w)}}
+   }else if(!reduced&&w.to){const len=Math.hypot(w.to.x-w.node.x,w.to.z-w.node.z);w.progress+=dt*w.speed/Math.max(.01,len);if(w.progress>=1){w.previous=w.node;w.node=w.to;next(w)}const t=Math.min(1,w.progress);w.x=w.node.x+(w.to.x-w.node.x)*t;w.z=w.node.z+(w.to.z-w.node.z)*t}
+   const x=w.x,z=w.z,y=w.boat?.slot.model.visible?terrainHeight(data,x,z)-data.minElevation+.08:yAt(x,z),seated=!!w.boat?.slot.model.visible,scale=w.h/1.66*visual,angle=w.angle,rx=Math.cos(angle),rz=-Math.sin(angle),stride=reduced||seated?0:Math.sin(now*.006*w.speed+w.phase)*.43;
+   set(body,i,x,y+(seated?.60:1.00)*scale,z,angle,scale);set(heads,i,x,y+(seated?1.08:1.48)*scale,z,angle,scale);
+   for(let j=0;j<2;j++){const sign=j?1:-1;set(legs,i*2+j,x+rx*sign*.092*scale,y+(seated?.28:.32)*scale,z+rz*sign*.092*scale,angle,scale,seated?Math.PI/2:stride*sign);set(arms,i*2+j,x+rx*sign*.23*scale,y+(seated?.61:1.01)*scale,z+rz*sign*.23*scale,angle,scale,-stride*sign)}
   }
   for(const a of [body,heads,legs,arms])a.instanceMatrix.needsUpdate=true;
   if(now-lastBounds>10000){lastBounds=now;body.computeBoundingSphere();heads.computeBoundingSphere();}
-  if(selected>=0){const w=walkers[selected];marker.position.set(w.x,yAt(w.x,w.z)+.065,w.z);marker.scale.setScalar(visual)}
+  if(selected>=0){const w=walkers[selected];marker.position.set(w.x,yAt(w.x,w.z)+(w.boat?.slot.model.visible?.36:.065),w.z);marker.scale.setScalar(visual)}
   return true;
  }
  function focus(id){const w=walkers.find(w=>String(w.p.id)===String(id));return w?new THREE.Vector3(w.x,yAt(w.x,w.z)+1,w.z):null}
