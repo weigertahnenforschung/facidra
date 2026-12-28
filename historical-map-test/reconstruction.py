@@ -776,6 +776,50 @@ def prepare(refresh_mask=False):
     write_json(OUT/"manifest.json",info)
     return info,photo,target,change
 
+
+def surface_parcels(path):
+    # Existing cadastral geometry only; never request another Gemini image.
+    from historical_details import load_details
+    try:return load_details(path).get("parcels",[])
+    except (OSError,ValueError,TypeError,KeyError) as exc:
+        log(f"Kataster für Ackerfarben noch nicht verfügbar: {exc}")
+        return []
+
+def refresh_field_water(path=OUT,source=SOURCE/"dop.png",details=None):
+    """Update only fields and reconstructed water in an already completed place."""
+    from patchmatch_ground import field_surfaces,water_fallback,FIELD_WATER_VERSION
+    import shutil
+    path=Path(path);manifest=path/"manifest.json"
+    required=("ground.png","target.png","difference.png","modern-water.png","modern-buildings.png","modern-roads.png")
+    if not manifest.exists() or not all((path/n).is_file() for n in required) or not Path(source).is_file():
+        raise ValueError("Vollständige Rekonstruktion und originales DOP-Bild erforderlich.")
+    info=json.loads(manifest.read_text())
+    if info.get("status")!="complete":raise ValueError("Zuerst die Bodenberechnung abschließen.")
+    ground=np.asarray(Image.open(path/"ground.png").convert("RGB"))
+    original=np.asarray(Image.open(source).convert("RGB"))
+    target=np.asarray(Image.open(path/"target.png").convert("RGB"))
+    if ground.shape!=original.shape or ground.shape!=target.shape:raise ValueError("Boden und DOP haben unterschiedliche Abmessungen.")
+    def read(name):
+        mask=np.asarray(Image.open(path/name).convert("L"))>0
+        if mask.shape!=ground.shape[:2]:raise ValueError("Bodenmaske hat abweichende Abmessungen: "+name)
+        return mask
+    labels=np.full(target.shape[:2],6,np.uint8)
+    for i,c in enumerate(PALETTE):labels[np.all(target==c,axis=2)]=i
+    change=read("difference.png");water=read("modern-water.png")
+    metre=float(info["size_m"])/ground.shape[1]
+    result=field_surfaces(ground,labels,metre,log,details if details is not None else surface_parcels(path))
+    wet=change&(labels==1)
+    if wet.any():
+        from context_eraser import near
+        excluded=change|near(read("modern-buildings.png")|read("modern-roads.png"),max(1,round(1.0/metre)))
+        filled=water_fallback(original,wet,p.CACHE,log,water,excluded)
+        result[wet]=filled[wet]
+    backup=path/"ground-before-field-water.png"
+    if not backup.exists():shutil.copy2(path/"ground.png",backup)
+    tmp=path/"ground-field-water-tmp.png";Image.fromarray(result).save(tmp);tmp.replace(path/"ground.png")
+    info["field_water_version"]=FIELD_WATER_VERSION;info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
+    log("Ackerfarben und rekonstruiertes Wasser aktualisiert. Andere Bodenflächen, Geometrie und Kataster unverändert.")
+
 def ai_ground(photo,labels,change,info):
     from patchmatch_ground import erase
     def read(name):return np.asarray(Image.open(OUT/name).convert("L"))>0
@@ -787,20 +831,22 @@ def ai_ground(photo,labels,change,info):
     for i,c in enumerate(PALETTE):modern_cls[np.all(modern_rgb==c,axis=2)]=i
     historical_rgb=np.asarray(Image.open(OUT/"mask.png").convert("RGB"))
     historical_buildings=np.all(historical_rgb==PALETTE[0],axis=2)|np.all(historical_rgb==SPECIAL_COLORS[CHURCH],axis=2)
-    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress,modern_cls,cache_root=p.CACHE,historic_buildings=historical_buildings)
+    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress,modern_cls,cache_root=p.CACHE,historic_buildings=historical_buildings,parcels=surface_parcels(OUT))
 
 def vendor():
     for name,url in [("three.module.js","https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"),("OrbitControls.js","https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js")]:
         p.fetch(url,"vendor/"+name)
 
 def main():
-    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args=args.parse_args()
+    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args=args.parse_args()
     if args.refresh_mask:
         if not GEMINI:raise SystemExit("--refresh-mask erfordert Gemini-Modus.")
         args.rebuild=True
     OUT.mkdir(parents=True,exist_ok=True)
     with (OUT/"run.lock").open("w") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        if args.refresh_surfaces:
+            refresh_field_water();return
         vendor()
         manifest=OUT/"manifest.json"
         if args.refresh_roads:
@@ -846,8 +892,8 @@ def main():
         try:
             result=ai_ground(photo,labels,change,info)
             Image.fromarray(result).save(OUT/"ground-tmp.png"); (OUT/"ground-tmp.png").replace(OUT/"ground.png")
-            from patchmatch_ground import ROAD_SURFACE_VERSION
-            info["road_surface_version"]=ROAD_SURFACE_VERSION
+            from patchmatch_ground import ROAD_SURFACE_VERSION,FIELD_WATER_VERSION
+            info["road_surface_version"]=ROAD_SURFACE_VERSION;info["field_water_version"]=FIELD_WATER_VERSION
             (OUT/"ground-before-road-surface.png").unlink(missing_ok=True)
             info["status"]="complete";info["model"]="Nano Banana 3 (2K, ganze Karte) + lokale PatchMatch-Bodenbearbeitung" if GEMINI else "Qwen3-VL 8B Q4 (local semantic grounding) + area-based historical land-use and PatchMatch-style completion v7"
             log("4/4 – Rekonstruktion gespeichert")
