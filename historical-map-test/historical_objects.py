@@ -135,3 +135,10 @@ def enrich(path,meta,scene,result,outlines):
                 b['waterwheel']={'wall':[a.x,a.y],'water':[c.x,c.y],'inferred':kind!='watermill'}
     result['historical_places']=labels
     return result
+
+if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser();parser.add_argument('folder',type=Path);parser.add_argument('--refresh',action='store_true');args=parser.parse_args()
+    if args.refresh:
+        for f in args.folder.glob('historical-objects-*.json'):f.unlink()
+    fetch(args.folder,json.loads((args.folder/'manifest.json').read_text()))
