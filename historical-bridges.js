@@ -12,7 +12,7 @@ function refine(b){
  const u=r.map(p=>p[0]*ax+p[1]*az),v=r.map(p=>-p[0]*az+p[1]*ax),l=Math.max(...u)-Math.min(...u),w=Math.max(...v)-Math.min(...v),a=(Math.max(...u)+Math.min(...u))/2,c=(Math.max(...v)+Math.min(...v))/2;
  const area=Math.abs(r.reduce((s,p,i)=>{const q=r[(i+1)%r.length];return s+p[0]*q[1]-q[0]*p[1]},0))/2;
  const inferred=!['wood','stone'].includes(b.kind),kind=inferred?(w>=4.5?'stone':'wood'):b.kind;
- return {...b,kind,axis:[ax,az],length:l,width:w,estimated_material:inferred||b.estimated_material,ring:area/(l*w)>.64&&!(b.holes||[]).length?rect(a*ax-c*az,a*az+c*ax,ax,az,l,w):r};
+ return {...b,kind,axis:[ax,az],length:l,width:w,estimated_material:inferred||b.estimated_material,holes:kind==='wood'?[]:b.holes,ring:kind==='wood'||area/(l*w)>.64&&!(b.holes||[]).length?rect(a*ax-c*az,a*az+c*ax,ax,az,l,w):r};
 }
 export function updateBridges(data,roads=[],water=[]){
  const bridges=(data.bridges||[]).filter(b=>b.ring?.length>=3).map(refine),roadAt=regionsIndex(roads),wetAt=regionsIndex(water);
@@ -30,5 +30,21 @@ export function updateBridges(data,roads=[],water=[]){
   if(best){const {a,b,l1,l2,w1,w2}=best,l=l1+l2+2,w=w1+w2,xx=x+a*(l1-l2)/2-b*(w1-w2)/2,zz=z+b*(l1-l2)/2+a*(w1-w2)/2;bridges.push({ring:rect(xx,zz,a,b,l,w),holes:[],kind:w>=4.5?'stone':'wood',axis:[a,b],length:l,width:w,estimated_material:true,inferred_crossing:true,preserved:false})}
   if(bridges.length>=150)break;
  }
- return bridges;
+ // Sample the smaller deck against the accepted footprint to catch offset duplicates.
+ const accepted=[];
+ for(const bridge of bridges){
+  const duplicate=accepted.some(other=>{
+   const [small,large]=bridge.length*bridge.width<other.length*other.width?[bridge,other]:[other,bridge];
+   const center=small.ring.reduce((c,p)=>[c[0]+p[0]/small.ring.length,c[1]+p[1]/small.ring.length],[0,0]);
+   const [ax,az]=small.axis;let overlap=0,total=0;
+   for(let i=-2;i<=2;i++)for(let j=-1;j<=1;j++){
+    const u=i*.2*small.length,v=j*.32*small.width;
+    const x=center[0]+ax*u-az*v,z=center[1]+az*u+ax*v;
+    if(inRegion(small,x,z)){total++;if(inRegion(large,x,z))overlap++}
+   }
+   return total>0&&overlap/total>.44
+  });
+  if(!duplicate)accepted.push(bridge)
+ }
+ return accepted;
 }
