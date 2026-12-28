@@ -136,13 +136,23 @@ def enrich(path,meta,scene,result,outlines):
     # A name actually read on the historical sheet is additional evidence,
     # unlike a modern OSM mill name alone.
     for i,b in enumerate(result['buildings']):
-        if b.get('historical_object') or not water or not re.search(r'\b(?:[\wäöüß-]*mühle|[\wäöüß-]*mühl)\b',b.get('historical_name',''),re.I):continue
+        if b.get('waterwheel') or not water:continue
+        historic_name=b.get('historical_name') or ''
+        modern_name=b.get('modern_name') or ''
+        pattern=r'\b(?:[\wäöüß-]*mühle|[\wäöüß-]*mühl|[\w-]*mill)\b'
+        historical_evidence=bool(re.search(pattern,historic_name,re.I))
+        modern_evidence=bool(re.search(pattern,modern_name,re.I))
+        if not (historical_evidence or modern_evidence):continue
         g=outlines[i]
         if g.is_empty:continue
         w=min(water,key=lambda w:g.distance(w))
-        if g.distance(w)>12:continue
-        a,c=nearest_points(g,w)
-        b['historical_object']={'name':b['historical_name'],'kind':'mill','source':'Uraufnahme (KI-Lesung)','license':'CC BY 4.0'}
+        if g.distance(w)>(12 if historical_evidence else 5):continue
+        a,c=nearest_points(g.boundary,w.boundary)
+        if a.distance(c)<.1:
+            c=w.representative_point()
+            a=g.boundary.interpolate(g.boundary.project(c))
+        if not b.get('historical_object'):
+            b['historical_object']={'name':historic_name if historical_evidence else modern_name,'kind':'mill','source':'Uraufnahme (KI-Lesung)' if historical_evidence else 'OSM-Name + historischer Gebäudeumriss am Wasser (Hypothese)','license':'CC BY 4.0' if historical_evidence else 'ODbL'}
         b['waterwheel']={'wall':[a.x,a.y],'water':[c.x,c.y],'inferred':True}
     result['historical_places']=labels
     return result
