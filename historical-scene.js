@@ -4,9 +4,9 @@ import * as THREE from 'three';
 // Fit the orthographic light frustum to the terrain instead of wasting texels on empty space.
 export function configureHistoricalShadows(renderer,sun,data){
  const size=data.size, mobile=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
- const resolution=Math.min(mobile?2048:4096,renderer.capabilities.maxTextureSize);
+ const resolution=Math.min(mobile?4096:8192,renderer.capabilities.maxTextureSize);
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
- sun.castShadow=true;sun.shadow.mapSize.set(resolution,resolution);sun.shadow.radius=1.35;
+ sun.castShadow=true;sun.shadow.mapSize.set(resolution,resolution);sun.shadow.radius=1.15;
  let low=Infinity,high=-Infinity;for(const row of data.elevation||[])for(const v of row){if(Number.isFinite(v)){low=Math.min(low,v-data.minElevation);high=Math.max(high,v-data.minElevation)}}
  if(!Number.isFinite(low)){low=0;high=size*.15}
  for(const b of [...(data.historical||[]),...(data.today||[])])for(const f of b.faces||[])for(const ring of f.rings||[])for(const p of ring){if(Number.isFinite(p[1]))high=Math.max(high,p[1]-data.minElevation)}
@@ -21,7 +21,7 @@ export function configureHistoricalShadows(renderer,sun,data){
   Object.assign(cam,{left:cx-width/2,right:cx+width/2,bottom:cy-width/2,top:cy+width/2,near:Math.max(.5,-extent.max.z-pad),far:Math.max(1,-extent.min.z+pad)});
   cam.updateProjectionMatrix();const e=Math.max(0,sun.position.y/sun.position.length());
   sun.shadow.bias=-THREE.MathUtils.lerp(.000065,.000025,THREE.MathUtils.smoothstep(e,.08,.55));
-  sun.shadow.normalBias=THREE.MathUtils.clamp(texel*.55+(1-e)*.06,.08,.33);
+  sun.shadow.normalBias=THREE.MathUtils.clamp(texel*.22+(1-e)*.015,.015,.12);
   renderer.shadowMap.needsUpdate=true;
  };
 }
@@ -743,6 +743,7 @@ export function historicalLife(data,details={},treeMode=false){
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));sprite.position.set(x,ground(x,z)+22,z);sprite.scale.set(112,21,1);sprite.renderOrder=12;group.add(sprite);labels.push(sprite)
  }
  let last=-Infinity;
+ group.traverse(o=>{if(o.isMesh&&!(Array.isArray(o.material)?o.material.some(m=>m.transparent):o.material?.transparent)){o.castShadow=true;o.receiveShadow=true;}});
  return {group,setPeople:people=>animals.setPeople(people),update(now,distance=500,target=null,camera=null){if(now-last<50)return false;last=now;const t=now/1000;for(const w of wheels)w.rotation.z=reduced?0:-t*.75;
   if(smoke){smoke.visible=distance<850;if(smoke.visible){smoke.material.uniforms.time.value=t;smoke.material.uniforms.pixelHeight.value=Math.min(1800,window.innerHeight*(window.devicePixelRatio||1))}}
   if(birds)birds.update(t,distance);
@@ -955,5 +956,6 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
  }
  function focus(id){const w=walkers.find(w=>String(w.p.id)===String(id));return w?new THREE.Vector3(w.x,yAt(w.x,w.z)+1,w.z):null}
  function select(id){selected=walkers.findIndex(w=>String(w.p.id)===String(id));marker.visible=selected>=0}
+ group.traverse(o=>{if(o.isMesh&&!(Array.isArray(o.material)?o.material.some(m=>m.transparent):o.material?.transparent)){o.castShadow=true;o.receiveShadow=true;}});
  return {group,count,update,focus,select,pick(ray,maxDistance=Infinity){const hit=ray.intersectObjects([body,heads],false)[0];return hit&&hit.distance<=maxDistance+.10?walkers[hit.instanceId]?.p:null},dispose(){group.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});group.removeFromParent()}};
 }
