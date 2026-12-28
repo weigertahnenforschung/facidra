@@ -963,8 +963,29 @@ def upscale_ground():
     tmp.replace(ground);info["replicate_output_sha"]=hashlib.sha256(ground.read_bytes()).hexdigest();info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
     log("Replicate-Upscale abgeschlossen; Original gesichert.")
 
+def refresh_semantic_ground():
+    from patchmatch_ground import semantic_surfaces,SEMANTIC_SURFACE_VERSION
+    manifest=OUT/"manifest.json"
+    info=json.loads(manifest.read_text())
+    if info.get("status")!="complete":raise ValueError("Zuerst die Bodenberechnung abschließen.")
+    original=rgb("dop.png")
+    target=np.asarray(Image.open(OUT/"target.png").convert("RGB"))
+    labels=np.full(target.shape[:2],6,np.uint8)
+    for i,col in enumerate(PALETTE):labels[np.all(target==col,axis=2)]=i
+    def read(name):return np.asarray(Image.open(OUT/name).convert("L"))>0
+    modern=np.asarray(Image.open(OUT/"modern-land.png").convert("RGB"))
+    modern_cls=np.full(labels.shape,6,np.uint8)
+    for i,col in enumerate(PALETTE):modern_cls[np.all(modern==col,axis=2)]=i
+    ground=OUT/"ground.png";backup=OUT/"ground-before-semantic-splat.png"
+    if not backup.exists():shutil.copy2(ground,backup)
+    photo=np.asarray(Image.open(backup).convert("RGB"))
+    if photo.shape!=original.shape:raise ValueError("Boden vor Upscaling wiederherstellen, dann erneut aktualisieren.")
+    result=semantic_surfaces(photo,original,labels,read("difference.png"),float(info["size_m"])/labels.shape[1],log,modern_cls,read("modern-buildings.png")|read("modern-roads.png")|read("modern-water.png"))
+    tmp=OUT/"ground-semantic-tmp.png";Image.fromarray(result).save(tmp);tmp.replace(ground)
+    info["semantic_surface_version"]=SEMANTIC_SURFACE_VERSION;info.pop("replicate_output_sha",None);info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
+
 def main():
-    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args.add_argument("--restore-ground",action="store_true");args.add_argument("--upscale-ground",action="store_true");args=args.parse_args()
+    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args.add_argument("--restore-ground",action="store_true");args.add_argument("--upscale-ground",action="store_true");args.add_argument("--refresh-semantic-ground",action="store_true");args=args.parse_args()
     if args.refresh_mask:
         if not GEMINI:raise SystemExit("--refresh-mask erfordert Gemini-Modus.")
         args.rebuild=True
@@ -982,6 +1003,8 @@ def main():
             log("Originaler bearbeiteter Boden vor Replicate wiederhergestellt.");return
         if args.upscale_ground:
             upscale_ground();return
+        if args.refresh_semantic_ground:
+            refresh_semantic_ground();return
         if args.refresh_surfaces:
             refresh_field_water();return
         vendor()
@@ -1031,6 +1054,9 @@ def main():
             Image.fromarray(result).save(OUT/"ground-tmp.png"); (OUT/"ground-tmp.png").replace(OUT/"ground.png")
             from patchmatch_ground import ROAD_SURFACE_VERSION,FIELD_WATER_VERSION
             info["road_surface_version"]=ROAD_SURFACE_VERSION;info["field_water_version"]=FIELD_WATER_VERSION
+            from patchmatch_ground import SEMANTIC_SURFACE_VERSION
+            info["semantic_surface_version"]=SEMANTIC_SURFACE_VERSION
+            (OUT/"ground-before-semantic-splat.png").unlink(missing_ok=True)
             (OUT/"ground-before-road-surface.png").unlink(missing_ok=True)
             info["status"]="complete";info["model"]="Nano Banana 3 (2K, ganze Karte) + lokale PatchMatch-Bodenbearbeitung" if GEMINI else "Qwen3-VL 8B Q4 (local semantic grounding) + area-based historical land-use and PatchMatch-style completion v7"
             log("4/4 – Rekonstruktion gespeichert")
