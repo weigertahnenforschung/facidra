@@ -1517,6 +1517,23 @@ const Facidra = (() => {
             zoomAnchor={x:e.clientX-r.left,y:e.clientY-r.top};
             if(!zoomFrame)zoomFrame=requestAnimationFrame(animateWheelZoom);
         }, {passive:false});
+        // Safari emits native gesture events rather than wheel events for trackpad pinch.
+        let gestureScale=null;
+        ws.addEventListener('gesturestart',e=>{
+            e.preventDefault();stopWheelZoom();gestureScale=v.scale;
+        },{passive:false});
+        ws.addEventListener('gesturechange',e=>{
+            e.preventDefault();
+            if(gestureScale===null)gestureScale=v.scale;
+            const n=Math.min(maxZoom(),Math.max(.08,gestureScale*e.scale));
+            if(!Number.isFinite(n))return;
+            const r=ws.getBoundingClientRect();
+            const x=Number.isFinite(e.clientX)?e.clientX-r.left:r.width/2;
+            const y=Number.isFinite(e.clientY)?e.clientY-r.top:r.height/2;
+            v.pX=x-(x-v.pX)*n/v.scale;v.pY=y-(y-v.pY)*n/v.scale;
+            v.scale=n;updateT();
+        },{passive:false});
+        ws.addEventListener('gestureend',e=>{e.preventDefault();gestureScale=null},{passive:false});
         ws.addEventListener('pointerdown',stopWheelZoom);
         ws.addEventListener('touchstart',stopWheelZoom,{passive:true});
         ws.addEventListener('mousedown', e => { if (e.button === 0) ds(e.clientX, e.clientY); });
