@@ -92,7 +92,7 @@ def read_tiled(key,model,original,grid,region,osig,preview=False):
             y0,y1=row*h//2,(row+1)*h//2
             margin=round(w*.065)
             a,b,c,d=max(0,x0-margin),max(0,y0-margin),min(w,x1+margin),min(h,y1+margin)
-            sig={**osig,"method":"region-ids-v2","tile":[row,col]}
+            sig={**osig,"method":"coordinates-only-v3","tile":[row,col]}
             file=cache/f"{row}-{col}.json"
             ow,oh=original.size
             crop=original.crop((round(a/w*ow),round(b/h*oh),round(c/w*ow),round(d/h*oh)))
@@ -124,8 +124,8 @@ def read_tiled(key,model,original,grid,region,osig,preview=False):
             else:
                 print(f"Gemini Nummern · Abschnitt {row*2+col+1}/4 (Flächen-IDs)",flush=True)
                 core=[(x0-a)/(c-a)*1000,(y0-b)/(d-b)*1000,(x1-a)/(c-a)*1000,(y1-b)/(d-b)*1000]
-                prompt=OCR_ID_PROMPT+f" Central rectangle [xmin,ymin,xmax,ymax]: {core}."
-                content,usage=request(key,{"model":model,"input":[image_input(crop),image_input(ref),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"minimal","max_output_tokens":16384},"response_format":{"type":"text","mime_type":"application/json","schema":ID_SCHEMA}},f"parcel-ocr-{row}-{col}")
+                prompt="Read every visible printed or handwritten numeric identifier in this original historical map crop. Return JSON readings with exact number and point [x,y] at the center of the actual ink, normalized 0..1000 over the entire image, x right y down. Do not classify or associate with buildings; use kind parcel for every numeric reading and region_id 0. Preserve repeated numbers at distinct positions. Scan systematically, including tiny labels. Do not invent illegible numbers. Only report centers inside this central rectangle: "+str(core)
+                content,usage=request(key,{"model":model,"input":[image_input(crop),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high","max_output_tokens":16384},"response_format":{"type":"text","mime_type":"application/json","schema":ID_SCHEMA}},f"parcel-ocr-{row}-{col}")
                 txt="".join(v.get("text","") for v in content if v.get("type")=="text")
                 atomic_bytes(cache/f"{row}-{col}-response.txt",txt.encode())
                 raw=json.loads(txt)
@@ -377,6 +377,8 @@ print(String(data:data,encoding:.utf8)!)
         from pathlib import Path
         root=Path(tmp);script=root/"ocr.swift";script.write_text(swift)
         paths=[];positions={}
+        saved=OUT/"vision-ocr-inputs";saved.mkdir(exist_ok=True)
+        for old in saved.glob("*.png"):old.unlink()
         for ident in np.unique(region):
             if ident<=0:continue
             mask=(region==ident).astype(np.uint8)
@@ -391,10 +393,12 @@ print(String(data:data,encoding:.utf8)!)
             crop=crop.resize((round(crop.width*scale),round(crop.height*scale)),Image.Resampling.LANCZOS)
             from PIL import ImageOps
             crop=ImageOps.expand(ImageOps.autocontrast(crop),border=16,fill=255)
-            file=str(root/f"{ident}.png");crop.save(file);paths.append(file);positions[file]=(int(ident),a,b,c,d,crop.width,crop.height)
+            file=str(saved/f"{ident}.png");crop.save(file);paths.append(file);positions[file]=(int(ident),a,b,c,d,crop.width,crop.height)
         manifest=root/"input.json";manifest.write_text(json.dumps(paths))
         print(f"Apple Vision: {len(paths)} einzelne Flächen werden lokal gelesen.",flush=True)
         proc=subprocess.run(["swift",str(script),str(manifest)],capture_output=True,text=True,check=True)
+        atomic_bytes(saved/"response.json",proc.stdout.encode())
+        print(f"Exakte Apple-Vision-Eingabebilder: {saved}",flush=True)
         for item in json.loads(proc.stdout):
             number=item["text"].strip().replace(" ","")
             if not re.fullmatch(r"\d+[a-zA-Z]?",number) or item["confidence"]<.35:continue
@@ -492,7 +496,7 @@ def main():
             buf=io.BytesIO();Image.fromarray(pixels).save(buf,format="PNG");atomic_bytes(hd,buf.getvalue())
         readings=read_vision_regions(Image.open(hd).convert("RGB"),region)
         if not readings:raise RuntimeError("Apple Vision hat keine Zahlen erkannt; bisherige Daten bleiben erhalten.")
-        raw={**raw,"readings":[r for r in raw.get("readings",[]) if r.get("kind")=="name"]+readings,"signature":osig,"method":"apple-vision-regions"}
+        raw={**raw,"readings":raw.get("readings",[])+readings,"signature":osig,"method":"apple-vision-regions"}
         if ocr_path.exists():atomic_bytes(OUT/"parcel-grid-ocr-before-vision.json",ocr_path.read_bytes())
         write_json(ocr_path,raw)
     houses,unassigned=apply_readings(raw,region,by_region)
