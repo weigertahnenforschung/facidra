@@ -65,8 +65,11 @@ def publish(slug,year,key,selected=None):
     # Only historical model data is needed on mobile. No duplicate today's geometry.
     data={k:scene[k] for k in ("size","elevation","minElevation","historical")}
     data["castle"]=scene.get("castle")
-    for field in ("bridges","cemeteries","shore_relief"):
+    for field in ("bridges","cemeteries","shore_relief","fields"):
         if field in scene:data[field]=scene[field]
+    if "fields" not in data:
+        from historical_features import fields_from_saved_mask
+        data["fields"]=fields_from_saved_mask(path,meta)
     if (path/"solar.json").exists():data["solar"]=json.loads((path/"solar.json").read_text())
     files={"scene.json":(json_bytes(data),"application/json"),
            "ground.webp":(webp(path/"ground.png"),"image/webp"),
@@ -86,7 +89,7 @@ def publish(slug,year,key,selected=None):
     files["details.json"]=(json_bytes(build_details(path,scene,{**meta,'historical_year':year})),"application/json")
     sources={"name":name,"year":year,"year_is_approximate":True,"bbox":meta.get("bbox"),"crs":meta.get("crs"),
              "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)","OpenHistoricalMap und Wikidata (CC0)","GOV / CompGen (CC BY-SA 4.0; historische Ortsdaten und deren Ableitungen), https://gov.genealogy.net"],
-             "note":"Rekonstruierte historische Näherung, Gebäudehöhen, Dachformen, Boden, Uferrelief, Brückenaufbauten und Grabzeichen teilweise modelliert; keine historisch belegten einzelnen Gräber oder Brückenbögen."}
+             "note":"Rekonstruierte historische Näherung, Gebäudehöhen, Dachformen, Boden, Uferrelief, Brückenaufbauten, Wirtschaftsgebäude-Materialien, Friedhofsmauern, Grabzeichen und Getreide teilweise illustrativ modelliert; keine historisch belegten einzelnen Gräber, Brückenbögen oder Anbauarten."}
     files["sources.json"]=(json_bytes(sources),"application/json")
     h=hashlib.sha256()
     for filename,(data,mime) in files.items():
