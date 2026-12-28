@@ -63,12 +63,18 @@ def whole_mask(source,out,n,log,refresh=False):
     raw_path=out/"gemini-raw.png"
     meta_path=out/"gemini-meta.json"
     status=out/"gemini-status.json"
+    pending=out/"gemini-received.bin"
+    pending_meta=out/"gemini-received.json"
     def save_status(stage):
         tmp=status.with_suffix(".tmp");tmp.write_text(json.dumps({"stage":stage}));tmp.replace(status)
     data=source.read_bytes()
     digest=hashlib.sha256(data).hexdigest()
     try:
-        if raw_path.exists() and not refresh:
+        received=json.loads(pending_meta.read_text()) if pending.exists() and pending_meta.exists() else {}
+        if received.get("source_sha256")==digest and received.get("palette_version")==4:
+            raw=pending.read_bytes();meta=received
+            log("Bereits empfangene Gemini-Maske wird lokal weiterverarbeitet (keine neue Anfrage).")
+        elif raw_path.exists() and not refresh:
             meta=json.loads(meta_path.read_text()) if meta_path.exists() else {}
             if meta.get("source_sha256")!=digest:
                 raise RuntimeError("Die gespeicherte Gemini-Maske gehört nicht nachweislich zu dieser Karte. Cache manuell sichern und entfernen.")
@@ -88,7 +94,7 @@ def whole_mask(source,out,n,log,refresh=False):
             prompt=nano_prompt()
             contents=[{"role":"user","parts":[{"inlineData":{"mimeType":mime,"data":base64.b64encode(payload_image).decode("ascii")}},{"text":prompt}]}]
             payload={"contents":contents,"generationConfig":{"responseModalities":["IMAGE"],"thinkingConfig":{"thinkingLevel":"HIGH","includeThoughts":False},"imageConfig":{"imageSize":"2K","aspectRatio":"1:1"}}}
-            log(f"Nano Banana 3: vollständige Karte ({source_size[0]} × {source_size[1]}, {len(payload_image)/1024/1024:.2f} MiB JPEG), {len(prompt)} Prompt-Zeichen, generateContent; 2K-PNG-Ausgabe.")
+            log(f"Nano Banana 3: vollständige Karte ({source_size[0]} × {source_size[1]}, {len(payload_image)/1024/1024:.2f} MiB JPEG), {len(prompt)} Prompt-Zeichen, generateContent; 2K-Rasterausgabe.")
             stage="countTokens"
             estimated=None
             try:
@@ -139,15 +145,22 @@ def whole_mask(source,out,n,log,refresh=False):
             raw=base64.b64decode(images[0]["data"],validate=True)
             usage=response.get("usageMetadata",{})
             meta={"model":MODEL,"requested_size":"2K","source_sha256":digest,"usage":usage,"palette_version":4,"image_transport":"generate_content_inline_image","source_size":source_size,"input_mime":mime,"input_bytes":len(payload_image),"estimated_input_tokens":estimated}
+            # Save the paid answer before any validation or decoding can fail.
+            tmp=pending.with_suffix(".tmp");tmp.write_bytes(raw);tmp.replace(pending)
+            tmp=pending_meta.with_suffix(".tmp");tmp.write_text(json.dumps(meta));tmp.replace(pending_meta)
             log("Gemini-Verbrauch: "+json.dumps(usage,ensure_ascii=False))
         with Image.open(io.BytesIO(raw)) as im:
-            if im.format!="PNG" or im.width!=im.height or not 1800<=im.width<=2304:
-                raise ValueError(f"Erwartet quadratische 2K-PNG-Maske; erhalten: {im.format} {im.size}. Keine erneute Anfrage.")
+            if im.format not in ("PNG","JPEG","WEBP") or im.width!=im.height or not 1800<=im.width<=2304:
+                raise ValueError(f"Erwartet quadratische 2K-Rastermaske; erhalten: {im.format} {im.size}. Keine erneute Anfrage.")
+            meta.setdefault("output_format",im.format)
+            if im.format!="PNG":log(f"Gemini lieferte {im.format}; wird ohne erneute Kompression als PNG gespeichert und auf die Farbpalette abgebildet.")
             if "A" in im.getbands() or "transparency" in im.info:
                 rgba=im.convert("RGBA");rgb=Image.new("RGB",im.size,(255,0,255));rgb.paste(rgba,mask=rgba.getchannel("A"))
             else:rgb=im.convert("RGB")
             meta["actual_size"]=list(im.size)
             a=np.asarray(rgb.resize((n,n),Image.Resampling.NEAREST))
+            if im.format!="PNG":
+                normalized=io.BytesIO();rgb.save(normalized,format="PNG");raw=normalized.getvalue()
         colors=np.array([[int(c[i:i+2],16) for i in (1,3,5)] for _,_,c in CLASSES],np.int32)
         if meta.get("palette_version",1)<3:colors=colors[:14]
         elif meta.get("palette_version",1)<4:colors=colors[:15]
@@ -162,12 +175,13 @@ def whole_mask(source,out,n,log,refresh=False):
         coverage=float((ids!=9).mean())
         if coverage<.01:raise ValueError("Keine verwertbare Farbmaske erhalten.")
         meta["coverage"]=coverage
-        if refresh or not raw_path.exists():
+        if refresh or received.get("source_sha256")==digest or not raw_path.exists():
             if raw_path.exists():
                 backup=out/"gemini-raw-before-special.png"
                 if not backup.exists():backup.write_bytes(raw_path.read_bytes())
             tmp=raw_path.with_suffix(".tmp");tmp.write_bytes(raw);tmp.replace(raw_path)
         meta_path.write_text(json.dumps(meta))
+        pending.unlink(missing_ok=True);pending_meta.unlink(missing_ok=True)
         save_status("2K-Maske gespeichert. Gebäude und Flächengrenzen werden lokal vektorisiert …")
         log(f"Gemini-Maske: {coverage:.1%} zugeordnete Pixel. Lokale Weiterverarbeitung.")
         return ids,meta
