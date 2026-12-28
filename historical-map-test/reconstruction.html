@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {cadastrePreview} from '/cadastre-preview.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,updateTerrain,historicalSpecials,historicalLife,installBuildingPicker} from '/historical-scene.js?v=parcel-field-water-2';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,updateTerrain,historicalSpecials,historicalLife,installBuildingPicker} from '/historical-scene.js?v=natural-canopies-1';
 
 // Gradient sky, a soft solar disc and atmospheric forward scattering; no full-screen blur pass.
 function atmosphere(scene,size){
@@ -28,7 +28,7 @@ function atmosphere(scene,size){
    vec3 right=normalize(cross(s,vec3(0.,1.,0.))),up=cross(right,s);
    float angle=atan(dot(d,up),dot(d,right)+.000001);float rays=pow(.5+.5*cos(angle*8.+sin(angle*3.)*.8),5.);
    float radial=(1.-smoothstep(.988,.9998,mu))*pow(mu,25.);
-   float shine=(aura*.19+halo*.38+core*1.35+rays*radial*.055*warmth)*sunlight;
+   float shine=(aura*.15+halo*.27+core*1.05+rays*radial*.045*warmth)*sunlight;
    c+=mix(vec3(1.,.86,.60),vec3(1.,.58,.22),warmth*.55)*shine;
    gl_FragColor=vec4(clamp(c,0.,1.),1.);
    #include <colorspace_fragment>
@@ -43,8 +43,8 @@ function atmosphere(scene,size){
   scene.fog.color.copy(base).lerp(dawn,warm*.28);
   sun.color.set(0xfff3dd).lerp(new THREE.Color(0xffaf70),warm*.82);
   ambient.color.set(0xe4efff).lerp(new THREE.Color(0xb9c9e8),warm*.30);ambient.groundColor.set(0xa19a88);
-  sun.intensity=enabled?2.45*(.22+.78*THREE.MathUtils.smoothstep(e,.025,.46)):0;
-  ambient.intensity=enabled?.92+.16*(1-warm):2.5;
+  sun.intensity=enabled?1.65*(.23+.77*THREE.MathUtils.smoothstep(e,.025,.46)):0;
+  ambient.intensity=enabled?1.00+.12*(1-warm):1.95;
  },draw(camera){sky.position.copy(camera.position);sky.scale.setScalar(camera.far*.75);}};
 }
 
@@ -62,7 +62,7 @@ function mapTexture(url){return new Promise((ok,fail)=>loader.load(url,t=>{t.col
 function resetCamera(){if(!camera)return;const s=data?.size||840;camera.position.set(s*.78,s*.71,s*.82);controls.target.set(0,20,0);controls.update()}
 function resize(){if(!renderer||$('scene').hidden)return;let w=$('scene').clientWidth,h=$('scene').clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
 async function init3D(){
- renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;$('scene').prepend(renderer.domElement);
+ renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.90;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;$('scene').prepend(renderer.domElement);
  scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);ambient=new THREE.HemisphereLight(0xfff9e9,0x9ca99e,1.45);scene.add(ambient);sun=new THREE.DirectionalLight(0xfff7e8,2.0);const extent=data.size;sun.position.set(-extent*.65,extent*.85,-extent*.45);air=atmosphere(scene,extent);air.update(sun,ambient);scene.add(sun,sun.target);fitShadows=configureHistoricalShadows(renderer,sun,data);fitShadows();
  const removed=data.building_cleanup?.removed||[];
  if(removed.length){const report=document.createElement('details');report.style.cssText='padding:8px;background:#fff;border:1px solid #ddd;border-radius:6px;max-width:400px';const summary=document.createElement('summary');summary.textContent=removed.length+' fehlerhafte Gebäude entfernt';report.append(summary);for(const b of removed){const row=document.createElement('div');row.textContent=b.id+' · '+b.width+' × '+b.length+' m · '+b.area+' m² · '+b.reason;report.append(row)}document.getElementById('shade')?.after(report)}

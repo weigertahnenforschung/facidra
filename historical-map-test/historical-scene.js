@@ -197,31 +197,101 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   return (fx+fz<=1?h[j][i]+fx*(h[j][i+1]-h[j][i])+fz*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-fx)*(h[j+1][i]-h[j+1][i+1])+(1-fz)*(h[j][i+1]-h[j+1][i+1]))-data.minElevation;
  }
 
- // A few orchard trees and shrubs, made from shared, softly rounded leaf clusters.
+ // Instanced fruit-tree and hedge models: asymmetric branching, rough leaf
+ // silhouettes and muted aerial-photo colours; no external assets or downloads.
  function gardenPlants(){
-  const foliage=[],trunks=[],occupied=buildFootprintIndex(data),half=data.size/2;
-  const palette=[0x47632e,0x59793a,0x6a873f,0x3e6036,0x78914b,0x526d34];
+  const occupied=buildFootprintIndex(data),half=data.size/2,branches=[],treeSets=[[],[],[]],shrubSets=[[],[]];
+  const mobile=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
+  const treePalette=[0x46523a,0x4d583c,0x3f5038,0x51583c,0x43523d,0x596044];
+  const shrubPalette=[0x3e4c34,0x46513a,0x414f37,0x4b563f,0x50563d];
   const boxFree=(x,z,r)=>Math.abs(x)+r<half&&Math.abs(z)+r<half&&!occupied(x,z)&&[0,1,2,3,4,5,6,7].every(i=>!occupied(x+Math.cos(i*Math.PI/4)*r,z+Math.sin(i*Math.PI/4)*r));
-  const leaf=(x,y,z,sx,sy,sz,rng)=>{if(foliage.length<18000)foliage.push({p:[x,y,z],s:[sx,sy,sz],a:rng()*Math.PI,c:palette[Math.floor(rng()*palette.length)]})};
+  const visualSeed=(x,z)=>Math.imul(Math.round(x*100),73856093)^Math.imul(Math.round(z*100),19349663);
+  const axis=new THREE.Vector3(0,1,0);
+  function branch(a,b,r,c){
+   const delta=new THREE.Vector3().subVectors(b,a),len=delta.length();if(len<.02)return;
+   branches.push({p:a.clone().lerp(b,.5).toArray(),s:[r,len,r],q:new THREE.Quaternion().setFromUnitVectors(axis,delta.normalize()),c});
+  }
   function shrub(x,z,h,r,rng){
-   const y=height(x,z);leaf(x,y+h*.42,z,r,h*.61,r*.86,rng);
-   for(let k=0;k<3;k++){const a=rng()*Math.PI*2;leaf(x+Math.cos(a)*r*.48,y+h*(.38+rng()*.23),z+Math.sin(a)*r*.48,r*.57,h*.42,r*.58,rng)}
+   const random=histRandom(visualSeed(x,z)),variant=Math.floor(random()*shrubSets.length);
+   shrubSets[variant].push({p:[x,height(x,z),z],s:[r,h,r*(.83+random()*.24)],a:random()*Math.PI*2,c:shrubPalette[Math.floor(random()*shrubPalette.length)]});
+   // Keep the existing seeded planting locations and hedge spacing unchanged.
+   for(let i=0;i<14;i++)rng();
   }
   function tree(x,z,h,r,rng){
-   const y=height(x,z),stem=h*.53;
-   trunks.push({p:[x,y+stem*.48,z],s:[h*.037,stem,h*.037],a:rng()*Math.PI,c:0x73563c});
-   leaf(x,y+h*.69,z,r,h*.32,r*.91,rng);
-   for(let k=0;k<5;k++){const a=k*Math.PI*2/5+rng()*.48;leaf(x+Math.cos(a)*r*.58,y+h*(.65+rng()*.13),z+Math.sin(a)*r*.58,r*.57,h*.23,r*.58,rng)}
+   const random=histRandom(visualSeed(x,z)),variant=Math.floor(random()*treeSets.length),angle=random()*Math.PI*2;
+   const y=height(x,z),leanX=(random()-.5)*h*.065,leanZ=(random()-.5)*h*.065;
+   const start=new THREE.Vector3(x,y-.04,z),fork=new THREE.Vector3(x+leanX,y+h*.38,z+leanZ),tip=new THREE.Vector3(x+leanX*1.35,y+h*.68,z+leanZ*1.35);
+   branch(start,fork,h*.026,0x5c4a36);branch(fork,tip,h*.015,0x66523b);
+   for(let k=0;k<4;k++){
+    const a=angle+k*Math.PI*.5+(random()-.5)*.6,root=fork.clone().lerp(tip,random()*.35);
+    const end=new THREE.Vector3(x+Math.cos(a)*r*(.5+random()*.18),y+h*(.62+random()*.12),z+Math.sin(a)*r*(.5+random()*.18));
+    branch(root,end,h*(.009+random()*.004),0x6a563e);
+   }
+   treeSets[variant].push({p:[x+leanX,y,z+leanZ],s:[r,h,r*(.87+random()*.17)],a:angle,c:treePalette[Math.floor(random()*treePalette.length)]});
+   for(let i=0;i<23;i++)rng();
   }
-  function addMesh(group,items,geometry){
-   if(!items.length){geometry.dispose();return}const mat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.98}),mesh=new THREE.InstancedMesh(geometry,mat,items.length),o=new THREE.Object3D(),color=new THREE.Color();
-   items.forEach((v,i)=>{o.position.set(...v.p);o.scale.set(...v.s);o.rotation.set(0,v.a,0);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,color.setHex(v.c))});
+  // Procedural bark/foliage models are shared between instances. Each leaf mass
+  // is sculpted in 3D with non-spherical lobes and local shaded colour pockets.
+  function crownGeometry(seed,isShrub){
+   const rng=histRandom(seed),positions=[],normals=[],uv=[],colours=[];
+   function clump(cx,cy,cz,sx,sy,sz,detail){
+    const g=new THREE.IcosahedronGeometry(1,detail),p=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv,phase=rng()*6.28,shade=.80+rng()*.16;
+    for(let i=0;i<p.count;i++){
+     const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+     const broad=Math.sin(x*5.7+y*3.4+phase)*Math.cos(z*4.8-y*2.9+phase*.6),fine=Math.sin(x*15.3+z*13.7+phase)*Math.sin(y*12.9-z*9.2+phase);
+     const rad=1+broad*.15+fine*.065;
+     positions.push(cx+x*sx*rad,cy+y*sy*rad,cz+z*sz*rad);
+     // Keep the shared smooth source normals but account for ellipsoid scaling.
+     const nx=n.getX(i)/sx,ny=n.getY(i)/sy,nz=n.getZ(i)/sz,l=Math.hypot(nx,ny,nz)||1;normals.push(nx/l,ny/l,nz/l);
+     uv.push(u.getX(i)+phase*.17,u.getY(i)+phase*.13);
+     const brightness=THREE.MathUtils.clamp(shade+(y*.10)+(broad*.055)+(fine*.035),.60,1);
+     colours.push(brightness,brightness*.99,brightness*.95);
+    }
+    g.dispose();
+   }
+   if(isShrub){
+    clump(0,.40,0,.70,.42,.67,1);
+    for(let k=0;k<4;k++){
+     const a=k*Math.PI*.5+rng()*.58,dist=.34+rng()*.19;
+     clump(Math.cos(a)*dist,.35+rng()*.19,Math.sin(a)*dist,.38+rng()*.15,.27+rng()*.14,.38+rng()*.13,mobile?0:1);
+    }
+   }else{
+    clump(0,.69,0,.62,.27,.62,mobile?1:2);
+    const count=mobile?6:8;
+    for(let k=0;k<count;k++){
+     const a=k*Math.PI*2/count+rng()*.7,dist=.35+rng()*.35;
+     clump(Math.cos(a)*dist,.55+rng()*.27,Math.sin(a)*dist,.31+rng()*.17,.14+rng()*.135,.32+rng()*.14,mobile?1:2);
+    }
+    const tips=mobile?5:10;
+    for(let k=0;k<tips;k++){
+     const a=rng()*Math.PI*2,dist=.40+rng()*.39;
+     clump(Math.cos(a)*dist,.59+rng()*.30,Math.sin(a)*dist,.14+rng()*.13,.09+rng()*.10,.15+rng()*.11,mobile?0:1);
+    }
+   }
+   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(colours,3));return g;
+  }
+  function leafTexture(){
+   const c=document.createElement('canvas');c.width=c.height=128;
+   const ctx=c.getContext('2d'),rng=histRandom(10978);ctx.fillStyle='#e5e5e5';ctx.fillRect(0,0,128,128);
+   for(let i=0;i<1400;i++){const x=rng()*128,y=rng()*128,shade=188+Math.floor(rng()*61);
+    ctx.fillStyle='rgb('+shade+','+shade+','+shade+')';ctx.beginPath();ctx.ellipse(x,y,.6+rng()*2.2,.35+rng()*.95,rng()*Math.PI,0,Math.PI*2);ctx.fill()}
+   const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return tex;
+  }
+  function addMesh(group,items,geometry,mat){
+   if(!items.length){geometry.dispose();mat.dispose();return}const mesh=new THREE.InstancedMesh(geometry,mat,items.length),o=new THREE.Object3D(),color=new THREE.Color();
+   items.forEach((v,i)=>{o.position.set(...v.p);o.scale.set(...v.s);if(v.q)o.quaternion.copy(v.q);else o.rotation.set(0,v.a,0);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,color.setHex(v.c))});
    mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
   }
-  return {boxFree,shrub,tree,finish(group){addMesh(group,trunks,new THREE.CylinderGeometry(.65,1,1,7));addMesh(group,foliage,new THREE.IcosahedronGeometry(1,1))}};
+  return {boxFree,shrub,tree,finish(group){
+   addMesh(group,branches,new THREE.CylinderGeometry(.56,1,1,7),new THREE.MeshStandardMaterial({color:0xffffff,roughness:1}));
+   if(!treeSets.some(s=>s.length)&&!shrubSets.some(s=>s.length))return;
+   const tex=leafTexture(),mat=()=>new THREE.MeshStandardMaterial({color:0xffffff,map:tex,vertexColors:true,roughness:1,metalness:0});
+   treeSets.forEach((items,i)=>{if(items.length)addMesh(group,items,crownGeometry(241+i*53,false),mat())});
+   shrubSets.forEach((items,i)=>{if(items.length)addMesh(group,items,crownGeometry(831+i*71,true),mat())});
+  }};
  }
  function clearFences(){
-  if(!fences)return;fences.removeFromParent();fences.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});fences=null;
+  if(!fences)return;fences.removeFromParent();const maps=new Set();fences.traverse(o=>{o.geometry?.dispose();if(o.material?.map)maps.add(o.material.map);o.material?.dispose()});for(const tex of maps)tex.dispose();fences=null;
  }
  function rebuildFences(){
   clearFences();
