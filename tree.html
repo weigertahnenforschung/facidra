@@ -6430,7 +6430,7 @@ function personRecordEvents(person){
                     historicalPending=version;const instance=map;
                     status.hidden=false;status.textContent='Loading historical reconstruction…';
                     try{
-                        const mod=await import('/historical-hybrid.js?v=1');
+                        const mod=await import('/historical-hybrid.js?v=2');
                         const layer=await mod.showHistoricalOnMap(instance,historicalPlace,{container:mapEl,house:historicalHouse,valid:()=>valid()&&map===instance&&activeStyle==='reconstruction'&&styleVersion===version,onHouse:(number,pos)=>{$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+number+' · '+pos.lat.toFixed(5)+'°, '+pos.lng.toFixed(5)+'°';}});
                         if(!valid()||styleVersion!==version||map!==instance){layer?.remove();return;}
                         historicalLayer=layer;ready=true;status.hidden=true;heading.hidden=false;startRotation();
@@ -6451,7 +6451,7 @@ function personRecordEvents(person){
                     $('tree-place-map-year').hidden=key!=='reconstruction';$('tree-place-map-year').textContent=key==='reconstruction'?'um '+historicalPlace.year:'';
                     refreshOrbitButton();
                     if(key!=='reconstruction'&&historicalLayer){historicalLayer.remove();historicalLayer=null;}
-                    if(map&&((previousStyle==='hybrid'&&key==='reconstruction')||(previousStyle==='reconstruction'&&key==='hybrid'))&&map.isStyleLoaded()){
+                    if(map&&((previousStyle==='hybrid'&&key==='reconstruction')||(previousStyle==='reconstruction'&&key==='hybrid'))&&map.getLayer('facidra-place-buildings')){
                         hideHistory();mapEl.hidden=false;
                         if(key==='reconstruction'){await showReconstruction(version);}else{ready=true;status.hidden=true;updatePlaceLabel();startRotation();}
                         return;
