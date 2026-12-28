@@ -461,6 +461,8 @@ def prepare():
     # Recover paths drawn in the historic map, not simply modern alignments.
     labels[route&(labels!=1)]=5
     labels[mask_of([g for _,g in hist])>0]=0
+    # Explicit historical water wins over inferred building footprints.
+    if GEMINI:labels[(semantic==1)&~historic_bridge]=1
     Image.fromarray(PALETTE[labels]).save(OUT/"mask.png")
     modern_road=mask_of(roads)>0
     modern_unmatched=mask_of([b["poly"].buffer(2.2) for j,b in enumerate(modern) if j not in kept])>0
@@ -505,7 +507,11 @@ def prepare():
     visible_water=photographed_water(photo,modern_water,modern_buildings,modern_road,modern_bridge,S)
     # A mapped historic stream must be restored even if the modern channel
     # is buried, paved or no longer present in the DOP. Known old bridges win.
-    restore_water=(target==1)&~visible_water&~historic_bridge&~preserved_bridges&~protected
+    if GEMINI:
+        target[(semantic==1)&~historic_bridge&~preserved_bridges]=1
+    # Repaint newly inundated land and every obsolete deck over historical water.
+    restore_water=(target==1)&(~visible_water|modern_buildings|modern_road|(modern_bridge&~preserved_bridges))&~historic_bridge&~preserved_bridges
+    change|=(modern_water&np.isin(target,[2,3,4,7]))&~protected
     change|=restore_water
     if restore_water.any():log(f"Historisches Wasser wiederherstellen: {int(restore_water.sum())} Pixel.")
     modern_cls[modern_water&~visible_water]=6
