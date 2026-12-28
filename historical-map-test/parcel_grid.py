@@ -401,10 +401,6 @@ def main():
     else:print("Gespeichertes Grenzbild verwendet (kostenlos).",flush=True)
     grid=Image.open(raw_path).convert("RGB")
     region,parcels,by_region=partition(grid)
-    if meta.get("status")=="complete":
-        from reconstruction import refresh_field_water
-        try:refresh_field_water(details=details.get("parcels",[]))
-        except (OSError,ValueError,TypeError,KeyError) as exc:print(f"Acker-/Wasser-Aktualisierung übersprungen: {exc}. Über den lokalen Button erneut versuchen.",flush=True)
     print(f"{len(parcels)} Flächen aus zusammenhängenden Bildregionen — einschließlich kleiner und unnummerierter Flächen.",flush=True)
     osig=ocr_signature()
     if need_ocr:
@@ -432,6 +428,10 @@ def main():
     from historical_details import fetch_modern_names
     if not args.local_only:fetch_modern_names(OUT,meta)
     details=build_details(OUT);write_json(OUT/"details.json",details)
+    if meta.get("status")=="complete":
+        from reconstruction import refresh_field_water
+        try:refresh_field_water(details=details.get("parcels",[]))
+        except (OSError,ValueError,TypeError,KeyError) as exc:print(f"Acker-/Wasser-Aktualisierung übersprungen: {exc}. Über den lokalen Button erneut versuchen.",flush=True)
     print(f"{len(parcels)} Flächen · {sum(bool(p.get('number')) for p in parcels)} mit Nummer/Buchstabe · {len(houses)} direkt gelesene Hausnummern · {sum(bool(p.get('house_number_inferred')) for p in parcels)} geometrisch zugeordnete Nummern. Katasterauswertung gespeichert.",flush=True)
 if __name__=="__main__":main()
 
