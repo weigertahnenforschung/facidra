@@ -123,11 +123,11 @@ def road_surfaces(photo,labels,change,historic_buildings,meters_per_px,log,refer
     log(f"Wege/Höfe: {int((pv>=.55).sum())} Pixel mit historisch angenäherter Pflasterung, {int((pv<.55).sum())} Pixel Erd-/Fahrweg.")
     return result
 
-FIELD_WATER_VERSION="parcel-colours-water-v2"
+FIELD_WATER_VERSION="parcel-colours-water-v3"
 FIELD_TONES=np.array([[105,72,43],[127,87,53],[73,116,43],[92,129,57],[186,151,64],[198,165,83],[161,140,105],[178,159,118]],np.uint8)
 
 def field_surfaces(photo,labels,meters_per_px,log,parcels=None):
-    """One opaque base colour per cadastral field; no pattern or photo overlay."""
+    """Subtle parcel-specific tint over the original PatchMatch texture."""
     fields=labels==3
     if not fields.any():return photo
     h,w=fields.shape;m=float(meters_per_px)
@@ -156,15 +156,15 @@ def field_surfaces(photo,labels,meters_per_px,log,parcels=None):
             fill=remaining&(near_ids>0);ids[fill]=near_ids[fill]
     out=photo.copy()
     assigned=fields&(ids>0)
-    if assigned.any():out[assigned]=FIELD_TONES[np.asarray(tones,np.uint8)[ids[assigned]]]
+    if assigned.any():out[assigned]=np.rint(photo[assigned].astype(np.float32)*.88+FIELD_TONES[np.asarray(tones,np.uint8)[ids[assigned]]].astype(np.float32)*.12).astype(np.uint8)
     # When no cadastral boundary is available, retain the actual connected semantic field.
     missing=fields&~assigned
     if missing.any():
         n,components,stats,centres=cv2.connectedComponentsWithStats(missing.astype(np.uint8),connectivity=8)
         fallback=np.zeros(n,np.uint8)
         for i in range(1,n):fallback[i]=colour((centres[i,0]-w/2)*m,(centres[i,1]-h/2)*m)
-        out[missing]=FIELD_TONES[fallback[components[missing]]]
-    log(f"Ackerflächen: {len(np.unique(ids[assigned]))} Katasterpolygone; ein fester Farbton je Feld, keine Rastermuster.")
+        out[missing]=np.rint(photo[missing].astype(np.float32)*.88+FIELD_TONES[fallback[components[missing]]].astype(np.float32)*.12).astype(np.uint8)
+    log(f"Ackerflächen: {len(np.unique(ids[assigned]))} Katasterpolygone; 12% Farbton je Feld, 88% originale Bodentextur.")
     return out
 
 def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None,historic_buildings=None,parcels=None):
