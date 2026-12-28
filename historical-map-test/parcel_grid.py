@@ -92,7 +92,7 @@ def read_tiled(key,model,original,grid,region,osig,preview=False):
             y0,y1=row*h//2,(row+1)*h//2
             margin=round(w*.065)
             a,b,c,d=max(0,x0-margin),max(0,y0-margin),min(w,x1+margin),min(h,y1+margin)
-            sig={**osig,"method":"coordinates-only-v3","tile":[row,col]}
+            sig={**osig,"method":"coordinates-only-v4","tile":[row,col]}
             file=cache/f"{row}-{col}.json"
             ow,oh=original.size
             crop=original.crop((round(a/w*ow),round(b/h*oh),round(c/w*ow),round(d/h*oh)))
@@ -124,8 +124,8 @@ def read_tiled(key,model,original,grid,region,osig,preview=False):
             else:
                 print(f"Gemini Nummern · Abschnitt {row*2+col+1}/4 (Flächen-IDs)",flush=True)
                 core=[(x0-a)/(c-a)*1000,(y0-b)/(d-b)*1000,(x1-a)/(c-a)*1000,(y1-b)/(d-b)*1000]
-                prompt="Read every visible printed or handwritten numeric identifier in this original historical map crop. Return JSON readings with exact number and point [x,y] at the center of the actual ink, normalized 0..1000 over the entire image, x right y down. Do not classify or associate with buildings; use kind parcel for every numeric reading and region_id 0. Preserve repeated numbers at distinct positions. Scan systematically, including tiny labels. Do not invent illegible numbers. Only report centers inside this central rectangle: "+str(core)
-                content,usage=request(key,{"model":model,"input":[image_input(crop),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high","max_output_tokens":16384},"response_format":{"type":"text","mime_type":"application/json","schema":ID_SCHEMA}},f"parcel-ocr-{row}-{col}")
+                prompt="Read every visible printed or handwritten numeric identifier in this original historical map crop. Return JSON readings with exact number and point [x,y] at the center of the actual ink, normalized 0..1000 over the entire image, x right y down. Do not classify or associate with buildings; return only number and point. Preserve repeated numbers at distinct positions. Scan systematically, including tiny labels. Do not invent illegible numbers. Only report centers inside this central rectangle: "+str(core)
+                content,usage=request(key,{"model":model,"input":[image_input(crop),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high","max_output_tokens":16384},"response_format":{"type":"text","mime_type":"application/json","schema":{"type":"object","properties":{"readings":{"type":"array","items":{"type":"object","properties":{"number":{"type":"string"},"point":{"type":"array","items":{"type":"number"}}},"required":["number","point"]}}},"required":["readings"]}}},f"parcel-ocr-{row}-{col}")
                 txt="".join(v.get("text","") for v in content if v.get("type")=="text")
                 atomic_bytes(cache/f"{row}-{col}-response.txt",txt.encode())
                 raw=json.loads(txt)
@@ -147,7 +147,7 @@ def apply_readings(raw,region,by_region):
     houses=[];unassigned=[]
     for r in raw.get("readings",[]):
         try:
-            kind=r["kind"];number=str(r["number"]).strip()[:100] if kind=="name" else normalize_number(r["number"]);x,y=r["point"]
+            kind=r.get("kind","parcel");number=str(r["number"]).strip()[:100] if kind=="name" else normalize_number(r["number"]);x,y=r["point"]
             if not number or not all(isinstance(v,(int,float)) and 0<=v<=1000 for v in (x,y)):continue
             if number=="G" and kind=="house":kind="parcel"
             if kind=="house" and not re.search(r"\d",number):continue
@@ -187,22 +187,23 @@ def assign_house_points(scene,parcels,meta):
     index=STRtree(fps)
     size=scene["size"];dx,dy=meta.get("shift_m",[0,0])
     assignments={}
+    from shapely.affinity import affine_transform
     for p in parcels:
-        for r in p.get("readings",[]):
-            if not re.fullmatch(r"\d+[a-zA-Z]?",str(r.get("number",""))):continue
-            x,y=r["point"];q=Point(x*size/1000-size/2+dx,y*size/1000-size/2-dy)
-            matches=[int(i) for i in index.query(q) if fps[int(i)].covers(q)]
-            if len(matches)!=1:continue
-            assignments.setdefault(matches[0],set()).add(str(r["number"]))
-            r["kind"]="house"
-    for p in parcels:
-        readings=p.get("readings",[])
-        if readings and all(r["kind"]=="house" for r in readings):p["label_kind"]="house"
+        number=p.get("number")
+        if not number or p.get("number_conflict") or not re.fullmatch(r"\d+[a-zA-Z]?",str(number)):continue
+        g=affine_transform(Polygon(p["boundary"],p.get("holes",[])),[size/1000,0,0,size/1000,-size/2+dx,-size/2-dy])
+        if not g.is_valid:g=make_valid(g)
+        for i in index.query(g):
+            i=int(i);fp=fps[i]
+            if fp.is_empty or not g.covers(fp.representative_point()):continue
+            assignments.setdefault(i,set()).add(str(number))
+            p["label_kind"]="house"
+            for r in p.get("readings",[]):r["kind"]="house"
     for i,b in enumerate(buildings):
         b.pop("grid_house_number",None)
         ns=assignments.get(i,set())
         if len(ns)==1:b["grid_house_number"]=next(iter(ns))
-    print(f"{sum(bool(b.get('grid_house_number')) for b in buildings)} Hausnummern direkt über Position im Gebäude zugeordnet.",flush=True)
+    print(f"{sum(bool(b.get('grid_house_number')) for b in buildings)} Hausnummern über nummerierte Grenzflächen zugeordnet.",flush=True)
 
 def refine_buildings(meta,parcels):
     import rasterio
@@ -502,7 +503,7 @@ def main():
     houses,unassigned=apply_readings(raw,region,by_region)
     from collections import Counter
     print('OCR-Kategorien:',dict(Counter(r.get('kind') for r in raw.get('readings',[]))),flush=True)
-    if args.assign_only or args.vision_ocr:
+    if args.assign_only or args.vision_ocr or args.refresh_ocr:
         scene=read(OUT/"scene.json");assign_house_points(scene,parcels,meta);write_json(OUT/"scene.json",scene)
     else:refine_buildings(meta,parcels)
     houses=[{"number":r["number"],"point":r["point"],"region_id":ident} for ident,options in by_region.items() for p in options for r in p.get("readings",[]) if r["kind"]=="house"]
