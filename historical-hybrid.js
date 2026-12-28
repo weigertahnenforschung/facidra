@@ -1,6 +1,6 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
 import {placeAsset} from './historical-catalog.js';
-import {terrain,makeBuildings,installBuildingPicker,legacyBuildingDetails,historicalLife,historicalSpecials,historicalBankOverlay} from './historical-scene.js?v=historical-specials-1';
+import {configureHistoricalShadows,terrain,makeBuildings,installBuildingPicker,legacyBuildingDetails,historicalLife,historicalSpecials,historicalBankOverlay} from './historical-scene.js?v=solar-garden-1';
 
 const ID='facidra-historic-model',RASTER='facidra-historic-ground';
 const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error('Historical asset unavailable');return r.json()};
@@ -71,14 +71,15 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
  filterBuildings();map.on('sourcedata',onSource);
 
  map.__facidraHistoricalBounds=bounds;map.fire('facidra-historical-bounds');
+ let fitShadows;
  const layer={id:ID,type:'custom',renderingMode:'3d',onAdd(_map,gl){
   localData=rebased();
   renderer=new THREE.WebGLRenderer({canvas:map.getCanvas(),context:gl,antialias:true});renderer.autoClear=false;renderer.outputColorSpace=THREE.SRGBColorSpace;
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
   scene=new THREE.Scene();camera=new THREE.PerspectiveCamera();
   ambient=new THREE.HemisphereLight(0xfff0da,0xa0aaa1,1.35);scene.add(ambient);
-  sun=new THREE.DirectionalLight(0xffe6c2,2.2);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-s*.65,right:s*.65,top:s*.65,bottom:-s*.65,near:1,far:s*3});sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.5;sun.shadow.bias=-.0002;scene.add(sun,sun.target);
-  ground=terrain(localData,null);ground.material.dispose();ground.material=new THREE.ShadowMaterial({opacity:.27,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});ground.castShadow=false;ground.receiveShadow=true;ground.position.y=.2;scene.add(ground);
+  sun=new THREE.DirectionalLight(0xffe6c2,2.2);scene.add(sun,sun.target);fitShadows=configureHistoricalShadows(renderer,sun,localData);
+  ground=terrain(localData,null);ground.material.dispose();ground.material=new THREE.ShadowMaterial({opacity:.35,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});ground.castShadow=false;ground.receiveShadow=true;ground.position.y=.2;scene.add(ground);
   houses=makeBuildings(localData,localData.historical,roof);scene.add(houses,historicalSpecials(localData,groundTexture));
   const bank=historicalBankOverlay(localData,groundTexture,(x,z)=>{const actual=elevationAt(ll(x,z));return Number.isFinite(actual)?actual:sample(baseGrid,x,z)});if(bank)scene.add(bank);
   life=historicalLife(localData,details);scene.add(life.group);
@@ -94,7 +95,7 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
   camera.position.copy(clipNear);camera.up.set(0,1,0);camera.lookAt(clipFar);camera.updateMatrixWorld(true);
   camera.projectionMatrix.copy(combined).multiply(camera.matrixWorld);camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   const now=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,t=reduced?1:Math.min(1,(now-start)/4800),ease=1-(1-t)**3,solar=original.solar||{azimuth:305,elevation:47},a=(solar.azimuth-22*(1-ease))*Math.PI/180,e=(3+(solar.elevation-3)*ease)*Math.PI/180;
-  if(t<1||!last||last<start+4800){sun.position.set(s*Math.sin(a)*Math.cos(e),s*Math.sin(e),-s*Math.cos(a)*Math.cos(e));sun.color.set(0xffba86).lerp(new THREE.Color(0xfff4df),ease);sun.intensity=.8+1.65*ease;renderer.shadowMap.needsUpdate=true}
+  if(t<1||!last||last<start+4800){sun.position.set(s*Math.sin(a)*Math.cos(e),s*Math.sin(e),-s*Math.cos(a)*Math.cos(e));sun.color.set(0xffaf70).lerp(new THREE.Color(0xfff3dd),ease);sun.intensity=.55+1.9*ease;ambient.intensity=.92+.16*ease;fitShadows()}
   const distance=40075016.68557849*Math.cos(row.latitude*Math.PI/180)/(512*2**map.getZoom())*map.getCanvas().clientHeight;
   life.update(now,distance);last=now;
   renderer.resetState();renderer.render(scene,camera);renderer.resetState();

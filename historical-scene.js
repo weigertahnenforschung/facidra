@@ -1,10 +1,37 @@
 import * as THREE from 'three';
+
+// Shadow maps are world-space and cached until the sun or scene actually changes.
+// Fit the orthographic light frustum to the terrain instead of wasting texels on empty space.
+export function configureHistoricalShadows(renderer,sun,data){
+ const size=data.size, mobile=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
+ const resolution=Math.min(mobile?2048:4096,renderer.capabilities.maxTextureSize);
+ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
+ sun.castShadow=true;sun.shadow.mapSize.set(resolution,resolution);sun.shadow.radius=1.35;
+ let low=Infinity,high=-Infinity;for(const row of data.elevation||[])for(const v of row){if(Number.isFinite(v)){low=Math.min(low,v-data.minElevation);high=Math.max(high,v-data.minElevation)}}
+ if(!Number.isFinite(low)){low=0;high=size*.15}
+ for(const b of [...(data.historical||[]),...(data.today||[])])for(const f of b.faces||[])for(const ring of f.rings||[])for(const p of ring){if(Number.isFinite(p[1]))high=Math.max(high,p[1]-data.minElevation)}
+ high+=12;low-=4;
+ const corners=[];for(const x of [-size*.51,size*.51])for(const y of [low,high])for(const z of [-size*.51,size*.51])corners.push(new THREE.Vector3(x,y,z));
+ const v=new THREE.Vector3(),cam=sun.shadow.camera,extent=new THREE.Box3();
+ return function fit(){
+  cam.position.copy(sun.position);cam.lookAt(sun.target.position);cam.updateMatrixWorld(true);extent.makeEmpty();
+  for(const p of corners)extent.expandByPoint(v.copy(p).applyMatrix4(cam.matrixWorldInverse));
+  const pad=Math.max(3,size*.008),width=Math.max(extent.max.x-extent.min.x,extent.max.y-extent.min.y)+pad*2,texel=width/resolution;
+  const cx=Math.round((extent.min.x+extent.max.x)*.5/texel)*texel,cy=Math.round((extent.min.y+extent.max.y)*.5/texel)*texel;
+  Object.assign(cam,{left:cx-width/2,right:cx+width/2,bottom:cy-width/2,top:cy+width/2,near:Math.max(.5,-extent.max.z-pad),far:Math.max(1,-extent.min.z+pad)});
+  cam.updateProjectionMatrix();const e=Math.max(0,sun.position.y/sun.position.length());
+  sun.shadow.bias=-THREE.MathUtils.lerp(.000065,.000025,THREE.MathUtils.smoothstep(e,.08,.55));
+  sun.shadow.normalBias=THREE.MathUtils.clamp(texel*.55+(1-e)*.06,.08,.33);
+  renderer.shadowMap.needsUpdate=true;
+ };
+}
+
 function material(color,map=null){return new THREE.MeshStandardMaterial({color,map,roughness:.93,side:THREE.DoubleSide})}
 export function terrain(data,texture){
  const h=data.elevation,n=h.length,s=data.size;const geom=new THREE.PlaneGeometry(s,s,n-1,n-1);geom.rotateX(-Math.PI/2);
  const pos=geom.attributes.position;for(let i=0;i<pos.count;i++)pos.setY(i,h[Math.floor(i/n)][i%n]-data.minElevation);
  geom.computeVertexNormals();
- const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1});
+ const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
  const cloudTime={value:0};mat.onBeforeCompile=shader=>{shader.uniforms.cloudTime=cloudTime;shader.vertexShader='varying vec3 cloudWorld;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');shader.fragmentShader='varying vec3 cloudWorld; uniform float cloudTime;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','vec2 cp=cloudWorld.xz/105.0+vec2(cloudTime*.009,cloudTime*.004);float cl=sin(cp.x+sin(cp.y*.8))*sin(cp.y+cos(cp.x*.6))+.35*sin(cp.x*1.7+cp.y*.9);outgoingLight*=1.0-.17*smoothstep(.12,.85,cl);\n#include <opaque_fragment>');};mat.customProgramCacheKey=()=> 'historical-cloud-shadow-v1';
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;
  mesh.onBeforeRender=()=>{cloudTime.value=matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000};
@@ -173,30 +200,74 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   const h=data.elevation,n=h.length,s=data.size,u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),fx=u-i,fz=v-j;
   return (fx+fz<=1?h[j][i]+fx*(h[j][i+1]-h[j][i])+fz*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-fx)*(h[j+1][i]-h[j+1][i+1])+(1-fz)*(h[j][i+1]-h[j+1][i+1]))-data.minElevation;
  }
+
+ // A few orchard trees and shrubs, made from shared, softly rounded leaf clusters.
+ function gardenPlants(){
+  const foliage=[],trunks=[],occupied=buildFootprintIndex(data),half=data.size/2;
+  const palette=[0x47632e,0x59793a,0x6a873f,0x3e6036,0x78914b,0x526d34];
+  const boxFree=(x,z,r)=>Math.abs(x)+r<half&&Math.abs(z)+r<half&&!occupied(x,z)&&[0,1,2,3,4,5,6,7].every(i=>!occupied(x+Math.cos(i*Math.PI/4)*r,z+Math.sin(i*Math.PI/4)*r));
+  const leaf=(x,y,z,sx,sy,sz,rng)=>{if(foliage.length<18000)foliage.push({p:[x,y,z],s:[sx,sy,sz],a:rng()*Math.PI,c:palette[Math.floor(rng()*palette.length)]})};
+  function shrub(x,z,h,r,rng){
+   const y=height(x,z);leaf(x,y+h*.42,z,r,h*.61,r*.86,rng);
+   for(let k=0;k<3;k++){const a=rng()*Math.PI*2;leaf(x+Math.cos(a)*r*.48,y+h*(.38+rng()*.23),z+Math.sin(a)*r*.48,r*.57,h*.42,r*.58,rng)}
+  }
+  function tree(x,z,h,r,rng){
+   const y=height(x,z),stem=h*.53;
+   trunks.push({p:[x,y+stem*.48,z],s:[h*.037,stem,h*.037],a:rng()*Math.PI,c:0x73563c});
+   leaf(x,y+h*.69,z,r,h*.32,r*.91,rng);
+   for(let k=0;k<5;k++){const a=k*Math.PI*2/5+rng()*.48;leaf(x+Math.cos(a)*r*.58,y+h*(.65+rng()*.13),z+Math.sin(a)*r*.58,r*.57,h*.23,r*.58,rng)}
+  }
+  function addMesh(group,items,geometry){
+   if(!items.length){geometry.dispose();return}const mat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.98}),mesh=new THREE.InstancedMesh(geometry,mat,items.length),o=new THREE.Object3D(),color=new THREE.Color();
+   items.forEach((v,i)=>{o.position.set(...v.p);o.scale.set(...v.s);o.rotation.set(0,v.a,0);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,color.setHex(v.c))});
+   mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
+  }
+  return {boxFree,shrub,tree,finish(group){addMesh(group,trunks,new THREE.CylinderGeometry(.65,1,1,7));addMesh(group,foliage,new THREE.IcosahedronGeometry(1,1))}};
+ }
+ function clearFences(){
+  if(!fences)return;fences.removeFromParent();fences.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});fences=null;
+ }
  function rebuildFences(){
-  if(fences){scene.remove(fences);fences.geometry.dispose();fences.material.dispose();fences=null}
-  const vertices=[],seen=new Set();let segments=0;
+  clearFences();
+  const vertices=[],seen=new Set(),plants=gardenPlants();let segments=0,plantCount=0;
   function quad(a,b,c,d){vertices.push(...a,...b,...c,...a,...c,...d)}
   function rail(a,b,low,high){quad([a[0],a[1]+low,a[2]],[b[0],b[1]+low,b[2]],[b[0],b[1]+high,b[2]],[a[0],a[1]+high,a[2]])}
+  const hash=(x,z)=>Math.imul(Math.round(x*8),73856093)^Math.imul(Math.round(z*8),19349663);
   for(const p of details?.parcels||[]){
-   if(p.land_use!=='garden'||p.clipped||p.area_m2<8||p.area_m2>3500)continue;
-   const r=p.fence_ring||p.ring;if(!r||r.length<3)continue;
-   for(let i=0;i<r.length;i++){
-    const a=r[i],b=r[(i+1)%r.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len<.2)continue;
-    const ka=a.map(v=>Math.round(v*2)).join(','),kb=b.map(v=>Math.round(v*2)).join(','),key=[ka,kb].sort().join('/');
-    if(seen.has(key))continue;seen.add(key);
-    const n=Math.max(1,Math.ceil(len/2.5));const at=t=>{const x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;return [x,height(x,z),z]};
-    for(let j=0;j<n&&segments<7000;j++,segments++){
-     const v=at(j/n),w=at((j+1)/n);rail(v,w,.48,.66);rail(v,w,.9,1.08);
-     // A pair of crossed post faces remains readable at oblique angles.
-     rail([v[0]-.10,v[1],v[2]],[v[0]+.10,v[1],v[2]],0,1.18);
-     rail([v[0],v[1],v[2]-.10],[v[0],v[1],v[2]+.10],0,1.18);
-    }
-    if(segments>=7000)break;
+   if(p.land_use!=='garden'||p.area_m2<8||!p.ring||p.ring.length<3)continue;
+   const [x0,z0,x1,z1]=regionBounds(p),rng=histRandom(hash(x0,z0)),spots=[];
+   // Small vegetable gardens stay mostly open; larger gardens can have a few fruit trees.
+   const count=Math.min(8,Math.floor(p.area_m2/65)+(rng()<.40?1:0));
+   for(let j=0;j<count*14&&spots.length<count&&plantCount<1800;j++){
+    const x=x0+(x1-x0)*rng(),z=z0+(z1-z0)*rng(),isTree=p.area_m2>45&&rng()<.56,h=isTree?2.8+rng()*3.2:.65+rng()*.95,r=isTree?h*(.36+rng()*.08):.65+rng()*.42;
+    if(!inRegion(p,x,z)||!plants.boxFree(x,z,r+0.65)||spots.some(v=>Math.hypot(x-v.x,z-v.z)<v.r+r+1))continue;
+    if(![0,1,2,3,4,5,6,7].every(i=>inRegion(p,x+Math.cos(i*Math.PI/4)*(r+.55),z+Math.sin(i*Math.PI/4)*(r+.55))))continue;
+    spots.push({x,z,r});plantCount++;if(isTree)plants.tree(x,z,h,r,rng);else plants.shrub(x,z,h,r,rng);
    }
-   if(segments>=7000)break;
+   if(p.clipped||p.area_m2>3500||segments>=7000)continue;
+   const r=p.fence_ring||p.ring;if(r.length<3)continue;
+   for(let i=0;i<r.length;i++){
+    let a=r[i],b=r[(i+1)%r.length];const len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len<.2)continue;
+    const ka=a.map(v=>Math.round(v*2)).join(','),kb=b.map(v=>Math.round(v*2)).join(','),key=[ka,kb].sort().join('/');
+    if(seen.has(key))continue;seen.add(key);if(ka>kb)[a,b]=[b,a];
+    const blocks=Math.max(1,Math.ceil(len/10)),at=t=>{const x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;return [x,height(x,z),z]};
+    for(let k=0;k<blocks&&segments<7000;k++){
+     const mid=at((k+.5)/blocks),rand=histRandom(hash(mid[0],mid[2])),hedge=rand()<.40&&len/blocks>1.3;
+     const n=Math.max(1,Math.ceil(len/blocks/(hedge?1.15:2.5)));
+     for(let j=0;j<n&&segments<7000;j++,segments++){
+      const v=at((k+j/n)/blocks),w=at((k+(j+1)/n)/blocks),x=(v[0]+w[0])*.5,z=(v[2]+w[2])*.5;
+      if(!plants.boxFree(x,z,.35))continue;
+      if(hedge){const d=Math.hypot(w[0]-v[0],w[2]-v[2])||1,nx=-(w[2]-v[2])/d*.60,nz=(w[0]-v[0])/d*.60;const side=[1,-1].find(sign=>inRegion(p,x+nx*sign,z+nz*sign)&&plants.boxFree(x+nx*sign,z+nz*sign,.85));if(side){plants.shrub(x+nx*side,z+nz*side,1.05+rand()*.45,.67+rand()*.19,rand);continue}}
+      rail(v,w,.48,.66);rail(v,w,.9,1.08);
+      rail([v[0]-.10,v[1],v[2]],[v[0]+.10,v[1],v[2]],0,1.18);
+      rail([v[0],v[1],v[2]-.10],[v[0],v[1],v[2]+.10],0,1.18);
+     }
+    }
+   }
   }
-  if(vertices.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));g.computeVertexNormals();fences=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x74604b,roughness:1,side:THREE.DoubleSide}));fences.receiveShadow=true;fences.visible=isHistorical();scene.add(fences)}
+  fences=new THREE.Group();
+  if(vertices.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));g.computeVertexNormals();const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x74604b,roughness:1,side:THREE.DoubleSide}));mesh.castShadow=mesh.receiveShadow=true;fences.add(mesh)}
+  plants.finish(fences);fences.visible=isHistorical();scene.add(fences);renderer.shadowMap.needsUpdate=true;
  }
  const landLabel=p=>({building:'Gebäudegrundstück',water:'Gewässer',vegetation:'Wiese',field:'Acker',forest:'Wald',garden:'Garten',cemetery:'Friedhof',road:'Straße / Weg',yard:'Hof / Platz',unknown:'Fläche (Nutzung unklar)'})[p?.land_use]||'Fläche (Nutzung unklar)';
  function plotPoints(p){
@@ -265,7 +336,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   }
   onChange();
  }
- function selectParcel(i){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title(p.historical_name||p.modern_name||landLabel(p));if(p.historical_name||p.modern_name)row('Art',landLabel(p));if(p.historical_name)row('Historischer Kartenname',p.historical_name);if(p.modern_name)row('Heutiger Name (OSM)',p.modern_name);if(p.number&&!p.ownership_excluded)row('Flurnummer',String(p.number));if(p.land_use==='garden')row('Zaun','Veranschaulichung, historisch nicht belegt');row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));if(p.boundary_uncertain)row('Grenze','Unsicher / teilweise rekonstruiert');if(p.ownership_excluded||['road','water','cemetery'].includes(p.land_use)){onChange();return}const matches=(details?.buildings||[]).map((b,j)=>[b,j]).filter(([b])=>b.number&&normNumber(b.number)===normNumber(p.number));row('Hausbezug',matches.length?'Haus '+p.number+' (Nummernübereinstimmung)':p.house_number?'Gelesener Verweis auf Haus '+p.house_number:'Nicht belegt');if(matches.length===1){const btn=document.createElement('button');btn.textContent='Zu Haus '+matches[0][0].number;btn.onclick=()=>selectHouse(matches[0][1]);btn.style.marginTop='8px';panel.append(btn)}if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
+ function selectParcel(i){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title(p.historical_name||p.modern_name||landLabel(p));if(p.historical_name||p.modern_name)row('Art',landLabel(p));if(p.historical_name)row('Historischer Kartenname',p.historical_name);if(p.modern_name)row('Heutiger Name (OSM)',p.modern_name);if(p.number&&!p.ownership_excluded)row('Flurnummer',String(p.number));if(p.land_use==='garden')row('Gartenbepflanzung & Grenze','Veranschaulichung, historisch nicht belegt');row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));if(p.boundary_uncertain)row('Grenze','Unsicher / teilweise rekonstruiert');if(p.ownership_excluded||['road','water','cemetery'].includes(p.land_use)){onChange();return}const matches=(details?.buildings||[]).map((b,j)=>[b,j]).filter(([b])=>b.number&&normNumber(b.number)===normNumber(p.number));row('Hausbezug',matches.length?'Haus '+p.number+' (Nummernübereinstimmung)':p.house_number?'Gelesener Verweis auf Haus '+p.house_number:'Nicht belegt');if(matches.length===1){const btn=document.createElement('button');btn.textContent='Zu Haus '+matches[0][0].number;btn.onclick=()=>selectHouse(matches[0][1]);btn.style.marginTop='8px';panel.append(btn)}if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
  function contains(r,x,z){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
  canvas.addEventListener('pointerdown',e=>{pointers.add(e.pointerId);if(pointers.size===1&&e.button===0){down=[e.clientX,e.clientY,e.pointerId];moved=false}else moved=true},{signal:events.signal});
  canvas.addEventListener('pointermove',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>7)moved=true},{signal:events.signal});
@@ -281,7 +352,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   if(land&&isHistorical()){const {x,z}=land.point;const overBridge=(data.bridges||[]).find(b=>contains(b.ring,x,z)&&!(b.holes||[]).some(r=>contains(r,x,z)));if(overBridge){clear();title(overBridge.kind==='wood'?'Holzbrücke':overBridge.kind==='stone'?'Steinbrücke':'Historische Brücke');row('Grundriss','Aus der Uraufnahme erkannt');row('Material',overBridge.kind==='unknown'?'Nicht eindeutig':overBridge.kind==='wood'?'Holz (KI-Zuordnung)':'Stein (KI-Zuordnung)');if(overBridge.kind!=='unknown')row('Aufbau',overBridge.preserved?'Heutige passende Decktextur erhalten; Höhe und Bögen illustrativ modelliert':'Prozedural rekonstruiert');onChange();return}let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)&&!(p.holes||[]).some(r=>contains(r,x,z))){best=i;min=p.area_m2}});if(best>=0){selectParcel(best);return}const burial=(data.cemeteries||[]).find(c=>contains(c.ring,x,z)&&!(c.holes||[]).some(r=>contains(r,x,z)));if(burial){clear();title('Friedhof');row('Nachweis','Gräberzeichen auf der historischen Karte (KI-Erkennung)');row('Darstellung','Mauer und Gräber illustrativ rekonstruiert');onChange();return}}
   clear();
  },{signal:events.signal});
- return {clear,selectHouse,selectParcel,updateMode,dispose(){events.abort();clear();panel.remove();toolbar.remove();overlay.removeFromParent();cadastral.removeFromParent();fences?.removeFromParent()},setDetails(value){details=value;rebuildFences();refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
+ return {clear,selectHouse,selectParcel,updateMode,dispose(){events.abort();clear();panel.remove();toolbar.remove();overlay.removeFromParent();cadastral.removeFromParent();clearFences()},setDetails(value){details=value;rebuildFences();refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
 
 }
 // Published revisions without details.json can still show the old footprint/match attributes.
