@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {cadastrePreview} from '/cadastre-preview.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,updateTerrain,historicalSpecials,historicalLife,installBuildingPicker} from '/historical-scene.js?v=natural-canopies-1';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,updateTerrain,historicalSpecials,historicalLife,installBuildingPicker} from '/historical-scene.js?v=natural-canopies-2';
 
 // Gradient sky, a soft solar disc and atmospheric forward scattering; no full-screen blur pass.
 function atmosphere(scene,size){
@@ -41,10 +41,10 @@ function atmosphere(scene,size){
   const e=Math.max(0,sun.position.y/sun.position.length()),warm=1-THREE.MathUtils.smoothstep(e,.06,.65);
   sky.material.uniforms.sunDirection.value.copy(sun.position).normalize();sky.material.uniforms.warmth.value=warm;sky.material.uniforms.sunlight.value=enabled?1:0;
   scene.fog.color.copy(base).lerp(dawn,warm*.28);
-  sun.color.set(0xffe6bf).lerp(new THREE.Color(0xffaf70),warm*.82);
-  ambient.color.set(0xe4efff).lerp(new THREE.Color(0xb9c9e8),warm*.30);ambient.groundColor.set(0xa19a88);
-  sun.intensity=enabled?1.98*(.28+.72*THREE.MathUtils.smoothstep(e,.025,.46)):0;
-  ambient.intensity=enabled?1.36+.14*(1-warm):1.95;
+  sun.color.set(0xfff5e5).lerp(new THREE.Color(0xffcf9a),warm*.55);
+  ambient.color.set(0xf1f5ff).lerp(new THREE.Color(0xdce5f4),warm*.25);ambient.groundColor.set(0xc5c0b5);
+  sun.intensity=enabled?2.35*(.55+.45*THREE.MathUtils.smoothstep(e,.025,.46)):0;
+  ambient.intensity=enabled?2.05+.15*(1-warm):2.65;
  },draw(camera){sky.position.copy(camera.position);sky.scale.setScalar(camera.far*.75);}};
 }
 
@@ -62,7 +62,7 @@ function mapTexture(url){return new Promise((ok,fail)=>loader.load(url,t=>{t.col
 function resetCamera(){if(!camera)return;const s=data?.size||840;camera.position.set(s*.78,s*.71,s*.82);controls.target.set(0,20,0);controls.update()}
 function resize(){if(!renderer||$('scene').hidden)return;let w=$('scene').clientWidth,h=$('scene').clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
 async function init3D(){
- renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.96;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;$('scene').prepend(renderer.domElement);
+ renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.NeutralToneMapping;renderer.toneMappingExposure=1.08;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;$('scene').prepend(renderer.domElement);
  scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);ambient=new THREE.HemisphereLight(0xfff9e9,0x9ca99e,1.45);scene.add(ambient);sun=new THREE.DirectionalLight(0xfff7e8,2.0);const extent=data.size;sun.position.set(-extent*.65,extent*.85,-extent*.45);air=atmosphere(scene,extent);air.update(sun,ambient);scene.add(sun,sun.target);fitShadows=configureHistoricalShadows(renderer,sun,data);fitShadows();
  const removed=data.building_cleanup?.removed||[];
  if(removed.length){const report=document.createElement('details');report.style.cssText='padding:8px;background:#fff;border:1px solid #ddd;border-radius:6px;max-width:400px';const summary=document.createElement('summary');summary.textContent=removed.length+' fehlerhafte Gebäude entfernt';report.append(summary);for(const b of removed){const row=document.createElement('div');row.textContent=b.id+' · '+b.width+' × '+b.length+' m · '+b.area+' m² · '+b.reason;report.append(row)}document.getElementById('shade')?.after(report)}
