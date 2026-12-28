@@ -175,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         with Image.open(original) as im:width,height=im.size
                     except OSError:continue
-                    tiles.append(dict(id=name,width=width,height=height,original=f"/ocr-tile/{name}-original.png",reference=f"/ocr-tile/{name}-reference.png" if (folder/f"{name}-reference.png").is_file() else None))
+                    tiles.append(dict(id=name,width=width,height=height,original=f"/ocr-tile/{name}-original.png",result=f"/ocr-tile/{name}-result.png" if (folder/f"{name}-result.png").is_file() else None,reference=f"/ocr-tile/{name}-reference.png" if (folder/f"{name}-reference.png").is_file() else None))
             self.json_response({"tiles":tiles});return
         if path=="/api/rebuild":
             self.json_response({**JOB,"hasGrid":(OUT/"parcel-grid-raw.png").exists()});return
