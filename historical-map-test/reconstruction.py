@@ -25,7 +25,7 @@ BOUNDS=box(*A)
 N=p.N
 PALETTE=np.array([[0,0,0],[0,0,255],[86,169,66],[255,255,0],[64,100,60],[139,69,19],[255,0,255],[142,135,125]],np.uint8)
 CLASSES=["Gebäude","Wasser","Vegetation","Offenland","Wald","Weg","Unbekannt","Hof / Platz"]
-from historical_features import CHURCH,CEMETERY,WOOD,STONE,ECONOMY,BRIDGES,SPECIAL_COLORS,polygons,church_kind,decorations,bank_relief,field_regions
+from historical_features import CHURCH,CEMETERY,WOOD,STONE,ECONOMY,RUIN,TOWER,BRIDGES,SPECIAL_COLORS,polygons,church_kind,decorations,bank_relief,field_regions
 GML="{http://www.opengis.net/gml}"
 LOD="https://download1.bayernwolke.de/a/lod2/citygml"
 def log(s): print(s,flush=True)
@@ -91,16 +91,16 @@ def lod2():
 def osm_data():
     w,s,e,n=p.LL.transform_bounds(*A,densify_pts=21)
     bb=f"{s},{w},{n},{e}"
-    q=f'''[out:json][timeout:35];(way["building"]({bb});way["amenity"="place_of_worship"]({bb});way["landuse"="cemetery"]({bb});way["amenity"="grave_yard"]({bb});way["highway"]({bb});way["railway"]({bb});way["amenity"="parking"]({bb});way["power"="plant"]({bb});way["power"="generator"]({bb});way["man_made"="bridge"]({bb});way["landuse"~"^(industrial|residential|commercial|retail|construction|farmland|meadow|forest|grass)$"]({bb});way["natural"~"^(wood|grassland)$"]({bb});way["natural"="water"]({bb});way["waterway"="riverbank"]({bb});relation["natural"="water"]({bb});relation["waterway"="riverbank"]({bb});way["historic"~"^(castle|ruins|citywalls)$"]({bb});relation["historic"~"^(castle|ruins|citywalls)$"]({bb});way["barrier"="wall"]({bb}););out tags geom;'''
+    q=f'''[out:json][timeout:35];(way["building"]({bb});way["amenity"="place_of_worship"]({bb});way["landuse"="cemetery"]({bb});way["amenity"="grave_yard"]({bb});way["highway"]({bb});way["railway"]({bb});way["amenity"="parking"]({bb});way["power"="plant"]({bb});way["power"="generator"]({bb});way["man_made"="bridge"]({bb});way["landuse"~"^(industrial|residential|commercial|retail|construction|farmland|meadow|forest|grass)$"]({bb});way["natural"~"^(wood|grassland)$"]({bb});way["natural"="water"]({bb});way["waterway"="riverbank"]({bb});relation["natural"="water"]({bb});relation["waterway"="riverbank"]({bb});node["historic"="castle"]({bb});way["historic"~"^(castle|ruins|citywalls)$"]({bb});relation["historic"~"^(castle|ruins|citywalls)$"]({bb});way["barrier"="wall"]({bb}););out tags geom;'''
     last=None
     for host in ("https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"):
         try:
-            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/{p.PLACE}-{p.VERSION}-landuse-v9.json"))
+            v=json.loads(p.fetch(host+"?"+urlencode({"data":q}),f"osm/{p.PLACE}-{p.VERSION}-landuse-v10.json"))
             if "elements" not in v or v.get("remark"):raise ValueError(v.get("remark","No elements"))
             return v["elements"],host,None
         except Exception as ex:last=str(ex)
     # Earlier cached OSM data remains a usable fallback if the broader query fails.
-    for version in ("landuse-v8","landuse-v7","heritage-v4"):
+    for version in ("landuse-v9","landuse-v8","landuse-v7","heritage-v4"):
         old=p.CACHE/"raw"/f"osm/{p.PLACE}-{p.VERSION}-{version}.json"
         try:
             v=json.loads(old.read_text());return v["elements"],"cached OSM "+version,last
@@ -383,6 +383,36 @@ def model_building(g,terrain,ident,tags=None):
             faces.append(face("wall",[(u[0],u[1],base),(v[0],v[1],base),(v[0],v[1],roofz(v)),(u[0],u[1],roofz(u))]))
     return {"id":ident,"type":"estimated","faces":faces,"outline":ring_local(g),"ground":round(base,2),"wall":round(h,2),"roof":round(roof,2)}
 
+def model_castle(g,terrain,ident,tower=False):
+    """Illustrative roofless masonry following mapped footprints and terrain."""
+    rect=g.minimum_rotated_rectangle
+    lengths=[math.dist(a,b) for a,b in zip(rect.exterior.coords,list(rect.exterior.coords)[1:])]
+    width=max(.5,min(lengths))
+    height=float(np.clip(width*.62,4.0,9.0)) if tower else 2.8
+    # Keep hollow interiors already drawn; for broad filled ruin/tower footprints
+    # leave a visible interior rather than invent a modern roof.
+    shell=g
+    if not g.interiors and width>3.5:
+        inset=g.buffer(-min(1.05,max(.65,width*.17)))
+        if not inset.is_empty and inset.area>2:shell=g.difference(inset)
+    faces=[]
+    def z(x,y):return terrain_at(terrain,Point(x,y))
+    top= max(z(x,y) for x,y in g.exterior.coords)+height if tower else None
+    def roofz(x,y):return top if top is not None else z(x,y)+height
+    for part in parts(shell):
+        for ring in [part.exterior,*part.interiors]:
+            for a,b in zip(ring.coords,list(ring.coords)[1:]):
+                faces.append({"kind":"wall","rings":[[local_xyz(*a,z(*a)-.20),local_xyz(*b,z(*b)-.20),local_xyz(*b,roofz(*b)),local_xyz(*a,roofz(*a))]]})
+        faces.append({"kind":"masonry-top","rings":[[local_xyz(x,y,roofz(x,y)) for x,y in list(r.coords)[:-1]] for r in [part.exterior,*part.interiors]]})
+    return {"id":ident,"type":"ruin","special_kind":"castle_tower" if tower else "castle_ruin","faces":faces,"outline":ring_local(g)}
+
+def round_footprint(g):
+    if g.area<7 or g.area>650 or g.geom_type!="Polygon":return False
+    r=g.minimum_rotated_rectangle
+    dims=[math.dist(a,b) for a,b in zip(r.exterior.coords,list(r.exterior.coords)[1:])]
+    # Round rather than merely square, with a circular/elliptical perimeter.
+    return len(g.exterior.coords)>=7 and min(dims)/max(dims)>.72 and 4*math.pi*g.area/max(g.length*g.length,.01)>.72 and .60<g.area/r.area<.91
+
 def record_modern(b,terrain):
     if b["faces"]:return {"id":b["id"],"type":"lod2","faces":b["faces"]}
     return model_building(max(parts(b["poly"]),key=lambda g:g.area),terrain,b["id"],b["tags"])
@@ -417,9 +447,9 @@ def prepare(refresh_mask=False):
         from rasterio.features import shapes
         # The model's pixel mask is the sole source of historical building outlines.
         hist=[]
-        building_ids=np.where(np.isin(ids,[0,CHURCH,ECONOMY]),ids+1,0).astype(np.uint8)
+        building_ids=np.where(np.isin(ids,[0,CHURCH,ECONOMY,RUIN,TOWER]),ids+1,0).astype(np.uint8)
         for gm,value in shapes(building_ids,mask=building_ids>0,transform=p.GRID):
-            min_area=4 if value==ECONOMY+1 else 7
+            min_area=4 if value in (ECONOMY+1,RUIN+1,TOWER+1) else 7
             for g in parts(make_valid(shape(gm))):
                 if g.area>=min_area:
                     # Remove raster stair steps with a tolerance tied to pixel size.
@@ -427,7 +457,7 @@ def prepare(refresh_mask=False):
                     # Simplify the vector boundary, not the semantic raster.
                     for part in parts(g.simplify(max(.30,S*1.65),preserve_topology=True)):
                         if part.area>=min_area:hist.append((.7,part))
-        semantic=np.take(np.array([6,1,2,3,4,2,5,5,7,6,6,2,5,5,6],np.uint8),ids)
+        semantic=np.take(np.array([6,1,2,3,4,2,5,5,7,6,6,2,5,5,6,6,6],np.uint8),ids)
         route=(ids==6)|historic_bridge
         forest=ids==4
         log(f"{len(hist)} Gebäudeumrisse aus Gemini-Maske; keine Qwen-Anfrage.")
@@ -483,6 +513,9 @@ def prepare(refresh_mask=False):
     economy_tree=STRtree(economy_polys)
     economy_types={i for i,(_,g) in enumerate(hist) if any(g.intersection(economy_polys[int(j)]).area/g.area>=.50 for j in economy_tree.query(g))}
     church_types={i:kind for i,(_,g) in enumerate(hist) if (kind:=church_kind(g,churches,cemeteries))}
+    ruin_polys=polygons(special==RUIN,p.GRID,4)
+    tower_polys=polygons(special==TOWER,p.GRID,4)
+    explicit_castle={i for i,(_,g) in enumerate(hist) if any(g.intersection(q).area>=g.area*.43 for q in ruin_polys+tower_polys)}
     if GEMINI:
         # Legacy masks and occasional black church output: check the scan only
         # inside an already detected architectural footprint, never free ink blobs.
@@ -491,7 +524,7 @@ def prepare(refresh_mask=False):
         ink=(gray<100)&(chroma<55)
         from affine import Affine
         for i,(_,g) in enumerate(hist):
-            if i in church_types or i in economy_types or g.area<12 or 4*math.pi*g.area/max(g.length*g.length,.01)<.24:continue
+            if i in church_types or i in economy_types or i in explicit_castle or g.area<12 or 4*math.pi*g.area/max(g.length*g.length,.01)<.24:continue
             w,south,e,north=g.bounds;col,row=~p.GRID*(w,north);col2,row2=~p.GRID*(e,south)
             x0,y0=max(0,int(col)),max(0,int(row));x1,y1=min(N,int(math.ceil(col2))+1),min(N,int(math.ceil(row2))+1)
             if x1<=x0 or y1<=y0:continue
@@ -531,29 +564,57 @@ def prepare(refresh_mask=False):
     modern_road=mask_of(roads)>0
     modern_unmatched=mask_of([b["poly"].buffer(2.2) for j,b in enumerate(modern) if j not in kept])>0
     changed_surface=mask_of(changed)>0
-    # The castle is a documented ruin. Protect the entire summit context from
-    # noisy road/land segmentation, and explicitly mapped surviving masonry.
-    cx,cy=p.XY.transform(11.95185,49.16241)
-    castle_center=Point(cx,cy)
-    castle_zone=castle_center.buffer(100).intersection(BOUNDS) if p.PLACE=="kallmuenz" else Polygon()
-    heritage=[];walls=[]
-    for item in osm:
-        tags=item.get("tags",{})
-        is_heritage=tags.get("historic") in ("castle","ruins","citywalls") or tags.get("ruins")=="yes" or tags.get("building")=="ruins"
-        is_wall=tags.get("barrier")=="wall" or tags.get("historic")=="citywalls"
-        if p.PLACE!="kallmuenz" or not (is_heritage or is_wall):continue
+    # General castle context: explicitly mapped castle sites or historical
+    # masonry from the scan. Other modern walls, cliffs and property fences
+    # are not evidence of a castle. Broad castle grounds are never buildings.
+    castle_sites=[];heritage=[];walls=[];known_ruins=[]
+    def item_geometries(item):
+        if item.get("type")=="node" and "lon" in item and "lat" in item:
+            return [Point(*p.XY.transform(item["lon"],item["lat"]))]
         geometries=[item.get("geometry",[])] if item.get("type")!="relation" else [m.get("geometry",[]) for m in item.get("members",[]) if m.get("role")!="inner"]
+        result=[]
         for geom in geometries:
             pts=[p.XY.transform(k["lon"],k["lat"]) for k in geom if k and "lon" in k and "lat" in k]
             if len(pts)<2:continue
-            line=LineString(pts)
-            if line.distance(castle_center)>100:continue
-            g=make_valid(Polygon(pts)) if len(pts)>=4 and pts[0]==pts[-1] and not is_wall else line.buffer(1.0,cap_style=2,join_style=2)
-            heritage.append(g)
-            if is_wall:walls.extend(parts(g.intersection(BOUNDS)))
-    protected=mask_of([castle_zone])>0
+            result.append(make_valid(Polygon(pts)) if len(pts)>=4 and pts[0]==pts[-1] else LineString(pts))
+        return result
+    for item in osm:
+        tags=item.get("tags",{})
+        name=str(tags.get("name","")).casefold()
+        is_castle=tags.get("historic")=="castle" or (tags.get("historic")=="ruins" and (tags.get("ruins")=="castle" or "burg" in name or "schloss" in name))
+        if not is_castle:continue
+        for g in item_geometries(item):
+            site=g.buffer(50 if g.geom_type=="Point" else 7).intersection(BOUNDS)
+            if not site.is_empty:castle_sites.append(site)
+            if g.geom_type in ("Polygon","MultiPolygon") and (tags.get("historic")=="ruins" or tags.get("ruins")=="yes" or tags.get("castle_type")=="ruins"):known_ruins.append(g.intersection(BOUNDS))
+    # Map-derived castle traces establish local context even without OSM.
+    context=unary_union(castle_sites+[q.buffer(18) for q in ruin_polys+tower_polys])
+    for item in osm:
+        tags=item.get("tags",{})
+        if not(tags.get("historic")=="citywalls" or tags.get("barrier")=="wall"):continue
+        for g in item_geometries(item):
+            line=g.boundary if g.geom_type=="Polygon" else g
+            # Only documented defensive masonry within a castle site, or a
+            # wall corroborated by the historical segmentation.
+            if line.is_empty or context.is_empty or line.intersection(context).length<line.length*.75:continue
+            if tags.get("historic")!="citywalls" and not any(line.distance(q)<=2 for q in ruin_polys+tower_polys) and not any(line.intersection(q).length>=line.length*.8 for q in known_ruins):continue
+            walls.extend(parts(line.buffer(.8,cap_style=2,join_style=2).intersection(BOUNDS)))
+    def overlap(g,regions):return any(g.intersection(q).area>=g.area*.43 for q in regions)
+    castle_types={}
+    for i,(_,g) in enumerate(hist):
+        if i in church_types or i in economy_types:continue
+        if overlap(g,tower_polys) or (not context.is_empty and context.covers(g.representative_point()) and round_footprint(g)):
+            castle_types[i]="castle_tower"
+        elif overlap(g,ruin_polys):castle_types[i]="castle_ruin"
+        elif any(g.intersection(q).area/g.area>=.80 for q in known_ruins):
+            # A ruin site may contain ordinary modern buildings; only map-backed
+            # footprints, not broad grounds, can become masonry.
+            castle_types[i]="castle_ruin"
+    heritage=list(ruin_polys)+list(tower_polys)+walls
     heritage_union=unary_union(heritage) if heritage else Polygon()
-    castle_kept={j for j,b in enumerate(modern) if not heritage_union.is_empty and b["poly"].intersection(heritage_union.buffer(2)).area/b["poly"].area>.65}
+    castle_zone=unary_union([q.buffer(2) for q in heritage]).intersection(BOUNDS) if heritage else Polygon()
+    protected=mask_of([castle_zone])>0
+    log(f"Historische Burgstruktur: {len(castle_types)} Gebäude/Türme, {len(walls)} belegte heutige Mauerabschnitte.")
     retained=mask_of([modern[j]["poly"] for j in kept])>0
     modern_water=mask_of(waters)>0
     modern_bridge=mask_of(bridges)>0
@@ -605,32 +666,29 @@ def prepare(refresh_mask=False):
     for i,(score,g) in enumerate(hist):
         for part in parts(g):
             ident=f"historic-{i}"
-            if i in pairs:
+            if i in castle_types:
+                record=model_castle(part,terrain,ident,castle_types[i]=="castle_tower")
+            elif i in pairs:
                 b=modern[pairs[i]]; record=record_modern(b,terrain)
             else:
                 kind=church_types.get(i)
                 record=model_building(part,terrain,ident,{"height":4.5 if kind=="cemetery_chapel" else 7.0} if kind else {"height":4.0} if i in economy_types else None)
             if i in economy_types and i not in church_types:record["building_use"]="economy"
             if i in church_types:record["special_kind"]=church_types[i];record["church_modern_match"]=i in pairs
-            if i not in pairs or part==max(parts(g),key=lambda q:q.area):reconstructed.append(record)
-            features.append(feature(part,{"class":"building","id":ident,"area_m2":round(part.area,2),"confidence_score":None if GEMINI else round(score,3),"matched":i in pairs,"modern_id":modern[pairs[i]]["id"] if i in pairs else None,"status":"candidate","special_kind":church_types.get(i),"building_use":record.get("building_use")}))
+            if i in castle_types or i not in pairs or part==max(parts(g),key=lambda q:q.area):reconstructed.append(record)
+            features.append(feature(part,{"class":"building","id":ident,"area_m2":round(part.area,2),"confidence_score":None if GEMINI else round(score,3),"matched":i in pairs and i not in castle_types,"modern_id":modern[pairs[i]]["id"] if i in pairs and i not in castle_types else None,"status":"candidate","special_kind":record.get("special_kind"),"building_use":record.get("building_use")}))
     # Keep only explicitly documented, unmixed modern castle geometry; preserve
     # surviving mapped walls as provisional roofless masonry, never a gabled house.
-    for j in sorted(castle_kept-kept):
-        if modern[j]["faces"]:reconstructed.append(record_modern(modern[j],terrain))
+    # Surviving wall segments add evidence only outside already recognized
+    # castle footprints, preserving the original scan as primary geometry.
+    recognized=unary_union([hist[i][1] for i in castle_types]) if castle_types else Polygon()
     for i,g in enumerate(walls):
-        if any(g.intersection(modern[j]["poly"]).area/g.area>.5 for j in castle_kept):continue
-        faces=[]
-        def z(x,y):
-            co,ro=~p.GRID*(x,y)
-            return float(terrain[int(np.clip(ro,0,N-1)),int(np.clip(co,0,N-1))])
-        ring=list(g.exterior.coords)
-        for a,b in zip(ring,ring[1:]):
-            za,zb=z(*a),z(*b)
-            faces.append({"kind":"wall","rings":[[local_xyz(*a,za),local_xyz(*b,zb),local_xyz(*b,zb+2.5),local_xyz(*a,za+2.5)]]})
-        faces.append({"kind":"wall","rings":[[local_xyz(x,y,z(x,y)+2.5) for x,y in ring[:-1]]]})
-        reconstructed.append({"id":f"castle-wall-{i}","type":"ruin","faces":faces})
-        features.append(feature(g,{"class":"castle-wall","status":"OSM surviving wall, height estimated"}))
+        for k,q in enumerate(parts(g.difference(recognized.buffer(.6)))):
+            if q.area<2:continue
+            ident=f"castle-wall-{i}-{k}"
+            record=model_castle(q,terrain,ident)
+            reconstructed.append(record)
+            features.append(feature(q,{"class":"building","id":ident,"matched":False,"special_kind":"castle_ruin","status":"OSM surviving wall, height estimated"}))
     for idx in range(1,len(CLASSES)):
         for gm,v in rasterio.features.shapes(labels,mask=labels==idx,transform=p.GRID):
             g=make_valid(shape(gm))
@@ -640,15 +698,15 @@ def prepare(refresh_mask=False):
         for q in polygons(special==code,p.GRID,2):features.append(feature(q,{"class":kind,"area_m2":round(q.area,2),"status":"historical semantic candidate"}))
     write_json(OUT/"vectors.geojson",{"type":"FeatureCollection","features":features})
     heights=cv2.resize(terrain,(257,257),interpolation=cv2.INTER_AREA)
-    cx,cy=p.XY.transform(11.95185,49.16241)
+    center=max(parts(context),key=lambda q:q.area).representative_point() if not context.is_empty and parts(context) else None
     relief=bank_relief(target==1,labels==0,historic_bridge,S)
     (OUT/"scene-before-grid.json").unlink(missing_ok=True)
-    write_json(OUT/"scene.json",{"bridges":bridge_data,"cemeteries":cemetery_data,"fields":field_regions((special==3)&(labels==3) if GEMINI else labels==3,p.GRID,A),"shore_relief":relief,"castle":[cx-p.X,p.Y-cy] if p.PLACE=="kallmuenz" else None,"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
+    write_json(OUT/"scene.json",{"bridges":bridge_data,"cemeteries":cemetery_data,"fields":field_regions((special==3)&(labels==3) if GEMINI else labels==3,p.GRID,A),"shore_relief":relief,"castle":[center.x-p.X,p.Y-center.y] if center is not None else None,"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
     # Explicit provisional ground keeps original image available if AI fails; never presented as completed.
     Image.fromarray(photo).save(OUT/"ground.png")
     info={"phase":8,"private_only":True,"status":"geometry_ready","place":p.TITLE,"size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
     if GEMINI:
-        names={ECONOMY:"Ökonomiegebäude",CHURCH:"Kirchliches Gebäude",CEMETERY:"Friedhof",WOOD:"Holzbrücke",STONE:"Steinbrücke",7:"Brücke (Material unbekannt)"}
+        names={RUIN:"Burgruine",TOWER:"Burgturm",ECONOMY:"Ökonomiegebäude",CHURCH:"Kirchliches Gebäude",CEMETERY:"Friedhof",WOOD:"Holzbrücke",STONE:"Steinbrücke",7:"Brücke (Material unbekannt)"}
         info["classes"].extend({"label":names[code],"color":"#"+bytes(color).hex(),"pixels":int((special==code).sum())} for code,color in SPECIAL_COLORS.items())
     info["special_features"]={"economy_buildings":len(economy_types-set(church_types)),"churches":len(church_types),"cemeteries":len(cemetery_data),"bridges":len(bridge_data),"shore_relief":len(relief)}
     if GEMINI:info["segmentation"]=gemini_meta;info["model"]="Nano Banana 3 · 2K (gesamte Uraufnahme); PatchMatch lokal"
@@ -695,7 +753,7 @@ def main():
             labels=np.full(mask.shape[:2],6,np.uint8)
             for i,c in enumerate(PALETTE):labels[np.all(mask==c,axis=2)]=i
             historical=np.asarray(Image.open(OUT/"mask.png").convert("RGB"))
-            hist_buildings=np.all(historical==PALETTE[0],axis=2)|np.all(historical==SPECIAL_COLORS[CHURCH],axis=2)|np.all(historical==SPECIAL_COLORS[ECONOMY],axis=2)
+            hist_buildings=np.all(historical==PALETTE[0],axis=2)|np.all(historical==SPECIAL_COLORS[CHURCH],axis=2)|np.all(historical==SPECIAL_COLORS[ECONOMY],axis=2)|np.all(historical==SPECIAL_COLORS[RUIN],axis=2)|np.all(historical==SPECIAL_COLORS[TOWER],axis=2)
             change=np.asarray(Image.open(OUT/"difference.png").convert("L"))>0
             backup=OUT/"ground-before-road-surface.png"
             if not backup.exists():shutil.copy2(OUT/"ground.png",backup)
