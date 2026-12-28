@@ -341,6 +341,44 @@ def match(candidates,modern):
         if i not in matches and j not in used:matches[i]=j;used.add(j)
     return matches,used
 
+def substantial_remainder(g,min_width=1.8,min_area=7.0):
+    """Keep actual room-sized cores of a synthetic difference, not wall-width strips.
+
+    Opening only applies to generated fragments, never to the original
+    independent map footprints. A mitred offset keeps diagonal and square
+    corners, and the final intersection cannot expand beyond the evidence.
+    """
+    result=[]
+    radius=min_width/2
+    for part in parts(make_valid(g)):
+        if part.area<min_area:continue
+        cores=part.buffer(-radius,join_style=2)
+        for core in parts(cores):
+            if core.area<1.4:continue
+            for q in parts(make_valid(core.buffer(radius,join_style=2).intersection(part))):
+                if q.area>=min_area and core.intersection(q).area>=max(1.4,q.area*.10):
+                    result.append(q)
+    return parts(unary_union(result)) if result else []
+
+def split_removed_record(g,ident,reason):
+    rect=g.minimum_rotated_rectangle
+    coords=list(rect.exterior.coords)
+    dims=[math.dist(a,b) for a,b in zip(coords,coords[1:])]
+    return {"id":ident,"width":round(min(dims),2),"length":round(max(dims),2),"area":round(g.area,2),
+            "reason":reason,"outline":ring_local(g),"holes":[[[round(x-p.X,3),round(p.Y-y,3)] for x,y in list(r.coords)[:-1]] for r in g.interiors]}
+
+def show_split_removed(image,removed):
+    from PIL import ImageDraw
+    base=Image.fromarray(image).convert("RGBA")
+    overlay=Image.new("RGBA",base.size);w,h=base.size
+    def pixels(r):return [((x/p.SIZE_M+.5)*w,(z/p.SIZE_M+.5)*h) for x,z in r]
+    for item in removed:
+        layer=Image.new("RGBA",base.size);draw=ImageDraw.Draw(layer)
+        draw.polygon(pixels(item["outline"]),fill=(255,0,0,125),outline=(200,0,0,255),width=2)
+        for hole in item.get("holes",[]):draw.polygon(pixels(hole),fill=(0,0,0,0))
+        overlay=Image.alpha_composite(overlay,layer)
+    Image.alpha_composite(base,overlay).convert("RGB").save(OUT/"removed-buildings.png")
+
 def feature(g,props):
     if props.get("class")=="building":
         r=g.minimum_rotated_rectangle
@@ -472,32 +510,54 @@ def prepare(refresh_mask=False):
     dx,dy,anchors=register(hist,modern)
     hist=[(score,translate(g,dx,dy).intersection(BOUNDS)) for score,g in hist]
     hist=[(s,g) for s,g in hist if g.area>=(4 if GEMINI else 7)]
-    # Separate touching historic houses only where independent modern outlines
-    # explain the historic ink. Preserve every substantial unmatched remainder.
-    split_hist=[]
+    # Do not let subtractions produce independent wall-width "houses".
+    # First validate complete modern matches, then retain only room-sized
+    # historical remainders. Independent scan footprints remain untouched.
+    split_hist=[];split_remainders=set();removed_fragments=[]
     mt=STRtree([b["poly"] for b in modern])
-    for score,g in hist:
+    protected_split=[translate(g,dx,dy) for g in polygons(np.isin(special,[CHURCH,RUIN,TOWER]),p.GRID,4)] if GEMINI else []
+    protected_tree=STRtree(protected_split)
+    for block_id,(score,g) in enumerate(hist):
+        if any(g.intersection(protected_split[int(j)]).area/g.area>.40 for j in protected_tree.query(g)):
+            split_hist.append((score,g));continue
         hits=[]
         for j in mt.query(g):
-            m=modern[int(j)]["poly"];q=g.intersection(m)
-            if q.area>=7 and q.area/m.area>=.85:hits.append((q.area,m))
-        hits.sort(key=lambda item:item[0],reverse=True)
-        if len(hits)>=2 and unary_union([m.intersection(g) for _,m in hits]).area/g.area>=.65:
-            remaining=g
-            for _,m in hits:
-                q=remaining.intersection(m)
-                for part in parts(q):
-                    if part.area>=7:split_hist.append((score,part))
-                remaining=remaining.difference(m)
-            for part in parts(remaining):
-                if part.area>=7:split_hist.append((score,part))
-        else:split_hist.append((score,g))
+            m=modern[int(j)]["poly"]
+            if m.area<=0:continue
+            q=g.intersection(m)
+            # One credible piece per today's building. Small detached remnants
+            # are not eligible as independent matches.
+            candidates=parts(q)
+            if not candidates or q.area/m.area<.85:continue
+            part=max(candidates,key=lambda v:v.area)
+            if part.area>=7 and part.area/m.area>=.80 and part.area/q.area>=.88:
+                hits.append((part.area/m.area,part.area,m,part))
+        hits.sort(key=lambda item:(item[0],item[1]),reverse=True)
+        accepted=[];occupied=Polygon()
+        for _,_,m,part in hits:
+            if not occupied.is_empty and part.intersection(occupied).area/part.area>.04:continue
+            accepted.append((m,part));occupied=occupied.union(m)
+        if len(accepted)<2 or g.intersection(occupied).area/g.area<.65:
+            split_hist.append((score,g));continue
+        # The full modern footprint is what is ultimately drawn for confirmed
+        # matches; subtract it exactly once, not each noisy intersection.
+        for m,part in accepted:split_hist.append((score,part))
+        remaining=make_valid(g.difference(occupied))
+        viable=substantial_remainder(remaining,min_width=max(1.8,2.4*S))
+        for part in viable:
+            split_remainders.add(len(split_hist));split_hist.append((score,part))
+        discarded=make_valid(remaining.difference(unary_union(viable))) if viable else remaining
+        for num,part in enumerate(parts(discarded)):
+            if part.area>=2:
+                removed_fragments.append(split_removed_record(part,f"block-{block_id}-rest-{num}","Künstlicher schmaler Rest nach Gebäudeblock-Abgleich"))
     hist=split_hist
+    log(f"Gebäudeblöcke: {len(split_remainders)} tragfähige historische Restflächen, {len(removed_fragments)} schmale Restpolygone entfernt.")
     pairs,kept=match(hist,modern)
     # Apply same translation to all historical classes; nearest-neighbor preserves labels.
     old=cv2.warpAffine(old,np.float32([[1,0,dx/S],[0,1,-dy/S]]),(N,N),flags=cv2.INTER_NEAREST,borderValue=9)
     historic_img=cv2.warpAffine(original,np.float32([[1,0,dx/S],[0,1,-dy/S]]),(N,N),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
     Image.fromarray(historic_img).save(OUT/"registered.png")
+    show_split_removed(historic_img,removed_fragments)
     # Original classification and Qwen land-use polygons both follow the
     # same registration. Class precedence: building > route > land use.
     affine=np.float32([[1,0,dx/S],[0,1,-dy/S]])
@@ -673,6 +733,7 @@ def prepare(refresh_mask=False):
             else:
                 kind=church_types.get(i)
                 record=model_building(part,terrain,ident,{"height":4.5 if kind=="cemetery_chapel" else 7.0} if kind else {"height":4.0} if i in economy_types else None)
+            if i in split_remainders and i not in pairs:record["split_remainder"]=True
             if i in economy_types and i not in church_types:record["building_use"]="economy"
             if i in church_types:record["special_kind"]=church_types[i];record["church_modern_match"]=i in pairs
             if i in castle_types or i not in pairs or part==max(parts(g),key=lambda q:q.area):reconstructed.append(record)
@@ -701,7 +762,7 @@ def prepare(refresh_mask=False):
     center=max(parts(context),key=lambda q:q.area).representative_point() if not context.is_empty and parts(context) else None
     relief=bank_relief(target==1,labels==0,historic_bridge,S)
     (OUT/"scene-before-grid.json").unlink(missing_ok=True)
-    write_json(OUT/"scene.json",{"bridges":bridge_data,"cemeteries":cemetery_data,"fields":field_regions((special==3)&(labels==3) if GEMINI else labels==3,p.GRID,A),"shore_relief":relief,"castle":[center.x-p.X,p.Y-center.y] if center is not None else None,"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
+    write_json(OUT/"scene.json",{"building_cleanup":{"removed":removed_fragments},"bridges":bridge_data,"cemeteries":cemetery_data,"fields":field_regions((special==3)&(labels==3) if GEMINI else labels==3,p.GRID,A),"shore_relief":relief,"castle":[center.x-p.X,p.Y-center.y] if center is not None else None,"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
     # Explicit provisional ground keeps original image available if AI fails; never presented as completed.
     Image.fromarray(photo).save(OUT/"ground.png")
     info={"phase":8,"private_only":True,"status":"geometry_ready","place":p.TITLE,"size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
@@ -793,4 +854,5 @@ def main():
             log(f"Bodenbearbeitung fehlgeschlagen: {exc}. 3D-Geometrie und Debug-Ansichten bleiben verfügbar; Letzte verfügbare Vorschau bleibt erhalten.")
         write_json(manifest,info)
 if __name__=="__main__":main()
+
 
