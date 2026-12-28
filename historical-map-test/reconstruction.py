@@ -870,7 +870,8 @@ def upscale_ground():
             for line in file.read_text().splitlines():
                 line=line.strip().removeprefix("export ")
                 if "=" in line and not line.startswith("#"):
-                    k,v=line.split("=",1);env[k.strip()]=v.strip().strip("'\\"")
+                    k,v=line.split("=",1)
+                    env[k.strip()]=v.strip().strip(chr(39)+chr(34))
     token=os.getenv("REPLICATE_API_TOKEN") or env.get("REPLICATE_API_TOKEN")
     model=os.getenv("REPLICATE_UPSCALE_MODEL") or env.get("REPLICATE_UPSCALE_MODEL") or "prunaai/p-image-upscale"
     if not token or not model:raise SystemExit("REPLICATE_API_TOKEN und REPLICATE_UPSCALE_MODEL in .env hinterlegen.")
