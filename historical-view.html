@@ -37,7 +37,7 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <button id="photoCapture" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h4l2-3h6l2 3h4v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button><section id="photoStudio" hidden><button id="photoClose" style="float:right">×</button><h2>Photo Studio</h2><img id="photoPreview" alt="Aktuelle Ansicht"><select id="photoEffect"><option value="realistic">Make it realistic · 1830</option><option value="depth">Depth Map</option><option value="two">Two Colors</option><option value="painting">Oil Painting</option><option value="engraving">Copper Engraving</option></select><button id="photoGenerate">Generate with Gemini</button><button id="photoCompare" hidden>Original / Ergebnis</button><button id="photoDownload">Download</button><div id="photoProgress" hidden style="display:flex;align-items:center;gap:10px;margin:12px 0"><span class="photoSpinner"></span><span id="photoElapsed"></span></div><p id="photoStatus" role="status" aria-live="polite"></p><small>KI-Rekonstruktion, kein historisches Original. Bildgenerierung kann Kosten verursachen.</small></section><script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents} from './historical-scene.js?v=natural-ground-11';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents} from './historical-scene.js?v=river-canopy-12';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 import {installHistoricalGame,placeStatus} from './historical-game.js?v=vegetation-fast-10';
 import {updateBridges} from './historical-bridges.js?v=2';
@@ -200,6 +200,7 @@ try{
   const relief=document.createElement('canvas');relief.width=relief.height=n;const rc=relief.getContext('2d');rc.fillStyle='#bcbcbc';rc.fillRect(0,0,n,n);rc.drawImage(mask,0,0);const bump=new THREE.CanvasTexture(relief);groundMesh.material.bumpMap=bump;groundMesh.material.bumpScale=.045;groundMesh.material.needsUpdate=true
  }
  
+ const originalBridges=(data.bridges||[]).map(b=>({...b}));data.bridges=updateBridges(data,roads,water);
  const groundMesh=terrain(data,ground),houses=makeBuildings(data,data.historical,roofs);
  // Anchor each new orbit to the visible surface under the initial pointer.
  const orbitPickRay=new THREE.Raycaster(),orbitPickNdc=new THREE.Vector2();
@@ -246,7 +247,7 @@ try{
   for(let k=0;k<bands;k++)for(let i=0;i<perimeter;i++){const a=k*perimeter+i,b=k*perimeter+(i+1)%perimeter,c=a+perimeter,d=b+perimeter;indices.push(a,c,b,b,c,d)}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));g.setIndex(indices);g.computeVertexNormals();const surround=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xf5f5f2,roughness:1,side:THREE.DoubleSide}));surround.receiveShadow=true;scene.add(surround);
  }
- const originalBridges=(data.bridges||[]).map(b=>({...b}));data.bridges=updateBridges(data,roads,water);data.forestRegions=historicalWalkways(data,vectors,'forest');
+ data.forestRegions=historicalWalkways(data,vectors,'forest');
  applyRoadWear(ground,roads,data.size);
  let specialGroup=historicalSpecials(data,ground,roofs);scene.add(groundMesh,houses,specialGroup);renderer.shadowMap.needsUpdate=true;
  const bridgeButton=document.createElement('button');bridgeButton.textContent='Brücken aktualisieren';bridgeButton.style.cssText='display:block;width:100%;margin-top:8px;white-space:nowrap';
