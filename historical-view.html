@@ -19,7 +19,7 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex} from './historical-scene.js?v=parcel-field-water-2';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex} from './historical-scene.js?v=natural-canopies-1';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 
 // Gradient sky, a soft solar disc and atmospheric forward scattering; no full-screen blur pass.
@@ -35,7 +35,7 @@ function atmosphere(scene,size){
    vec3 right=normalize(cross(s,vec3(0.,1.,0.))),up=cross(right,s);
    float angle=atan(dot(d,up),dot(d,right)+.000001);float rays=pow(.5+.5*cos(angle*8.+sin(angle*3.)*.8),5.);
    float radial=(1.-smoothstep(.988,.9998,mu))*pow(mu,25.);
-   float shine=(aura*.19+halo*.38+core*1.35+rays*radial*.055*warmth)*sunlight;
+   float shine=(aura*.15+halo*.27+core*1.05+rays*radial*.045*warmth)*sunlight;
    c+=mix(vec3(1.,.86,.60),vec3(1.,.58,.22),warmth*.55)*shine;
    gl_FragColor=vec4(clamp(c,0.,1.),1.);
    #include <colorspace_fragment>
@@ -50,8 +50,8 @@ function atmosphere(scene,size){
   scene.fog.color.copy(base).lerp(dawn,warm*.28);
   sun.color.set(0xfff3dd).lerp(new THREE.Color(0xffaf70),warm*.82);
   ambient.color.set(0xe4efff).lerp(new THREE.Color(0xb9c9e8),warm*.30);ambient.groundColor.set(0xa19a88);
-  sun.intensity=enabled?2.45*(.22+.78*THREE.MathUtils.smoothstep(e,.025,.46)):0;
-  ambient.intensity=enabled?.92+.16*(1-warm):2.5;
+  sun.intensity=enabled?1.65*(.23+.77*THREE.MathUtils.smoothstep(e,.025,.46)):0;
+  ambient.intensity=enabled?1.00+.12*(1-warm):1.95;
  },draw(camera){sky.position.copy(camera.position);sky.scale.setScalar(camera.far*.75);}};
 }
 
@@ -90,7 +90,7 @@ try{
  $('name').textContent=row.name;$('year').textContent='um '+row.year;document.title=row.name+' · um '+row.year+' · Facidra';
  $('sources').href=placeAsset(row,'sources.json');$('geojson').href=placeAsset(row,'vectors.geojson');
  const data=historicalTerrainData(await json(placeAsset(row,'scene.json')));size=data.size;
- renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;$('view').append(renderer.domElement);
+ renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.90;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;$('view').append(renderer.domElement);
  scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);const ambient=new THREE.HemisphereLight(0xfff9e9,0x9ca99e,1.45);scene.add(ambient);const air=atmosphere(scene,size);
  const sun=new THREE.DirectionalLight(0xfff7e8,2);sun.position.set(-size*.65,size*.85,-size*.45);scene.add(sun,sun.target);const fitShadows=configureHistoricalShadows(renderer,sun,data);fitShadows();
  camera=new THREE.PerspectiveCamera(43,1,1,Math.max(4500,size*5));controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;

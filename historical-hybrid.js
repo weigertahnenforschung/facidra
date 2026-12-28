@@ -1,6 +1,6 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
 import {placeAsset} from './historical-catalog.js';
-import {configureHistoricalShadows,terrain,makeBuildings,installBuildingPicker,legacyBuildingDetails,historicalLife,historicalSpecials,historicalBankOverlay} from './historical-scene.js?v=parcel-field-water-2';
+import {configureHistoricalShadows,terrain,makeBuildings,installBuildingPicker,legacyBuildingDetails,historicalLife,historicalSpecials,historicalBankOverlay} from './historical-scene.js?v=natural-canopies-1';
 
 const ID='facidra-historic-model',RASTER='facidra-historic-ground';
 const json=async url=>{const r=await fetch(url);if(!r.ok)throw Error('Historical asset unavailable');return r.json()};
@@ -95,7 +95,7 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
   camera.position.copy(clipNear);camera.up.set(0,1,0);camera.lookAt(clipFar);camera.updateMatrixWorld(true);
   camera.projectionMatrix.copy(combined).multiply(camera.matrixWorld);camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   const now=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,t=reduced?1:Math.min(1,(now-start)/4800),ease=1-(1-t)**3,solar=original.solar||{azimuth:305,elevation:47},a=(solar.azimuth-22*(1-ease))*Math.PI/180,e=(3+(solar.elevation-3)*ease)*Math.PI/180;
-  if(t<1||!last||last<start+4800){sun.position.set(s*Math.sin(a)*Math.cos(e),s*Math.sin(e),-s*Math.cos(a)*Math.cos(e));sun.color.set(0xffaf70).lerp(new THREE.Color(0xfff3dd),ease);sun.intensity=.55+1.9*ease;ambient.intensity=.92+.16*ease;fitShadows()}
+  if(t<1||!last||last<start+4800){sun.position.set(s*Math.sin(a)*Math.cos(e),s*Math.sin(e),-s*Math.cos(a)*Math.cos(e));sun.color.set(0xffaf70).lerp(new THREE.Color(0xfff3dd),ease);sun.intensity=.42+1.23*ease;ambient.intensity=1.00+.12*ease;fitShadows()}
   const distance=40075016.68557849*Math.cos(row.latitude*Math.PI/180)/(512*2**map.getZoom())*map.getCanvas().clientHeight;
   life.update(now,distance);last=now;
   renderer.resetState();renderer.render(scene,camera);renderer.resetState();
