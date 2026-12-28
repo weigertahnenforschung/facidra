@@ -18,6 +18,8 @@ import pipeline as p
 GEMINI=os.getenv("FACIDRA_RECONSTRUCTION")=="gemini"
 OUT=p.CACHE/p.PLACE/(("reconstruction-castle-gemini-v1" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-gemini-v1") if GEMINI else ("reconstruction-castle-v7" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v7"))
 if p.PLACE=="burglengenfeld": OUT=OUT.with_name(OUT.name+"-centre-v2")
+from place_registry import extent_suffix,reconstruction_dir
+if extent_suffix(p.PLACE):OUT=reconstruction_dir(p.PLACE,GEMINI)
 SOURCE=p.OUT
 S=p.SIZE_M/p.N
 A=p.BBOX
@@ -502,7 +504,7 @@ def prepare(refresh_mask=False):
     else:
         hist=building_candidates(original,old,modern,terrain,mask_of(waters)>0)
         from local_map_vlm import screen
-        old_cache=OUT.parent/("reconstruction-castle-v6" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v6")
+        old_cache=OUT if extent_suffix(p.PLACE) else OUT.parent/("reconstruction-castle-v6" if p.VERSION.endswith("castle-v3") else "reconstruction-eraser-v6")
         hist,forest=screen(original,hist,modern,terrain,mask_of(waters)>0,old_cache if (old_cache/"qwen-grounding").exists() else OUT,log)
         from historical_land import ground_map
         semantic,route=ground_map(original,OUT,S,log)
