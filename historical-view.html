@@ -19,7 +19,7 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex} from './historical-scene.js?v=natural-canopies-1';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex} from './historical-scene.js?v=village-life-2';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 
 // Gradient sky, a soft solar disc and atmospheric forward scattering; no full-screen blur pass.
@@ -97,7 +97,7 @@ try{
  let pinchDistance=null;
  $('view').addEventListener('gesturestart',e=>{e.preventDefault();if(!$('status').hidden)return;setOrbit(false);pinchDistance=camera.position.distanceTo(controls.target)},{passive:false});
  $('view').addEventListener('gesturechange',e=>{e.preventDefault();if(!$('status').hidden||pinchDistance===null||!(e.scale>0))return;const distance=THREE.MathUtils.clamp(pinchDistance/e.scale,controls.minDistance,controls.maxDistance);camera.position.sub(controls.target).normalize().multiplyScalar(distance).add(controls.target);controls.update();dirty=true},{passive:false});
- $('view').addEventListener('gestureend',e=>{e.preventDefault();pinchDistance=null},{passive:false});controls.minDistance=10;controls.maxDistance=size*3;controls.maxPolarAngle=Math.PI/2-.12;controls.addEventListener('start',()=>{followId=null;houseCancelled=true;houseFlight=null;setOrbit(false)});controls.addEventListener('change',()=>dirty=true);
+ $('view').addEventListener('gestureend',e=>{e.preventDefault();pinchDistance=null},{passive:false});controls.minDistance=1.2;controls.maxDistance=size*8;controls.maxPolarAngle=Math.PI/2-.005;controls.screenSpacePanning=true;controls.addEventListener('start',()=>{followId=null;houseCancelled=true;houseFlight=null;setOrbit(false)});controls.addEventListener('change',()=>dirty=true);
  const [ground,roofs]=await Promise.all([texture(placeAsset(row,'ground.webp')),texture(placeAsset(row,'roof.webp'))]);
  const groundMesh=terrain(data,ground),houses=makeBuildings(data,data.historical,roofs);
  if(params.get('surround')==='white'){
@@ -118,9 +118,9 @@ try{
  const details=await json(placeAsset(row,'details.json')).catch(()=>json(placeAsset(row,'vectors.geojson')).then(v=>legacyBuildingDetails(data,v))).catch(()=>null);
  if(details){picker.setDetails(details);const requested=params.get('house');if(requested){const i=historicalHouseIndex(data,details,requested);if(i>=0){const b=details.buildings[i],pts=(data.historical[i]?.faces||[]).flatMap(f=>f.rings?.[0]||[]);if(pts.length){const box=new THREE.Box3().setFromPoints(pts.map(v=>new THREE.Vector3(v[0],v[1]-data.minElevation,v[2]))),center=box.getCenter(new THREE.Vector3());houseTarget={i,center,radius:Math.max(12,box.getSize(new THREE.Vector3()).length()*.95),number:b.number};houseAt=performance.now()+(embedded?3000:1000)}}else{const label=document.createElement('div');label.style.cssText='position:absolute;bottom:32px;left:12px;background:#fffe;padding:7px;z-index:4';label.textContent='Haus '+requested+' nicht eindeutig indexiert';$('view').append(label)}}}
 
- const life=historicalLife(data,details||{});scene.add(life.group);
+ const life=historicalLife(data,details||{},embedded);scene.add(life.group);
  let roadsPromise=null;
- loadPeople=async list=>{const version=++peopleVersion;const rows=list.filter(p=>p&&p.id!=null&&typeof p.name==='string');personRecords=new Map(rows.map(p=>[String(p.id),p]));crowd?.dispose();crowd=null;hidePerson();if(!rows.length)return;
+ loadPeople=async list=>{const version=++peopleVersion;const rows=list.filter(p=>p&&p.id!=null&&typeof p.name==='string');life.setPeople(rows);personRecords=new Map(rows.map(p=>[String(p.id),p]));crowd?.dispose();crowd=null;hidePerson();if(!rows.length)return;
   // Older published places already contain the georeferenced road polygons.
   if(!roadsPromise)roadsPromise=json(placeAsset(row,'vectors.geojson')).then(v=>[data.walkways?.length?data.walkways:historicalWalkways(data,v),historicalWalkways(data,v,'water')]).catch(()=>[data.walkways||[],[]]);
   const [roads,water]=await roadsPromise;if(version!==peopleVersion)return;crowd=ancestorWalkers(data,details||{},rows,roads,water);scene.add(crowd.group);
@@ -137,7 +137,7 @@ try{
  controls.update(dt/1000);
  // OrbitControls limits its angle relative to the target, not the actual hillside.
  const terrainY=(x,z)=>{const n=data.elevation.length,u=THREE.MathUtils.clamp((x/size+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/size+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j,h=data.elevation;return (a+b<=1?h[j][i]+a*(h[j][i+1]-h[j][i])+b*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-a)*(h[j+1][i]-h[j][i+1])+(1-b)*(h[j+1][i]-h[j+1][i+1]))-data.minElevation};
- const floor=terrainY(camera.position.x,camera.position.z)+3,minTarget=terrainY(controls.target.x,controls.target.z)+.4;if(controls.target.y<minTarget){controls.target.y=minTarget;dirty=true}const minY=Math.max(floor,controls.target.y+Math.hypot(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*.10);if(camera.position.y<minY){camera.position.y=minY;camera.lookAt(controls.target);dirty=true}
+ const floor=terrainY(camera.position.x,camera.position.z)+.65,minTarget=terrainY(controls.target.x,controls.target.z)+.15;if(controls.target.y<minTarget){controls.target.y=minTarget;dirty=true}const minY=floor;if(camera.position.y<minY){camera.position.y=minY;camera.lookAt(controls.target);dirty=true}
  if(life.update(now,camera.position.distanceTo(controls.target),controls.target))dirty=true;if(dirty){air.draw(camera);renderer.render(scene,camera);dirty=false}});
  window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);life.dispose();crowd?.dispose();controls.dispose();renderer.dispose()},{once:true});
 }catch(e){$('status').textContent=e.message;signal('error',{message:e.message})}
