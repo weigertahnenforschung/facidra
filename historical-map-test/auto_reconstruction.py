@@ -4,7 +4,13 @@ from collections import deque
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request,urlopen
-from place_registry import ROOT,BASE,BUILTIN,places,register,source_version,reconstruction_dir
+from place_registry import ROOT,BASE,BUILTIN,places,register,set_extent,source_version,reconstruction_dir
+
+def validate_extent(extent):
+    lon=float(extent["lon"]);lat=float(extent["lat"]);size=int(extent["size"])
+    if not 8.97<=lon<=13.85 or not 47.26<=lat<=50.57 or not 150<=size<=2400:
+        raise ValueError("Kartenausschnitt außerhalb Bayerns oder ungültige Größe.")
+    return round(lon,7),round(lat,7),size
 
 class Dashboard:
     def __init__(self):
@@ -54,7 +60,7 @@ class Dashboard:
         q=q.strip()[:100]
         if len(q)<2:return []
         with self.lock:
-            local=[dict(id=s,name=v[0],label=v[0]+" · Bayern",size=v[3],ready=self.complete(s),published=self.published(s)) for s,v in places().items() if q.casefold().replace("ü","u") in v[0].casefold().replace("ü","u") or q.casefold() in s]
+            local=[dict(id=s,name=v[0],label=v[0]+" · Bayern",size=v[3],lon=v[1],lat=v[2],ready=self.complete(s),published=self.published(s)) for s,v in places().items() if q.casefold().replace("ü","u") in v[0].casefold().replace("ü","u") or q.casefold() in s]
             if q.casefold() in self.search_cache:return local+self.search_cache[q.casefold()]
         query=urlencode({"q":q,"limit":12,"lang":"de","bbox":"8.97,47.26,13.85,50.57"})
         req=Request("https://photon.komoot.io/api/?"+query,headers={"User-Agent":"Facidra private historical reconstruction/1.0"})
@@ -73,7 +79,7 @@ class Dashboard:
                 slug="osm-"+ot[0]+"-"+oid
                 size=1400 if kind=="city" else 1000 if kind=="town" else 840
                 label=" · ".join(dict.fromkeys(str(x) for x in (name,prop.get("city"),prop.get("county"),"Bayern") if x))
-                item=dict(id=slug,name=name,label=label,size=size,ready=self.complete(slug),published=self.published(slug))
+                item=dict(id=slug,name=name,label=label,size=size,lon=lon,lat=lat,ready=self.complete(slug),published=self.published(slug))
                 with self.lock:self.suggestions[slug]=(name,lon,lat,size)
                 if not any(x["id"]==slug for x in remote):remote.append(item)
         except Exception:
@@ -88,9 +94,8 @@ class Dashboard:
         slug=body.get("id")
         with self.lock:
             if self.running:raise ValueError("Eine Rekonstruktion läuft bereits.")
-            if slug not in places():
-                if slug not in self.suggestions:raise ValueError("Bitte einen Ort aus der Vorschlagsliste auswählen.")
-                register(slug,self.suggestions[slug])
+            known=places().get(slug)
+            if not known and slug not in self.suggestions:raise ValueError("Bitte einen Ort aus der Vorschlagsliste auswählen.")
             if body.get("viewOnly"):
                 if not self.complete(slug):raise ValueError("Noch keine fertige Karte vorhanden.")
                 self.active=slug;self.error="";self.stage="Gespeicherte Karte";self.logs.clear();return
@@ -98,6 +103,15 @@ class Dashboard:
             gemini=str(body.get("gemini") or self.gemini).strip()
             supabase=str(body.get("supabase") or self.supabase).strip()
             if not gemini or not supabase:raise ValueError("Bitte beide API-Schlüssel eingeben.")
+            original=known or self.suggestions[slug]
+            extent=body.get("extent")
+            item=original
+            if extent is not None:
+                lon,lat,size=validate_extent(extent)
+                item=(original[0],lon,lat,size)
+            if not known:register(slug,item)
+            elif abs(item[1]-known[1])>1e-7 or abs(item[2]-known[2])>1e-7 or item[3]!=known[3]:set_extent(slug,item)
+            self.search_cache.clear()
             self.gemini,self.supabase=gemini,supabase
             self.active=slug;self.logs.clear();self.error="";self.stage="Vorbereitung";self.running=True
             threading.Thread(target=self.run,args=(slug,gemini,supabase),daemon=True).start()
