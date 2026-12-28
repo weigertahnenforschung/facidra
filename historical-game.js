@@ -80,15 +80,16 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
    if(!mx&&!mz)return false;
    const x=px+mx,z=pz+mz;if(!allowed(x,z))return false;
    const next=surface(x,z).y,cur=surface(px,pz).y;
-   const grade=mode==='foot'?1.45:.78;
-   if(next>cur+Math.hypot(mx,mz)*grade+.025&&(grounded||next>py+.08))return false;
+   const grade=mode==='foot'?2.0:1.55,step=mode==='foot'?.32:.24;
+   if(next>cur+Math.max(step,Math.hypot(mx,mz)*grade)&&(grounded||next>py+.22))return false;
+   if(mode==='foot'&&grounded&&next>py)py=next;
    px=x;pz=z;return true
   }
   for(let i=0;i<n;i++){
    const x=vx/n,z=vz/n;
    if(advance(x,z))continue;
-   if(Math.abs(x)>Math.abs(z)){if(!advance(x,0))advance(0,z)}
-   else if(!advance(0,z))advance(x,0)
+   let moved=false;for(const angle of [.35,-.35,.7,-.7,1.15,-1.15]){const a=Math.cos(angle),b=Math.sin(angle);if(advance(x*a-z*b,x*b+z*a)){moved=true;break}}
+   if(!moved){if(Math.abs(x)>Math.abs(z)){if(!advance(x,0))advance(0,z)}else if(!advance(0,z))advance(x,0)}
   }
   const floor=surface(px,pz).y;if(mode==='foot'){if(!grounded||py>floor+.03){vy-=12*t;py+=vy*t;if(py<=floor){py=floor;vy=0;grounded=true}else grounded=false}else py=floor}else{py=floor;vy=0;grounded=true}
   camera.position.set(px,py+eyes[mode],pz);camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);controls.target.set(px-Math.sin(yaw)*10,py+eyes[mode],pz-Math.cos(yaw)*10);if(ride){ride.position.set(px,py,pz);ride.rotation.y=yaw}
