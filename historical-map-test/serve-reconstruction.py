@@ -220,7 +220,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body);return
         if path.startswith("/ocr-tile/"):
             name=path[len("/ocr-tile/"):]
-            if name not in {f"{r}-{c}-{kind}.png" for r in range(2) for c in range(2) for kind in ("original","reference")}:self.send_error(404);return
+            if name not in {f"{r}-{c}-{kind}.png" for r in range(2) for c in range(2) for kind in ("original","reference","result")}:self.send_error(404);return
             f=OUT/"parcel-grid-ocr-tiles"/name
         elif path.startswith("/live-tile/"):
             f=(BASE/path[len("/live-tile/"):]).resolve()
