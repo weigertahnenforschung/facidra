@@ -346,16 +346,16 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      clump(Math.cos(a)*dist,.35+rng()*.19,Math.sin(a)*dist,.38+rng()*.15,.27+rng()*.14,.38+rng()*.13,mobile?0:1);
     }
    }else{
-    clump(0,.69,0,.62,.27,.62,mobile?1:2);
-    const count=mobile?6:8;
+    clump(0,.69,0,.62,.27,.62,1);
+    const count=7;
     for(let k=0;k<count;k++){
      const a=k*Math.PI*2/count+rng()*.7,dist=.35+rng()*.35;
-     clump(Math.cos(a)*dist,.55+rng()*.27,Math.sin(a)*dist,.31+rng()*.17,.14+rng()*.135,.32+rng()*.14,mobile?1:2);
+     clump(Math.cos(a)*dist,.55+rng()*.27,Math.sin(a)*dist,.31+rng()*.17,.14+rng()*.135,.32+rng()*.14,1);
     }
-    const tips=mobile?5:10;
+    const tips=7;
     for(let k=0;k<tips;k++){
      const a=rng()*Math.PI*2,dist=.40+rng()*.39;
-     clump(Math.cos(a)*dist,.59+rng()*.30,Math.sin(a)*dist,.14+rng()*.13,.09+rng()*.10,.15+rng()*.11,mobile?0:1);
+     clump(Math.cos(a)*dist,.59+rng()*.30,Math.sin(a)*dist,.14+rng()*.13,.09+rng()*.10,.15+rng()*.11,0);
     }
    }
    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(colours,3));return g;
@@ -462,7 +462,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    // Independent area-adaptive grids: no shared vertex cap can starve later woods.
    for(const patch of woods){
     if(!patch.ring?.length||!large(patch))continue;
-    const [x0,z0,x1,z1]=regionBounds(patch),step=Math.max(1.6,Math.sqrt((x1-x0)*(z1-z0)/42000)),inset=2.2,positions=[],uv=[],cache=new Map();
+    const [x0,z0,x1,z1]=regionBounds(patch),step=Math.max(2.4,Math.sqrt((x1-x0)*(z1-z0)/14000)),inset=2.2,positions=[],uv=[],cache=new Map();
     const nx=Math.max(1,Math.ceil((x1-x0)/step)),nz=Math.max(1,Math.ceil((z1-z0)/step));
     function point(i,j){const key=j*(nx+1)+i;if(cache.has(key))return cache.get(key);const x=x0+(x1-x0)*i/nx,z=z0+(z1-z0)*j/nz;const p={x,z,ok:inRegion(patch,x,z)&&distanceToEdge(patch,x,z)>=inset};cache.set(key,p);return p}
     function emit(a,b,c){if(![a,b,c].every(p=>p.ok))return;for(const [u,v] of [[a,b],[b,c],[c,a]]){const x=(u.x+v.x)/2,z=(u.z+v.z)/2;if(!inRegion(patch,x,z)||distanceToEdge(patch,x,z)<inset)return}
@@ -510,11 +510,11 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     }
    }
    for(const {patch,mesh} of canopyMeshes){
-    const trees=forestTrees.get(patch)||[],pos=mesh.geometry.attributes.position,uv=mesh.geometry.attributes.uv,pp=[],uu=[];
+    const trees=forestTrees.get(patch)||[],treeGrid=new Map();for(const t of trees){const k=Math.floor(t.x/8)+':'+Math.floor(t.z/8);if(!treeGrid.has(k))treeGrid.set(k,[]);treeGrid.get(k).push(t)}const nearby=(x,z)=>{const a=Math.floor(x/8),b=Math.floor(z/8),out=[];for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const v=treeGrid.get((a+i)+':'+(b+j));if(v)out.push(...v)}return out};const pos=mesh.geometry.attributes.position,uv=mesh.geometry.attributes.uv,pp=[],uu=[];
     // Keep interior canopy only where a planted boundary encloses it; near the
     // perimeter require actual crown coverage, not just a forest polygon.
     if(trees.length)for(let i=0;i<pos.count;i+=3){
-     const covered=(x,y,z)=>{const d=distanceToEdge(patch,x,z);return d>6||trees.some(t=>{const horizontal=Math.hypot(x-t.x,z-t.z)/(t.r*.95),vertical=(y-t.y-t.h*.72)/(t.h*.32);return horizontal*horizontal+vertical*vertical<=1})};
+     const covered=(x,y,z)=>{const d=distanceToEdge(patch,x,z);return d>6||nearby(x,z).some(t=>{const horizontal=Math.hypot(x-t.x,z-t.z)/(t.r*.95),vertical=(y-t.y-t.h*.72)/(t.h*.32);return horizontal*horizontal+vertical*vertical<=1})};
      if(![i,i+1,i+2].every(k=>covered(pos.getX(k),pos.getY(k),pos.getZ(k))))continue;
      for(let k=i;k<i+3;k++){pp.push(pos.getX(k),pos.getY(k),pos.getZ(k));uu.push(uv.getX(k),uv.getY(k))}
     }
@@ -767,7 +767,7 @@ function makeCrops(data,details){
  const occupied=buildFootprintIndex(data),cells=new Map(),cell=24;
  for(const p of fields){const [x0,z0,x1,z1]=regionBounds(p);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(p)}}
  const fieldAt=(x,z)=>(cells.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
- const max=24000,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[],geometries=[],chunks=new Map();
+ const max=16000,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[],geometries=[],chunks=new Map();
  const cropMats=[];
  const wind={value:0};
  for(let lod=0;lod<5;lod++){
@@ -790,7 +790,7 @@ function makeCrops(data,details){
    if(${lod%2===0?'noise>=fade':'noise<1.0-fade'})discard;`);
  };
  }
- for(const [count,width] of [[80,1],[52,1.35],[30,1.9],[14,3.0],[6,5.0]]){
+ for(const [count,width] of [[96,1],[64,1.35],[36,1.9],[16,3.0],[7,5.0]]){
   const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0xb3a06b);
   function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
   for(let i=0;i<count;i++){
@@ -806,7 +806,7 @@ function makeCrops(data,details){
  }
  const half=data.size/2,step=Math.max(1.15,data.size/Math.sqrt(max)),limit=Math.ceil(half/step);let n=0;
  for(let xi=-limit;xi<=limit&&n<max;xi++)for(let zi=-limit;zi<=limit&&n<max;zi++){const jitter=histRandom((Math.imul(xi,1597334677)^Math.imul(zi,3812015801)^739)>>>0),x=(xi+(jitter()-.5)*.88)*step,z=(zi+(jitter()-.5)*.88)*step;if(Math.abs(x)>half||Math.abs(z)>half)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.15,.15],[.15,-.15],[-.15,.15],[-.15,-.15]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
- const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(step*(.85+jitter()*.3),.9+k*.4,step*(.85+jitter()*.3));o.updateMatrix();const key=Math.floor(x/48)+':'+Math.floor(z/48);if(!chunks.has(key))chunks.set(key,[]);chunks.get(key).push({matrix:o.matrix.clone(),color:tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24).clone()});n++}
+ const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(step*(.85+jitter()*.3),.9+k*.4,step*(.85+jitter()*.3));o.updateMatrix();const key=Math.floor(x/96)+':'+Math.floor(z/96);if(!chunks.has(key))chunks.set(key,[]);chunks.get(key).push({matrix:o.matrix.clone(),color:tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24).clone()});n++}
  for(const items of chunks.values())for(const [lod,g] of geometries.entries()){const mesh=new THREE.InstancedMesh(g,cropMats[lod],items.length);items.forEach((v,i)=>{mesh.setMatrixAt(i,v.matrix);mesh.setColorAt(i,v.color)});mesh.receiveShadow=true;mesh.castShadow=false;mesh.userData.cropLod=lod;group.add(mesh);meshes.push(mesh)}
  for(const mesh of meshes){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();mesh.frustumCulled=true;mesh.visible=false}
  const ranges=[[0,125],[85,235],[170,410],[310,700],[540,Infinity]],center=new THREE.Vector3();return {group,update(distance,t,camera){wind.value=t;for(const m of meshes){const [lo,hi]=ranges[m.userData.cropLod],sphere=m.boundingSphere;const d=camera?center.copy(sphere.center).applyMatrix4(m.matrixWorld).distanceTo(camera.position):distance; m.visible=d+sphere.radius>=lo&&d-sphere.radius<=hi;}return true}};
