@@ -6354,7 +6354,7 @@ function personRecordEvents(person){
             for(const {person,events} of matches){
                 const row=document.createElement('button');row.type='button';row.className='tree-place-person';
                 const title=document.createElement('strong');title.textContent=getDisplayName(person,'Person');
-                const sub=document.createElement('small');sub.textContent=events.map(record=>(record.type==='birth'?'Born':record.type==='death'?'Died':'Married')+(record.date?' · '+record.date:'')+(resolvedTreePlace(person,record.kind)?.confidence==='Low'?' · Uncertain location':'')).join(' / ');
+                const sub=document.createElement('small');sub.textContent=events.map(record=>(record.type==='birth'?'Born':record.type==='death'?'Died':'Married')+(record.date?' · '+record.date:'')+(historicalHouseNumber(record.raw)?' · House '+historicalHouseNumber(record.raw):'')+(resolvedTreePlace(person,record.kind)?.confidence==='Low'?' · Uncertain location':'')).join(' / ');
                 row.dataset.ancestorId=String(person.id);row.append(title,sub);row.onclick=async()=>{if(onSelect){onSelect(String(person.id));return}closeTreePlace();await selectPersonFromSearch(person.id);};list.append(row);
             }
         }
@@ -6399,13 +6399,19 @@ function personRecordEvents(person){
                 return 'atkis,'+service+'||'+key+'||Franziszeischer Kataster – Land Steiermark (CC BY 4.0)';
             }finally{clearTimeout(timer);}
         }
+        function historicalHouseNumber(raw){
+            const value=String(raw||'').trim();
+            const explicit=value.match(/(?:^|[\s,;(])(?:haus\s*(?:nummer|nr\.?|no\.?)|hausnummer|h\s*\.?\s*s\s*\.?\s*(?:nr\.?|nummer)?|h\s*\.?\s*n\s*\.?\s*r?\.?|nummer|nr\.?|no\.?|nro\.?|n[°º]|#)\s*[:.]?\s*(\d{1,4}(?:\s*[a-z](?![a-z]))?)(?=$|[\s,;)./])/i);
+            const bare=value.match(/(?:[^\d\s,;])(?:\s+|,\s*)(\d{1,3}(?:\s*[a-z])?)\s*\.?(?=$|[,;)])/i);
+            return (explicit?.[1]||bare?.[1]||'').replace(/\s+/g,'').toLowerCase();
+        }
         async function openTreePlace(personId,kind){
             const person=people[personId],record=personRecordEvents(person).find(r=>r.kind===kind),result=resolvedTreePlace(person,kind);
             if(!result)return;
             if(activeBuilderTab!=='tree')activateBuilderTab('tree');
             closeTreePlace();lastTreePersonClick=null;
             const candidate=result.candidate,token=++treePlaceToken;
-            const historicalHouse=String(record?.raw||'').match(/(?:^|[\s,;(])(?:haus\s*(?:nummer|nr\.?|no\.?|#)|nummer|nr\.?|no\.?|nro\.?|n[°º]|#)\s*[:.]?\s*(\d+\s*[a-z]?)\b/i)?.[1]?.replace(/\s+/g,'')||'';
+            const historicalHouse=historicalHouseNumber(record?.raw);
             treePlaceSelection={candidate,personId,kind};
             $('tree-place-title').textContent=candidate.name||record.raw;
             $('tree-place-name').textContent=candidate.name||record.raw;
@@ -6429,7 +6435,7 @@ function personRecordEvents(person){
                 let map=null,marker=null,activeStyle=null,styleVersion=0,rotating=motionAllowed,ready=false,lastFrame=0,orbitElapsed=0,historicalPlace=null,historicalLayer=null,historicalPending=0,historyReady=false,pendingAncestor=null;
                 const historicalButton=buttons.find(b=>b.dataset.placeMapStyle==='reconstruction');historicalButton.hidden=true;
                 const valid=()=>token===treePlaceToken;
-                const ancestors=matches.map(({person,events})=>({id:String(person.id),name:getDisplayName(person,'Person'),birth:String(person.birth||''),death:String(person.death||''),sex:person.sex||'',events:events.map(r=>({type:r.type,date:String(r.date||'')}))}));
+                const ancestors=matches.map(({person,events})=>({id:String(person.id),name:getDisplayName(person,'Person'),birth:String(person.birth||''),death:String(person.death||''),sex:person.sex||'',events:events.map(r=>({type:r.type,date:String(r.date||''),house:historicalHouseNumber(r.raw)})),houses:[...new Set([...events].sort((a,b)=>({death:0,birth:1,marriage:2}[a.type]??3)-({death:0,birth:1,marriage:2}[b.type]??3)).map(r=>historicalHouseNumber(r.raw)).filter(Boolean))]}));
                 const markAncestor=id=>{for(const r of $('tree-place-ancestor-list').children)if(r.dataset.ancestorId){const active=r.dataset.ancestorId===String(id);r.setAttribute('aria-current',String(active));if(active){r.scrollIntoView({block:'nearest'});}}};
                 function sendAncestorFocus(id){frame.contentWindow?.postMessage({type:'facidra-historical-focus-person',id},location.origin)}
                 renderTreePlaceAncestors(matches,id=>{markAncestor(id);if(activeStyle==='reconstruction'){if(historyReady)sendAncestorFocus(id);else pendingAncestor=id;return}if(historicalPlace){pendingAncestor=id;chooseStyle('reconstruction',false);return}closeTreePlace();selectPersonFromSearch(id);});
@@ -6463,7 +6469,7 @@ function personRecordEvents(person){
                     frame.hidden=false;frame.title='Historical 3D reconstruction';
                     const query=new URLSearchParams({place:historicalPlace.slug,embed:'1',rotate:rotating?'1':'0',surround:'white'});
                     if(historicalHouse)query.set('house',historicalHouse);
-                    frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
+                    query.set('v','house-focus-2');frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
                     window.addEventListener('message',e=>{if(!valid()||styleVersion!==version||e.origin!==location.origin||e.source!==frame.contentWindow)return;if(e.data?.type==='facidra-historical-orbit'){rotating=!!e.data.rotating;refreshOrbitButton();}if(e.data?.type==='facidra-historical-house')$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+e.data.number;
                     if(e.data?.type==='facidra-historical-ready'){historyReady=true;frame.contentWindow?.postMessage({type:'facidra-historical-people',people:ancestors},location.origin);if(pendingAncestor!==null){sendAncestorFocus(pendingAncestor);pendingAncestor=null}}
                     if(e.data?.type==='facidra-historical-person')markAncestor(e.data.id);},{signal:treePlaceInputAbort.signal});
