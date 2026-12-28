@@ -392,7 +392,6 @@ def main():
         if not hd.exists():
             print("Lade Uraufnahme eine Zoomstufe höher (keine Gemini-Anfrage).",flush=True)
             pixels, _ = historical(zoom=Z+1,pixels=original.width*2)
-            import io
             buf=io.BytesIO()
             Image.fromarray(pixels).save(buf,format="PNG")
             atomic_bytes(hd,buf.getvalue())
