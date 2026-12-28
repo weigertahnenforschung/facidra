@@ -589,6 +589,34 @@ function addMasonryBridge(group,data,b,axis,t0,t1,top,stone){
  meshFromTriangles(group,positions,stone);meshFromTriangles(group,trim,material(0xb1a692));
 }
 // Field colours are baked into the parcel-aligned terrain raster; no overlay or crop grid.
+function makeCrops(data,details){
+ const fields=[...(data.fields||[]),...(details.parcels||[]).filter(p=>p.land_use==='field')].filter(p=>p.ring?.length>=3&&(p.area_m2??15)>=15);if(!fields.length)return null;
+ const group=new THREE.Group();
+ const occupied=buildFootprintIndex(data),cells=new Map(),cell=24;
+ for(const p of fields){const [x0,z0,x1,z1]=regionBounds(p);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(p)}}
+ const fieldAt=(x,z)=>(cells.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
+ const max=24000,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[];
+ const cropMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1});
+ for(const count of [28,16,9]){
+  const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0x9e9162),ear=new THREE.Color(0xc5ae78);
+  function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
+  for(let i=0;i<count;i++){const x=(rng()-.5)*.88,z=(rng()-.5)*.88,hh=.65+rng()*.42;for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.022,0,z-dz*.022],[x+dx*.022,0,z+dz*.022],[x+dx*.035,hh,z+dz*.035],stem.toArray());tri([x-dx*.05,hh-.16,z-dz*.05],[x+dx*.05,hh-.16,z+dz*.05],[x,hh+.14,z],ear.toArray())}}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
+  const mesh=new THREE.InstancedMesh(g,cropMat,max);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.receiveShadow=true;group.add(mesh);meshes.push(mesh)
+ }
+ let lastX=Infinity,lastZ=Infinity,lastStep=0,lastLod=-1;
+ return {group,update(distance,target){if(!target||distance>data.size*10){if(lastLod!==-1){meshes.forEach(m=>m.count=0);lastLod=-1;return true}return false}
+  const lod=distance<200?0:distance<650?1:2;
+  // Coverage grows with the visible map, density decreases instead of a tiny fixed circle.
+  const radius=Math.min(data.size*1.42,Math.max(180,distance*1.25)),step=Math.max([.85,1.6,2.8][lod],Math.ceil(radius*Math.sqrt(Math.PI/max)*2)/2);
+  if(lastLod===lod&&lastStep===step&&Math.hypot(target.x-lastX,target.z-lastZ)<Math.max(10,step*2))return false;
+  lastX=target.x;lastZ=target.z;lastStep=step;lastLod=lod;meshes.forEach(m=>m.count=0);const mesh=meshes[lod];
+  const half=data.size/2,x0=Math.ceil(Math.max(-half,target.x-radius)/step),x1=Math.floor(Math.min(half,target.x+radius)/step),z0=Math.ceil(Math.max(-half,target.z-radius)/step),z1=Math.floor(Math.min(half,target.z+radius)/step);let i=0;
+  for(let xi=x0;xi<=x1&&i<max;xi++)for(let zi=z0;zi<=z1&&i<max;zi++){const x=xi*step,z=zi*step;if(Math.hypot(x-target.x,z-target.z)>radius)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.15,.15],[.15,-.15],[-.15,.15],[-.15,-.15]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
+   const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(Math.min(step,12),.9+k*.4,Math.min(step,12));o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24));i++}
+  mesh.count=i;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;return true;
+ }};
+}
 function makeSmoke(origins){
  if(!origins.length)return null;const points=[],phase=[],rng=histRandom(876),count=Math.min(320,origins.length),stride=origins.length/count;
  for(let i=0;i<count;i++){const p=origins[Math.floor(i*stride)];for(let j=0;j<6;j++){points.push(p.x,p.y,p.z);phase.push((j/6+i*.618)%1,rng())}}
@@ -708,6 +736,7 @@ export function historicalLife(data,details={},treeMode=false){
  const smoke=!reduced?makeSmoke(smokePoints):null;if(smoke)group.add(smoke);
  const birds=!reduced?makeBirds(data):null;if(birds)group.add(birds.group);
  group.add(farmProps(data,details,ground));
+ const crops=makeCrops(data,details);if(crops)group.add(crops.group);
  const animals=makeVillageAnimals(data,details,ground,treeMode);group.add(animals.group);
  const flowers=[],rng=histRandom(7621),occupied=buildFootprintIndex(data);
  for(const p of details.parcels||[]){if(p.land_use!=='garden'||!p.ring?.length)continue;const [a,b,c,d]=regionBounds(p);for(let i=0;i<60&&flowers.length<1800;i++){const x=a+rng()*(c-a),z=b+rng()*(d-b);if(!inRing(p.ring,x,z)||(p.holes||[]).some(h=>inRing(h,x,z))||occupied(x,z))continue;if(![[-1,0],[1,0],[0,-1],[0,1],[-2,0],[2,0],[0,-2],[0,2]].some(([dx,dz])=>occupied(x+dx,z+dz)))continue;flowers.push([x,ground(x,z),z,.25+rng()*.25]);}}
@@ -724,10 +753,11 @@ export function historicalLife(data,details={},treeMode=false){
   if(smoke){smoke.visible=distance<850;if(smoke.visible){smoke.material.uniforms.time.value=t;smoke.material.uniforms.pixelHeight.value=Math.min(1800,window.innerHeight*(window.devicePixelRatio||1))}}
   if(birds)birds.update(t,distance);
   const animalsChanged=!reduced&&animals.update(t,distance);
+  const cropsChanged=crops?.update(distance,target);
 
 
   for(const l of labels){l.material.opacity=THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
-  return !!(animalsChanged||wheels.length||smoke?.visible||birds?.group.visible||labels.length);
+  return !!(cropsChanged||animalsChanged||wheels.length||smoke?.visible||birds?.group.visible||labels.length);
  },dispose(){group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.removeFromParent()}};
 }
 
