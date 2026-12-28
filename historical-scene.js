@@ -136,7 +136,7 @@ export function makeBuildings(data,items,texture){
 
 
 // Selection keeps batched building meshes and their shadow performance intact.
-export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true,rayForNDC=null,pickPerson=null,onNonPersonPick=()=>{}}){
+export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true,rayForNDC=null,pickPerson=null,onNonPersonPick=()=>{},housePeople=()=>[],onPersonSelect=()=>{}}){
  let fences=null;const overlay=new THREE.Group(), cadastral=new THREE.Group();scene.add(overlay,cadastral);
  const ray=new THREE.Raycaster(),mouse=new THREE.Vector2(),canvas=renderer.domElement,events=new AbortController();
  const panel=document.createElement('section');panel.hidden=true;
@@ -254,6 +254,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     if(other.length)row('Weitere Flächen',format(sum(other)));
     if(total.length){row('Zugeordnete Flurstücke',total.length+' · '+format(sum(total)));row('Gesamtfläche inkl. Haus',format(sum(total)+(d.area_m2??area(b)??0)))}
     else row('Flurstücke','Keine Zuordnung erkannt');
+    const residents=housePeople(d.number);if(residents.length){row('Vorfahren mit Eintrag zu diesem Haus',String(residents.length));for(const p of residents){const btn=document.createElement('button');btn.type='button';btn.style.cssText='display:block;width:100%;text-align:left;margin-top:5px;padding:5px';btn.textContent=p.name+' · '+p.events.filter(e=>normNumber(e.house)===normNumber(d.number)).map(e=>e.type==='death'?'Tod':e.type==='birth'?'Geburt':'Heirat').join(', ');btn.onclick=()=>onPersonSelect(p.id);panel.append(btn)}}
 
    }
    const note=document.createElement('small');note.style.cssText='display:block;margin-top:8px;color:#66736a';note.textContent='KI-Lesung und Flächen sind Näherungen. Ähnliche Grundrisse beweisen keinen erhaltenen Baukörper; gleiche Nummern oder gelesene Verweise beweisen kein Eigentum.';panel.append(note);
@@ -629,6 +630,15 @@ export function historicalWalkways(data,vectors,kind='road'){
  return out;
 }
 /** Browser-only illustrative walkers: one per ancestor, on a connected historical road grid. */
+export function historicalHouseIndex(data,details,number){
+ const norm=v=>String(v??'').toLowerCase().replace(/\s+/g,'').replace(/^0+(?=\d)/,'');
+ if(!norm(number))return -1;
+ const hits=(details?.buildings||[]).map((b,i)=>({b,i,model:data.historical?.[i]})).filter(v=>v.model&&norm(v.b.number)===norm(number));
+ if(hits.length===1)return hits[0].i;
+ const residential=hits.filter(v=>(v.b.building_use||v.model.building_use)!=='economy');
+ if(residential.length===1)return residential[0].i;
+ return -1;
+}
 export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
  const group=new THREE.Group(),s=data.size,half=s/2,rng=histRandom(92437),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const resolution=Math.min(2048,Math.max(128,Math.ceil(s/.72))),canvas=document.createElement('canvas');canvas.width=canvas.height=resolution;
@@ -680,7 +690,21 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
    for(let i=0;i<boatLimit;i++){const model=new THREE.Group(),hull=new THREE.Mesh(hullG,hullMat),bench=new THREE.Mesh(benchG,rimMat);bench.position.set(0,.27,0);model.add(hull,bench);model.visible=false;group.add(model);boatSlots.push({model,used:false})}
   }
  }
- const used=new Set(),walkers=people.map((p,i)=>{const start=pickStart(i<Math.round(people.length*.4)&&bridgeNodes.length?bridgeNodes:town,used);return {p,node:start,to:null,previous:null,progress:0,x:start.x,z:start.z,angle:rng()*Math.PI*2,goalAngle:rng()*Math.PI*2,steps:0,speed:.83+rng()*.52,h:1.55+rng()*.20+(p.sex==='male'?.05:p.sex==='female'?-.025:0),phase:rng()*Math.PI*2}});
+ const houseRoads=new Map();
+ function nearHouse(i){
+  if(houseRoads.has(i))return houseRoads.get(i);
+  const b=data.historical[i],ring=b?.outline?.length>=3?b.outline:(b?.faces||[]).find(f=>f.kind==='roof'||f.kind==='estimated-roof')?.rings?.[0]?.map(v=>[v[0],v[2]]);
+  if(!ring?.length)return [];
+  const [x0,z0,x1,z1]=regionBounds({ring}),near=[];
+  const low=v=>Math.max(0,Math.floor((v+half-25)/step)),high=v=>Math.min(n-1,Math.ceil((v+half+25)/step));
+  for(let iz=low(z0);iz<=high(z1);iz++)for(let ix=low(x0);ix<=high(x1);ix++){const v=nodes.get(iz*n+ix);if(!v?.edges.length||bridgeAt(v.x,v.z))continue;
+   let best=Infinity,ex=0,ez=0;
+   for(let j=0;j<ring.length;j++){const a=ring[j],b=ring[(j+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],t=THREE.MathUtils.clamp(((v.x-a[0])*dx+(v.z-a[1])*dz)/Math.max(.0001,dx*dx+dz*dz),0,1),x=a[0]+t*dx,z=a[1]+t*dz,d=Math.hypot(v.x-x,v.z-z);if(d<best){best=d;ex=x;ez=z}}
+   if(best>25||[.25,.5,.75].some(t=>occupied(v.x+(ex-v.x)*t,v.z+(ez-v.z)*t)))continue;near.push({v,best});
+  }
+  near.sort((a,b)=>a.best-b.best);const result=near.length?near.filter(a=>a.best<=near[0].best+4).map(a=>a.v):[];houseRoads.set(i,result);return result;
+ }
+ const used=new Set();let unassigned=0;const walkers=people.map((p,i)=>{let home=null;for(const number of p.houses||[]){const hi=historicalHouseIndex(data,details,number);if(hi>=0){const pool=nearHouse(hi);if(pool.length){home=pickStart(pool,used);break}}}const start=home||pickStart(unassigned++<Math.round(people.filter(p=>!p.houses?.length).length*.4)&&bridgeNodes.length?bridgeNodes:town,used);return {p,home:!!home,waitUntil:home?performance.now()+8500+rng()*3500:0,node:start,to:null,previous:null,progress:0,x:start.x,z:start.z,angle:rng()*Math.PI*2,goalAngle:rng()*Math.PI*2,steps:0,speed:.83+rng()*.52,h:1.55+rng()*.20+(p.sex==='male'?.05:p.sex==='female'?-.025:0),phase:rng()*Math.PI*2}});
  function next(w){const dock=docks.get(w.node.id),slot=boatSlots.find(b=>!b.used);if(!reduced&&dock&&slot&&rng()<.22&&(!w.lastBoat||w.lastBoat<previousTime-90000)){slot.used=true;w.boat={dock,slot,index:0,progress:0,from:{x:w.node.x,z:w.node.z}};return}if(w.steps<=0){w.goalAngle=rng()*Math.PI*2;w.steps=6+Math.floor(rng()*17)}
   let best=null,score=-Infinity;for(const v of w.node.edges){const angle=Math.atan2(v.x-w.node.x,v.z-w.node.z),rank=Math.cos(angle-w.goalAngle)*1.6+Math.cos(angle-w.angle)*.65+Math.min(v.d,12)*.025+rng()*.65-(v===w.previous?2.3:0);if(rank>score){best=v;score=rank}}
   w.to=best;w.progress=0;w.steps--;if(best)w.angle=Math.atan2(best.x-w.node.x,best.z-w.node.z)
@@ -689,12 +713,12 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
  for(const a of [body,heads,legs,arms]){a.instanceMatrix.setUsage(THREE.DynamicDrawUsage);a.frustumCulled=false;group.add(a)}
  let previousTime=0;
  const palette=[0x675448,0x737968,0x726556,0x4f616a,0x947b68,0x8c8a75,0x76616c,0x535953],skinTones=[0xc9a389,0xb98d72,0xd4b39a,0x987861],dummy=new THREE.Object3D(),color=new THREE.Color();
- for(let i=0;i<count;i++){const c=color.setHex(palette[Math.floor(rng()*palette.length)]);body.setColorAt(i,c);arms.setColorAt(i*2,c);arms.setColorAt(i*2+1,c);heads.setColorAt(i,color.setHex(skinTones[Math.floor(rng()*skinTones.length)]));color.setHex(0x514b44);legs.setColorAt(i*2,color);legs.setColorAt(i*2+1,color);next(walkers[i])}
+ for(let i=0;i<count;i++){const c=color.setHex(palette[Math.floor(rng()*palette.length)]);body.setColorAt(i,c);arms.setColorAt(i*2,c);arms.setColorAt(i*2+1,c);heads.setColorAt(i,color.setHex(skinTones[Math.floor(rng()*skinTones.length)]));color.setHex(0x514b44);legs.setColorAt(i*2,color);legs.setColorAt(i*2+1,color);if(!walkers[i].home)next(walkers[i])}
  const marker=new THREE.Mesh(new THREE.RingGeometry(.62,.85,24),new THREE.MeshBasicMaterial({color:0xffcc58,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;marker.visible=false;group.add(marker);
  let selected=-1,last=-Infinity,lastBounds=-Infinity;
  function set(mesh,i,x,y,z,angle,scale=1,swing=0){dummy.position.set(x,y,z);dummy.rotation.set(swing,angle,0,'YXZ');dummy.scale.setScalar(scale);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
  function update(now,distance=300){if(now-last<45)return false;const dt=previousTime?Math.min(.1,(now-previousTime)/1000):0;last=previousTime=now;const visual=THREE.MathUtils.clamp(1+(distance-160)/800,1,1.9);
-  for(let i=0;i<count;i++){const w=walkers[i];if(w.boat&&!reduced){const b=w.boat,to=b.dock.route[b.index],len=Math.hypot(to.x-b.from.x,to.z-b.from.z);b.progress+=dt*.95/Math.max(.15,len);const t=Math.min(1,b.progress);w.x=b.from.x+(to.x-b.from.x)*t;w.z=b.from.z+(to.z-b.from.z)*t;w.angle=Math.atan2(to.x-b.from.x,to.z-b.from.z);
+  for(let i=0;i<count;i++){const w=walkers[i];if(!reduced&&!w.to&&!w.boat&&now>=w.waitUntil)next(w);if(w.boat&&!reduced){const b=w.boat,to=b.dock.route[b.index],len=Math.hypot(to.x-b.from.x,to.z-b.from.z);b.progress+=dt*.95/Math.max(.15,len);const t=Math.min(1,b.progress);w.x=b.from.x+(to.x-b.from.x)*t;w.z=b.from.z+(to.z-b.from.z)*t;w.angle=Math.atan2(to.x-b.from.x,to.z-b.from.z);
     const afloat=b.index>0&&b.index<b.dock.route.length-1;b.slot.model.visible=afloat;b.slot.model.position.set(w.x,terrainHeight(data,w.x,w.z)-data.minElevation+.08,w.z);b.slot.model.rotation.y=w.angle;
     if(t>=1){b.from=to;b.index++;b.progress=0;if(b.index>=b.dock.route.length){b.slot.model.visible=false;b.slot.used=false;w.boat=null;w.lastBoat=now;next(w)}}
    }else if(!reduced&&w.to){const len=Math.hypot(w.to.x-w.node.x,w.to.z-w.node.z);w.progress+=dt*w.speed/Math.max(.01,len);if(w.progress>=1){w.previous=w.node;w.node=w.to;next(w)}const t=Math.min(1,w.progress);w.x=w.node.x+(w.to.x-w.node.x)*t;w.z=w.node.z+(w.to.z-w.node.z)*t}
