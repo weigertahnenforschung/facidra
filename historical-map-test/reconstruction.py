@@ -872,7 +872,7 @@ def upscale_ground():
                 if "=" in line and not line.startswith("#"):
                     k,v=line.split("=",1);env[k.strip()]=v.strip().strip("'\\"")
     token=os.getenv("REPLICATE_API_TOKEN") or env.get("REPLICATE_API_TOKEN")
-    model=os.getenv("REPLICATE_UPSCALE_MODEL") or env.get("REPLICATE_UPSCALE_MODEL")
+    model=os.getenv("REPLICATE_UPSCALE_MODEL") or env.get("REPLICATE_UPSCALE_MODEL") or "prunaai/p-image-upscale"
     if not token or not model:raise SystemExit("REPLICATE_API_TOKEN und REPLICATE_UPSCALE_MODEL in .env hinterlegen.")
     ground=OUT/"ground.png";manifest=OUT/"manifest.json"
     if not ground.exists() or not manifest.exists():raise SystemExit("Zuerst den Boden rekonstruieren.")
@@ -880,7 +880,8 @@ def upscale_ground():
     if info.get("status")!="complete":raise SystemExit("Bodenberechnung zuerst abschließen.")
     digest=hashlib.sha256(ground.read_bytes()).hexdigest()
     if info.get("replicate_output_sha")==digest:log("Boden bereits hochskaliert.");return
-    inp=json.loads(os.getenv("REPLICATE_UPSCALE_INPUT") or env.get("REPLICATE_UPSCALE_INPUT") or "{}")
+    inp={"upscale_mode":"factor","factor":2,"output_format":"png","enhance_details":True,"enhance_realism":False} if model.split(":")[0]=="prunaai/p-image-upscale" else {}
+    inp.update(json.loads(os.getenv("REPLICATE_UPSCALE_INPUT") or env.get("REPLICATE_UPSCALE_INPUT") or "{}"))
     image_key=os.getenv("REPLICATE_UPSCALE_IMAGE_KEY") or env.get("REPLICATE_UPSCALE_IMAGE_KEY") or "image"
     inp[image_key]="data:image/png;base64,"+base64.b64encode(ground.read_bytes()).decode()
     headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Prefer":"wait=60"}
