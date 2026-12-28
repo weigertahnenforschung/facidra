@@ -60,6 +60,17 @@ try{
  camera=new THREE.PerspectiveCamera(43,1,1,Math.max(4500,size*5));controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=40;controls.maxDistance=size*3;controls.maxPolarAngle=Math.PI/2-.025;controls.addEventListener('start',()=>setOrbit(false));controls.addEventListener('change',()=>dirty=true);
  const [ground,roofs]=await Promise.all([texture(placeAsset(row,'ground.webp')),texture(placeAsset(row,'roof.webp'))]);
  const groundMesh=terrain(data,ground),houses=makeBuildings(data,data.historical,roofs);
+ if(params.get('surround')==='white'){
+  // Extend the edge height continuously, relaxing its slope into neutral terrain.
+  const n=data.elevation.length,step=size/(n-1),bands=48,outer=size*4;
+  const coords=[],indices=[];
+  const edge=(side,t,inset=0)=>{const a=t*size-size/2,b=size/2-inset;return side===0?[a,-b]:side===1?[b,a]:side===2?[-a,b]:[-b,-a]};
+  function sample(x,z){const u=THREE.MathUtils.clamp((x/size+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/size+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j,h=data.elevation;return (a+b<=1?h[j][i]+a*(h[j][i+1]-h[j][i])+b*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-a)*(h[j+1][i]-h[j+1][i+1])+(1-b)*(h[j][i+1]-h[j+1][i+1]))-data.minElevation}
+  const perimeter=4*(n-1);
+  for(let k=0;k<=bands;k++){const d=outer*Math.pow(k/bands,1.7);for(let i=0;i<perimeter;i++){const side=Math.floor(i/(n-1)),t=(i%(n-1))/(n-1),[x,z]=edge(side,t),scale=1+2*d/size,base=sample(x,z),ix=x*(1-2*step/size),iz=z*(1-2*step/size),slope=THREE.MathUtils.clamp((base-sample(ix,iz))/step,-.5,.5),h=base+slope*size*.10*(1-Math.exp(-d/(size*.10)));coords.push(x*scale,h,z*scale)}}
+  for(let k=0;k<bands;k++)for(let i=0;i<perimeter;i++){const a=k*perimeter+i,b=k*perimeter+(i+1)%perimeter,c=a+perimeter,d=b+perimeter;indices.push(a,c,b,b,c,d)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));g.setIndex(indices);g.computeVertexNormals();const surround=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xf5f5f2,roughness:1,side:THREE.DoubleSide}));surround.receiveShadow=true;scene.add(surround);
+ }
  scene.add(groundMesh,houses,historicalSpecials(data,ground));renderer.shadowMap.needsUpdate=true;
  const centers=data.historical.map(b=>{const pts=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);return pts.length?new THREE.Box3().setFromPoints(pts.map(v=>new THREE.Vector3(v[0],v[1]-data.minElevation,v[2]))).getCenter(new THREE.Vector3()):null}).filter(Boolean);
  if(centers.length){const median=key=>{const a=centers.map(p=>p[key]).sort((a,b)=>a-b);return a[Math.floor(a.length/2)]};focus.set(median('x'),median('y'),median('z'));const distances=centers.map(p=>Math.hypot(p.x-focus.x,p.z-focus.z)).sort((a,b)=>a-b);focusRadius=Math.max(45,distances[Math.ceil(distances.length*.8)-1]*1.18)}
