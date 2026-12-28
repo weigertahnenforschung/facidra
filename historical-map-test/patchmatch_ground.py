@@ -122,8 +122,33 @@ def road_surfaces(photo,labels,change,historic_buildings,meters_per_px,log,refer
     log(f"Wege/Höfe: {int((pv>=.55).sum())} Pixel mit historisch angenäherter Pflasterung, {int((pv<.55).sum())} Pixel Erd-/Fahrweg.")
     return result
 
+def field_surfaces(photo,labels,meters_per_px,log):
+    """Illustrative crop diversity; preserve existing aerial texture and field edges."""
+    fields=labels==3
+    if not fields.any():return photo
+    h,w=fields.shape
+    m=max(float(meters_per_px),.01)
+    rng=np.random.default_rng(1830)
+    # Irregular elongated crop patches, constrained to the historical field mask.
+    coarse=rng.random((max(2,round(h*m/65)),max(2,round(w*m/24)))).astype(np.float32)
+    variation=cv2.resize(coarse,(w,h),interpolation=cv2.INTER_NEAREST)
+    variation=cv2.GaussianBlur(variation,(0,0),max(.5,.6/m))
+    tones=np.array([[105,72,43],[73,116,43],[186,151,64],[161,140,105]],np.float32)
+    classes=np.digitize(variation,[.27,.52,.78])
+    y,x=np.where(fields)
+    original=photo[y,x].astype(np.float32)
+    lum=cv2.cvtColor(photo,cv2.COLOR_RGB2GRAY).astype(np.float32)
+    local=cv2.GaussianBlur(lum,(0,0),max(1,5/m))
+    detail=np.clip(lum[y,x]-local[y,x],-35,35)
+    target=tones[classes[y,x]]+detail[:,None]*.85
+    alpha=.72*np.minimum(1,cv2.distanceTransform(fields.astype(np.uint8),cv2.DIST_L2,5)[y,x]/max(1,.7/m))
+    result=photo.copy()
+    result[y,x]=np.clip(np.rint(original*(1-alpha[:,None])+target*alpha[:,None]),0,255).astype(np.uint8)
+    log("Ackerflächen: illustrative Mischung aus Pflugerde, Grünbewuchs, Getreide und hellen Feldern.")
+    return result
+
 def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None,historic_buildings=None):
-    if not change.any():return photo.copy()
+    if not change.any():return field_surfaces(photo,labels,meters_per_px,log)
     hsv=cv2.cvtColor(photo,cv2.COLOR_RGB2HSV);lab=cv2.cvtColor(photo,cv2.COLOR_RGB2LAB)
     H,S,V=cv2.split(hsv);L,A,B=cv2.split(lab)
     radius=max(1,round(10/meters_per_px));historical_water=labels==1
@@ -192,5 +217,5 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
             cv2.setNumThreads(previous_threads)
     output=road_surfaces(output,labels,change,(labels==0) if historic_buildings is None else historic_buildings,meters_per_px,log,reference=bool(dirt.any()))
     output[~change]=photo[~change]
-    return output
+    return field_surfaces(output,labels,meters_per_px,log)
 
