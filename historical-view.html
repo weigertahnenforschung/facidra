@@ -19,7 +19,7 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex} from './historical-scene.js?v=full-map-crops-3';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex} from './historical-scene.js?v=original-roofs-4';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 
 // Gradient sky, a soft solar disc and atmospheric forward scattering; no full-screen blur pass.
@@ -51,7 +51,7 @@ function atmosphere(scene,size){
   sun.color.set(0xffe6bf).lerp(new THREE.Color(0xffaf70),warm*.82);
   ambient.color.set(0xe4efff).lerp(new THREE.Color(0xb9c9e8),warm*.30);ambient.groundColor.set(0xa19a88);
   sun.intensity=enabled?1.98*(.28+.72*THREE.MathUtils.smoothstep(e,.025,.46)):0;
-  ambient.intensity=enabled?1.36+.14*(1-warm):1.95;
+  ambient.intensity=enabled?1.22+.14*(1-warm):1.95;
  },draw(camera){sky.position.copy(camera.position);sky.scale.setScalar(camera.far*.75);}};
 }
 
