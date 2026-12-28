@@ -33,12 +33,12 @@ export function makeBuildings(data,items,texture){
  const frameMat=material(0x9a8d7a),glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0;group.userData.items=items;
  function append(g,mat){if(barnWalls.includes(mat)){const a=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv;for(let i=0;i<a.count;i++){const t=Math.abs(n.getX(i))>Math.abs(n.getZ(i))?a.getZ(i):a.getX(i);u.setXY(i,t/2.0,a.getY(i)/4)}}let b=buckets.get(mat);if(!b){b={p:[],uv:[],n:[],ranges:[]};buckets.set(mat,b)}const start=b.p.length/9;for(const v of g.attributes.position.array)b.p.push(v);const last=b.ranges.at(-1);if(last?.index===buildingIndex)last.end=b.p.length/9;else b.ranges.push({start,end:b.p.length/9,index:buildingIndex});for(const v of g.attributes.uv.array)b.uv.push(v);for(const v of g.attributes.normal.array)b.n.push(v);g.dispose()}
  function inside(poly,x,y){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
- function windows(f,center,economy=false,mainDoor=false){
+ function windows(f,center,economy=false,mainDoor=false,church=false){
   if(f.kind!=='wall'||!f.rings?.[0]||f.rings[0].length<4)return;
   // Do not embellish the castle ruin with guessed residential windows.
   if(data.castle&&!explicitCastle&&Math.hypot(center[0]-data.castle[0],center[1]-data.castle[1])<95)return;
   const r=f.rings[0],yMin=Math.min(...r.map(x=>x[1])),yMax=Math.max(...r.map(x=>x[1]));
-  if(yMax-yMin<2.6||yMax-yMin>17)return;
+  if(yMax-yMin<2.6||(!church&&yMax-yMin>22))return;
   let a=r[0],b=r[1],width=0;
   for(let i=0;i<r.length;i++)for(let j=i+1;j<r.length;j++){let d=Math.hypot(r[j][0]-r[i][0],r[j][2]-r[i][2]);if(d>width){width=d;a=r[i];b=r[j]}}
   if(width<2.7||width>34)return;
@@ -55,12 +55,22 @@ export function makeBuildings(data,items,texture){
    const ventY=Math.min(yMax-yMin-.5,3.8);if(ventY>1.9)for(let k=1;k<=Math.min(3,Math.floor(width/3));k++){let x=k*width/(Math.min(3,Math.floor(width/3))+1);if([[-.17,-.28],[.17,-.28],[.17,.28],[-.17,.28]].every(([dx,dy])=>inside(poly,x+dx,ventY+dy)))quad(x,ventY,.34,.56,.05,barnDoor)}
    return;
   }
-  const cols=Math.floor((width-1.0)/2.3);if(cols<1)return;
-  const floors=Math.min(5,Math.floor((yMax-yMin-.5)/2.5));
+  const seed=(Math.imul(buildingIndex+1,2654435761)>>>0),style=seed%4,w=[.87,1.10,.77,.95][style],h=[1.30,1.16,1.48,1.36][style];
+  if(church){
+   const cols=Math.max(1,Math.floor(width/3.5)),ww=Math.min(1.35,width/(cols+1)*.66),hh=Math.min(4.5,(yMax-yMin)*.53);
+   function arch(u,v,w,h,off,mat){const rr=[[-.5,-.5],[.5,-.5],[.5,.20],[.29,.36],[0,.5],[-.29,.36],[-.5,.20]].map(([i,j])=>[a[0]+ux*(u+i*w)+nx*off,yMin+v+j*h,a[2]+uz*(u+i*w)+nz*off]);const g=faceGeometry({rings:[rr]},data.minElevation,data.size);if(g)append(g,mat)}
+   for(let i=0;i<cols;i++){const u=(i+1)*width/(cols+1),v=Math.min(yMax-yMin-hh/2-.3,Math.max(hh/2+1.1,(yMax-yMin)*.46));if(![[-ww/2,-hh/2],[ww/2,-hh/2],[ww/2,hh*.2],[-ww/2,hh*.2],[0,hh/2]].every(([dx,dy])=>inside(poly,u+dx,v+dy)))continue;arch(u,v,ww,hh,.045,frameMat);arch(u,v,ww*.77,hh*.87,.057,glassMat);quad(u,v-.07,.065,hh*.76,.072,frameMat);quad(u,v-.18,ww*.76,.07,.073,frameMat)}return;
+  }
+  const cols=Math.floor((width-.8)/(w+1.15));if(cols<1)return;
+  const floors=Math.min(5,Math.floor((yMax-yMin-.5)/2.5)),shift=(seed%3-1)*.13;
   for(let j=0;j<floors;j++)for(let i=0;i<cols;i++){
-   let u=(i+1)*width/(cols+1),v=1.5+j*2.6;
-   if(![[-.46,-.65],[.46,-.65],[.46,.65],[-.46,.65]].every(([dx,dy])=>inside(poly,u+dx,v+dy)))continue;
-   quad(u,v,.91,1.26,.045,frameMat);quad(u,v,.69,1.04,.057,glassMat);
+   let u=(i+1)*width/(cols+1)+shift,v=1.5+j*2.6;
+   if(cols>2&&((seed+i*17+j*31)%23===0))continue;
+   if(![[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]].every(([dx,dy])=>inside(poly,u+dx,v+dy)))continue;
+   if(yMin+v-h/2<heightAt(a[0]+ux*u,a[2]+uz*u)+.18)continue;
+   quad(u,v,w,h,.045,frameMat);quad(u,v,w*.77,h*.83,.057,glassMat);
+   if(seed%11!==0)quad(u,v,.052,h*.83,.071,frameMat);
+   if(seed%3===0)quad(u,v,w*.77,.052,.072,frameMat);
   }
  }
  // Use the very same triangulated heightfield as the ground mesh, not a
@@ -89,7 +99,7 @@ export function makeBuildings(data,items,texture){
  }
  // Seal only exposed roof edges that have no matching wall. Keep real
  // LoD2 facades/towers and roofless ruins; do not extrude every roof face.
- function closeMissingWalls(b,mat,renderedWalls){
+ function closeMissingWalls(b,mat,renderedWalls,center,economy,church){
   if(b.type==='ruin')return;
   const roofs=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind));
   const walls=renderedWalls;
@@ -110,18 +120,15 @@ export function makeBuildings(data,items,texture){
     let a=new THREE.Vector3(...r[0]),n=null;for(let i=1;i<r.length-1;i++){let c=new THREE.Vector3(...r[i]).sub(a).cross(new THREE.Vector3(...r[i+1]).sub(a));if(Math.abs(c.y)>1e-5){n=c;break}}if(!n)continue;let h=a.y-(n.x*(x-a.x)+n.z*(z-a.z))/n.y;if(h<y-.15)base=Math.max(base,h);
    }return Math.min(base,y);
   }
-  for(const edge of edges){const {a,q,f}=edge,len=Math.hypot(q[0]-a[0],q[2]-a[2]),n=Math.max(1,Math.ceil(len/1.5));const at=t=>a.map((v,i)=>v+(q[i]-v)*t);
-   for(let i=0;i<n;i++){const p=at(i/n),v=at((i+1)/n),m=at((i+.5)/n),[x,y,z]=m;
-    // Internal roof seams (including split gables) do not need walls.
-    if(edges.some(e=>{if(e.f===f)return false;const t=nearLine(e.a,e.q,x,z,.12);return t!==null&&Math.abs(e.a[1]+(e.q[1]-e.a[1])*t-y)<.25}))continue;
-    if(wallTop(x,z,y)>=y-.35)continue;
-    const bp=Math.max(roofBelow(p[0],p[2],p[1],f),wallTop(p[0],p[2],p[1])),bv=Math.max(roofBelow(v[0],v[2],v[1],f),wallTop(v[0],v[2],v[1]));if(p[1]-bp<.2&&v[1]-bv<.2)continue;
-    const g=faceGeometry({rings:[[p,v,[v[0],bv,v[2]],[p[0],bp,p[2]]]]},data.minElevation,data.size);if(g)append(g,mat);
-   }
+  for(const edge of edges){const {a,q,f}=edge,len=Math.hypot(q[0]-a[0],q[2]-a[2]),n=Math.max(1,Math.ceil(len/1.1));const at=t=>a.map((v,i)=>v+(q[i]-v)*t);let run=-1;
+   function cap(first,last){if(last<=first)return;const top=[],bottom=[];for(let j=first;j<=last;j++){const v=at(j/n);top.push(v);bottom.push([v[0],Math.min(v[1]-.02,roofBelow(v[0],v[2],v[1],f)),v[2]])}const face={kind:'wall',rings:[top.concat(bottom.reverse())]},g=faceGeometry(face,data.minElevation,data.size);if(g){append(g,mat);windows(face,center,economy,false,church)}}
+   for(let i=0;i<n;i++){const [x,y,z]=at((i+.5)/n);const seam=edges.some(e=>{if(e.f===f)return false;const t=nearLine(e.a,e.q,x,z,.12);return t!==null&&Math.abs(e.a[1]+(e.q[1]-e.a[1])*t-y)<.25});const missing=!seam&&wallTop(x,z,y)<y-.18;
+    if(missing&&run<0)run=i;if(!missing&&run>=0){cap(run,i);run=-1}}
+   if(run>=0)cap(run,n);
   }
  }
  function wallIndex(b,center){let hash=2166136261;for(const c of String(b.id)+'@'+center.map(v=>v.toFixed(2)).join(',')){hash=Math.imul(hash^c.charCodeAt(0),16777619)}return (hash>>>0)%walls.length}
- items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;if(f.kind==='wall')renderedWalls.push(f);append(g,f.kind==='masonry-top'?castleTop:f.kind==='roof'?roof:f.kind==='estimated-roof'?(economy?barnRoof[i%4]:estimated[i%4]):wall);foundation(f,wall);if(!masonry)windows(f,center,economy,f===doorWall)}closeMissingWalls(b,wall,renderedWalls)});
+ items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;if(f.kind==='wall')renderedWalls.push(f);append(g,f.kind==='masonry-top'?castleTop:f.kind==='roof'?roof:f.kind==='estimated-roof'?(economy?barnRoof[i%4]:estimated[i%4]):wall);foundation(f,wall);if(!masonry)windows(f,center,economy,f===doorWall,church)}closeMissingWalls(b,wall,renderedWalls,center,economy,church)});
 
  for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
  return group;
@@ -425,35 +432,24 @@ function addMasonryBridge(group,data,b,axis,t0,t1,top,stone){
 }
 function makeCrops(data,details){
  const fields=(data.fields?.length?data.fields:(details.parcels||[]).filter(p=>p.land_use==='field')).filter(p=>p.ring?.length>=3&&(p.area_m2||0)>=15);if(!fields.length)return null;
- const group=new THREE.Group(),texture=noiseTexture([190,163,91],741,true),mat=new THREE.MeshStandardMaterial({map:texture,color:0xffffff,roughness:1,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
- const area=fields.reduce((a,p)=>a+p.area_m2,0);
- // Full-area golden textured canopy stays at all zoom levels. Mipmaps filter its detail.
- // The former call accidentally omitted its material, step and offset were shifted.
- drapedPatches(group,data,fields,mat,Math.max(4,data.size/(data.elevation.length-1)*1.8,Math.sqrt(area/11000)),.10,210000);
- const occupied=buildFootprintIndex(data),cells=new Map(),cell=24;
- for(const p of fields){const [x0,z0,x1,z1]=regionBounds(p);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(p)}}
- const fieldAt=(x,z)=>(cells.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
- const max=5200,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[];
- const cropMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1});
- for(const count of [12,5,2]){
-  const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0x99914c),ear=new THREE.Color(0xd6b664);
-  function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
-  for(let i=0;i<count;i++){const x=(rng()-.5)*.88,z=(rng()-.5)*.88,hh=.65+rng()*.42;for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.022,0,z-dz*.022],[x+dx*.022,0,z+dz*.022],[x+dx*.035,hh,z+dz*.035],stem.toArray());tri([x-dx*.05,hh-.16,z-dz*.05],[x+dx*.05,hh-.16,z+dz*.05],[x,hh+.14,z],ear.toArray())}}
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
-  const mesh=new THREE.InstancedMesh(g,cropMat,max);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.receiveShadow=true;group.add(mesh);meshes.push(mesh)
- }
- let lastX=Infinity,lastZ=Infinity,lastStep=0,lastLod=-1;
- return {group,update(distance,target){if(!target||distance>data.size*2){if(lastLod!==-1){meshes.forEach(m=>m.count=0);lastLod=-1;return true}return false}
-  const lod=distance<115?0:distance<290?1:2;
-  // Coverage grows with the visible map, density decreases instead of a tiny fixed circle.
-  const radius=Math.min(data.size*.78,Math.max(155,distance*1.12)),step=Math.max([1.25,2.4,5][lod],Math.ceil(radius*Math.sqrt(Math.PI/max)*2)/2);
-  if(lastLod===lod&&lastStep===step&&Math.hypot(target.x-lastX,target.z-lastZ)<Math.max(10,step*2))return false;
-  lastX=target.x;lastZ=target.z;lastStep=step;lastLod=lod;meshes.forEach(m=>m.count=0);const mesh=meshes[lod];
-  const half=data.size/2,x0=Math.ceil(Math.max(-half,target.x-radius)/step),x1=Math.floor(Math.min(half,target.x+radius)/step),z0=Math.ceil(Math.max(-half,target.z-radius)/step),z1=Math.floor(Math.min(half,target.z+radius)/step);let i=0;
-  for(let xi=x0;xi<=x1&&i<max;xi++)for(let zi=z0;zi<=z1&&i<max;zi++){const x=xi*step,z=zi*step;if(Math.hypot(x-target.x,z-target.z)>radius)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.4,.4],[.4,-.4],[-.4,.4],[-.4,-.4]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
-   const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(Math.min(step,3.8),.76+k*.36,Math.min(step,3.8));o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24));i++}
-  mesh.count=i;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;return true;
- }};
+ const group=new THREE.Group(),area=fields.reduce((a,p)=>a+p.area_m2,0),texture=noiseTexture([190,163,91],741,true);
+ const palette=[0xd5c48d,0xc0ad7b,0xcac19b,0xb6b081,0xd1bb93,0xc3b7a3],sets=palette.map(()=>[]);
+ const fieldIndex=new Map(),cell=24,shade=new Map();
+ for(const [i,p] of fields.entries()){const [x0,z0,x1,z1]=regionBounds(p);const k=Math.abs(Math.imul(Math.round(x0*10),73856093)^Math.imul(Math.round(z0*10),19349663))%palette.length;sets[k].push(p);shade.set(p,k);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!fieldIndex.has(key))fieldIndex.set(key,[]);fieldIndex.get(key).push(p)}}
+ for(let i=0;i<sets.length;i++)if(sets[i].length){const mat=new THREE.MeshStandardMaterial({map:texture,color:palette[i],transparent:true,opacity:.13,depthWrite:false,roughness:1,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});drapedPatches(group,data,sets[i],mat,Math.max(4,data.size/(data.elevation.length-1)*1.8,Math.sqrt(area/11000)),.10,100000)}
+ const occupied=buildFootprintIndex(data),fieldAt=(x,z)=>(fieldIndex.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
+ // A single, stable full-map distribution: no density changes or popping while zooming.
+ const max=34000,step=Math.max(.85,Math.sqrt(area/(max*.88))),half=data.size/2,positions=[],colors=[],rng=histRandom(739);
+ const stem=new THREE.Color(0x9a914e),ear=new THREE.Color(0xc9ac65);
+ function tri(a,b,c,color){positions.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
+ for(let i=0;i<5;i++){const x=(rng()-.5)*.8,z=(rng()-.5)*.8,h=.58+rng()*.39;for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.034,0,z-dz*.034],[x+dx*.034,0,z+dz*.034],[x,h,z],stem.toArray());tri([x-dx*.057,h-.16,z-dz*.057],[x+dx*.057,h-.16,z+dz*.057],[x,h+.07,z],ear.toArray())}}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
+ const mat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:1}),mesh=new THREE.InstancedMesh(g,mat,max),o=new THREE.Object3D(),tint=new THREE.Color();let i=0;
+ for(let xi=Math.ceil(-half/step);xi*step<half&&i<max;xi++)for(let zi=Math.ceil(-half/step);zi*step<half&&i<max;zi++){const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),x=(xi+(rand()-.5)*.36)*step,z=(zi+(rand()-.5)*.36)*step,p=fieldAt(x,z);if(!p||occupied(x,z))continue;
+ const spread=Math.min(2.5,step*.9);if(![[.4,.4],[.4,-.4],[-.4,.4],[-.4,-.4]].every(([a,b])=>inRegion(p,x+a*spread,z+b*spread)&&!occupied(x+a*spread,z+b*spread)))continue;
+ o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.08,z);o.rotation.y=rand()*Math.PI;o.scale.set(spread,.70+rand()*.32,spread);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);tint.setHex(palette[shade.get(p)]).lerp(new THREE.Color(0xffffff),.55+rand()*.3);mesh.setColorAt(i,tint);i++}
+ mesh.count=i;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.receiveShadow=true;group.add(mesh);
+ return {group,update(){return false}};
 }
 function makeSmoke(origins){
  if(!origins.length)return null;const points=[],phase=[],rng=histRandom(876),count=Math.min(320,origins.length),stride=origins.length/count;
