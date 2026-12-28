@@ -13,6 +13,10 @@ on:
       auftrag:
         description: 'Optionale Auftragskennung'
         type: string
+      nur_generiert:
+        description: 'Nur Boden und Modell generieren; keine Katasterindexierung'
+        type: boolean
+        default: false
       bestaetigt:
         description: 'KI-Aufrufe und Veröffentlichung auf Facidra bestätigen'
         required: true
@@ -33,6 +37,7 @@ jobs:
     timeout-minutes: 180
     env:
       PYTHONUNBUFFERED: '1'
+      FACIDRA_GENERATED_ONLY: ${{ inputs.nur_generiert && '1' || '0' }}
       FACIDRA_EXTENT: castle
       FACIDRA_RECONSTRUCTION: gemini
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GOOGLE_API_KEY }}
@@ -94,8 +99,10 @@ jobs:
           python reconstruction.py
           python -c 'import os,sys; from auto_reconstruction import Dashboard; sys.exit(0 if Dashboard().complete(os.environ["FACIDRA_PLACE"]) else "Rekonstruktion unvollständig")'
       - name: 3/5 · Flurstücksgrenzen ermitteln
+        if: ${{ !inputs.nur_generiert }}
         run: python parcel_grid.py --boundaries-only <<< j
       - name: 4/5 · Haus- und Flurnummern zuordnen
+        if: ${{ !inputs.nur_generiert }}
         run: python parcel_grid.py <<< j
       - name: 5/5 · Ort auf Facidra veröffentlichen
         run: python auto_publish.py "$FACIDRA_PLACE"
