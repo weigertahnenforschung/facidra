@@ -668,7 +668,6 @@ export function historicalLife(data,details={}){
  const smoke=!reduced?makeSmoke(smokePoints):null;if(smoke)group.add(smoke);
  const birds=!reduced?makeBirds(data):null;if(birds)group.add(birds.group);
  group.add(farmProps(data,details,ground));
- const crops=makeCrops(data,details);if(crops)group.add(crops.group);
  for(const p of details.historical_places||[]){
   if(!p.name||!p.point)continue;const [x,z]=p.point;if(Math.hypot(x,z)<s*.07)continue;
   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;const ctx=canvas.getContext('2d');ctx.font='bold 42px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';ctx.strokeStyle='#26352be0';ctx.lineWidth=7;ctx.strokeText(p.name,256,48,490);ctx.fillStyle='#fff9e8';ctx.fillText(p.name,256,48,490);
