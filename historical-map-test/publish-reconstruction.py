@@ -71,9 +71,19 @@ def publish(slug,year,key,selected=None):
            "roof.webp":(webp(dop),"image/webp"),
            "vectors.geojson":((path/"vectors.geojson").read_bytes(),"application/geo+json")}
     from historical_details import build_details
+    from historical_objects import fetch as fetch_objects
+    from pyproj import Transformer
+    west,south,east,north=meta["bbox"]
+    ll=Transformer.from_crs(meta["crs"],4326,always_xy=True)
+    data_corners=[ll.transform(x,y) for x,y in [(west,north),(east,north),(east,south),(west,south)]]
+    data["corners"]=data_corners
+    files["scene.json"]=(json_bytes(data),"application/json")
+    object_files=fetch_objects(path,meta,year)
+    for f in object_files:
+        if f.exists():files[f.name]=(f.read_bytes(),"application/json")
     files["details.json"]=(json_bytes(build_details(path,scene,meta)),"application/json")
     sources={"name":name,"year":year,"year_is_approximate":True,"bbox":meta.get("bbox"),"crs":meta.get("crs"),
-             "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)"],
+             "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)","OpenHistoricalMap und Wikidata (CC0)","GOV / CompGen (CC BY-SA 4.0; historische Ortsdaten und deren Ableitungen), https://gov.genealogy.net"],
              "note":"Rekonstruierte historische Näherung, Gebäudehöhen, Dachformen und Boden teilweise modelliert."}
     files["sources.json"]=(json_bytes(sources),"application/json")
     h=hashlib.sha256()
