@@ -1,0 +1,68 @@
+name: Historischen Ort erstellen
+on:
+  workflow_dispatch:
+    inputs:
+      ort:
+        description: 'Ortsname, bei Mehrdeutigkeit Name | ID'
+        required: true
+        type: string
+      bestaetigt:
+        description: 'KI-Aufrufe und Veröffentlichung auf Facidra bestätigen'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: historische-rekonstruktion-${{ inputs.ort }}
+  cancel-in-progress: false
+
+jobs:
+  ort:
+    if: inputs.bestaetigt && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: historical-map-test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: historical-map-test
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Ort finden, rekonstruieren und veröffentlichen
+        env:
+          REQUESTED_PLACE: ${{ inputs.ort }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GOOGLE_API_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PYTHONUNBUFFERED: '1'
+        run: |
+          python - <<'PY'
+          import os
+          import time
+          from auto_reconstruction import Dashboard
+          dashboard = Dashboard()
+          if not dashboard.gemini or not dashboard.supabase:
+              raise SystemExit("Gemini- oder Supabase-Schlüssel in GitHub Actions fehlt.")
+          query = os.environ["REQUESTED_PLACE"].strip()
+          name, _, identifier = query.partition(" | ")
+          candidates = dashboard.search(name)
+          matches = [r for r in candidates if r["id"] == (identifier or query) or
+                     (not identifier and r["name"].casefold() == name.casefold())]
+          matches = list({r["id"]: r for r in matches}.values())
+          if len(matches) != 1:
+              for row in candidates:
+                  print(row["label"], "→", row["name"] + " | " + row["id"])
+              raise SystemExit("Bitte mit eindeutigem Ortsnamen oder Name | ID neu starten.")
+          dashboard.select({"id": matches[0]["id"], "consent": True})
+          while dashboard.running:
+              time.sleep(2)
+          if dashboard.error:
+              raise SystemExit(dashboard.error)
+          PY
