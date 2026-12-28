@@ -862,14 +862,62 @@ def vendor():
     for name,url in [("three.module.js","https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"),("OrbitControls.js","https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js")]:
         p.fetch(url,"vendor/"+name)
 
+def upscale_ground():
+    import base64, urllib.request
+    env={}
+    for file in (Path(__file__).resolve().parent.parent/".env",Path(__file__).resolve().parent/".env"):
+        if file.exists():
+            for line in file.read_text().splitlines():
+                line=line.strip().removeprefix("export ")
+                if "=" in line and not line.startswith("#"):
+                    k,v=line.split("=",1);env[k.strip()]=v.strip().strip("'\\"")
+    token=os.getenv("REPLICATE_API_TOKEN") or env.get("REPLICATE_API_TOKEN")
+    model=os.getenv("REPLICATE_UPSCALE_MODEL") or env.get("REPLICATE_UPSCALE_MODEL")
+    if not token or not model:raise SystemExit("REPLICATE_API_TOKEN und REPLICATE_UPSCALE_MODEL in .env hinterlegen.")
+    ground=OUT/"ground.png";manifest=OUT/"manifest.json"
+    if not ground.exists() or not manifest.exists():raise SystemExit("Zuerst den Boden rekonstruieren.")
+    info=json.loads(manifest.read_text())
+    if info.get("status")!="complete":raise SystemExit("Bodenberechnung zuerst abschließen.")
+    digest=hashlib.sha256(ground.read_bytes()).hexdigest()
+    if info.get("replicate_output_sha")==digest:log("Boden bereits hochskaliert.");return
+    inp=json.loads(os.getenv("REPLICATE_UPSCALE_INPUT") or env.get("REPLICATE_UPSCALE_INPUT") or "{}")
+    image_key=os.getenv("REPLICATE_UPSCALE_IMAGE_KEY") or env.get("REPLICATE_UPSCALE_IMAGE_KEY") or "image"
+    inp[image_key]="data:image/png;base64,"+base64.b64encode(ground.read_bytes()).decode()
+    headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Prefer":"wait=60"}
+    if ":" in model:
+        url="https://api.replicate.com/v1/predictions";payload={"version":model.split(":",1)[1],"input":inp}
+    else:
+        url="https://api.replicate.com/v1/models/"+model+"/predictions";payload={"input":inp}
+    def call(url,payload=None):
+        with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(payload).encode() if payload is not None else None,headers=headers),timeout=90) as response:return json.load(response)
+    log("Sende vollständigen bearbeiteten Boden an Replicate …")
+    result=call(url,payload)
+    deadline=time.monotonic()+300
+    while result.get("status") in ("starting","processing") and time.monotonic()<deadline:
+        time.sleep(2);result=call(result["urls"]["get"])
+    if result.get("status")!="succeeded":raise RuntimeError("Replicate: "+str(result.get("error") or result.get("status")))
+    output=result.get("output")
+    if isinstance(output,list):output=output[0] if output else None
+    if not isinstance(output,str) or not output.startswith("https://"):raise RuntimeError("Replicate lieferte keine Bild-URL.")
+    with urllib.request.urlopen(output,timeout=120) as response:raw=response.read()
+    with Image.open(io.BytesIO(raw)) as im:
+        original=Image.open(ground)
+        if abs(im.width/im.height-original.width/original.height)>.005 or im.width<=original.width:raise RuntimeError("Upscale hat unerwartete Abmessungen.")
+        tmp=OUT/"ground-upscale-tmp.png";im.convert("RGB").save(tmp)
+    shutil.copy2(ground,OUT/"ground-before-replicate.png")
+    tmp.replace(ground);info["replicate_output_sha"]=hashlib.sha256(ground.read_bytes()).hexdigest();info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
+    log("Replicate-Upscale abgeschlossen; Original gesichert.")
+
 def main():
-    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args=args.parse_args()
+    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args.add_argument("--upscale-ground",action="store_true");args=args.parse_args()
     if args.refresh_mask:
         if not GEMINI:raise SystemExit("--refresh-mask erfordert Gemini-Modus.")
         args.rebuild=True
     OUT.mkdir(parents=True,exist_ok=True)
     with (OUT/"run.lock").open("w") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        if args.upscale_ground:
+            upscale_ground();return
         if args.refresh_surfaces:
             refresh_field_water();return
         vendor()
