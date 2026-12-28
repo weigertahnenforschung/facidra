@@ -7,7 +7,7 @@
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {terrain,makeBuildings,historicalLife,installBuildingPicker,legacyBuildingDetails} from './historical-scene.js?v=historical-life-1';
+import {terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails} from './historical-scene.js?v=historical-specials-1';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 
 // Lightweight atmospheric sky: one sphere, no postprocessing passes or assets.
@@ -53,14 +53,14 @@ try{
  const row=(await getHistoricalPlaces()).find(r=>r.slug===params.get('place'));if(!row)throw Error('Für diesen Ort ist noch kein historisches Modell veröffentlicht.');
  $('name').textContent=row.name;$('year').textContent='um '+row.year;document.title=row.name+' · um '+row.year+' · Facidra';
  $('sources').href=placeAsset(row,'sources.json');$('geojson').href=placeAsset(row,'vectors.geojson');
- const data=await json(placeAsset(row,'scene.json'));size=data.size;
+ const data=historicalTerrainData(await json(placeAsset(row,'scene.json')));size=data.size;
  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;$('view').append(renderer.domElement);
  scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);const ambient=new THREE.HemisphereLight(0xfff9e9,0x9ca99e,1.45);scene.add(ambient);const air=atmosphere(scene,size);
  const sun=new THREE.DirectionalLight(0xfff7e8,2);sun.position.set(-size*.65,size*.85,-size*.45);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-size*.85,right:size*.85,top:size*.85,bottom:-size*.85,near:1,far:size*3});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00015;sun.shadow.normalBias=.35;scene.add(sun,sun.target);
  camera=new THREE.PerspectiveCamera(43,1,1,Math.max(4500,size*5));controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=40;controls.maxDistance=size*3;controls.maxPolarAngle=Math.PI/2-.025;controls.addEventListener('start',()=>setOrbit(false));controls.addEventListener('change',()=>dirty=true);
  const [ground,roofs]=await Promise.all([texture(placeAsset(row,'ground.webp')),texture(placeAsset(row,'roof.webp'))]);
  const groundMesh=terrain(data,ground),houses=makeBuildings(data,data.historical,roofs);
- scene.add(groundMesh,houses);renderer.shadowMap.needsUpdate=true;
+ scene.add(groundMesh,houses,historicalSpecials(data,ground));renderer.shadowMap.needsUpdate=true;
  const centers=data.historical.map(b=>{const pts=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);return pts.length?new THREE.Box3().setFromPoints(pts.map(v=>new THREE.Vector3(v[0],v[1]-data.minElevation,v[2]))).getCenter(new THREE.Vector3()):null}).filter(Boolean);
  if(centers.length){const median=key=>{const a=centers.map(p=>p[key]).sort((a,b)=>a-b);return a[Math.floor(a.length/2)]};focus.set(median('x'),median('y'),median('z'));const distances=centers.map(p=>Math.hypot(p.x-focus.x,p.z-focus.z)).sort((a,b)=>a-b);focusRadius=Math.max(45,distances[Math.ceil(distances.length*.8)-1]*1.18)}
  const picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>houses,ground:groundMesh,container:$('view'),onChange:()=>{dirty=true}});
