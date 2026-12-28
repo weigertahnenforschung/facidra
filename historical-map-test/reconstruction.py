@@ -823,6 +823,13 @@ def refresh_field_water(path=OUT,source=SOURCE/"dop.png",details=None):
             Image.fromarray(image).save(base_path)
         erase(original,labels,change&fields,read("modern-buildings.png"),read("modern-roads.png"),water,metre,log,lambda *args:None,modern_cls,cache_root=p.CACHE,base_callback=save_base)
         base=np.asarray(Image.open(base_path).convert("RGB"))
+    # Existing meadows and arable land are valid photographic ground donors.
+    base=base.copy()
+    if (path/"modern-land.png").exists():
+        modern_rgb=np.asarray(Image.open(path/"modern-land.png").convert("RGB"))
+        compatible=fields&(np.all(modern_rgb==PALETTE[2],axis=2)|np.all(modern_rgb==PALETTE[3],axis=2))
+        compatible &= ~(read("modern-buildings.png")|read("modern-roads.png")|water)
+        base[compatible]=original[compatible]
     result=ground.copy()
     tinted=field_surfaces(base,labels,metre,log,details if details is not None else surface_parcels(path))
     result[fields]=tinted[fields]
