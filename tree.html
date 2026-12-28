@@ -931,7 +931,7 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 (()=>{const selector="#viewport-container";let hovered=false,gesture=false;
 const inside=e=>{const el=document.querySelector(selector);return !!el&&(el.contains(e.target)||(Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&el.contains(document.elementFromPoint(e.clientX,e.clientY))));};
 document.addEventListener('pointermove',e=>{hovered=inside(e)},{capture:true,passive:true});
-document.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{capture:true,passive:false});
+window.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{passive:false});
 document.addEventListener('gesturestart',e=>{gesture=true;if(gesture)e.preventDefault()},{capture:true,passive:false});
 document.addEventListener('gesturechange',e=>{if(gesture||inside(e))e.preventDefault()},{capture:true,passive:false});
 document.addEventListener('gestureend',e=>{if(gesture)e.preventDefault();gesture=false},{capture:true,passive:false});
@@ -6511,7 +6511,12 @@ function personRecordEvents(person){
                 }
                 for(const b of buttons)b.onclick=()=>chooseStyle(b.dataset.placeMapStyle);
                 // Assign once to the viewer container; opening another place replaces these handlers.
-                treePlaceInputAbort=new AbortController();for(const event of ['pointerdown','wheel','keydown'])mapEl.addEventListener(event,stopRotation,{capture:true,passive:true,signal:treePlaceInputAbort.signal});
+                treePlaceInputAbort=new AbortController();
+                let atlasPinch=null;
+                const pinchOptions={passive:false,signal:treePlaceInputAbort.signal};
+                mapEl.addEventListener('gesturestart',e=>{e.preventDefault();atlasPinch=null;if(!map||!ready)return;stopRotation();const r=mapEl.getBoundingClientRect();const point=[e.clientX-r.left,e.clientY-r.top];atlasPinch={map,zoom:map.getZoom(),around:map.unproject(point)};},pinchOptions);
+                mapEl.addEventListener('gesturechange',e=>{e.preventDefault();if(!atlasPinch||atlasPinch.map!==map||!ready||!(e.scale>0))return;map.zoomTo(atlasPinch.zoom+Math.log2(e.scale),{around:atlasPinch.around,duration:0});},pinchOptions);
+                mapEl.addEventListener('gestureend',e=>{e.preventDefault();atlasPinch=null;},pinchOptions);for(const event of ['pointerdown','wheel','keydown'])mapEl.addEventListener(event,stopRotation,{capture:true,passive:true,signal:treePlaceInputAbort.signal});
                 // Modern maps need not wait for the public history catalogue.
                 const preferred=treePlacePreferredStyle;
                 const lookup=import('/historical-catalog.js?v=1').then(async m=>m.findHistoricalPlace(await m.getHistoricalPlaces(),candidate)).then(row=>{if(!valid()||!row)return;historicalPlace=row;historicalButton.hidden=false;if((preferred==='reconstruction'||historicalHouse)&&styleVersion===1&&activeStyle!=='reconstruction')chooseStyle('reconstruction',false);}).catch(()=>{});
