@@ -489,6 +489,13 @@ def main():
         write_json(ocr_path,raw)
         print("Gemini-Verbrauch je Abschnitt:",json.dumps(raw.get("usage",[])),flush=True)
     raw=read(ocr_path) if cached(ocr_path,osig) else {}
+    if raw.get("method")=="apple-vision-regions" and not args.vision_ocr:
+        backup=OUT/"parcel-grid-ocr-before-vision.json"
+        if cached(backup,osig) and read(backup).get("method")!="apple-vision-regions":
+            raw=read(backup);write_json(ocr_path,raw)
+            print(f"Ursprüngliche Gemini-Daten wiederhergestellt: {len(raw.get('readings',[]))} Lesungen.",flush=True)
+        else:raise SystemExit("Nur Apple-Vision-Daten vorhanden. Bitte Nummern und Koordinaten mit Gemini lesen.")
+    print(f"Erkennungsquelle: {raw.get('method','unbekannt')} · {len(raw.get('readings',[]))} Rohlesungen.",flush=True)
     if args.vision_ocr:
         hd=SOURCE/"historic-ocr-z19.png"
         if not hd.exists():
@@ -499,7 +506,7 @@ def main():
         if not readings:raise RuntimeError("Apple Vision hat keine Zahlen erkannt; bisherige Daten bleiben erhalten.")
         raw={**raw,"readings":raw.get("readings",[])+readings,"signature":osig,"method":"apple-vision-regions"}
         if ocr_path.exists():atomic_bytes(OUT/"parcel-grid-ocr-before-vision.json",ocr_path.read_bytes())
-        write_json(ocr_path,raw)
+        write_json(OUT/"vision-ocr-results.json",raw)
     houses,unassigned=apply_readings(raw,region,by_region)
     from collections import Counter
     print('OCR-Kategorien:',dict(Counter(r.get('kind') for r in raw.get('readings',[]))),flush=True)
