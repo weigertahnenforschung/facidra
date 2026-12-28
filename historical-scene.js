@@ -44,7 +44,26 @@ export function terrain(data,texture){
  const pos=geom.attributes.position;for(let i=0;i<pos.count;i++)pos.setY(i,h[Math.floor(i/n)][i%n]-data.minElevation);
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
- const cloudTime={value:0};mat.onBeforeCompile=shader=>{shader.uniforms.cloudTime=cloudTime;shader.vertexShader='varying vec3 cloudWorld;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');shader.fragmentShader='varying vec3 cloudWorld; uniform float cloudTime;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','vec2 cp=cloudWorld.xz/105.0+vec2(cloudTime*.009,cloudTime*.004);float cl=sin(cp.x+sin(cp.y*.8))*sin(cp.y+cos(cp.x*.6))+.35*sin(cp.x*1.7+cp.y*.9);outgoingLight*=1.0-.045*smoothstep(.12,.85,cl);\n#include <opaque_fragment>');};mat.customProgramCacheKey=()=> 'historical-cloud-shadow-v1';
+ const cloudTime={value:0};mat.onBeforeCompile=shader=>{
+ shader.uniforms.cloudTime=cloudTime;
+ shader.vertexShader='varying vec3 cloudWorld;\n'+shader.vertexShader;
+ shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');
+ shader.fragmentShader=`varying vec3 cloudWorld; uniform float cloudTime;
+ float groundHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ float groundNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(groundHash(i),groundHash(i+vec2(1,0)),f.x),mix(groundHash(i+vec2(0,1)),groundHash(i+vec2(1,1)),f.x),f.y);}
+ `+shader.fragmentShader;
+ shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+ vec2 gp=cloudWorld.xz;
+ float grass=smoothstep(.005,.075,diffuseColor.g-diffuseColor.r);
+ float earth=smoothstep(.015,.10,diffuseColor.r-diffuseColor.b)*(1.-grass);
+ float land=max(grass,earth);
+ float broad=groundNoise(gp*.22)*.65+groundNoise(gp*.72)*.35-.5;
+ float fine=(groundNoise(gp*5.5)-.5)*(1.-smoothstep(.15,.65,length(fwidth(gp))));
+ diffuseColor.rgb*=1.+land*(broad*.32+fine*.19);
+ `);
+ shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.38*smoothstep(.35,.68,cl);
+ #include <opaque_fragment>`);
+ };mat.customProgramCacheKey=()=> 'historical-natural-ground-v2';
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;
  mesh.onBeforeRender=()=>{cloudTime.value=matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000};
  return mesh;
