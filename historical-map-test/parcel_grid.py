@@ -345,8 +345,70 @@ def refine_buildings(meta,parcels):
     write_json(scene_path,scene)
     print(f"{changed} Gebäudegrundrisse aus Grenzkarte aktualisiert; {len(clean)} historische Gebäude.",flush=True)
 
+def read_vision_regions(original,region):
+    import subprocess,tempfile,sys
+    if sys.platform!="darwin":raise RuntimeError("Apple Vision OCR benötigt macOS.")
+    swift=r"""
+import Foundation
+import Vision
+import AppKit
+let input = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))) as! [String]
+var output = [[String:Any]]()
+for path in input {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    request.recognitionLanguages = ["de-DE","en-US"]
+    do {
+        try VNImageRequestHandler(url: URL(fileURLWithPath:path),options:[:]).perform([request])
+        for item in request.results ?? [] {
+            guard let candidate = item.topCandidates(1).first else { continue }
+            let b = item.boundingBox
+            output.append(["path":path,"text":candidate.string,"confidence":candidate.confidence,"x":b.midX,"y":1-b.midY])
+        }
+    } catch { fputs("OCR: "+error.localizedDescription+"\\n",stderr) }
+}
+let data = try JSONSerialization.data(withJSONObject:output)
+print(String(data:data,encoding:.utf8)!)
+"""
+    h,w=region.shape;ow,oh=original.size
+    found=[]
+    with tempfile.TemporaryDirectory() as tmp:
+        from pathlib import Path
+        root=Path(tmp);script=root/"ocr.swift";script.write_text(swift)
+        paths=[];positions={}
+        for ident in np.unique(region):
+            if ident<=0:continue
+            mask=(region==ident).astype(np.uint8)
+            x,y,bw,bh=cv2.boundingRect(mask)
+            if bw<3 or bh<3:continue
+            a,b,c,d=round(x*ow/w),round(y*oh/h),round((x+bw)*ow/w),round((y+bh)*oh/h)
+            if c<=a or d<=b:continue
+            crop=original.crop((a,b,c,d)).convert("L")
+            m=Image.fromarray(mask[y:y+bh,x:x+bw]*255).resize(crop.size,Image.Resampling.NEAREST)
+            crop=Image.composite(crop,Image.new("L",crop.size,255),m)
+            scale=min(5,max(1,180/min(crop.size)))
+            crop=crop.resize((round(crop.width*scale),round(crop.height*scale)),Image.Resampling.LANCZOS)
+            from PIL import ImageOps
+            crop=ImageOps.expand(ImageOps.autocontrast(crop),border=16,fill=255)
+            file=str(root/f"{ident}.png");crop.save(file);paths.append(file);positions[file]=(int(ident),a,b,c,d,crop.width,crop.height)
+        manifest=root/"input.json";manifest.write_text(json.dumps(paths))
+        print(f"Apple Vision: {len(paths)} einzelne Flächen werden lokal gelesen.",flush=True)
+        proc=subprocess.run(["swift",str(script),str(manifest)],capture_output=True,text=True,check=True)
+        for item in json.loads(proc.stdout):
+            number=item["text"].strip().replace(" ","")
+            if not re.fullmatch(r"\d+[a-zA-Z]?",number) or item["confidence"]<.35:continue
+            ident,a,b,c,d,cw,ch=positions[item["path"]]
+            x=a+(item["x"]*cw-16)/(cw-32)*(c-a);y=b+(item["y"]*ch-16)/(ch-32)*(d-b)
+            if not (0<=x<ow and 0<=y<oh):continue
+            if region[min(h-1,int(y/oh*h)),min(w-1,int(x/ow*w))]!=ident:continue
+            found.append({"number":number,"kind":"parcel","region_id":ident,"point":[x/ow*1000,y/oh*1000]})
+    print(f"Apple Vision: {len(found)} numerische Lesungen.",flush=True)
+    return found
+
 def main():
     parser=argparse.ArgumentParser()
+    parser.add_argument("--vision-ocr",action="store_true",help="Lokale Apple Vision OCR je Fläche")
     parser.add_argument("--assign-only",action="store_true",help="Nur vorhandene OCR-Positionen neu zuordnen")
     parser.add_argument("--preview-ocr",action="store_true",help="Nur hochauflösende OCR-Vorschau erzeugen, keine Gemini-Anfragen")
     parser.add_argument("--local-only",action="store_true",help="Nur vorhandene Daten verwenden; niemals API aufrufen")
@@ -367,6 +429,9 @@ def main():
         raise SystemExit("Passendes Grenzbild fehlt. Bitte zuerst Grenzbild erstellen; keine API-Kosten.")
     def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":text_model}
     need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or not cached(ocr_path,ocr_signature()))
+    if args.vision_ocr:
+        if need_image:raise SystemExit("Passendes Grenzbild fehlt. Keine API-Anfrage.")
+        need_ocr=False
     if args.preview_ocr:
         if not raw_path.exists():raise SystemExit("Grenzbild fehlt; keine API-Anfrage.")
         from pipeline import historical, Z
@@ -419,18 +484,29 @@ def main():
         write_json(ocr_path,raw)
         print("Gemini-Verbrauch je Abschnitt:",json.dumps(raw.get("usage",[])),flush=True)
     raw=read(ocr_path) if cached(ocr_path,osig) else {}
+    if args.vision_ocr:
+        hd=SOURCE/"historic-ocr-z19.png"
+        if not hd.exists():
+            from pipeline import historical,Z
+            pixels,_=historical(zoom=Z+1,pixels=original.width*2)
+            buf=io.BytesIO();Image.fromarray(pixels).save(buf,format="PNG");atomic_bytes(hd,buf.getvalue())
+        readings=read_vision_regions(Image.open(hd).convert("RGB"),region)
+        if not readings:raise RuntimeError("Apple Vision hat keine Zahlen erkannt; bisherige Daten bleiben erhalten.")
+        raw={**raw,"readings":[r for r in raw.get("readings",[]) if r.get("kind")=="name"]+readings,"signature":osig,"method":"apple-vision-regions"}
+        if ocr_path.exists():atomic_bytes(OUT/"parcel-grid-ocr-before-vision.json",ocr_path.read_bytes())
+        write_json(ocr_path,raw)
     houses,unassigned=apply_readings(raw,region,by_region)
     from collections import Counter
     print('OCR-Kategorien:',dict(Counter(r.get('kind') for r in raw.get('readings',[]))),flush=True)
-    if args.assign_only:
+    if args.assign_only or args.vision_ocr:
         scene=read(OUT/"scene.json");assign_house_points(scene,parcels,meta);write_json(OUT/"scene.json",scene)
     else:refine_buildings(meta,parcels)
     houses=[{"number":r["number"],"point":r["point"],"region_id":ident} for ident,options in by_region.items() for p in options for r in p.get("readings",[]) if r["kind"]=="house"]
     write_json(OUT/"parcel-grid.json",{"version":VERSION,"bbox":meta["bbox"],"source_sha256":sd,"grid_sha256":osig["grid"],"ocr_complete":bool(raw),"parcels":parcels,"house_numbers":houses,"unassigned":unassigned})
     from historical_details import fetch_modern_names
-    if not args.local_only and not args.assign_only:fetch_modern_names(OUT,meta)
+    if not args.local_only and not args.assign_only and not args.vision_ocr:fetch_modern_names(OUT,meta)
     details=build_details(OUT);write_json(OUT/"details.json",details)
-    if not args.assign_only and meta.get("status")=="complete":
+    if not args.assign_only and not args.vision_ocr and meta.get("status")=="complete":
         from reconstruction import refresh_field_water
         try:refresh_field_water(details=details.get("parcels",[]))
         except (OSError,ValueError,TypeError,KeyError) as exc:print(f"Acker-/Wasser-Aktualisierung übersprungen: {exc}. Über den lokalen Button erneut versuchen.",flush=True)
