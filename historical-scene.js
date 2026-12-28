@@ -665,10 +665,17 @@ function makeCrops(data,details){
    gl_Position=projectionMatrix*(mvPosition=modelViewMatrix*mvPosition);
   `)
  };
- for(const count of [28,16,9]){
-  const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0x9e9162),ear=new THREE.Color(0xc5ae78);
+ for(const count of [80,44,22]){
+  const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0xb3a06b);
   function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
-  for(let i=0;i<count;i++){const x=(rng()-.5)*.88,z=(rng()-.5)*.88,hh=.65+rng()*.42;for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.022,0,z-dz*.022],[x+dx*.022,0,z+dz*.022],[x+dx*.035,hh,z+dz*.035],stem.toArray());tri([x-dx*.05,hh-.16,z-dz*.05],[x+dx*.05,hh-.16,z+dz*.05],[x,hh+.14,z],ear.toArray())}}
+  for(let i=0;i<count;i++){
+   const x=(rng()-.5)*.98,z=(rng()-.5)*.98,hh=.88+rng()*.46,w=.012+rng()*.005;
+   for(const a of [0,Math.PI/2]){
+    const dx=Math.cos(a)*w,dz=Math.sin(a)*w;
+    const p=[x-dx,0,z-dz],q=[x+dx,0,z+dz],r=[x+dx,hh,z+dz],s=[x-dx,hh,z-dz];
+    tri(p,q,r,stem.toArray());tri(p,r,s,stem.toArray());
+   }
+  }
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
   const mesh=new THREE.InstancedMesh(g,cropMat,max);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.receiveShadow=true;group.add(mesh);meshes.push(mesh)
  }
