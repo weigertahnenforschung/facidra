@@ -62,9 +62,14 @@ def publish(slug,year,key,selected=None):
     path,meta,scene,dop=find_model(slug,selected)
     print(f"{slug}: {path.name} – exportiere …",flush=True)
     name,lon,lat=PLACES[slug]
+    generated_only=os.getenv("FACIDRA_GENERATED_ONLY")=="1"
+    grid_path=path/"parcel-grid.json"
+    grid=json.loads(grid_path.read_text()) if grid_path.exists() and not generated_only else {}
+    indexed=bool(grid.get("bbox")==meta.get("bbox") and grid.get("ocr_complete") and grid.get("parcels"))
     # Only historical model data is needed on mobile. No duplicate today's geometry.
     data={k:scene[k] for k in ("size","elevation","minElevation","historical")}
     data["castle"]=scene.get("castle")
+    data["coverage"]="indexed" if indexed else "generated"
     for field in ("bridges","cemeteries","shore_relief","fields"):
         if field in scene:data[field]=scene[field]
     if "fields" not in data:
@@ -83,10 +88,18 @@ def publish(slug,year,key,selected=None):
     data_corners=[ll.transform(x,y) for x,y in [(west,north),(east,north),(east,south),(west,south)]]
     data["corners"]=data_corners
     files["scene.json"]=(json_bytes(data),"application/json")
-    object_files=fetch_objects(path,meta,year)
-    for f in object_files:
-        if f.exists() and json.loads(f.read_text()).get('year')==year:files[f.name]=(f.read_bytes(),"application/json")
-    files["details.json"]=(json_bytes(build_details(path,scene,{**meta,'historical_year':year})),"application/json")
+    if generated_only:
+        details={"buildings":[{} for _ in scene["historical"]],"parcels":[]}
+    else:
+        object_files=fetch_objects(path,meta,year)
+        for f in object_files:
+            if f.exists() and json.loads(f.read_text()).get('year')==year:files[f.name]=(f.read_bytes(),"application/json")
+        details=build_details(path,scene,{**meta,'historical_year':year})
+    if not generated_only and not indexed:
+        indexed=bool(details.get("parcels") and (any(p.get("number") for p in details["parcels"]) or any(b.get("number") for b in details.get("buildings",[]))))
+    data["coverage"]=details["coverage"]="indexed" if indexed else "generated"
+    files["scene.json"]=(json_bytes(data),"application/json")
+    files["details.json"]=(json_bytes(details),"application/json")
     sources={"name":name,"year":year,"year_is_approximate":True,"bbox":meta.get("bbox"),"crs":meta.get("crs"),
              "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)","OpenHistoricalMap und Wikidata (CC0)","GOV / CompGen (CC BY-SA 4.0; historische Ortsdaten und deren Ableitungen), https://gov.genealogy.net"],
              "note":"Rekonstruierte historische Näherung, Gebäudehöhen, Dachformen, Boden, Uferrelief, Brückenaufbauten, Wirtschaftsgebäude-Materialien, Friedhofsmauern, Grabzeichen und Getreide teilweise illustrativ modelliert; keine historisch belegten einzelnen Gräber, Brückenbögen oder Anbauarten."}
