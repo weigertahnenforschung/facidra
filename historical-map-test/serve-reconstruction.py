@@ -73,20 +73,20 @@ class Handler(BaseHTTPRequestHandler):
                 finally:JOB_LOCK.release()
                 self.json_response({"saved":True});return
             if self.path=="/api/rebuild":
-                actions={"assign":["parcel_grid.py","--assign-only"],"parcels":["parcel_grid.py"],"boundaries":["parcel_grid.py","--refresh"],"ocr":["parcel_grid.py","--refresh-ocr"],"model":["reconstruction.py","--rebuild"],"surfaces":["reconstruction.py","--refresh-surfaces"],"semantic":["reconstruction.py","--refresh-mask"],"objects":["historical_objects.py",str(out),"--refresh"]}
+                actions={"vision":["parcel_grid.py","--vision-ocr"],"assign":["parcel_grid.py","--assign-only"],"parcels":["parcel_grid.py"],"boundaries":["parcel_grid.py","--refresh"],"ocr":["parcel_grid.py","--refresh-ocr"],"model":["reconstruction.py","--rebuild"],"surfaces":["reconstruction.py","--refresh-surfaces"],"semantic":["reconstruction.py","--refresh-mask"],"objects":["historical_objects.py",str(out),"--refresh"]}
                 action=body.get("action")
                 if action not in actions:raise ValueError("Unbekannte Aktion.")
                 if not body.get("consent"):raise ValueError("Bitte Berechnung bestätigen.")
-                if action not in ('objects','surfaces','assign') and not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
+                if action not in ('objects','surfaces','assign','vision') and not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
                 key=(DASHBOARD.gemini if DASHBOARD else "") or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or str(body.get("key") or "").strip()
                 if action=="parcels" and (out/"parcel-grid-raw.png").exists():actions["parcels"].append("--local-only")
-                if not key and (action=="semantic" or (action not in ("objects","model","surfaces","assign") and (action!="parcels" or not (out/"parcel-grid-raw.png").exists())) or (action=="model" and not (out/"gemini-raw.png").exists())):self.json_response({"needsKey":True});return
+                if not key and (action=="semantic" or (action not in ("objects","model","surfaces","assign","vision") and (action!="parcels" or not (out/"parcel-grid-raw.png").exists())) or (action=="model" and not (out/"gemini-raw.png").exists())):self.json_response({"needsKey":True});return
                 if not JOB_LOCK.acquire(blocking=False):raise ValueError("Berechnung läuft bereits.")
                 JOB.update(running=True,error="",logs=[])
                 if DASHBOARD:DASHBOARD.running=True
                 def run():
                     try:
-                        env={**os.environ,"FACIDRA_PLACE":slug,"FACIDRA_EXTENT":"castle","FACIDRA_RECONSTRUCTION":"gemini" if (DASHBOARD or GEMINI) else "local","GEMINI_API_KEY":key,"PYTHONUNBUFFERED":"1"}
+                        env={**os.environ,"FACIDRA_PLACE":slug,"FACIDRA_EXTENT":"castle","FACIDRA_RECONSTRUCTION":"gemini" if (DASHBOARD or GEMINI) else "local","GEMINI_API_KEY":key or "","PYTHONUNBUFFERED":"1"}
                         with subprocess.Popen([sys.executable,*actions[action]],cwd=ROOT,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) as proc:
                             try:proc.stdin.write("j\n");proc.stdin.close()
                             except BrokenPipeError:pass
