@@ -81,7 +81,7 @@ ID_SCHEMA["properties"]["readings"]["items"]["properties"]["kind"]["enum"].appen
 ID_SCHEMA["properties"]["readings"]["items"]["properties"]["region_id"]={"type":"integer"}
 ID_SCHEMA["properties"]["readings"]["items"]["required"].append("region_id")
 
-def read_tiled(key,model,original,grid,region,osig):
+def read_tiled(key,model,original,grid,region,osig,preview=False):
     h,w=region.shape
     cache=OUT/"parcel-grid-ocr-tiles"
     cache.mkdir(exist_ok=True)
@@ -94,29 +94,35 @@ def read_tiled(key,model,original,grid,region,osig):
             a,b,c,d=max(0,x0-margin),max(0,y0-margin),min(w,x1+margin),min(h,y1+margin)
             sig={**osig,"method":"region-ids-v2","tile":[row,col]}
             file=cache/f"{row}-{col}.json"
+            ow,oh=original.size
+            crop=original.crop((round(a/w*ow),round(b/h*oh),round(c/w*ow),round(d/h*oh)))
+            native_size=crop.size
+            crop=crop.resize((min(2304,max(1600,crop.width)),round(min(2304,max(1600,crop.width))*(d-b)/(c-a))),Image.Resampling.LANCZOS)
+            ref=grid.crop((a,b,c,d)).resize(crop.size,Image.Resampling.NEAREST)
+            sub=region[b:d,a:c];draw=ImageDraw.Draw(ref)
+            try:font=ImageFont.truetype("DejaVuSans.ttf",15)
+            except OSError:font=ImageFont.load_default()
+            for ident in np.unique(sub):
+                if ident<=0:continue
+                mask=(sub==ident).astype(np.uint8)
+                xx,yy,ww,hh=cv2.boundingRect(mask)
+                if ww*hh<8:continue
+                local=np.pad(mask[yy:yy+hh,xx:xx+ww],1)
+                dist=cv2.distanceTransform(local,cv2.DIST_L2,3)
+                _,radius,_,(px,py)=cv2.minMaxLoc(dist)
+                if radius<1.4:continue
+                u=(xx+px-1)*ref.width/(c-a);v=(yy+py-1)*ref.height/(d-b)
+                draw.text((u,v),f"R{ident}",font=font,anchor="mm",fill="#0049a9",stroke_width=1,stroke_fill="white")
+            ref.save(cache/f"{row}-{col}-reference.png")
+            crop.save(cache/f"{row}-{col}-original.png")
+            print(f"Abschnitt {row*2+col+1}/4 · Original {native_size[0]} × {native_size[1]} px · OCR-Eingabe {crop.width} × {crop.height} px · Ausschnitt {a},{b}–{c},{d} · {cache / f'{row}-{col}-original.png'}",flush=True)
+
+            if preview:continue
             if cached(file,sig):
                 raw=read(file)
+                print(f"Abschnitt {row*2+col+1}/4 · gespeicherte OCR-Antwort",flush=True)
             else:
                 print(f"Gemini Nummern · Abschnitt {row*2+col+1}/4 (Flächen-IDs)",flush=True)
-                ow,oh=original.size
-                crop=original.crop((round(a/w*ow),round(b/h*oh),round(c/w*ow),round(d/h*oh)))
-                crop=crop.resize((min(2304,max(1600,crop.width)),round(min(2304,max(1600,crop.width))*(d-b)/(c-a))),Image.Resampling.LANCZOS)
-                ref=grid.crop((a,b,c,d)).resize(crop.size,Image.Resampling.NEAREST)
-                sub=region[b:d,a:c];draw=ImageDraw.Draw(ref)
-                try:font=ImageFont.truetype("DejaVuSans.ttf",15)
-                except OSError:font=ImageFont.load_default()
-                for ident in np.unique(sub):
-                    if ident<=0:continue
-                    mask=(sub==ident).astype(np.uint8)
-                    xx,yy,ww,hh=cv2.boundingRect(mask)
-                    if ww*hh<8:continue
-                    local=np.pad(mask[yy:yy+hh,xx:xx+ww],1)
-                    dist=cv2.distanceTransform(local,cv2.DIST_L2,3)
-                    _,radius,_,(px,py)=cv2.minMaxLoc(dist)
-                    if radius<1.4:continue
-                    u=(xx+px-1)*ref.width/(c-a);v=(yy+py-1)*ref.height/(d-b)
-                    draw.text((u,v),f"R{ident}",font=font,anchor="mm",fill="#0049a9",stroke_width=1,stroke_fill="white")
-                ref.save(cache/f"{row}-{col}-reference.png")
                 core=[(x0-a)/(c-a)*1000,(y0-b)/(d-b)*1000,(x1-a)/(c-a)*1000,(y1-b)/(d-b)*1000]
                 prompt=OCR_ID_PROMPT+f" Central rectangle [xmin,ymin,xmax,ymax]: {core}."
                 content,usage=request(key,{"model":model,"input":[image_input(crop),image_input(ref),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"minimal","max_output_tokens":16384},"response_format":{"type":"text","mime_type":"application/json","schema":ID_SCHEMA}},f"parcel-ocr-{row}-{col}")
@@ -343,6 +349,7 @@ def refine_buildings(meta,parcels):
 
 def main():
     parser=argparse.ArgumentParser()
+    parser.add_argument("--preview-ocr",action="store_true",help="Nur hochauflösende OCR-Vorschau erzeugen, keine Gemini-Anfragen")
     parser.add_argument("--local-only",action="store_true",help="Nur vorhandene Daten verwenden; niemals API aufrufen")
     parser.add_argument("--refresh",action="store_true",help="Grenzbild und OCR neu abrufen (kostenpflichtig)")
     parser.add_argument("--refresh-ocr",action="store_true",help="Nur Nummern neu lesen")
@@ -361,6 +368,18 @@ def main():
         raise SystemExit("Passendes Grenzbild fehlt. Bitte zuerst Grenzbild erstellen; keine API-Kosten.")
     def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":text_model}
     need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or not cached(ocr_path,ocr_signature()))
+    if args.preview_ocr:
+        if not raw_path.exists():raise SystemExit("Grenzbild fehlt; keine API-Anfrage.")
+        from pipeline import historical, Z
+        hd=SOURCE/"historic-ocr-z19.png"
+        if not hd.exists():
+            pixels,_=historical(zoom=Z+1,pixels=original.width*2)
+            buf=io.BytesIO();Image.fromarray(pixels).save(buf,format="PNG");atomic_bytes(hd,buf.getvalue())
+        high=Image.open(hd).convert("RGB");grid=Image.open(raw_path).convert("RGB")
+        region,_,_=partition(grid)
+        print(f"Uraufnahme OCR: {high.width} × {high.height} px · {hd}",flush=True)
+        read_tiled(None,text_model,high,grid,region,{},preview=True)
+        return
     if args.local_only and (need_image or need_ocr):
         raise SystemExit("Gespeicherte Grenz- oder OCR-Daten fehlen bzw. passen nicht. Für neue Daten bitte die separate Gemini-Aktion verwenden. Keine API-Kosten.")
     key=None
