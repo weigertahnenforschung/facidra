@@ -27,6 +27,18 @@ export function configureHistoricalShadows(renderer,sun,data){
 }
 
 function material(color,map=null){return new THREE.MeshStandardMaterial({color,map,roughness:.93,side:THREE.DoubleSide})}
+export function flattenHistoricalWater(data,regions){
+ const h=data.elevation,n=h.length,step=data.size/(n-1),half=data.size/2;
+ for(const p of regions||[]){
+  if(!p.ring?.length)continue;
+  const [x0,z0,x1,z1]=regionBounds(p),points=[],values=[];
+  for(let j=Math.max(0,Math.floor((z0+half)/step));j<=Math.min(n-1,Math.ceil((z1+half)/step));j++)for(let i=Math.max(0,Math.floor((x0+half)/step));i<=Math.min(n-1,Math.ceil((x1+half)/step));i++){
+   const x=i*step-half,z=j*step-half;if(!inRegion(p,x,z))continue;points.push([i,j]);values.push(h[j][i]);
+  }
+  if(!values.length)continue;values.sort((a,b)=>a-b);const level=values[Math.floor(values.length*.25)];p.waterLevel=level-data.minElevation;
+  for(const [i,j] of points)h[j][i]=level;
+ }
+}
 export function terrain(data,texture){
  const h=data.elevation,n=h.length,s=data.size;const geom=new THREE.PlaneGeometry(s,s,n-1,n-1);geom.rotateX(-Math.PI/2);
  const pos=geom.attributes.position;for(let i=0;i<pos.count;i++)pos.setY(i,h[Math.floor(i/n)][i%n]-data.minElevation);
