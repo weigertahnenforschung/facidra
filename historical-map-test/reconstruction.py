@@ -885,13 +885,18 @@ def upscale_ground():
     inp.update(json.loads(os.getenv("REPLICATE_UPSCALE_INPUT") or env.get("REPLICATE_UPSCALE_INPUT") or "{}"))
     image_key=os.getenv("REPLICATE_UPSCALE_IMAGE_KEY") or env.get("REPLICATE_UPSCALE_IMAGE_KEY") or "image"
     inp[image_key]="data:image/png;base64,"+base64.b64encode(ground.read_bytes()).decode()
-    headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Prefer":"wait=60"}
+    headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Prefer":"wait=60","User-Agent":"Facidra/1.0","Accept":"application/json"}
     if ":" in model:
         url="https://api.replicate.com/v1/predictions";payload={"version":model.split(":",1)[1],"input":inp}
     else:
         url="https://api.replicate.com/v1/models/"+model+"/predictions";payload={"input":inp}
     def call(url,payload=None):
-        with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(payload).encode() if payload is not None else None,headers=headers),timeout=90) as response:return json.load(response)
+        import urllib.error
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url,data=json.dumps(payload).encode() if payload is not None else None,headers=headers),timeout=90) as response:return json.load(response)
+        except urllib.error.HTTPError as exc:
+            body=exc.read(8192).decode("utf-8",errors="replace").replace(token,"[REDACTED]")
+            raise SystemExit(f"Replicate HTTP {exc.code}: {body}") from None
     log("Sende vollständigen bearbeiteten Boden an Replicate …")
     result=call(url,payload)
     deadline=time.monotonic()+300
