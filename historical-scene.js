@@ -264,7 +264,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    const random=histRandom(visualSeed(x,z)),variant=Math.floor(random()*treeSets.length),angle=random()*Math.PI*2;
    const y=height(x,z),leanX=(random()-.5)*h*.065,leanZ=(random()-.5)*h*.065;
    const start=new THREE.Vector3(x,y-.04,z),fork=new THREE.Vector3(x+leanX,y+h*.38,z+leanZ),tip=new THREE.Vector3(x+leanX*1.35,y+h*.68,z+leanZ*1.35);
-   branch(start,fork,h*.026,0x5c4a36);branch(fork,tip,h*.015,0x66523b);
+   branch(start,fork,h*.026,tint?.map?0x38271c:0x5c4a36);branch(fork,tip,h*.015,tint?.map?0x443022:0x66523b);
    for(let k=0;k<4;k++){
     const a=angle+k*Math.PI*.5+(random()-.5)*.6,root=fork.clone().lerp(tip,random()*.35);
     const end=new THREE.Vector3(x+Math.cos(a)*r*(.5+random()*.18),y+h*(.62+random()*.12),z+Math.sin(a)*r*(.5+random()*.18));
@@ -325,7 +325,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    items.forEach((v,i)=>{o.position.set(...v.p);o.scale.set(...v.s);if(v.q)o.quaternion.copy(v.q);else o.rotation.set(0,v.a,0);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,color.setHex(v.c))});
    mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
   }
-  return {boxFree,shrub,tree,finish(group){
+  return {boxFree,shrub,tree,trunk(x,z,h,r){const y=height(x,z);branch(new THREE.Vector3(x,y,z),new THREE.Vector3(x,y+h,z),r,0x39271b)},finish(group){
    addMesh(group,branches,new THREE.CylinderGeometry(.56,1,1,7),new THREE.MeshStandardMaterial({color:0xffffff,roughness:1}));
    if(!treeSets.some(s=>s.length)&&!forestSets.some(s=>s.length)&&!shrubSets.some(s=>s.length))return;
    const tex=leafTexture(),mat=()=>new THREE.MeshStandardMaterial({color:0xffffff,map:tex,vertexColors:true,roughness:1,metalness:0});
@@ -405,6 +405,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      best=Math.min(best,Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz));
     }return best;
    };
+   const canopyMeshes=[],forestTrees=new Map();
    const canopyMat=new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide,roughness:1});
    // Independent area-adaptive grids: no shared vertex cap can starve later woods.
    for(const patch of woods){
@@ -416,7 +417,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      for(const p of [a,b,c]){const {x,z}=p,relief=.65*Math.sin(x*.71+Math.sin(z*.39)*1.3)*Math.cos(z*.67)+.38*Math.sin(x*1.17+z*.91)+.28*Math.cos(x*.43-z*.53);positions.push(x,height(x,z)+8.2+relief,z);uv.push(.5+x/data.size,.5-z/data.size)}
     }
     for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const a=point(i,j),b=point(i+1,j),c=point(i,j+1),d=point(i+1,j+1);emit(a,c,b);emit(b,c,d)}
-    if(positions.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();const mesh=new THREE.Mesh(g,canopyMat);mesh.castShadow=mesh.receiveShadow=true;fences.add(mesh)}
+    if(positions.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();const mesh=new THREE.Mesh(g,canopyMat);mesh.castShadow=mesh.receiveShadow=true;canopyMeshes.push({patch,mesh});}
    }
    const used=new Set();
    for(const patch of woods)for(const ring of [patch.ring,...(patch.holes||[])]){
@@ -438,9 +439,23 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
       const [x,z]=spot,key=Math.round(x/2)+','+Math.round(z/2);
       if(used.has(key))continue;used.add(key);
       plants.tree(x,z,h,r,rng,{map:true});
+      if(!forestTrees.has(patch))forestTrees.set(patch,[]);forestTrees.get(patch).push({x,z,r});
+      for(let j=0;j<4;j++){const angle=rng()*Math.PI*2,d=2+rng()*5,tx=x+Math.cos(angle)*d,tz=z+Math.sin(angle)*d,tk='trunk:'+Math.round(tx*1.3)+','+Math.round(tz*1.3);if(!used.has(tk)&&inRegion(patch,tx,tz)&&distanceToEdge(patch,tx,tz)>1&&plants.boxFree(tx,tz,.25)){used.add(tk);plants.trunk(tx,tz,5.5+rng()*2,.10+rng()*.13)}}
      }
      carry-=length
     }
+   }
+   for(const {patch,mesh} of canopyMeshes){
+    const trees=forestTrees.get(patch)||[],pos=mesh.geometry.attributes.position,uv=mesh.geometry.attributes.uv,pp=[],uu=[];
+    // Keep interior canopy only where a planted boundary encloses it; near the
+    // perimeter require actual crown coverage, not just a forest polygon.
+    if(trees.length)for(let i=0;i<pos.count;i+=3){
+     const covered=(x,z)=>{const d=distanceToEdge(patch,x,z);return d>9||trees.some(t=>Math.hypot(x-t.x,z-t.z)<=t.r*1.15)};
+     if(![i,i+1,i+2].every(k=>covered(pos.getX(k),pos.getZ(k))))continue;
+     for(let k=i;k<i+3;k++){pp.push(pos.getX(k),pos.getY(k),pos.getZ(k));uu.push(uv.getX(k),uv.getY(k))}
+    }
+    mesh.geometry.dispose();if(!pp.length)continue;
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pp,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uu,2));g.computeVertexNormals();mesh.geometry=g;fences.add(mesh);
    }
   }
   plants.finish(fences);fences.visible=isHistorical();scene.add(fences);renderer.shadowMap.needsUpdate=true;
