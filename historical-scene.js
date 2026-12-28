@@ -114,7 +114,7 @@ export function makeBuildings(data,items,texture){
 
 
 // Selection keeps batched building meshes and their shadow performance intact.
-export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true}){
+export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true,rayForNDC=null}){
  let fences=null;const overlay=new THREE.Group(), cadastral=new THREE.Group();scene.add(overlay,cadastral);
  const ray=new THREE.Raycaster(),mouse=new THREE.Vector2(),canvas=renderer.domElement;
  const panel=document.createElement('section');panel.hidden=true;
@@ -208,10 +208,11 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   const d=isHistorical()?details?.buildings?.[i]:null;if(d?.number!=null)housesList.value=String(i);
   for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;
    const edges=new THREE.EdgesGeometry(g,20);g.dispose();const l=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xffe254,depthTest:false}));l.renderOrder=11;overlay.add(l)}
-  const buildingKind=d?.modern_kind==='church'?'Kirche / Kapelle':d?.modern_kind==='castle'?'Burg / Schloss':isHistorical()?'Historisches Gebäude':'Heutiges Gebäude';
+  const buildingKind=['watermill','mill'].includes(d?.historical_object?.kind)?'Mühle':d?.historical_object?.kind==='church'||d?.modern_kind==='church'?'Kirche / Kapelle':d?.modern_kind==='castle'?'Burg / Schloss':isHistorical()?'Historisches Gebäude':'Heutiges Gebäude';
   title(d?.historical_name||d?.modern_name|| (d?.number?'Haus '+d.number:buildingKind));
   if(d?.historical_name||d?.modern_name){row('Art',buildingKind);if(d.historical_name)row('Historischer Kartenname',d.historical_name);if(d.modern_name)row('Heutiger Name (OSM)',d.modern_name);if(d.number)row('Hausnummer',String(d.number));}
   row('Grundfläche',format(d?.area_m2??area(b)));
+  if(d?.historical_object){const o=d.historical_object;if(o.start)row('Datierung / Beginn',String(o.start));row('Historischer Nachweis',o.source+' · '+o.license);if(o.url){const a=document.createElement('a');a.href=o.url;a.target='_blank';a.rel='noopener';a.textContent='Quelle öffnen';panel.append(a)}if(d.waterwheel)row('Mühlrad','Modellierte Lage und Bewegung (Näherung)')}
   if(isHistorical()){
    row('Heutiger Bestand',d?.modern_match===true?'Ähnlicher Grundriss am selben Ort gefunden':d?.modern_match===false?'Kein passender heutiger Grundriss erkannt':'Nicht sicher zugeordnet');
    if(!d?.number)row('Hausnummer',details?.annotated?'Nicht eindeutig gelesen':'Noch nicht ausgewertet');
@@ -242,18 +243,62 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);down=null});
  canvas.addEventListener('pointerup',e=>{
   pointers.delete(e.pointerId);if(!down||moved||down[2]!==e.pointerId||e.button!==0){down=null;return}down=null;
-  const box=canvas.getBoundingClientRect();mouse.set((e.clientX-box.left)/box.width*2-1,-(e.clientY-box.top)/box.height*2+1);ray.setFromCamera(mouse,camera);
+  const box=canvas.getBoundingClientRect();mouse.set((e.clientX-box.left)/box.width*2-1,-(e.clientY-box.top)/box.height*2+1);if(rayForNDC)rayForNDC(ray,mouse);else ray.setFromCamera(mouse,camera);
   if(cadastral.visible&&isHistorical()){const label=ray.intersectObjects(cadastral.children.filter(o=>o.isSprite),false)[0];if(label){selectHouse(label.object.userData.houseIndex);return}}
   const group=getGroup(),hit=group&&ray.intersectObjects(group.children,false)[0],land=ground&&ray.intersectObject(ground,false)[0];
   if(hit&&(!land||hit.distance<=land.distance+.05)){const ranges=hit.object.userData.pickRanges||[];let lo=0,hi=ranges.length-1;while(lo<=hi){const m=(lo+hi)>>1,r=ranges[m];if(hit.faceIndex<r.start)hi=m-1;else if(hit.faceIndex>=r.end)lo=m+1;else{selectHouse(r.index);return}}}
   if(land&&isHistorical()){const {x,z}=land.point;let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)&&!(p.holes||[]).some(r=>contains(r,x,z))){best=i;min=p.area_m2}});if(best>=0){selectParcel(best);return}}
   clear();
  });
- return {clear,selectHouse,selectParcel,updateMode,setDetails(value){details=value;rebuildFences();refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
+ return {clear,selectHouse,selectParcel,updateMode,dispose(){clear();panel.remove();toolbar.remove();overlay.removeFromParent();cadastral.removeFromParent();fences?.removeFromParent()},setDetails(value){details=value;rebuildFences();refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
 
 }
 // Published revisions without details.json can still show the old footprint/match attributes.
 export function legacyBuildingDetails(data,vectors){
  const index=new Map();for(const f of vectors.features||[]){const p=f.properties;if(p?.class!=='building'||!p.id)continue;const key=String(p.matched?p.modern_id:p.id);const old=index.get(key);index.set(key,{area_m2:(old?.area_m2||0)+(p.area_m2||0),modern_match:!!p.matched})}
  return {buildings:data.historical.map(b=>index.get(String(b.id))||{}),parcels:[]};
+}
+
+/** Lightweight, explicitly illustrative historical details, in one instanced batch. */
+export function historicalLife(data,details={}){
+ const group=new THREE.Group(),smokePoints=[],wheels=[],labels=[],chimneys=[];
+ const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const n=data.elevation.length,s=data.size;
+ function ground(x,z){const u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j,h=data.elevation;return (a+b<=1?h[j][i]+a*(h[j][i+1]-h[j][i])+b*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-a)*(h[j+1][i]-h[j+1][i+1])+(1-b)*(h[j][i+1]-h[j+1][i+1]))-data.minElevation}
+ const brick=new THREE.MeshStandardMaterial({color:0x9a8172,roughness:1}),cap=new THREE.MeshStandardMaterial({color:0x736158,roughness:1}),wood=new THREE.MeshStandardMaterial({color:0x65503a,roughness:.95});
+ const cube=new THREE.BoxGeometry(1,1,1),dummy=new THREE.Object3D();
+ for(const [i,b] of data.historical.entries()){
+  const d=details.buildings?.[i]||{},obj=d.historical_object,faces=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)),pts=faces.flatMap(f=>f.rings?.[0]||[]);
+  if(!pts.length)continue;
+  const box=new THREE.Box3().setFromPoints(pts.map(p=>new THREE.Vector3(...p))),center=box.getCenter(new THREE.Vector3()),area=d.area_m2||((box.max.x-box.min.x)*(box.max.z-box.min.z));
+  const nonResidential=b.type==='ruin'||['church','castle'].includes(obj?.kind)||['church','castle'].includes(d.modern_kind)||(data.castle&&Math.hypot(center.x-data.castle[0],center.z-data.castle[1])<65);
+  if(!nonResidential&&area>=9){
+   const triangles=[];
+   for(const f of faces){const g=faceGeometry(f,data.minElevation,s);if(!g)continue;const a=g.attributes.position;for(let j=0;j<a.count;j+=3){const p=new THREE.Vector3().fromBufferAttribute(a,j),q=new THREE.Vector3().fromBufferAttribute(a,j+1),r=new THREE.Vector3().fromBufferAttribute(a,j+2),area=Math.abs((q.x-p.x)*(r.z-p.z)-(q.z-p.z)*(r.x-p.x))/2;if(area>.8)triangles.push({p:p.add(q).add(r).multiplyScalar(1/3),area})}g.dispose()}
+   triangles.sort((a,b)=>b.area-a.area);
+   const spots=[],count=area>260?3:area>110?2:1;
+   for(const t of triangles){if(spots.length>=count)break;if(spots.some(p=>p.distanceTo(t.p)<3))continue;spots.push(t.p)}
+   for(const p of spots){const h=.95+(i%4)*.12;chimneys.push({x:p.x,y:p.y+h*.15,z:p.z,h});smokePoints.push(new THREE.Vector3(p.x,p.y+h*.8,p.z))}
+  }
+  if(d.waterwheel){const a=d.waterwheel.wall,c=d.waterwheel.water;let dx=c[0]-a[0],dz=c[1]-a[1];if(Math.hypot(dx,dz)<.1){dx=a[0]-center.x;dz=a[1]-center.z}const len=Math.hypot(dx,dz);if(len<.1)continue;dx/=len;dz/=len;
+   const wheel=new THREE.Group(),spin=new THREE.Group();wheel.add(spin);wheel.position.set(a[0]+dx*.8,Math.max(ground(a[0],a[1]),ground(c[0],c[1]))+1.35,a[1]+dz*.8);wheel.rotation.y=Math.atan2(dx,dz);
+   const radius=1.5;for(const z of [-.30,.30]){const rim=new THREE.Mesh(new THREE.TorusGeometry(radius,.105,5,20),wood);rim.position.z=z;spin.add(rim)}
+   for(let j=0;j<10;j++){const t=j*Math.PI/5;const blade=new THREE.Mesh(cube,wood);blade.scale.set(.14,1.42,.66);blade.position.set(Math.sin(t)*.75,Math.cos(t)*.75,0);blade.rotation.z=-t;spin.add(blade);const paddle=new THREE.Mesh(cube,wood);paddle.scale.set(.42,.12,.76);paddle.position.set(Math.sin(t)*1.46,Math.cos(t)*1.46,0);paddle.rotation.z=-t;spin.add(paddle)}
+   group.add(wheel);wheels.push(spin);
+  }
+ }
+ if(chimneys.length){const body=new THREE.InstancedMesh(cube,brick,chimneys.length),top=new THREE.InstancedMesh(cube,cap,chimneys.length);chimneys.forEach((v,i)=>{dummy.position.set(v.x,v.y,v.z);dummy.scale.set(.58,v.h,.58);dummy.updateMatrix();body.setMatrixAt(i,dummy.matrix);dummy.position.y=v.y+v.h/2;dummy.scale.set(.73,.15,.73);dummy.updateMatrix();top.setMatrixAt(i,dummy.matrix)});body.castShadow=top.castShadow=true;group.add(body,top)}
+ let smoke=null;const smokeGeo=new THREE.SphereGeometry(1,5,4);
+ if(smokePoints.length&&!reduced){smoke=new THREE.InstancedMesh(smokeGeo,new THREE.MeshBasicMaterial({color:0xd9d8d0,transparent:true,opacity:.10,depthWrite:false}),smokePoints.length*3);smoke.frustumCulled=false;group.add(smoke)}
+ for(const p of details.historical_places||[]){
+  if(!p.name||!p.point)continue;const [x,z]=p.point;if(Math.hypot(x,z)<s*.07)continue;
+  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;const ctx=canvas.getContext('2d');ctx.font='bold 42px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';ctx.strokeStyle='#26352be0';ctx.lineWidth=7;ctx.strokeText(p.name,256,48,490);ctx.fillStyle='#fff9e8';ctx.fillText(p.name,256,48,490);
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));sprite.position.set(x,ground(x,z)+22,z);sprite.scale.set(112,21,1);sprite.renderOrder=12;group.add(sprite);labels.push(sprite)
+ }
+ let last=-Infinity;
+ return {group,update(now,distance=500){if(now-last<75)return false;last=now;const t=now/1000;for(const w of wheels)w.rotation.z=reduced?0:-t*.75;
+  if(smoke){smoke.visible=distance<1000; if(smoke.visible){smokePoints.forEach((p,i)=>{for(let j=0;j<3;j++){const f=(t*.24+j/3+i*.618)%1;dummy.position.set(p.x+f*2.6,p.y+f*5,p.z+Math.sin(i+f*2)*f*.7);dummy.scale.setScalar((.35+f*.9)*(1-f*.65));dummy.updateMatrix();smoke.setMatrixAt(i*3+j,dummy.matrix)}});smoke.instanceMatrix.needsUpdate=true}}
+  for(const l of labels){l.material.opacity=THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
+  return !!(wheels.length||smoke?.visible||labels.length);
+ },dispose(){group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.removeFromParent()}};
 }
