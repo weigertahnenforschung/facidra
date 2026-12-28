@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {cadastrePreview} from '/cadastre-preview.js';
-import {terrain,makeBuildings,installBuildingPicker} from '/historical-scene.js?v=walls-gardens-2';
+import {terrain,makeBuildings,historicalLife,installBuildingPicker} from '/historical-scene.js?v=historical-life-1';
 
 // Lightweight atmospheric sky: one sphere, no postprocessing passes or assets.
 function atmosphere(scene,size){
@@ -43,7 +43,7 @@ function atmosphere(scene,size){
 }
 
 const $=id=>document.getElementById(id);
-let picker,cadastreData;let data,info,renderer,scene,camera,controls,terrainMesh,groups={},maps={},mode='historical',view='3d',zoom=1,tx=0,ty=0;
+let picker,cadastreData,life;let data,info,renderer,scene,camera,controls,terrainMesh,groups={},maps={},mode='historical',view='3d',zoom=1,tx=0,ty=0;
 const noCache={cache:'no-store'};
 const loader=new THREE.TextureLoader();
 const groundSession=Date.now();
@@ -83,9 +83,9 @@ async function init3D(){
  terrainMesh=terrain(data,maps.historical);scene.add(terrainMesh);
  groups.today=makeBuildings(data,data.today,maps.today);groups.historical=makeBuildings(data,data.historical,maps.today);scene.add(groups.today,groups.historical);selectMode(mode);
  picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>groups[mode],ground:terrainMesh,container:$('scene'),isHistorical:()=>mode==='historical'});
- fetch('/reconstruction/details.json',noCache).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(d=>{cadastreData=d;picker.setDetails(d);if(view==='parcels')show('parcels');$('cadastreStatus').textContent=d.annotated?'Kataster geladen: '+d.buildings.filter(b=>b.number).length+' Hausnummern · '+d.parcels.length+' Flurstücke.':'Keine gespeicherte Katasterauswertung für diesen Ort.'}).catch(e=>{$('cadastreStatus').textContent='Kataster konnte nicht geladen werden: '+e.message;$('cadastreStatus').classList.add('bad');console.error(e)});
+ fetch('/reconstruction/details.json',noCache).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(d=>{cadastreData=d;picker.setDetails(d);life?.dispose();life=historicalLife(data,d);scene.add(life.group);life.group.visible=mode==='historical';renderer.shadowMap.needsUpdate=true;if(view==='parcels')show('parcels');$('cadastreStatus').textContent=d.annotated?'Kataster geladen: '+d.buildings.filter(b=>b.number).length+' Hausnummern · '+d.parcels.length+' Flurstücke.':'Keine gespeicherte Katasterauswertung für diesen Ort.'}).catch(e=>{$('cadastreStatus').textContent='Kataster konnte nicht geladen werden: '+e.message;$('cadastreStatus').classList.add('bad');console.error(e)});
  new ResizeObserver(resize).observe($('scene'));resize();
- renderer.setAnimationLoop(()=>{if(view==='3d'){controls.update();air.draw(camera);renderer.render(scene,camera)}});
+ renderer.setAnimationLoop(now=>{if(view==='3d'){controls.update();if(life){life.group.visible=mode==='historical';if(mode==='historical')life.update(now,camera.position.distanceTo(controls.target));}air.draw(camera);renderer.render(scene,camera)}});
 }
 function selectMode(m){if(mode!==m)picker?.clear();mode=m;picker?.updateMode();updateShading();$('now').classList.toggle('active',m==='today');$('historic').classList.toggle('active',m==='historical');if(terrainMesh){terrainMesh.material.map=maps[m];terrainMesh.material.map.needsUpdate=true;terrainMesh.material.needsUpdate=true;renderer.shadowMap.needsUpdate=true;groups.today.visible=m==='today';groups.historical.visible=m==='historical'}if(view==='ground')show('ground')}
 const sources={removed:[['/reconstruction/removed-buildings.png','Rot = entfernte Gebäude · historische Karte'],['/reconstruction/registered.png','Historische Karte ohne Markierung']],linegrid:[['/data/historic.png','Original – unverändert'],['/reconstruction/parcel-grid-raw.png','Gemini – Schwarz-Weiß-Grenzbild (2K)']],parcels:[['/reconstruction/registered.png','Historische Karte'],['/reconstruction/parcel-boundaries.png','Erkannte Flurstücksgrenzen']],compare:[['/data/historic.png','Uraufnahme'],['/reconstruction/mask.png','Historische Klassen']],landuse:[['/reconstruction/modern-land.png','Heutige Flächennutzung'],['/reconstruction/target.png','Historischer Sollzustand']],difference:[['/reconstruction/difference.png','Weiß = vollständig neu zu gestalten']],registered:[['/reconstruction/registered.png','Korrigierte Uraufnahme'],['/data/dop.png','Heute']]};
