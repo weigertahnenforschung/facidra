@@ -55,7 +55,7 @@ export function makeBuildings(data,items,texture){
  const pc=plankCanvas.getContext('2d');pc.fillStyle='#775b41';pc.fillRect(0,0,128,128);
  for(let i=0;i<8;i++){const shade=86+(i*29%37);pc.fillStyle='rgb('+Math.round(shade*1.25)+','+shade+','+Math.round(shade*.75)+')';pc.fillRect(i*16,0,15,128);pc.fillStyle='#44382c';pc.fillRect(i*16,0,1,128);pc.fillStyle='#b2957130';pc.fillRect(i*16+3,0,1,128)}
  const plankTex=new THREE.CanvasTexture(plankCanvas);plankTex.colorSpace=THREE.SRGBColorSpace;plankTex.wrapS=plankTex.wrapT=THREE.RepeatWrapping;
- const barnWalls=[0xc4b49e,0xa99a85,0xd4c0a3,0x948677].map(c=>material(c,plankTex)),barnRoof=[0x675247,0x604a3b,0x765844,0x7e6752].map(c=>material(c)),barnDoor=material(0x48392b),barnTrim=material(0x9a8060);
+ const barnWalls=[0xb6a48e,0xbbaa94,0xb2a08a,0xc0af99,0xb8a38b,0xb3a38f,0xbca991,0xa39380,0xcbbba5,0xb7a58f,0xb9a892,0xb4a28d].map(c=>material(c,plankTex)),barnRoof=[0x705c4e,0x746052,0x786252,0x6d594c].map(c=>material(c)),barnDoor=material(0x48392b),barnTrim=material(0x9a8060);
  const castleStone=material(0x968a76),castleTop=material(0xb1a28d);
  const frameMat=material(0x9a8d7a),glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0;group.userData.items=items;
  function append(g,mat){if(barnWalls.includes(mat)){const a=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv;for(let i=0;i<a.count;i++){const t=Math.abs(n.getX(i))>Math.abs(n.getZ(i))?a.getZ(i):a.getX(i);u.setXY(i,t/2.0,a.getY(i)/4)}}let b=buckets.get(mat);if(!b){b={p:[],uv:[],n:[],ranges:[]};buckets.set(mat,b)}const start=b.p.length/9;for(const v of g.attributes.position.array)b.p.push(v);const last=b.ranges.at(-1);if(last?.index===buildingIndex)last.end=b.p.length/9;else b.ranges.push({start,end:b.p.length/9,index:buildingIndex});for(const v of g.attributes.uv.array)b.uv.push(v);for(const v of g.attributes.normal.array)b.n.push(v);g.dispose()}
@@ -154,8 +154,8 @@ export function makeBuildings(data,items,texture){
    if(run>=0)cap(run,n);
   }
  }
- function wallIndex(b,center){let hash=2166136261;for(const c of String(b.id)+'@'+center.map(v=>v.toFixed(2)).join(',')){hash=Math.imul(hash^c.charCodeAt(0),16777619)}return (hash>>>0)%walls.length}
- items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;if(f.kind==='wall')renderedWalls.push(f);append(g,f.kind==='masonry-top'?castleTop:f.kind==='roof'?roof:f.kind==='estimated-roof'?(economy?barnRoof[i%4]:estimated[i%4]):wall);foundation(f,wall);if(!masonry)windows(f,center,economy,f===doorWall,church)}closeMissingWalls(b,wall,renderedWalls,center,economy,church)});
+ function wallIndex(b,center,count=walls.length){let hash=2166136261;for(const c of String(b.id)+'@'+center.map(v=>v.toFixed(2)).join(',')){hash=Math.imul(hash^c.charCodeAt(0),16777619)}return (hash>>>0)%count}
+ items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center,barnWalls.length)]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;if(f.kind==='wall')renderedWalls.push(f);append(g,f.kind==='masonry-top'?castleTop:f.kind==='roof'?roof:f.kind==='estimated-roof'?(economy?barnRoof[i%4]:estimated[i%4]):wall);foundation(f,wall);if(!masonry)windows(f,center,economy,f===doorWall,church)}closeMissingWalls(b,wall,renderedWalls,center,economy,church)});
 
  for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
  return group;
@@ -202,8 +202,8 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  function gardenPlants(){
   const occupied=buildFootprintIndex(data),half=data.size/2,branches=[],treeSets=[[],[],[]],shrubSets=[[],[]];
   const mobile=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
-  const treePalette=[0x46523a,0x4d583c,0x3f5038,0x51583c,0x43523d,0x596044];
-  const shrubPalette=[0x3e4c34,0x46513a,0x414f37,0x4b563f,0x50563d];
+  const treePalette=[0x65705a,0x6b745e,0x606e59,0x71765e,0x64705e,0x767b65];
+  const shrubPalette=[0x606b55,0x68715c,0x636e59,0x6d755f,0x72765f];
   const boxFree=(x,z,r)=>Math.abs(x)+r<half&&Math.abs(z)+r<half&&!occupied(x,z)&&[0,1,2,3,4,5,6,7].every(i=>!occupied(x+Math.cos(i*Math.PI/4)*r,z+Math.sin(i*Math.PI/4)*r));
   const visualSeed=(x,z)=>Math.imul(Math.round(x*100),73856093)^Math.imul(Math.round(z*100),19349663);
   const axis=new THREE.Vector3(0,1,0);
@@ -235,7 +235,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   function crownGeometry(seed,isShrub){
    const rng=histRandom(seed),positions=[],normals=[],uv=[],colours=[];
    function clump(cx,cy,cz,sx,sy,sz,detail){
-    const g=new THREE.IcosahedronGeometry(1,detail),p=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv,phase=rng()*6.28,shade=.80+rng()*.16;
+    const g=new THREE.IcosahedronGeometry(1,detail),p=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv,phase=rng()*6.28,shade=.88+rng()*.10;
     for(let i=0;i<p.count;i++){
      const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
      const broad=Math.sin(x*5.7+y*3.4+phase)*Math.cos(z*4.8-y*2.9+phase*.6),fine=Math.sin(x*15.3+z*13.7+phase)*Math.sin(y*12.9-z*9.2+phase);
@@ -245,7 +245,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      const nx=n.getX(i)/sx,ny=n.getY(i)/sy,nz=n.getZ(i)/sz,l=Math.hypot(nx,ny,nz)||1;normals.push(nx/l,ny/l,nz/l);
      uv.push(u.getX(i)+phase*.17,u.getY(i)+phase*.13);
      const brightness=THREE.MathUtils.clamp(shade+(y*.10)+(broad*.055)+(fine*.035),.60,1);
-     colours.push(brightness,brightness*.99,brightness*.95);
+     colours.push(brightness,brightness*.99,brightness*.98);
     }
     g.dispose();
    }
