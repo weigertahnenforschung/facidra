@@ -15,7 +15,7 @@ def validate_extent(extent):
 class Dashboard:
     def __init__(self):
         self.lock=threading.RLock()
-        self.active="kallmuenz"
+        self.active=None
         self.running=False
         self.stage="Bereit"
         self.error=""
@@ -27,6 +27,7 @@ class Dashboard:
 
     def folders(self):
         slug=self.active
+        if slug is None:return BASE/".unselected",BASE/".unselected","Ort auswählen"
         return BASE/slug/source_version(slug),reconstruction_dir(slug),places()[slug][0]
 
     def log(self,line):
@@ -48,12 +49,21 @@ class Dashboard:
         if not marker.is_file() or not self.complete(slug):return False
         return all(not (path/f).exists() or (path/f).stat().st_mtime_ns<=marker.stat().st_mtime_ns for f in ("manifest.json","details.json","scene.json","ground.png","parcel-verified.json","house-annotations.json","parcel-grid.json"))
 
+    def saved(self):
+        with self.lock:
+            items=[]
+            for slug,v in places().items():
+                old=BASE/slug/source_version(slug);out=reconstruction_dir(slug)
+                if not any((old/f).is_file() for f in ("historic.png","dop.png")) and not any((out/f).is_file() for f in ("manifest.json","gemini-raw.png","scene.json")):continue
+                items.append(dict(id=slug,name=v[0],label=v[0],size=v[3],lon=v[1],lat=v[2],ready=self.complete(slug),published=self.published(slug),preview=(out/"scene.json").exists(),image=(old/"historic.png").exists()))
+            return sorted(items,key=lambda x:x["name"].casefold())
+
     def status(self):
         with self.lock:
             old,out,title=self.folders()
             return dict(place=self.active,title=title,running=self.running,stage=self.stage,error=self.error,logs=list(self.logs),
-                ready=self.complete(self.active),preview=(out/"scene.json").exists() and (out/"manifest.json").exists(),
-                original=(old/"historic.png").exists(),mask=(out/"gemini-raw.png").exists(),linegrid=(out/"parcel-grid-raw.png").exists(),published=self.published(self.active),
+                ready=bool(self.active and self.complete(self.active)),preview=(out/"scene.json").exists() and (out/"manifest.json").exists(),
+                original=(old/"historic.png").exists(),mask=(out/"gemini-raw.png").exists(),linegrid=(out/"parcel-grid-raw.png").exists(),published=bool(self.active and self.published(self.active)),
                 hasGemini=bool(self.gemini),hasSupabase=bool(self.supabase))
 
     def search(self,q):
@@ -94,10 +104,12 @@ class Dashboard:
         slug=body.get("id")
         with self.lock:
             if self.running:raise ValueError("Eine Rekonstruktion läuft bereits.")
+            if body.get("home"):
+                self.active=None;self.error="";self.stage="Bereit";self.logs.clear();return
             known=places().get(slug)
             if not known and slug not in self.suggestions:raise ValueError("Bitte einen Ort aus der Vorschlagsliste auswählen.")
             if body.get("viewOnly"):
-                if not self.complete(slug):raise ValueError("Noch keine fertige Karte vorhanden.")
+                if not known or not any(x["id"]==slug for x in self.saved()):raise ValueError("Keine gespeicherten Daten vorhanden.")
                 self.active=slug;self.error="";self.stage="Gespeicherte Karte";self.logs.clear();return
             if not body.get("consent"):raise ValueError("KI-Aufrufe und Veröffentlichung müssen bestätigt werden.")
             gemini=str(body.get("gemini") or self.gemini).strip()
