@@ -46,9 +46,9 @@ export function terrain(data,texture){
  const pos=geom.attributes.position,spacing=s/subdivisions,half=s/2;
  function sample(x,z){const u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j;return (h[j][i]*(1-a)+h[j][i+1]*a)*(1-b)+(h[j+1][i]*(1-a)+h[j+1][i+1]*a)*b-data.minElevation}
  for(let i=0;i<pos.count;i++)pos.setY(i,sample(pos.getX(i),pos.getZ(i)));
- for(const p of regions){if(!Number.isFinite(p.waterLevel))continue;const [x0,z0,x1,z1]=regionBounds(p),blend=Math.max(2.5,spacing*3),rings=[p.ring,...(p.holes||[])];
+ for(const p of regions){if(!Number.isFinite(p.waterLevel))continue;const [x0,z0,x1,z1]=regionBounds(p),blend=Math.max(1.5,spacing*1.35),rings=[p.ring,...(p.holes||[])];
  const distance=(x,z)=>{let best=Infinity;for(const ring of rings)for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],t=THREE.MathUtils.clamp(((x-a[0])*dx+(z-a[1])*dz)/Math.max(1e-9,dx*dx+dz*dz),0,1);best=Math.min(best,Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz));}return best};
- for(let j=Math.max(0,Math.floor((z0+half-blend)/spacing));j<=Math.min(subdivisions,Math.ceil((z1+half+blend)/spacing));j++)for(let i=Math.max(0,Math.floor((x0+half-blend)/spacing));i<=Math.min(subdivisions,Math.ceil((x1+half+blend)/spacing));i++){const k=j*(subdivisions+1)+i,x=pos.getX(k),z=pos.getZ(k),d=distance(x,z),inside=inRegion(p,x,z);if(inside||d<spacing*.85){pos.setY(k,Math.min(pos.getY(k),p.waterLevel-.45));}else if(d<blend){const t=THREE.MathUtils.smoothstep(d,spacing*.85,blend);pos.setY(k,THREE.MathUtils.lerp(Math.min(pos.getY(k),p.waterLevel-.45),pos.getY(k),t));}}
+ for(let j=Math.max(0,Math.floor((z0+half-blend)/spacing));j<=Math.min(subdivisions,Math.ceil((z1+half+blend)/spacing));j++)for(let i=Math.max(0,Math.floor((x0+half-blend)/spacing));i<=Math.min(subdivisions,Math.ceil((x1+half+blend)/spacing));i++){const k=j*(subdivisions+1)+i,x=pos.getX(k),z=pos.getZ(k),d=distance(x,z),inside=inRegion(p,x,z);if(inside||d<spacing*.35){pos.setY(k,Math.min(pos.getY(k),p.waterLevel-.45));}else if(d<blend){const t=THREE.MathUtils.smoothstep(d,spacing*.35,blend);pos.setY(k,THREE.MathUtils.lerp(Math.min(pos.getY(k),p.waterLevel-.45),pos.getY(k),Math.pow(t,.45)));}}
  }
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
@@ -516,7 +516,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      if(!length)continue;
      for(;carry<length;carry+=3.1){
       const bx=a[0]+dx*carry/length,bz=a[1]+dz*carry/length;
-      const rng=histRandom(hash(bx,bz)),h=8.5+rng()*2.2;let r=2.7+rng()*1.25;
+      const rng=histRandom(hash(bx,bz)),h=large(patch)?7.4+rng()*1.25:8.5+rng()*2.2;let r=2.7+rng()*1.25;
       const nx=-dz/length,nz=dx/length;
       let spot=null;
       for(const sign of [1,-1])for(const inset of [r*1.35,r*1.65,r*2]){
@@ -552,10 +552,10 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     if(trees.length)for(let i=0;i<pos.count;i+=3){
      const covered=(x,y,z)=>{const d=distanceToEdge(patch,x,z);return d>6||nearby(x,z).some(t=>{const horizontal=Math.hypot(x-t.x,z-t.z)/(t.r*.95),vertical=(y-t.y-t.h*.72)/(t.h*.32);return horizontal*horizontal+vertical*vertical<=1})};
      if(![i,i+1,i+2].every(k=>covered(pos.getX(k),pos.getY(k),pos.getZ(k))))continue;
-     for(let k=i;k<i+3;k++){pp.push(pos.getX(k),pos.getY(k),pos.getZ(k));uu.push(uv.getX(k),uv.getY(k))}
+     for(let k=i;k<i+3;k++){const x=pos.getX(k),z=pos.getZ(k);let y=pos.getY(k),sum=0,weight=0;for(const t of nearby(x,z)){const d=Math.hypot(x-t.x,z-t.z),w=Math.max(0,1-d/(t.r+3));if(w){sum+=(t.y+t.h*.88)*w;weight+=w}}if(weight)y=THREE.MathUtils.lerp(y,sum/weight,Math.min(1,weight));pp.push(x,y,z);uu.push(uv.getX(k),uv.getY(k))}
     }
     mesh.geometry.dispose();if(!pp.length)continue;
-    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pp,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uu,2));g.computeVertexNormals();mesh.geometry=g;fences.add(mesh);
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pp,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uu,2));g.computeVertexNormals();const normals=g.attributes.normal,vertices=g.attributes.position,shared=new Map();for(let i=0;i<vertices.count;i++){const k=[vertices.getX(i),vertices.getY(i),vertices.getZ(i)].map(v=>Math.round(v*1000)).join(':');let v=shared.get(k);if(!v)shared.set(k,v=new THREE.Vector3());v.add(new THREE.Vector3(normals.getX(i),normals.getY(i),normals.getZ(i)))}for(let i=0;i<vertices.count;i++){const k=[vertices.getX(i),vertices.getY(i),vertices.getZ(i)].map(v=>Math.round(v*1000)).join(':');const v=shared.get(k).normalize();normals.setXYZ(i,v.x,v.y,v.z)}mesh.geometry=g;fences.add(mesh);
    }
   }
   plants.finish(fences);fences.visible=isHistorical();scene.add(fences);renderer.shadowMap.needsUpdate=true;
