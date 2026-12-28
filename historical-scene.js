@@ -395,18 +395,28 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   const woods=data.forestRegions?.length?data.forestRegions:(details?.parcels||[]).filter(p=>p.land_use==='forest');
   const map=ground?.material?.map;
   if(woods.length&&map?.image){
-   const canopy=drapedPatches(fences,data,woods,new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide,roughness:1}),3.2,7.0,720000);
-   if(canopy){
-    const {position,uv}=canopy.geometry.attributes;
-    for(let i=0;i<position.count;i++){
-     const x=position.getX(i),z=position.getZ(i);
-     uv.setXY(i,.5+x/data.size,.5-z/data.size);
-     // Continuous, deterministic crown-scale relief on top of the original DGM.
-     const relief=.65*Math.sin(x*.71+Math.sin(z*.39)*1.3)*Math.cos(z*.67)+.38*Math.sin(x*1.17+z*.91)+.28*Math.cos(x*.43-z*.53);
-     position.setY(i,position.getY(i)+relief);
+   const areaOf=ring=>Math.abs(ring.reduce((sum,p,i)=>{const q=ring[(i+1)%ring.length];return sum+p[0]*q[1]-q[0]*p[1]},0))/2;
+   const patchArea=p=>areaOf(p.ring)-(p.holes||[]).reduce((sum,r)=>sum+areaOf(r),0);
+   const large=p=>patchArea(p)>=120;
+   const distanceToEdge=(p,x,z)=>{
+    let best=Infinity;
+    for(const ring of [p.ring,...(p.holes||[])])for(let i=0;i<ring.length;i++){
+     const a=ring[i],b=ring[(i+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],t=THREE.MathUtils.clamp(((x-a[0])*dx+(z-a[1])*dz)/Math.max(.000001,dx*dx+dz*dz),0,1);
+     best=Math.min(best,Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz));
+    }return best;
+   };
+   const canopyMat=new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide,roughness:1});
+   // Independent area-adaptive grids: no shared vertex cap can starve later woods.
+   for(const patch of woods){
+    if(!patch.ring?.length||!large(patch))continue;
+    const [x0,z0,x1,z1]=regionBounds(patch),step=Math.max(1.6,Math.sqrt((x1-x0)*(z1-z0)/42000)),inset=2.2,positions=[],uv=[],cache=new Map();
+    const nx=Math.max(1,Math.ceil((x1-x0)/step)),nz=Math.max(1,Math.ceil((z1-z0)/step));
+    function point(i,j){const key=j*(nx+1)+i;if(cache.has(key))return cache.get(key);const x=x0+(x1-x0)*i/nx,z=z0+(z1-z0)*j/nz;const p={x,z,ok:inRegion(patch,x,z)&&distanceToEdge(patch,x,z)>=inset};cache.set(key,p);return p}
+    function emit(a,b,c){if(![a,b,c].every(p=>p.ok))return;for(const [u,v] of [[a,b],[b,c],[c,a]]){const x=(u.x+v.x)/2,z=(u.z+v.z)/2;if(!inRegion(patch,x,z)||distanceToEdge(patch,x,z)<inset)return}
+     for(const p of [a,b,c]){const {x,z}=p,relief=.65*Math.sin(x*.71+Math.sin(z*.39)*1.3)*Math.cos(z*.67)+.38*Math.sin(x*1.17+z*.91)+.28*Math.cos(x*.43-z*.53);positions.push(x,height(x,z)+8.2+relief,z);uv.push(.5+x/data.size,.5-z/data.size)}
     }
-    position.needsUpdate=true;uv.needsUpdate=true;canopy.geometry.computeVertexNormals();canopy.geometry.computeBoundingSphere();
-    canopy.castShadow=true;
+    for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const a=point(i,j),b=point(i+1,j),c=point(i,j+1),d=point(i+1,j+1);emit(a,c,b);emit(b,c,d)}
+    if(positions.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();const mesh=new THREE.Mesh(g,canopyMat);mesh.castShadow=mesh.receiveShadow=true;fences.add(mesh)}
    }
    const used=new Set();
    for(const patch of woods)for(const ring of [patch.ring,...(patch.holes||[])]){
@@ -417,7 +427,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      if(!length)continue;
      for(;carry<length;carry+=3.1){
       const bx=a[0]+dx*carry/length,bz=a[1]+dz*carry/length;
-      const rng=histRandom(hash(bx,bz)),h=8.1+rng()*1.5,r=3.2+rng()*.65;
+      const rng=histRandom(hash(bx,bz)),small=!large(patch),h=small?4.5+rng()*2:9.1+rng()*1.5,r=small?Math.min(2.4,Math.max(.45,Math.sqrt(patchArea(patch))*.19)):3.2+rng()*.65;
       const nx=-dz/length,nz=dx/length;
       let spot=null;
       for(const sign of [1,-1])for(const inset of [r*1.35,r*1.65,r*2]){
