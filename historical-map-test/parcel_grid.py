@@ -142,7 +142,7 @@ def read_tiled(key,model,original,grid,region,osig,preview=False):
                     if not (x0<=x<x1 and y0<=y<y1):continue
                     found.append({**r,"point":[x/w*1000,y/h*1000]})
                 except (TypeError,ValueError,KeyError):continue
-    return {"readings":found,"usage":usages,"signature":osig,"method":"region-ids-v2"}
+    return {"readings":found,"usage":usages,"signature":osig,"method":"coordinates-only-v4"}
 
 def apply_readings(raw,region,by_region):
     h,w=region.shape
@@ -520,10 +520,10 @@ def main():
     from historical_details import fetch_modern_names
     if not args.local_only and not args.assign_only and not args.vision_ocr:fetch_modern_names(OUT,meta)
     details=build_details(OUT);write_json(OUT/"details.json",details)
-    if not args.assign_only and not args.vision_ocr and meta.get("status")=="complete":
+    if not args.assign_only and not args.vision_ocr and not args.refresh_ocr and meta.get("status")=="complete":
         from reconstruction import refresh_field_water
         try:refresh_field_water(details=details.get("parcels",[]))
         except (OSError,ValueError,TypeError,KeyError) as exc:print(f"Acker-/Wasser-Aktualisierung übersprungen: {exc}. Über den lokalen Button erneut versuchen.",flush=True)
-    print(f"{len(parcels)} Flächen · {sum(bool(p.get('number')) for p in parcels)} mit Nummer/Buchstabe · {len(houses)} direkt gelesene Hausnummern · {sum(bool(p.get('house_number_inferred')) for p in parcels)} geometrisch zugeordnete Nummern. Katasterauswertung gespeichert.",flush=True)
+    print(f"{len(parcels)} Flächen · {sum(bool(p.get('number')) for p in parcels)} mit Nummer/Buchstabe · {len(houses)} direkt gelesene Hausnummern · {sum(bool(b.get('grid_house_number')) for b in read(OUT/'scene.json')['historical'])} geometrisch zugeordnete Nummern. Katasterauswertung gespeichert.",flush=True)
 if __name__=="__main__":main()
 
