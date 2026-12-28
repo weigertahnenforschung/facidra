@@ -1,10 +1,11 @@
 """Stable per-place names, extents and cache paths shared by the local tools."""
-import json,re
+import json,re,hashlib
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
 BASE=ROOT/".local"
 REGISTRY=BASE/"places.json"
+EXTENTS=BASE/"place-extents.json"
 BUILTIN={
  "kallmuenz":("Kallmünz",11.955,49.1612,840),
  "burglengenfeld":("Burglengenfeld",12.0400,49.2065,1000),
@@ -18,7 +19,22 @@ def places():
         for slug,item in json.loads(REGISTRY.read_text()).items():
             if slug not in data and re.fullmatch(r"[a-z0-9-]+",slug) and len(item)==4:
                 data[slug]=tuple(item)
+    if EXTENTS.exists():
+        for slug,item in json.loads(EXTENTS.read_text()).items():
+            if slug in data and len(item)==4:data[slug]=tuple(item)
     return data
+
+def set_extent(slug,item):
+    data=json.loads(EXTENTS.read_text()) if EXTENTS.exists() else {}
+    data[slug]=list(item)
+    BASE.mkdir(parents=True,exist_ok=True)
+    tmp=EXTENTS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2))
+    tmp.replace(EXTENTS)
+
+def extent_suffix(slug):
+    data=json.loads(EXTENTS.read_text()) if EXTENTS.exists() else {}
+    return "-area-"+hashlib.sha256(json.dumps(data[slug][1:],separators=(",",":")).encode()).hexdigest()[:10] if slug in data else ""
 
 def register(slug,item):
     if slug in places():return
@@ -30,10 +46,10 @@ def register(slug,item):
     tmp.replace(REGISTRY)
 
 def source_version(slug):
-    return "phase1-3-castle-v3" if slug=="kallmuenz" else "phase1-3-centre-v2" if slug=="burglengenfeld" else "phase1-3-centre-v1"
+    return ("phase1-3-castle-v3" if slug=="kallmuenz" else "phase1-3-centre-v2" if slug=="burglengenfeld" else "phase1-3-centre-v1")+extent_suffix(slug)
 
 def reconstruction_dir(slug,gemini=True):
     castle=slug=="kallmuenz"
     version=("reconstruction-castle-gemini-v1" if castle else "reconstruction-eraser-gemini-v1") if gemini else ("reconstruction-castle-v7" if castle else "reconstruction-eraser-v7")
     if slug=="burglengenfeld":version+="-centre-v2"
-    return BASE/slug/version
+    return BASE/slug/(version+extent_suffix(slug))
