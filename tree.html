@@ -6430,7 +6430,7 @@ function personRecordEvents(person){
                     historicalPending=version;const instance=map;
                     status.hidden=false;status.textContent='Loading historical reconstruction…';
                     try{
-                        const mod=await import('/historical-hybrid.js?v=2');
+                        const mod=await import('/historical-hybrid.js?v=3');
                         const layer=await mod.showHistoricalOnMap(instance,historicalPlace,{container:mapEl,house:historicalHouse,valid:()=>valid()&&map===instance&&activeStyle==='reconstruction'&&styleVersion===version,onHouse:(number,pos)=>{$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+number+' · '+pos.lat.toFixed(5)+'°, '+pos.lng.toFixed(5)+'°';}});
                         if(!valid()||styleVersion!==version||map!==instance){layer?.remove();return;}
                         historicalLayer=layer;ready=true;status.hidden=true;heading.hidden=false;startRotation();
