@@ -949,7 +949,7 @@ window.facidraPreview=function(img){const w=document.createElement('div');w.clas
 const overlay=document.createElement('div');overlay.className='hydra-page';overlay.setAttribute('role','status');overlay.setAttribute('aria-label','Loading');
 let finished=false;
 const timer=setTimeout(()=>{if(finished)return;const image=document.createElement('img');image.src=src;image.alt='';overlay.append(image);document.body.append(overlay);overlay.classList.add('visible');},300);
-window.facidraFinishEditorLoading=()=>{finished=true;clearTimeout(timer);overlay.remove();};
+window.facidraStartupStage=(stage)=>{console.info('[Facidra startup]',Math.round(performance.now())+' ms',stage);overlay.setAttribute('aria-label',stage);let label=overlay.querySelector('[data-startup-stage]');if(!label){label=document.createElement('span');label.dataset.startupStage='1';label.style.cssText='position:absolute;top:calc(50% + 75px);left:0;right:0;text-align:center;font:13px system-ui;color:#625e59';overlay.append(label);}label.textContent=stage;};window.facidraFinishEditorLoading=()=>{console.info('[Facidra startup]',Math.round(performance.now())+' ms','Editor ready');finished=true;clearTimeout(timer);overlay.remove();};
 window.addEventListener('pageshow',event=>{if(event.persisted)window.facidraFinishEditorLoading();});
 })();
 </script>
@@ -2037,7 +2037,7 @@ const Facidra = (() => {
 
         async function initializeSupabaseAuth() {
             if (GUEST) return startGuest();
-            const boot=await window.facidraEditorAuthBoot;
+            window.facidraStartupStage?.('Connecting to account…');const boot=await window.facidraEditorAuthBoot;
             const [,config]=boot||await Promise.all([window.facidraLoadAuthSdk(),window.facidraGetPublicConfig()]);
             window.__facidraSupabaseUrl = config.supabase_url;
             window.__facidraSupabaseKey = config.supabase_publishable_key;
@@ -2046,7 +2046,7 @@ const Facidra = (() => {
                 auth: { persistSession:true, autoRefreshToken:true, detectSessionInUrl:true }
             });
             const { data } = await supabaseClient.auth.getSession();
-            if(data.session){const verified=await supabaseClient.auth.getUser();if(verified.error||verified.data.user?.id!==data.session.user.id)throw new Error('Please sign in again to verify your account.');}
+            if(data.session){window.facidraStartupStage?.('Verifying account…');const verified=await supabaseClient.auth.getUser();if(verified.error||verified.data.user?.id!==data.session.user.id)throw new Error('Please sign in again to verify your account.');}
             supabaseSession = data.session;
             supabaseUser = data.session && data.session.user;
             supabaseClient.auth.onAuthStateChange((_event, session) => {
@@ -2118,12 +2118,12 @@ const Facidra = (() => {
                 }
                 if (requestedTree) {
                     try {
-                        await loadRemoteTreeRecords(requestedTree);
+                        window.facidraStartupStage?.('Checking saved tree…');await loadRemoteTreeRecords(requestedTree);
                     } catch (error) {
                         unconfirmedTreeCache.add(requestedTree);
                         console.warn('Using the locally cached tree because cloud refresh failed:', error);
                     }
-                    openedRequestedTree = await openFamilyTree(requestedTree);
+                    window.facidraStartupStage?.('Drawing family tree…');openedRequestedTree = await openFamilyTree(requestedTree);
                     if (!openedRequestedTree) {
                         await showFacidraDialog({ title:'Family tree unavailable', message:'This family tree could not be found in your account.' });
                         window.location.replace('main.html');
@@ -7279,7 +7279,7 @@ function personRecordEvents(person){
                     }
                     if(!meta){await removeMissingCache();return;}
                 }
-                const row=await fetchRow('id,title,people_count,updated_at,data');
+                window.facidraStartupStage?.('Downloading family tree…');const row=await fetchRow('id,title,people_count,updated_at,data');
                 if(supabaseUser?.id!==owner)throw Error('Account changed while opening tree.');
                 if(!row){await removeMissingCache();return;}
                 const record={id:row.id,ownerId:owner,pendingSync:false,cloudUpdatedAt:row.updated_at,title:row.title,peopleCount:row.people_count||0,updatedAt:row.updated_at,data:row.data};
