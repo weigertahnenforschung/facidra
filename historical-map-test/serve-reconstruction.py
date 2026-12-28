@@ -73,7 +73,7 @@ class Handler(BaseHTTPRequestHandler):
                 finally:JOB_LOCK.release()
                 self.json_response({"saved":True});return
             if self.path=="/api/rebuild":
-                actions={"restore-ground":["reconstruction.py","--restore-ground"],"upscale":["reconstruction.py","--upscale-ground"],"vision":["parcel_grid.py","--vision-ocr"],"assign":["parcel_grid.py","--assign-only"],"parcels":["parcel_grid.py"],"boundaries":["parcel_grid.py","--refresh"],"ocr":["parcel_grid.py","--refresh-ocr"],"model":["reconstruction.py","--rebuild"],"surfaces":["reconstruction.py","--refresh-surfaces"],"semantic":["reconstruction.py","--refresh-mask"],"objects":["historical_objects.py",str(out),"--refresh"]}
+                actions={"restore-ground":["reconstruction.py","--restore-ground"],"upscale":["reconstruction.py","--upscale-ground"],"vision":["parcel_grid.py","--vision-ocr"],"assign":["parcel_grid.py","--assign-only"],"parcels":["parcel_grid.py"],"boundaries":["parcel_grid.py","--refresh"],"ocr":["parcel_grid.py","--refresh-ocr"],"model":["reconstruction.py","--rebuild"],"natural-ground":["reconstruction.py","--refresh-semantic-ground"],"surfaces":["reconstruction.py","--refresh-surfaces"],"semantic":["reconstruction.py","--refresh-mask"],"objects":["historical_objects.py",str(out),"--refresh"]}
                 action=body.get("action")
                 if action not in actions:raise ValueError("Unbekannte Aktion.")
                 if not body.get("consent"):raise ValueError("Bitte Berechnung bestätigen.")
