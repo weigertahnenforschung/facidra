@@ -36,9 +36,11 @@ export function flattenHistoricalWater(data,regions){
    const x=i*step-half,z=j*step-half;if(!inRegion(p,x,z))continue;points.push([i,j]);values.push(h[j][i]);
   }
   if(!values.length){for(const [x,z] of p.ring){const i=Math.max(0,Math.min(n-1,Math.round((x+half)/step))),j=Math.max(0,Math.min(n-1,Math.round((z+half)/step)));values.push(h[j][i]);}}if(!values.length)continue;values.sort((a,b)=>a-b);const level=values[Math.floor(values.length*.25)];p.waterLevel=level-data.minElevation;
-  for(const [i,j] of points)h[j][i]=level-.35;
+  const dx=x1-x0,dz=z1-z0,area=Math.abs(p.ring.reduce((s,a,i)=>{const b=p.ring[(i+1)%p.ring.length];return s+a[0]*b[1]-b[0]*a[1]},0))/2;const length=Math.hypot(dx,dz);if(length>25&&area/Math.max(1,length*length)<.19&&points.length>8){const ax=dx>=dz?1:0,az=1-ax,origin=ax?x0:z0,span=ax?dx:dz,bins=Array.from({length:Math.max(2,Math.ceil(span/15))},()=>[]);for(const [i,j] of points){const t=(ax*(i*step-half)+az*(j*step-half)-origin)/span;bins[Math.min(bins.length-1,Math.max(0,Math.floor(t*bins.length)))].push(data.originalElevation[j][i]-data.minElevation)}const samples=bins.map(v=>{v.sort((a,b)=>a-b);return v.length?v[Math.floor(v.length*.25)]:p.waterLevel});const first=samples[0],last=samples.at(-1),slope=THREE.MathUtils.clamp((last-first)/span,-.035,.035);p.waterProfile={ax,az,origin,span,first,slope};}
+  for(const [i,j] of points)h[j][i]=waterElevation(p,i*step-half,j*step-half)+data.minElevation-.35;
  }
 }
+export function waterElevation(p,x,z){const f=p.waterProfile;return f?f.first+THREE.MathUtils.clamp(x*f.ax+z*f.az-f.origin,0,f.span)*f.slope:p.waterLevel;}
 export function terrain(data,texture){
  const h=data.originalElevation||data.elevation,n=h.length,s=data.size,regions=data.flatWaterRegions||[];
  const subdivisions=regions.length?Math.min(1024,(n-1)*3):n-1;
@@ -48,8 +50,9 @@ export function terrain(data,texture){
  for(let i=0;i<pos.count;i++)pos.setY(i,sample(pos.getX(i),pos.getZ(i)));
  for(const p of regions){if(!Number.isFinite(p.waterLevel))continue;const [x0,z0,x1,z1]=regionBounds(p),blend=Math.max(1.5,spacing*1.35),rings=[p.ring,...(p.holes||[])];
  const distance=(x,z)=>{let best=Infinity;for(const ring of rings)for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],t=THREE.MathUtils.clamp(((x-a[0])*dx+(z-a[1])*dz)/Math.max(1e-9,dx*dx+dz*dz),0,1);best=Math.min(best,Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz));}return best};
- for(let j=Math.max(0,Math.floor((z0+half-blend)/spacing));j<=Math.min(subdivisions,Math.ceil((z1+half+blend)/spacing));j++)for(let i=Math.max(0,Math.floor((x0+half-blend)/spacing));i<=Math.min(subdivisions,Math.ceil((x1+half+blend)/spacing));i++){const k=j*(subdivisions+1)+i,x=pos.getX(k),z=pos.getZ(k),d=distance(x,z),inside=inRegion(p,x,z);if(inside||d<spacing*.35){pos.setY(k,Math.min(pos.getY(k),p.waterLevel-.45));}else if(d<blend){const t=THREE.MathUtils.smoothstep(d,spacing*.35,blend);pos.setY(k,THREE.MathUtils.lerp(Math.min(pos.getY(k),p.waterLevel-.45),pos.getY(k),Math.pow(t,.45)));}}
+ for(let j=Math.max(0,Math.floor((z0+half-blend)/spacing));j<=Math.min(subdivisions,Math.ceil((z1+half+blend)/spacing));j++)for(let i=Math.max(0,Math.floor((x0+half-blend)/spacing));i<=Math.min(subdivisions,Math.ceil((x1+half+blend)/spacing));i++){const k=j*(subdivisions+1)+i,x=pos.getX(k),z=pos.getZ(k),d=distance(x,z),inside=inRegion(p,x,z);if(inside||d<spacing*.35){pos.setY(k,Math.min(pos.getY(k),waterElevation(p,x,z)-.45));}else if(d<blend){const t=THREE.MathUtils.smoothstep(d,spacing*.35,blend);pos.setY(k,THREE.MathUtils.lerp(Math.min(pos.getY(k),waterElevation(p,x,z)-.45),pos.getY(k),Math.pow(t,.45)));}}
  }
+ for(const b of data.bridges||[]){if(!b.ring?.length)continue;const axis=b.axis||[1,0],dot=p=>p[0]*axis[0]+p[1]*axis[1],t0=Math.min(...b.ring.map(dot)),t1=Math.max(...b.ring.map(dot)),center=b.ring.reduce((a,p)=>[a[0]+p[0]/b.ring.length,a[1]+p[1]/b.ring.length],[0,0]);for(const sign of [-1,1]){const t=sign<0?t0:t1,x=center[0]+axis[0]*(t-dot(center)),z=center[1]+axis[1]*(t-dot(center)),y=terrainHeight(data,x,z)-data.minElevation+.08,w=(b.width||3)/2,reach=w+4;for(let j=Math.max(0,Math.floor((z+half-reach)/spacing));j<=Math.min(subdivisions,Math.ceil((z+half+reach)/spacing));j++)for(let i=Math.max(0,Math.floor((x+half-reach)/spacing));i<=Math.min(subdivisions,Math.ceil((x+half+reach)/spacing));i++){const k=j*(subdivisions+1)+i,dx=pos.getX(k)-x,dz=pos.getZ(k)-z,u=sign*(dx*axis[0]+dz*axis[1]),v=Math.abs(-dx*axis[1]+dz*axis[0]);if(u<-.65||u>4||v>w+1.5)continue;const f=(1-THREE.MathUtils.smoothstep(Math.max(0,u),.3,4))*(1-THREE.MathUtils.smoothstep(v,w,w+1.5));pos.setY(k,THREE.MathUtils.lerp(pos.getY(k),y,f));}}}
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
  const cloudTime={value:0};mat.onBeforeCompile=shader=>{
@@ -73,7 +76,7 @@ export function terrain(data,texture){
  #include <opaque_fragment>`);
  };mat.customProgramCacheKey=()=> 'historical-natural-ground-v2';
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;
- for(const p of data.flatWaterRegions||[]){if(!Number.isFinite(p.waterLevel)||p.ring.length<3)continue;const rings=[p.ring,...(p.holes||[])].map(r=>r.map(v=>[v[0],p.waterLevel+data.minElevation+.035,v[1]]));const g=faceGeometry({rings},data.minElevation,s);if(!g)continue;const surface=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x526763,roughness:.48,metalness:.08,side:THREE.DoubleSide}));surface.receiveShadow=false;mesh.add(surface);}
+ for(const p of data.flatWaterRegions||[]){if(!Number.isFinite(p.waterLevel)||p.ring.length<3)continue;const rings=[p.ring,...(p.holes||[])].map(r=>r.map(v=>[v[0],waterElevation(p,v[0],v[1])+data.minElevation+.035,v[1]]));const g=faceGeometry({rings},data.minElevation,s);if(!g)continue;const surface=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x526763,roughness:.48,metalness:.08,side:THREE.DoubleSide}));surface.receiveShadow=false;mesh.add(surface);}
 
  mesh.onBeforeRender=()=>{cloudTime.value=matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000};
  return mesh;
