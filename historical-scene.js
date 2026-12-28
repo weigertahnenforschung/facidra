@@ -121,17 +121,32 @@ export function makeBuildings(data,items,texture){
    function arch(u,v,w,h,off,mat){const rr=[[-.5,-.5],[.5,-.5],[.5,.20],[.29,.36],[0,.5],[-.29,.36],[-.5,.20]].map(([i,j])=>[a[0]+ux*(u+i*w)+nx*off,yMin+v+j*h,a[2]+uz*(u+i*w)+nz*off]);const g=faceGeometry({rings:[rr]},data.minElevation,data.size);if(g)append(g,mat)}
    for(let i=0;i<cols;i++){const u=(i+1)*width/(cols+1),v=Math.min(yMax-yMin-hh/2-.3,Math.max(hh/2+1.1,(yMax-yMin)*.46));if(![[-ww/2,-hh/2],[ww/2,-hh/2],[ww/2,hh*.2],[-ww/2,hh*.2],[0,hh/2]].every(([dx,dy])=>inside(poly,u+dx,v+dy)))continue;arch(u,v,ww,hh,.045,frameMat);arch(u,v,ww*.77,hh*.87,.057,glassMat);quad(u,v-.07,.065,hh*.76,.072,frameMat);quad(u,v-.18,ww*.76,.07,.073,frameMat)}return;
   }
-  const cols=Math.floor((width-.8)/(w+1.15));if(cols<1)return;
-  const floors=Math.min(5,Math.floor((yMax-yMin-.5)/2.5)),shift=(seed%3-1)*.13;
-  for(let j=0;j<floors;j++)for(let i=0;i<cols;i++){
-   let u=(i+1)*width/(cols+1)+shift,v=1.5+j*2.6;
-   if(cols>2&&((seed+i*17+j*31)%23===0))continue;
-   if(![[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]].every(([dx,dy])=>inside(poly,u+dx,v+dy)))continue;
-   if(yMin+v-h/2<heightAt(a[0]+ux*u,a[2]+uz*u)+.18)continue;
-   quad(u,v,w,h,.045,frameMat);quad(u,v,w*.77,h*.83,.057,glassMat);
-   if(seed%11!==0)quad(u,v,.052,h*.83,.071,frameMat);
-   if(seed%3===0)quad(u,v,w*.77,.052,.072,frameMat);
+  const rng=histRandom(seed^Math.round(a[0]*137+a[2]*71)),total=yMax-yMin;
+  const baseW=[.76,.94,1.08,1.28,1.48,.88][seed%6],baseH=[1.16,1.32,1.48,1.22][style];
+  function span(v){const xs=[];for(let i=0;i<poly.length;i++){const p=poly[i],q=poly[(i+1)%poly.length];if((p[1]>v)===(q[1]>v))continue;xs.push(p[0]+(q[0]-p[0])*(v-p[1])/(q[1]-p[1]))}xs.sort((a,b)=>a-b);let best=null;for(let i=0;i+1<xs.length;i+=2)if(!best||xs[i+1]-xs[i]>best[1]-best[0])best=[xs[i],xs[i+1]];return best}
+  function fits(u,v,ww,hh){return [[-1,-1],[1,-1],[1,1],[-1,1],[0,-1],[0,1]].every(([x,y])=>inside(poly,u+x*(ww/2+.12),v+y*(hh/2+.12)))}
+  function roundWindow(u,v,radius,off,mat){const rr=Array.from({length:20},(_,i)=>{const t=i*Math.PI/10,x=u+Math.cos(t)*radius,y=v+Math.sin(t)*radius;return [a[0]+ux*x+nx*off,yMin+y,a[2]+uz*x+nz*off]});const g=faceGeometry({rings:[rr]},data.minElevation,data.size);if(g)append(g,mat)}
+  const lower=span(Math.min(1.5,total*.35)),upper=span(total*.78),gable=!!(lower&&upper&&(upper[1]-upper[0])<(lower[1]-lower[0])*.68);
+  const floors=Math.min(5,Math.floor((total-.45)/2.5)),shift=(rng()-.5)*.24;
+  let highest=0;
+  for(let j=0;j<floors;j++){
+   const v=1.5+j*2.6,row=span(v);if(!row)continue;
+   const available=row[1]-row[0],taper=gable&&available<width*.82;
+   const ww=baseW*(taper?.66:1),hh=baseH*(taper?.65:1),cols=Math.min(taper?2:8,Math.floor((available-.55)/(ww+1.0)));if(cols<1)continue;
+   for(let i=0;i<cols;i++){
+    const u=row[0]+(i+1)*available/(cols+1)+shift;
+    const variant=rng(),fw=ww*(variant<.12?1.22:variant>.92?.78:1),fh=hh*(variant>.92?.82:1);
+    if(cols>2&&rng()<.055)continue;
+    if(!fits(u,v,fw,fh)||yMin+v-fh/2<heightAt(a[0]+ux*u,a[2]+uz*u)+.18)continue;
+    quad(u,v,fw,fh,.045,frameMat);quad(u,v,fw*.79,fh*.84,.057,glassMat);
+    if(seed%11!==0)quad(u,v,.052,fh*.84,.071,frameMat);
+    if(seed%3===0||fw>1.25)quad(u,v,fw*.79,.052,.072,frameMat);
+    if(fw>1.25&&seed%2===0){quad(u-fw*.26,v,.04,fh*.84,.073,frameMat);quad(u+fw*.26,v,.04,fh*.84,.073,frameMat)}
+    highest=Math.max(highest,v+fh/2);
+   }
   }
+  if(gable&&seed%3===0){const v=total-.85,row=span(v),rad=.24+(seed%5)*.035;if(row&&v-rad>highest+.25){const u=(row[0]+row[1])/2;if(fits(u,v,rad*2,rad*2)){roundWindow(u,v,rad,.045,frameMat);roundWindow(u,v,rad*.76,.057,glassMat);quad(u,v,.045,rad*1.5,.071,frameMat)}}}
+
  }
  // Use the very same triangulated heightfield as the ground mesh, not a
  // single average ground height. Foundations continue existing walls downwards.
