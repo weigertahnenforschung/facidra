@@ -604,19 +604,13 @@ function makeCrops(data,details){
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
   const mesh=new THREE.InstancedMesh(g,cropMat,max);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.receiveShadow=true;group.add(mesh);meshes.push(mesh)
  }
- let lastX=Infinity,lastZ=Infinity,lastStep=0,lastLod=-1;
- return {group,update(distance,target){if(!target||distance>data.size*10){if(lastLod!==-1){meshes.forEach(m=>m.count=0);lastLod=-1;return true}return false}
-  const lod=distance<200?0:distance<650?1:2;
-  // Coverage grows with the visible map, density decreases instead of a tiny fixed circle.
-  const radius=Math.min(data.size*1.42,Math.max(180,distance*1.25)),step=Math.max([.85,1.6,2.8][lod],Math.ceil(radius*Math.sqrt(Math.PI/max)*2)/2);
-  if(lastLod===lod&&lastStep===step&&Math.hypot(target.x-lastX,target.z-lastZ)<Math.max(10,step*2))return false;
-  lastX=target.x;lastZ=target.z;lastStep=step;lastLod=lod;meshes.forEach(m=>m.count=0);const mesh=meshes[lod];
-  const half=data.size/2,x0=Math.ceil(Math.max(-half,target.x-radius)/step),x1=Math.floor(Math.min(half,target.x+radius)/step),z0=Math.ceil(Math.max(-half,target.z-radius)/step),z1=Math.floor(Math.min(half,target.z+radius)/step);let i=0;
-  for(let xi=x0;xi<=x1&&i<max;xi++)for(let zi=z0;zi<=z1&&i<max;zi++){const x=xi*step,z=zi*step;if(Math.hypot(x-target.x,z-target.z)>radius)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.15,.15],[.15,-.15],[-.15,.15],[-.15,-.15]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
-   const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(Math.min(step,12),.9+k*.4,Math.min(step,12));o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24));i++}
-  mesh.count=i;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;return true;
- }};
+ const half=data.size/2,step=Math.max(1.15,data.size/Math.sqrt(max)),limit=Math.ceil(half/step);let n=0;
+ for(let xi=-limit;xi<=limit&&n<max;xi++)for(let zi=-limit;zi<=limit&&n<max;zi++){const x=xi*step,z=zi*step;if(Math.abs(x)>half||Math.abs(z)>half)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.15,.15],[.15,-.15],[-.15,.15],[-.15,-.15]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
+ const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(step,.9+k*.4,step);o.updateMatrix();for(const mesh of meshes){mesh.setMatrixAt(n,o.matrix);mesh.setColorAt(n,tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24))}n++}
+ for(const mesh of meshes){mesh.count=n;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();mesh.frustumCulled=true;mesh.visible=false}
+ let lastLod=-1;return {group,update(distance){const lod=distance<180?0:distance<550?1:2;if(lod===lastLod)return false;lastLod=lod;meshes.forEach((m,i)=>m.visible=i===lod);return true}};
 }
+
 function makeSmoke(origins){
  if(!origins.length)return null;const points=[],phase=[],rng=histRandom(876),count=Math.min(320,origins.length),stride=origins.length/count;
  for(let i=0;i<count;i++){const p=origins[Math.floor(i*stride)];for(let j=0;j<6;j++){points.push(p.x,p.y,p.z);phase.push((j/6+i*.618)%1,rng())}}
@@ -701,7 +695,7 @@ function makeVillageAnimals(data,details,ground,treeMode=false){
  const waters=parcels.filter(p=>p.land_use==='water'&&(p.area_m2||0)>500);
  const boatSites=[];
  for(const p of waters){const [a,b,c,d]=regionBounds(p);for(let i=0;i<250&&boatSites.length<2;i++){const x=a+Math.random()*(c-a),z=b+Math.random()*(d-b);if(![[0,0],[4,0],[-4,0],[0,4],[0,-4],[3,3],[-3,-3],[3,-3],[-3,3]].every(([dx,dz])=>inside(p,x+dx,z+dz)))continue;if(boatSites.some(q=>Math.hypot(q[0]-x,q[1]-z)<12))continue;boatSites.push([x,z]);const g=new THREE.Group();part(g,wood,0,.18,0,.65,.25,1.65);part(g,cloth,0,.65,0,.22,.38,.17);part(g,skin,0,1.05,0,.13,.15,.13);part(g,wood,0,.48,0,2.4,.045,.07,box);g.position.set(x,ground(x,z)+.12,z);g.visible=!treeMode;group.add(g);actors.push({g,p,r:4,kind:'boat',home:[x,z],phase:Math.random()*6.28})}}
- return {group,setPeople(people){const boats=actors.filter(a=>a.kind==='boat');boats.forEach((a,i)=>{a.g.visible=!treeMode||i===0&&people.length>0;a.person=treeMode&&i===0?people[0]:null})},update(t,distance){group.visible=distance<1800;if(!group.visible)return false;for(const a of actors){const radius=a.kind==='boat'?2:a.kind==='hen'?.7:1.5,theta=t*(a.kind==='boat'?.12:.22)+a.phase,x=a.home[0]+Math.cos(theta)*radius,z=a.home[1]+Math.sin(theta)*radius;const ok=a.kind==='boat'?[[0,0],[4,0],[-4,0],[0,4],[0,-4]].every(([dx,dz])=>inside(a.p,x+dx,z+dz)):safe(a.p,x,z,a.r,a.kind);if(ok){a.g.position.set(x,ground(x,z)+(a.kind==='boat'?.12:0),z);a.g.rotation.y=-theta}}return actors.length>0}};
+ return {group,setPeople(people){const boats=actors.filter(a=>a.kind==='boat');boats.forEach((a,i)=>{a.g.visible=!treeMode||i===0&&people.length>0;a.person=treeMode&&i===0?people[0]:null})},update(t,distance,camera){if(distance>350)return false;const frustum=camera?new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;for(const a of actors){if(!a.g.visible||frustum&&!frustum.containsPoint(a.g.position))continue;const radius=a.kind==='boat'?2:a.kind==='hen'?.7:1.5,theta=t*(a.kind==='boat'?.12:.22)+a.phase,x=a.home[0]+Math.cos(theta)*radius,z=a.home[1]+Math.sin(theta)*radius;const ok=a.kind==='boat'?[[0,0],[4,0],[-4,0],[0,4],[0,-4]].every(([dx,dz])=>inside(a.p,x+dx,z+dz)):safe(a.p,x,z,a.r,a.kind);if(ok){a.g.position.set(x,ground(x,z)+(a.kind==='boat'?.12:0),z);a.g.rotation.y=-theta}}return actors.length>0}};
 }
 
 export function historicalLife(data,details={},treeMode=false){
@@ -749,10 +743,10 @@ export function historicalLife(data,details={},treeMode=false){
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));sprite.position.set(x,ground(x,z)+22,z);sprite.scale.set(112,21,1);sprite.renderOrder=12;group.add(sprite);labels.push(sprite)
  }
  let last=-Infinity;
- return {group,setPeople:people=>animals.setPeople(people),update(now,distance=500,target=null){if(now-last<50)return false;last=now;const t=now/1000;for(const w of wheels)w.rotation.z=reduced?0:-t*.75;
+ return {group,setPeople:people=>animals.setPeople(people),update(now,distance=500,target=null,camera=null){if(now-last<50)return false;last=now;const t=now/1000;for(const w of wheels)w.rotation.z=reduced?0:-t*.75;
   if(smoke){smoke.visible=distance<850;if(smoke.visible){smoke.material.uniforms.time.value=t;smoke.material.uniforms.pixelHeight.value=Math.min(1800,window.innerHeight*(window.devicePixelRatio||1))}}
   if(birds)birds.update(t,distance);
-  const animalsChanged=!reduced&&animals.update(t,distance);
+  const animalsChanged=!reduced&&animals.update(t,distance,camera);
   const cropsChanged=crops?.update(distance,target);
 
 
@@ -945,8 +939,8 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
  const marker=new THREE.Mesh(new THREE.RingGeometry(.62,.85,24),new THREE.MeshBasicMaterial({color:0xffcc58,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;marker.visible=false;group.add(marker);
  let selected=-1,last=-Infinity,lastBounds=-Infinity;
  function set(mesh,i,x,y,z,angle,scale=1,swing=0){dummy.position.set(x,y,z);dummy.rotation.set(swing,angle,0,'YXZ');dummy.scale.setScalar(scale);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
- function update(now,distance=300){if(now-last<45)return false;const dt=previousTime?Math.min(.1,(now-previousTime)/1000):0;last=previousTime=now;const visual=THREE.MathUtils.clamp(1+(distance-160)/800,1,1.9);
-  for(let i=0;i<count;i++){const w=walkers[i];if(!reduced&&!w.to&&!w.boat&&now>=w.waitUntil)next(w);if(w.boat&&!reduced){const b=w.boat,to=b.dock.route[b.index],len=Math.hypot(to.x-b.from.x,to.z-b.from.z);b.progress+=dt*.95/Math.max(.15,len);const t=Math.min(1,b.progress);w.x=b.from.x+(to.x-b.from.x)*t;w.z=b.from.z+(to.z-b.from.z)*t;w.angle=Math.atan2(to.x-b.from.x,to.z-b.from.z);
+ function update(now,distance=300,camera=null){const interval=distance>650?1000:distance>300?220:65;if(now-last<interval)return false;const initial=last===-Infinity; if(distance>650&&!initial&&selected<0){last=previousTime=now;return false}const frustum=camera?new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;const probe=new THREE.Vector3();const dt=previousTime?Math.min(.1,(now-previousTime)/1000):0;last=previousTime=now;const visual=THREE.MathUtils.clamp(1+(distance-160)/800,1,1.9);
+  for(let i=0;i<count;i++){const w=walkers[i];if(!initial&&i!==selected&&frustum&&!frustum.containsPoint(probe.set(w.x,yAt(w.x,w.z)+1,w.z)))continue;if(!reduced&&!w.to&&!w.boat&&now>=w.waitUntil)next(w);if(w.boat&&!reduced){const b=w.boat,to=b.dock.route[b.index],len=Math.hypot(to.x-b.from.x,to.z-b.from.z);b.progress+=dt*.95/Math.max(.15,len);const t=Math.min(1,b.progress);w.x=b.from.x+(to.x-b.from.x)*t;w.z=b.from.z+(to.z-b.from.z)*t;w.angle=Math.atan2(to.x-b.from.x,to.z-b.from.z);
     const afloat=b.index>0&&b.index<b.dock.route.length-1;b.slot.model.visible=afloat;b.slot.model.position.set(w.x,terrainHeight(data,w.x,w.z)-data.minElevation+.08,w.z);b.slot.model.rotation.y=w.angle;
     if(t>=1){b.from=to;b.index++;b.progress=0;if(b.index>=b.dock.route.length){b.slot.model.visible=false;b.slot.used=false;w.boat=null;w.lastBoat=now;next(w)}}
    }else if(!reduced&&w.to){const len=Math.hypot(w.to.x-w.node.x,w.to.z-w.node.z);w.progress+=dt*w.speed/Math.max(.01,len);if(w.progress>=1){w.previous=w.node;w.node=w.to;next(w)}const t=Math.min(1,w.progress);w.x=w.node.x+(w.to.x-w.node.x)*t;w.z=w.node.z+(w.to.z-w.node.z)*t}
