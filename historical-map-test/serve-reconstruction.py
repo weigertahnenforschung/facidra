@@ -44,14 +44,14 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("place")!=slug:raise ValueError("Ort hat gewechselt. Bitte neu laden.")
             if DASHBOARD and DASHBOARD.running:raise ValueError("Berechnung läuft noch.")
             if self.path=="/api/rebuild":
-                actions={"parcels":["parcel_grid.py"],"boundaries":["parcel_grid.py","--refresh"],"ocr":["parcel_grid.py","--refresh-ocr"],"model":["reconstruction.py","--rebuild"]}
+                actions={"parcels":["parcel_grid.py"],"boundaries":["parcel_grid.py","--refresh"],"ocr":["parcel_grid.py","--refresh-ocr"],"model":["reconstruction.py","--rebuild"],"objects":["historical_objects.py",str(out),"--refresh"]}
                 action=body.get("action")
                 if action not in actions:raise ValueError("Unbekannte Aktion.")
                 if not body.get("consent"):raise ValueError("Bitte Berechnung bestätigen.")
-                if not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
+                if action!='objects' and not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
                 key=(DASHBOARD.gemini if DASHBOARD else "") or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or str(body.get("key") or "").strip()
                 if action=="parcels" and (out/"parcel-grid-raw.png").exists():actions["parcels"].append("--local-only")
-                if not key and (action!="parcels" or not (out/"parcel-grid-raw.png").exists()):self.json_response({"needsKey":True});return
+                if not key and action!="objects" and (action!="parcels" or not (out/"parcel-grid-raw.png").exists()):self.json_response({"needsKey":True});return
                 if not JOB_LOCK.acquire(blocking=False):raise ValueError("Berechnung läuft bereits.")
                 JOB.update(running=True,error="",logs=[])
                 if DASHBOARD:DASHBOARD.running=True
