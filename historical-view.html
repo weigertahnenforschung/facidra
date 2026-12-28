@@ -19,7 +19,7 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails} from './historical-scene.js?v=historical-specials-1';
+import {terrain,makeBuildings,historicalTerrainData,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails} from './historical-scene.js?v=historical-design-2';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 
 // Lightweight atmospheric sky: one sphere, no postprocessing passes or assets.
@@ -87,7 +87,7 @@ try{
   for(let k=0;k<bands;k++)for(let i=0;i<perimeter;i++){const a=k*perimeter+i,b=k*perimeter+(i+1)%perimeter,c=a+perimeter,d=b+perimeter;indices.push(a,c,b,b,c,d)}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));g.setIndex(indices);g.computeVertexNormals();const surround=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xf5f5f2,roughness:1,side:THREE.DoubleSide}));surround.receiveShadow=true;scene.add(surround);
  }
- scene.add(groundMesh,houses,historicalSpecials(data,ground));renderer.shadowMap.needsUpdate=true;
+ scene.add(groundMesh,houses,historicalSpecials(data,ground,roofs));renderer.shadowMap.needsUpdate=true;
  const centers=data.historical.map(b=>{const pts=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);return pts.length?new THREE.Box3().setFromPoints(pts.map(v=>new THREE.Vector3(v[0],v[1]-data.minElevation,v[2]))).getCenter(new THREE.Vector3()):null}).filter(Boolean);
  if(centers.length){const median=key=>{const a=centers.map(p=>p[key]).sort((a,b)=>a-b);return a[Math.floor(a.length/2)]};focus.set(median('x'),median('y'),median('z'));const distances=centers.map(p=>Math.hypot(p.x-focus.x,p.z-focus.z)).sort((a,b)=>a-b);focusRadius=Math.max(45,distances[Math.ceil(distances.length*.8)-1]*1.18)}
  const picker=installBuildingPicker({renderer,camera,scene,data,getGroup:()=>houses,ground:groundMesh,container:$('view'),onChange:()=>{dirty=true}});
