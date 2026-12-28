@@ -71,7 +71,7 @@ export function makeBuildings(data,items,texture){
  const plaster=historicSurface("plaster"),stone=historicSurface("stone"),tiles=historicSurface("tile"),shingles=historicSurface("shingle"),thatch=historicSurface("thatch");
  const surface=new Map();function finish(m,t,scale,bump){m.bumpMap=t;m.bumpScale=bump;surface.set(m,scale)}
  walls.forEach(m=>finish(m,plaster,0.65,.035));[castleStone,castleTop].forEach(m=>{m.map=stone;finish(m,stone,2,.055)});
- const oldRoofs=[...estimated, ...barnRoof];oldRoofs.forEach((m,i)=>{const t=i===3||i===5?shingles:i===7?thatch:tiles;m.map=t;finish(m,t,2,.035)});barnRoof[3].color.setHex(0x9b865d);estimated[3].color.setHex(0x71665a);
+ const oldRoofs=[...estimated, ...barnRoof];oldRoofs.forEach((m,i)=>{const t=i===3||i===5?shingles:i===7?thatch:tiles;m.map=t;finish(m,t,1.65,.075)});barnRoof[3].color.setHex(0x9b865d);estimated[3].color.setHex(0x71665a);
  const frameMat=material(0x9a8d7a),glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0;group.userData.items=items;
  function append(g,mat){if(surface.has(mat)){const a=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv,k=surface.get(mat);for(let i=0;i<a.count;i++){const nx=Math.abs(n.getX(i)),ny=Math.abs(n.getY(i)),nz=Math.abs(n.getZ(i));if(ny>.35)u.setXY(i,a.getX(i)/k,a.getZ(i)/k);else u.setXY(i,(nx>nz?a.getZ(i):a.getX(i))/k,a.getY(i)/k)}}if(barnWalls.includes(mat)){const a=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv;for(let i=0;i<a.count;i++){const t=Math.abs(n.getX(i))>Math.abs(n.getZ(i))?a.getZ(i):a.getX(i);u.setXY(i,t/2.0,a.getY(i)/4)}}let b=buckets.get(mat);if(!b){b={p:[],uv:[],n:[],ranges:[]};buckets.set(mat,b)}const start=b.p.length/9;for(const v of g.attributes.position.array)b.p.push(v);const last=b.ranges.at(-1);if(last?.index===buildingIndex)last.end=b.p.length/9;else b.ranges.push({start,end:b.p.length/9,index:buildingIndex});for(const v of g.attributes.uv.array)b.uv.push(v);for(const v of g.attributes.normal.array)b.n.push(v);g.dispose()}
  function inside(poly,x,y){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
@@ -93,8 +93,14 @@ export function makeBuildings(data,items,texture){
   if(economy){
    // Farm buildings have broad doors and small ventilation openings, not domestic rows of windows.
    const w=Math.min(3.2,width*.55),h=Math.min(2.9,(yMax-yMin)*.72),u=width*.5,v=h*.5+.08;
-   if(mainDoor&&w>1.3&&[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]].every(([dx,dy])=>inside(poly,u+dx,v+dy))){quad(u,v,w+.15,h+.12,.045,barnTrim);quad(u,v,w,h,.065,barnDoor);quad(u,v,.07,h,.078,barnTrim)}
-   const ventY=Math.min(yMax-yMin-.5,3.8);if(ventY>1.9)for(let k=1;k<=Math.min(3,Math.floor(width/3));k++){let x=k*width/(Math.min(3,Math.floor(width/3))+1);if([[-.17,-.28],[.17,-.28],[.17,.28],[-.17,.28]].every(([dx,dy])=>inside(poly,x+dx,ventY+dy)))quad(x,ventY,.34,.56,.05,barnDoor)}
+   if(mainDoor&&w>1.3&&[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]].every(([dx,dy])=>inside(poly,u+dx,v+dy))){const offset=.12,post=.09,leaf=(w-.08)/2;
+    for(const side of [-1,1]){
+     quad(u+side*(w+post)/2,v,post,h,offset,barnTrim);
+     quad(u+side*(w-leaf)/2,v,leaf,h,offset,barnDoor);
+    }
+    quad(u,v,.08,h,offset,barnTrim);
+    quad(u,v+(h+post)/2,w+2*post,post,offset,barnTrim)}
+   const ventY=Math.min(yMax-yMin-.5,3.8);if(ventY>1.9)for(let k=1;k<=Math.min(3,Math.floor(width/3));k++){let x=k*width/(Math.min(3,Math.floor(width/3))+1);if((!mainDoor||Math.abs(x-u)>w/2+.3||ventY-.28>v+h/2+.12)&&[[-.17,-.28],[.17,-.28],[.17,.28],[-.17,.28]].every(([dx,dy])=>inside(poly,x+dx,ventY+dy)))quad(x,ventY,.34,.56,.05,barnDoor)}
    return;
   }
   const seed=(Math.imul(buildingIndex+1,2654435761)>>>0),style=seed%4,w=[.87,1.10,.77,.95][style],h=[1.30,1.16,1.48,1.36][style];
@@ -170,7 +176,27 @@ export function makeBuildings(data,items,texture){
   }
  }
  function wallIndex(b,center){let hash=2166136261;for(const c of String(b.id)+'@'+center.map(v=>v.toFixed(2)).join(',')){hash=Math.imul(hash^c.charCodeAt(0),16777619)}return (hash>>>0)%walls.length}
- items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;if(f.kind==='wall')renderedWalls.push(f);append(g,f.kind==='masonry-top'?castleTop:f.kind==='roof'?roof:f.kind==='estimated-roof'?(economy?barnRoof[i%4]:estimated[i%4]):wall);foundation(f,wall);if(!masonry)windows(f,center,economy,f===doorWall,church)}closeMissingWalls(b,wall,renderedWalls,center,economy,church)});
+ items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}const roofEdges=new Map();
+  const radius=Math.max(1,...all.map(p=>Math.hypot(p[0]-center[0],p[2]-center[1])));
+  const expand=p=>[p[0]+(p[0]-center[0])*.42/radius,p[1],p[2]+(p[2]-center[1])*.42/radius];
+  for(const f of b.faces||[]){
+   const isRoof=!masonry&&['roof','estimated-roof'].includes(f.kind);
+   const g=faceGeometry(f,data.minElevation,data.size);
+   if(isRoof&&g){
+    const pos=g.attributes.position;
+    for(let n=0;n<pos.count;n++){const [x,y,z]=expand([pos.getX(n),pos.getY(n),pos.getZ(n)]);pos.setXYZ(n,x,y,z)}
+    for(const ring of f.rings)for(let n=0;n<ring.length;n++){
+     const a=ring[n],b=ring[(n+1)%ring.length],key=[a,b].map(p=>p.map(v=>v.toFixed(2)).join(',')).sort().join('|');
+     if(roofEdges.has(key)){roofEdges.set(key,null);continue}
+     roofEdges.set(key,[a,b]);
+    }
+   }if(!g)continue;if(f.kind==='wall')renderedWalls.push(f);append(g,f.kind==='masonry-top'?castleTop:f.kind==='roof'?roof:f.kind==='estimated-roof'?(economy?barnRoof[i%4]:estimated[i%4]):wall);foundation(f,wall);if(!masonry)windows(f,center,economy,f===doorWall,church)}for(const edge of roofEdges.values()){
+   if(!edge)continue;
+   const [a,b]=edge.map(expand),lower=p=>[p[0],p[1]-.16,p[2]];
+   for(const ring of [[a,b,lower(b),lower(a)],[lower(a),lower(b),lower(edge[1]),lower(edge[0])]]){
+    const trim=faceGeometry({rings:[ring]},data.minElevation,data.size);if(trim)append(trim,barnTrim)
+   }
+  }closeMissingWalls(b,wall,renderedWalls,center,economy,church)});
 
  for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
  return group;
