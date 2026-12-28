@@ -34,11 +34,11 @@ if os.getenv("FACIDRA_EXTENT")=="castle":
     SIZE_M,N=840,2048
     VERSION="phase1-3-castle-v3"
 # Public village/city centres; one square map per place, independent caches.
-from place_registry import places, source_version
+from place_registry import places, source_version, extent_suffix
 PLACES=places()
 if PLACE not in PLACES:raise ValueError("Unbekannter Ort: "+PLACE)
 TITLE=PLACES[PLACE][0]
-if PLACE!="kallmuenz":
+if PLACE!="kallmuenz" or extent_suffix(PLACE):
     TITLE,LON,LAT,SIZE_M=PLACES[PLACE]
     N=2048
     VERSION=source_version(PLACE)
@@ -85,15 +85,16 @@ def image_bytes(raw):
 def save_rgb(name,a):
     Image.fromarray(a).save(OUT/name)
 
-def historical(zoom=Z, pixels=N):
+def historical(zoom=Z, pixels=N, bbox=None):
     """Only for a locally authorized private analysis. No restricted outputs in Git."""
+    bbox=BBOX if bbox is None else bbox
     meta=json.loads(fetch(HIST_META,"historisch.json"))
     if meta.get("type")!="xyz" or meta.get("tileGridId"):
         raise RuntimeError("Historical tile grid changed; refuse to guess coordinates.")
     url=meta["urls"][0]
     if urlparse(url).hostname not in {f"intergeo{i}.bayernwolke.de" for i in range(31,41)}:
         raise RuntimeError("Unexpected history provider")
-    bb=transform_bounds(CRS,"EPSG:3857",*BBOX,densify_pts=21)
+    bb=transform_bounds(CRS,"EPSG:3857",*bbox,densify_pts=21)
     tile=2*WORLD/(2**zoom); res=tile/256
     x0=math.floor((bb[0]+WORLD)/tile); x1=math.floor((bb[2]+WORLD)/tile)
     y0=math.floor((WORLD-bb[3])/tile); y1=math.floor((WORLD-bb[1])/tile)
@@ -112,13 +113,13 @@ def historical(zoom=Z, pixels=N):
     src=from_bounds(*bounds,mosaic.shape[1],mosaic.shape[0])
     dst=np.zeros((pixels,pixels,3),np.uint8)
     for c in range(3):
-        reproject(mosaic[:,:,c],dst[:,:,c],src_transform=src,src_crs="EPSG:3857",dst_transform=from_bounds(*BBOX,pixels,pixels),dst_crs=CRS,resampling=Resampling.bilinear)
+        reproject(mosaic[:,:,c],dst[:,:,c],src_transform=src,src_crs="EPSG:3857",dst_transform=from_bounds(*bbox,pixels,pixels),dst_crs=CRS,resampling=Resampling.bilinear)
     return dst, {"layer":meta["id"],"description":"Uraufnahme (1808–1864)","tile_template":url,"zoom":zoom,"tile_count":len(jobs),"metadata_url":HIST_META,"license":"Private test only; not verified CC BY. Publication requires clearance."}
 
 def dop():
     params={"SERVICE":"WMS","VERSION":"1.1.1","REQUEST":"GetMap","LAYERS":"by_dop20c","STYLES":"","FORMAT":"image/png","TRANSPARENT":"FALSE","SRS":CRS,"BBOX":",".join(f"{v:.6f}" for v in BBOX),"WIDTH":N,"HEIGHT":N}
     url=DOP+"?"+urlencode(params)
-    a=image_bytes(fetch(url,f"dop/{PLACE}-{N}-{SIZE_M}{'-centre-v2' if PLACE=='burglengenfeld' else ''} .png".replace(" .png",".png")))
+    a=image_bytes(fetch(url,f"dop/{PLACE}-{N}-{SIZE_M}{'-centre-v2' if PLACE=='burglengenfeld' else ''}{extent_suffix(PLACE)} .png".replace(" .png",".png")))
     if a.shape!=(N,N,3): raise RuntimeError("DOP20 size mismatch")
     return a, url
 
