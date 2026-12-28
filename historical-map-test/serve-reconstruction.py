@@ -35,12 +35,12 @@ class Handler(BaseHTTPRequestHandler):
     def safe_host(self):
         return self.headers.get("Host") in ("127.0.0.1:8765","localhost:8765")
     def do_POST(self):
-        if self.path not in ("/api/select","/api/solar","/api/publish","/api/rebuild") or (self.path=="/api/select" and not DASHBOARD):self.send_error(404);return
+        if self.path not in ("/api/select","/api/solar","/api/publish","/api/rebuild","/api/import-mask") or (self.path=="/api/select" and not DASHBOARD):self.send_error(404);return
         if not self.safe_host() or self.headers.get("Origin") not in ("http://127.0.0.1:8765","http://localhost:8765") or self.headers.get("X-Facidra-Local")!="1":
             self.send_error(403);return
         try:
             n=int(self.headers.get("Content-Length","0"))
-            if not 0<n<=16384:raise ValueError("Ungültige Eingabe.")
+            if not 0<n<=(32*1024*1024 if self.path=="/api/import-mask" else 16384):raise ValueError("Ungültige Eingabe.")
             body=json.loads(self.rfile.read(n))
             if JOB["running"]:raise ValueError("Berechnung läuft bereits.")
             if self.path=="/api/select":
@@ -49,6 +49,28 @@ class Handler(BaseHTTPRequestHandler):
             out=DASHBOARD.folders()[1] if DASHBOARD else OUT
             if body.get("place")!=slug:raise ValueError("Ort hat gewechselt. Bitte neu laden.")
             if DASHBOARD and DASHBOARD.running:raise ValueError("Berechnung läuft noch.")
+            if self.path=="/api/import-mask":
+                import base64,io,hashlib,time
+                from PIL import Image
+                from reconstruction import write_json
+                if not body.get("consent"):raise ValueError("Bitte Import bestätigen.")
+                source=(DASHBOARD.folders()[0] if DASHBOARD else OLD)/"historic.png"
+                if not source.exists():raise ValueError("Originalkarte fehlt.")
+                raw=base64.b64decode(body["image"],validate=True)
+                with Image.open(io.BytesIO(raw)) as im:
+                    if im.width!=im.height or not 256<=im.width<=8192:raise ValueError("Quadratische Farbmaske mit 256 bis 8192 Pixeln erforderlich.")
+                    rgb=im.convert("RGB")
+                if not JOB_LOCK.acquire(blocking=False):raise ValueError("Berechnung läuft bereits.")
+                try:
+                    out.mkdir(parents=True,exist_ok=True)
+                    stamp=str(time.time_ns())
+                    for name in ("gemini-raw.png","gemini-meta.json","gemini-received.bin","gemini-received.json"):
+                        f=out/name
+                        if f.exists():f.replace(out/(name+".backup-"+stamp))
+                    tmp=out/"manual-mask.tmp.png";rgb.save(tmp);tmp.replace(out/"gemini-raw.png")
+                    write_json(out/"gemini-meta.json",{"model":"manual import","source_sha256":hashlib.sha256(source.read_bytes()).hexdigest(),"palette_version":int(body.get("palette",4)),"actual_size":list(rgb.size)})
+                finally:JOB_LOCK.release()
+                self.json_response({"saved":True});return
             if self.path=="/api/rebuild":
                 actions={"parcels":["parcel_grid.py"],"boundaries":["parcel_grid.py","--refresh"],"ocr":["parcel_grid.py","--refresh-ocr"],"model":["reconstruction.py","--rebuild"],"semantic":["reconstruction.py","--refresh-mask"],"objects":["historical_objects.py",str(out),"--refresh"]}
                 action=body.get("action")
