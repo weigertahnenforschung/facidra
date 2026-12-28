@@ -885,7 +885,7 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #tree-place-ancestor-list{display:grid;gap:6px}
 .tree-place-person{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;width:100%;border:1px solid #dce3e9;background:#fff;color:#293e5b;padding:10px;border-radius:7px;overflow-wrap:anywhere}
 .tree-place-person small{font-size:11px;color:#626b77;font-weight:400}
-.tree-place-person:hover{background:#edf3f7}
+.tree-place-person:hover{background:#edf3f7}.tree-place-person[aria-current='true']{background:#e5efeb;border-color:#587c6c;color:#203e34}
 #selected-person-details .tree-place-link{display:inline-flex;align-items:center;justify-content:flex-start;gap:5px;background:none;border:0;padding:2px 0;text-align:left;color:#315d89;line-height:1.35;font-size:inherit;font-weight:600;white-space:normal;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:2px}
 #selected-person-details .tree-place-link svg{flex:0 0 13px;width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 #tree-svg .node-g text.tree-place-clickable{pointer-events:all;cursor:pointer;fill:#315d89;text-decoration:underline;text-underline-offset:2px}
@@ -1037,7 +1037,7 @@ window.addEventListener('pageshow',event=>{if(event.persisted)window.facidraFini
                             <div class="tree-place-info"><strong id="tree-place-name"></strong><p id="tree-place-region"></p><small id="tree-place-event"></small><small id="tree-place-confidence"></small><div id="tree-place-history-links" hidden><a id="tree-place-history-full" target="_blank" rel="noopener noreferrer" hidden>Open full historical map ↗</a><a id="tree-place-history-arcanum" target="_blank" rel="noopener noreferrer">Arcanum historical maps ↗</a><a href="https://www.oldmapsonline.org/" target="_blank" rel="noopener noreferrer">OldMapsOnline archives ↗</a></div></div>
                             <section id="tree-place-ancestors" hidden><h3 id="tree-place-ancestors-title"></h3><div id="tree-place-ancestor-list"></div></section>
                         </div>
-                        <button type="button" class="main" id="tree-place-all" aria-expanded="false" aria-controls="tree-place-ancestors">View all ancestors there</button>
+                        
                     </section>
                 </section>
 
@@ -6346,16 +6346,16 @@ function personRecordEvents(person){
             }
             return matches.sort((a,b)=>{const ay=String(a.person.birth||'').match(/\b\d{4}\b/)?.[0]||'9999',by=String(b.person.birth||'').match(/\b\d{4}\b/)?.[0]||'9999';return ay.localeCompare(by)||getDisplayName(a.person,'Person').localeCompare(getDisplayName(b.person,'Person'));});
         }
-        function renderTreePlaceAncestors(){
+        function renderTreePlaceAncestors(matches=null,onSelect=null){
             if(!treePlaceSelection)return;
-            const matches=ancestorsAtTreePlace(treePlaceSelection.candidate),list=$('tree-place-ancestor-list');
+            matches=matches||ancestorsAtTreePlace(treePlaceSelection.candidate);const list=$('tree-place-ancestor-list');
             list.replaceChildren();$('tree-place-ancestors-title').textContent=matches.length+' '+(matches.length===1?'ancestor':'ancestors')+' with records here';
             if(!matches.length){const empty=document.createElement('p');empty.className='hint';empty.textContent='No direct ancestors of the tree starting person have a mapped birth, death or marriage record here.';list.append(empty);}
             for(const {person,events} of matches){
                 const row=document.createElement('button');row.type='button';row.className='tree-place-person';
                 const title=document.createElement('strong');title.textContent=getDisplayName(person,'Person');
                 const sub=document.createElement('small');sub.textContent=events.map(record=>(record.type==='birth'?'Born':record.type==='death'?'Died':'Married')+(record.date?' · '+record.date:'')+(resolvedTreePlace(person,record.kind)?.confidence==='Low'?' · Uncertain location':'')).join(' / ');
-                row.append(title,sub);row.onclick=async()=>{closeTreePlace();await selectPersonFromSearch(person.id);};list.append(row);
+                row.dataset.ancestorId=String(person.id);row.append(title,sub);row.onclick=async()=>{if(onSelect){onSelect(String(person.id));return}closeTreePlace();await selectPersonFromSearch(person.id);};list.append(row);
             }
         }
         function treePlaceInitialZoom(candidate){
@@ -6412,24 +6412,28 @@ function personRecordEvents(person){
             $('tree-place-region').textContent=[candidate.admin,candidate.region,candidate.country].filter((v,i,a)=>v&&a.indexOf(v)===i&&v!==candidate.name).join(' · ');
             $('tree-place-event').textContent=(record.type==='birth'?'Birth':record.type==='death'?'Death':'Marriage')+' · '+getDisplayName(person,'Person')+(record.date?' · '+record.date:'');
             $('tree-place-confidence').textContent=result.confidence==='Confirmed'?'Confirmed location':result.confidence?result.confidence+' confidence · mapped location':'Mapped location';
-            $('tree-place-ancestors').hidden=true;
-            const all=$('tree-place-all');all.textContent='View all ancestors there';all.disabled=true;all.setAttribute('aria-expanded','false');
+            $('tree-place-ancestors').hidden=false;$('tree-place-ancestor-list').replaceChildren();$('tree-place-ancestors-title').textContent='Loading ancestors…';
             $('tree-person-overview').hidden=true;treePlacePage.hidden=false;$('tree-place-viewport').hidden=false;
             $('tree-place-scroll').scrollTop=0;$('sidebar-content').scrollTop=0;
             if(matchMedia('(max-width:768px)').matches)window.scrollTo({top:0,behavior:'instant'});
             const status=$('tree-place-map-status');status.hidden=false;status.textContent='Loading map…';
             try{
                 const module=await loadFamilyMapModule();if(token!==treePlaceToken)return;
-                const matches=ancestorsAtTreePlace(candidate);all.textContent='View all ancestors there ('+matches.length+')';all.disabled=false;
+                const matches=ancestorsAtTreePlace(candidate);
                 const center=[candidate.lon,candidate.lat],initialZoom=treePlaceInitialZoom(candidate),overviewZoom=initialZoom-1.6;
                 const heading=$('tree-place-map-heading'),tools=$('tree-place-map-tools'),orbit=$('tree-place-orbit'),mapEl=$('tree-place-map'),history=$('tree-place-history'),frame=$('tree-place-history-frame'),historyMessage=$('tree-place-history-message'),historyLinks=$('tree-place-history-links'),historyFull=$('tree-place-history-full');
                 $('tree-place-map-name').textContent=candidate.name||record.raw;
                 $('tree-place-map-ancestor-count').textContent=matches.length.toLocaleString('en-US')+' '+(matches.length===1?'ancestor':'ancestors')+' there';
                 heading.hidden=false;tools.hidden=false;
                 const buttons=[...tools.querySelectorAll('[data-place-map-style]')],motionAllowed=!matchMedia('(prefers-reduced-motion: reduce)').matches;
-                let map=null,marker=null,activeStyle=null,styleVersion=0,rotating=motionAllowed,ready=false,lastFrame=0,orbitElapsed=0,historicalPlace=null,historicalLayer=null,historicalPending=0;
+                let map=null,marker=null,activeStyle=null,styleVersion=0,rotating=motionAllowed,ready=false,lastFrame=0,orbitElapsed=0,historicalPlace=null,historicalLayer=null,historicalPending=0,historyReady=false,pendingAncestor=null;
                 const historicalButton=buttons.find(b=>b.dataset.placeMapStyle==='reconstruction');historicalButton.hidden=true;
                 const valid=()=>token===treePlaceToken;
+                const ancestors=matches.map(({person,events})=>({id:String(person.id),name:getDisplayName(person,'Person'),birth:String(person.birth||''),death:String(person.death||''),sex:person.sex||'',events:events.map(r=>({type:r.type,date:String(r.date||'')}))}));
+                const markAncestor=id=>{for(const r of $('tree-place-ancestor-list').children)if(r.dataset.ancestorId){const active=r.dataset.ancestorId===String(id);r.setAttribute('aria-current',String(active));if(active){r.scrollIntoView({block:'nearest'});}}};
+                function sendAncestorFocus(id){frame.contentWindow?.postMessage({type:'facidra-historical-focus-person',id},location.origin)}
+                renderTreePlaceAncestors(matches,id=>{markAncestor(id);if(activeStyle==='reconstruction'){if(historyReady)sendAncestorFocus(id);else pendingAncestor=id;return}if(historicalPlace){pendingAncestor=id;chooseStyle('reconstruction',false);return}closeTreePlace();selectPersonFromSearch(id);});
+
                 function updatePlaceLabel(){const distant=!!map&&map.getZoom()<overviewZoom&&activeStyle!=='history';heading.hidden=distant;if(marker)marker.hidden=!distant;}
                 function refreshOrbitButton(){orbit.disabled=activeStyle==='history';const title=orbit.disabled?'Rotation unavailable in historical maps':rotating?'Pause rotation':'Rotate around place';orbit.title=title;orbit.setAttribute('aria-label',title);orbit.setAttribute('aria-pressed',String(!orbit.disabled&&rotating));}
                 function pauseFrame(){lastFrame=0;cancelAnimationFrame(treePlaceAnimation);treePlaceAnimation=0;}
@@ -6442,7 +6446,7 @@ function personRecordEvents(person){
                 function startRotation(){if(!ready||!rotating||treePlaceAnimation||!valid()||!map)return;lastFrame=0;treePlaceAnimation=requestAnimationFrame(spin);}
                 orbit.onclick=()=>{if(activeStyle==='reconstruction'){rotating=!rotating;refreshOrbitButton();frame.contentWindow?.postMessage({type:'facidra-historical-set-orbit',rotating},location.origin);return;}if(!map||activeStyle==='history')return;if(activeStyle==='reconstruction'){if(rotating){stopRotation();return;}rotating=true;orbitElapsed=0;refreshOrbitButton();startRotation();return;}if(rotating){stopRotation();return;}rotating=true;orbitElapsed=0;refreshOrbitButton();map.stop();map.once('moveend',startRotation);map.easeTo({center,zoom:initialZoom,pitch:57,duration:500});if(!map.isMoving())startRotation();};
                 function removePlaceMap(){historicalLayer?.remove();historicalLayer=null;pauseFrame();ready=false;treePlaceMarker?.remove();treePlaceMarker=null;marker=null;const old=map;map=null;treePlaceMap=null;old?.remove();}
-                function hideHistory(){history.hidden=true;frame.hidden=true;frame.removeAttribute('src');historyMessage.hidden=true;historyLinks.hidden=true;historyFull.hidden=true;}
+                function hideHistory(){historyReady=false;history.hidden=true;frame.hidden=true;frame.removeAttribute('src');historyMessage.hidden=true;historyLinks.hidden=true;historyFull.hidden=true;}
                 async function showHistory(version){
                     removePlaceMap();mapEl.hidden=true;history.hidden=false;heading.hidden=false;historyLinks.hidden=false;historyFull.hidden=true;
                     $('tree-place-history-arcanum').href=placeArcanumLink(candidate);frame.hidden=true;frame.removeAttribute('src');historyMessage.hidden=false;historyMessage.textContent='Loading historical map…';status.hidden=true;
@@ -6455,12 +6459,14 @@ function personRecordEvents(person){
                     frame.src=placeHistoryAtlasUrl(candidate,layer,true);frame.hidden=false;historyMessage.hidden=true;
                 }
                 async function showReconstruction(version){
-                    removePlaceMap();mapEl.hidden=true;history.hidden=false;heading.hidden=false;historyLinks.hidden=true;historyFull.hidden=true;historyMessage.hidden=true;
+                    historyReady=false;removePlaceMap();mapEl.hidden=true;history.hidden=false;heading.hidden=false;historyLinks.hidden=true;historyFull.hidden=true;historyMessage.hidden=true;
                     frame.hidden=false;frame.title='Historical 3D reconstruction';
                     const query=new URLSearchParams({place:historicalPlace.slug,embed:'1',rotate:rotating?'1':'0',surround:'white'});
                     if(historicalHouse)query.set('house',historicalHouse);
                     frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
-                    window.addEventListener('message',e=>{if(!valid()||styleVersion!==version||e.origin!==location.origin||e.source!==frame.contentWindow)return;if(e.data?.type==='facidra-historical-orbit'){rotating=!!e.data.rotating;refreshOrbitButton();}if(e.data?.type==='facidra-historical-house')$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+e.data.number;},{signal:treePlaceInputAbort.signal});
+                    window.addEventListener('message',e=>{if(!valid()||styleVersion!==version||e.origin!==location.origin||e.source!==frame.contentWindow)return;if(e.data?.type==='facidra-historical-orbit'){rotating=!!e.data.rotating;refreshOrbitButton();}if(e.data?.type==='facidra-historical-house')$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+e.data.number;
+                    if(e.data?.type==='facidra-historical-ready'){historyReady=true;frame.contentWindow?.postMessage({type:'facidra-historical-people',people:ancestors},location.origin);if(pendingAncestor!==null){sendAncestorFocus(pendingAncestor);pendingAncestor=null}}
+                    if(e.data?.type==='facidra-historical-person')markAncestor(e.data.id);},{signal:treePlaceInputAbort.signal});
                 }
                 function startStyleTimer(version,key){
                     clearTimeout(treePlaceStyleTimer);
@@ -6524,7 +6530,7 @@ function personRecordEvents(person){
             }catch(error){if(token===treePlaceToken){status.hidden=false;status.textContent='Map could not load. Reopen this location to retry.';}}
         }
         $('tree-place-back').onclick=closeTreePlace;
-        $('tree-place-all').onclick=()=>{const section=$('tree-place-ancestors'),open=section.hidden;section.hidden=!open;$('tree-place-all').setAttribute('aria-expanded',String(open));if(open){renderTreePlaceAncestors();section.scrollIntoView({block:'nearest'});}};
+
         document.addEventListener('DOMContentLoaded',()=>{if(activeBuilderTab==='tree'){renderSelectedPersonDetails(people[selectedId]||people[focusId]||people[rootId]);refreshTreePlaceLinks();}});
         function getDetailEntries(p,maxWidth,fontFam){
             const lines=[];
