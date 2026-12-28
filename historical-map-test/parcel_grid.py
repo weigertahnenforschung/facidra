@@ -154,15 +154,6 @@ def apply_readings(raw,region,by_region):
             if kind not in ("house","parcel","name"):continue
             px=min(w-1,int(x*w/1000));py=min(h-1,int(y*h/1000))
             ident=int(region[py,px])
-            claimed=r.get("region_id")
-            if raw.get("method") in ("region-ids-v1","region-ids-v2"):
-                if not isinstance(claimed,int) or claimed not in by_region:
-                    unassigned.append(r);continue
-                if claimed!=ident:
-                    q=Point(x,y)
-                    if min(Polygon(p["boundary"],p["holes"]).distance(q) for p in by_region[claimed])>5:
-                        unassigned.append(r);continue
-                ident=claimed
             options=by_region.get(ident,[])
             if len(options)>1:
                 q=Point(x,y)
@@ -187,6 +178,31 @@ def apply_readings(raw,region,by_region):
             elif len(distinct)>1:p["number_conflict"]=True
             p["label_kind"]="house" if readings and all(r["kind"]=="house" for r in readings) else "parcel" if readings else ""
     return houses,unassigned
+
+def assign_house_points(scene,parcels,meta):
+    from historical_details import footprint
+    from shapely.strtree import STRtree
+    buildings=scene["historical"]
+    fps=[footprint(b) for b in buildings]
+    index=STRtree(fps)
+    size=scene["size"];dx,dy=meta.get("shift_m",[0,0])
+    assignments={}
+    for p in parcels:
+        for r in p.get("readings",[]):
+            if not re.fullmatch(r"\\d+[a-zA-Z]?",str(r.get("number",""))):continue
+            x,y=r["point"];q=Point(x*size/1000-size/2+dx,y*size/1000-size/2-dy)
+            matches=[int(i) for i in index.query(q) if fps[int(i)].covers(q)]
+            if len(matches)!=1:continue
+            assignments.setdefault(matches[0],set()).add(str(r["number"]))
+            r["kind"]="house"
+    for p in parcels:
+        readings=p.get("readings",[])
+        if readings and all(r["kind"]=="house" for r in readings):p["label_kind"]="house"
+    for i,b in enumerate(buildings):
+        b.pop("grid_house_number",None)
+        ns=assignments.get(i,set())
+        if len(ns)==1:b["grid_house_number"]=next(iter(ns))
+    print(f"{sum(bool(b.get('grid_house_number')) for b in buildings)} Hausnummern direkt über Position im Gebäude zugeordnet.",flush=True)
 
 def refine_buildings(meta,parcels):
     import rasterio
@@ -324,31 +340,14 @@ def refine_buildings(meta,parcels):
     atomic_bytes(OUT/"removed-buildings.png",buf.getvalue())
     scene["building_cleanup"]={"removed":rejected}
     for b in rejected:print(f"Gebäude entfernt: {b['id']} · {b['width']} × {b['length']} m · {b['reason']}",flush=True)
-    # Match each numbered building region to one final footprint.
-    final_fps=[footprint(b) for b in clean]
-    final_index=STRtree(final_fps)
-    assignments={}
-    for g,p in regions:
-        if p.get("label_kind")!="house" or not p.get("number") or p.get("number_conflict"):continue
-        matches=[]
-        for i in final_index.query(g):
-            i=int(i);fp=final_fps[i]
-            overlap=g.intersection(fp).area
-            if fp.area and overlap/g.area>=.55 and overlap/fp.area>=.45:
-                matches.append((overlap/(g.area+fp.area-overlap),i))
-        matches.sort(reverse=True)
-        if not matches or (len(matches)>1 and matches[0][0]-matches[1][0]<.20):continue
-        assignments.setdefault(matches[0][1],set()).add(str(p["number"]))
-    for i,b in enumerate(clean):
-        b.pop("grid_house_number",None)
-        ns=assignments.get(i,set())
-        if len(ns)==1:b["grid_house_number"]=next(iter(ns))
     scene["historical"]=clean
+    assign_house_points(scene,parcels,meta)
     write_json(scene_path,scene)
     print(f"{changed} Gebäudegrundrisse aus Grenzkarte aktualisiert; {len(clean)} historische Gebäude.",flush=True)
 
 def main():
     parser=argparse.ArgumentParser()
+    parser.add_argument("--assign-only",action="store_true",help="Nur vorhandene OCR-Positionen neu zuordnen")
     parser.add_argument("--preview-ocr",action="store_true",help="Nur hochauflösende OCR-Vorschau erzeugen, keine Gemini-Anfragen")
     parser.add_argument("--local-only",action="store_true",help="Nur vorhandene Daten verwenden; niemals API aufrufen")
     parser.add_argument("--refresh",action="store_true",help="Grenzbild und OCR neu abrufen (kostenpflichtig)")
@@ -380,7 +379,7 @@ def main():
         print(f"Uraufnahme OCR: {high.width} × {high.height} px · {hd}",flush=True)
         read_tiled(None,text_model,high,grid,region,{},preview=True)
         return
-    if args.local_only and (need_image or need_ocr):
+    if (args.local_only or args.assign_only) and (need_image or need_ocr):
         raise SystemExit("Gespeicherte Grenz- oder OCR-Daten fehlen bzw. passen nicht. Für neue Daten bitte die separate Gemini-Aktion verwenden. Keine API-Kosten.")
     key=None
     if need_image or need_ocr:
@@ -423,12 +422,15 @@ def main():
     houses,unassigned=apply_readings(raw,region,by_region)
     from collections import Counter
     print('OCR-Kategorien:',dict(Counter(r.get('kind') for r in raw.get('readings',[]))),flush=True)
-    refine_buildings(meta,parcels)
+    if args.assign_only:
+        scene=read(OUT/"scene.json");assign_house_points(scene,parcels,meta);write_json(OUT/"scene.json",scene)
+    else:refine_buildings(meta,parcels)
+    houses=[{"number":r["number"],"point":r["point"],"region_id":ident} for ident,options in by_region.items() for p in options for r in p.get("readings",[]) if r["kind"]=="house"]
     write_json(OUT/"parcel-grid.json",{"version":VERSION,"bbox":meta["bbox"],"source_sha256":sd,"grid_sha256":osig["grid"],"ocr_complete":bool(raw),"parcels":parcels,"house_numbers":houses,"unassigned":unassigned})
     from historical_details import fetch_modern_names
-    if not args.local_only:fetch_modern_names(OUT,meta)
+    if not args.local_only and not args.assign_only:fetch_modern_names(OUT,meta)
     details=build_details(OUT);write_json(OUT/"details.json",details)
-    if meta.get("status")=="complete":
+    if not args.assign_only and meta.get("status")=="complete":
         from reconstruction import refresh_field_water
         try:refresh_field_water(details=details.get("parcels",[]))
         except (OSError,ValueError,TypeError,KeyError) as exc:print(f"Acker-/Wasser-Aktualisierung übersprungen: {exc}. Über den lokalen Button erneut versuchen.",flush=True)
