@@ -6,7 +6,7 @@
 (()=>{const selector="#view";let hovered=false,gesture=false;
 const inside=e=>{const el=document.querySelector(selector);return !!el&&(el.contains(e.target)||(Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&el.contains(document.elementFromPoint(e.clientX,e.clientY))));};
 document.addEventListener('pointermove',e=>{hovered=inside(e)},{capture:true,passive:true});
-document.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{capture:true,passive:false});
+window.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)e.preventDefault()},{passive:false});
 document.addEventListener('gesturestart',e=>{gesture=true;if(gesture)e.preventDefault()},{capture:true,passive:false});
 document.addEventListener('gesturechange',e=>{if(gesture||inside(e))e.preventDefault()},{capture:true,passive:false});
 document.addEventListener('gestureend',e=>{if(gesture)e.preventDefault();gesture=false},{capture:true,passive:false});
@@ -71,9 +71,9 @@ try{
  const sun=new THREE.DirectionalLight(0xfff7e8,2);sun.position.set(-size*.65,size*.85,-size*.45);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-size*.85,right:size*.85,top:size*.85,bottom:-size*.85,near:1,far:size*3});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00015;sun.shadow.normalBias=.35;scene.add(sun,sun.target);
  camera=new THREE.PerspectiveCamera(43,1,1,Math.max(4500,size*5));controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
  let pinchDistance=null;
- renderer.domElement.addEventListener('gesturestart',e=>{e.preventDefault();if(!$('status').hidden)return;setOrbit(false);pinchDistance=camera.position.distanceTo(controls.target)},{passive:false});
- renderer.domElement.addEventListener('gesturechange',e=>{e.preventDefault();if(!$('status').hidden||pinchDistance===null||!(e.scale>0))return;const distance=THREE.MathUtils.clamp(pinchDistance/e.scale,controls.minDistance,controls.maxDistance);camera.position.sub(controls.target).normalize().multiplyScalar(distance).add(controls.target);controls.update();dirty=true},{passive:false});
- renderer.domElement.addEventListener('gestureend',e=>{e.preventDefault();pinchDistance=null},{passive:false});controls.minDistance=40;controls.maxDistance=size*3;controls.maxPolarAngle=Math.PI/2-.025;controls.addEventListener('start',()=>setOrbit(false));controls.addEventListener('change',()=>dirty=true);
+ $('view').addEventListener('gesturestart',e=>{e.preventDefault();if(!$('status').hidden)return;setOrbit(false);pinchDistance=camera.position.distanceTo(controls.target)},{passive:false});
+ $('view').addEventListener('gesturechange',e=>{e.preventDefault();if(!$('status').hidden||pinchDistance===null||!(e.scale>0))return;const distance=THREE.MathUtils.clamp(pinchDistance/e.scale,controls.minDistance,controls.maxDistance);camera.position.sub(controls.target).normalize().multiplyScalar(distance).add(controls.target);controls.update();dirty=true},{passive:false});
+ $('view').addEventListener('gestureend',e=>{e.preventDefault();pinchDistance=null},{passive:false});controls.minDistance=40;controls.maxDistance=size*3;controls.maxPolarAngle=Math.PI/2-.025;controls.addEventListener('start',()=>setOrbit(false));controls.addEventListener('change',()=>dirty=true);
  const [ground,roofs]=await Promise.all([texture(placeAsset(row,'ground.webp')),texture(placeAsset(row,'roof.webp'))]);
  const groundMesh=terrain(data,ground),houses=makeBuildings(data,data.historical,roofs);
  if(params.get('surround')==='white'){
