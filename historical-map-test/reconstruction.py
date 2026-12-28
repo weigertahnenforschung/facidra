@@ -334,7 +334,7 @@ def match(candidates,modern):
     for i,(_,h) in enumerate(candidates):
         for j in tree.query(h):
             m=modern[int(j)]["poly"]; inter=h.intersection(m).area
-            if inter/h.area>=.42 and inter/m.area>=.42 and inter/h.union(m).area>=.30:
+            if inter/h.area>=.78 and inter/m.area>=.78 and inter/h.union(m).area>=.68:
                 pairs.append((inter/h.union(m).area,i,int(j)))
     matches={};used=set()
     for quality,i,j in sorted(pairs,reverse=True):
@@ -441,6 +441,27 @@ def prepare(refresh_mask=False):
     dx,dy,anchors=register(hist,modern)
     hist=[(score,translate(g,dx,dy).intersection(BOUNDS)) for score,g in hist]
     hist=[(s,g) for s,g in hist if g.area>7]
+    # Separate touching historic houses only where independent modern outlines
+    # explain the historic ink. Preserve every substantial unmatched remainder.
+    split_hist=[]
+    mt=STRtree([b["poly"] for b in modern])
+    for score,g in hist:
+        hits=[]
+        for j in mt.query(g):
+            m=modern[int(j)]["poly"];q=g.intersection(m)
+            if q.area>=7 and q.area/m.area>=.85:hits.append((q.area,m))
+        hits.sort(key=lambda item:item[0],reverse=True)
+        if len(hits)>=2 and unary_union([m.intersection(g) for _,m in hits]).area/g.area>=.65:
+            remaining=g
+            for _,m in hits:
+                q=remaining.intersection(m)
+                for part in parts(q):
+                    if part.area>=7:split_hist.append((score,part))
+                remaining=remaining.difference(m)
+            for part in parts(remaining):
+                if part.area>=7:split_hist.append((score,part))
+        else:split_hist.append((score,g))
+    hist=split_hist
     pairs,kept=match(hist,modern)
     # Apply same translation to all historical classes; nearest-neighbor preserves labels.
     old=cv2.warpAffine(old,np.float32([[1,0,dx/S],[0,1,-dy/S]]),(N,N),flags=cv2.INTER_NEAREST,borderValue=9)
@@ -484,7 +505,7 @@ def prepare(refresh_mask=False):
             for j,b in enumerate(modern):
                 if j in kept or not b["poly"].intersects(g):continue
                 q=b["poly"];ov=g.intersection(q).area
-                if ov/g.area>=.30 and ov/q.area>=.25 and q.intersection(known).area/q.area>=.45:hits.append((ov/g.union(q).area,j))
+                if ov/g.area>=.75 and ov/q.area>=.75 and ov/g.union(q).area>=.65 and q.intersection(known).area/q.area>=.45:hits.append((ov/g.union(q).area,j))
             hits.sort(reverse=True)
             if hits and (len(hits)==1 or hits[0][0]-hits[1][0]>.12):pairs[i]=hits[0][1];kept.add(hits[0][1])
     labels=np.full_like(classical,6) if GEMINI else classical.copy()
