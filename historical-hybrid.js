@@ -79,7 +79,7 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
   scene=new THREE.Scene();camera=new THREE.PerspectiveCamera();
   ambient=new THREE.HemisphereLight(0xfff0da,0xa0aaa1,1.35);scene.add(ambient);
   sun=new THREE.DirectionalLight(0xffe6c2,2.2);scene.add(sun,sun.target);fitShadows=configureHistoricalShadows(renderer,sun,localData);
-  ground=terrain(localData,null);ground.material.dispose();ground.material=new THREE.ShadowMaterial({opacity:.35,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});ground.castShadow=false;ground.receiveShadow=true;ground.position.y=.2;scene.add(ground);
+  ground=terrain(localData,null);ground.material.dispose();ground.material=new THREE.ShadowMaterial({opacity:.27,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});ground.castShadow=false;ground.receiveShadow=true;ground.position.y=.2;scene.add(ground);
   houses=makeBuildings(localData,localData.historical,roof);scene.add(houses,historicalSpecials(localData,groundTexture));
   const bank=historicalBankOverlay(localData,groundTexture,(x,z)=>{const actual=elevationAt(ll(x,z));return Number.isFinite(actual)?actual:sample(baseGrid,x,z)});if(bank)scene.add(bank);
   life=historicalLife(localData,details);scene.add(life.group);
@@ -95,7 +95,7 @@ export async function showHistoricalOnMap(map,row,{container,onHouse,house,valid
   camera.position.copy(clipNear);camera.up.set(0,1,0);camera.lookAt(clipFar);camera.updateMatrixWorld(true);
   camera.projectionMatrix.copy(combined).multiply(camera.matrixWorld);camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   const now=performance.now(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,t=reduced?1:Math.min(1,(now-start)/4800),ease=1-(1-t)**3,solar=original.solar||{azimuth:305,elevation:47},a=(solar.azimuth-22*(1-ease))*Math.PI/180,e=(3+(solar.elevation-3)*ease)*Math.PI/180;
-  if(t<1||!last||last<start+4800){sun.position.set(s*Math.sin(a)*Math.cos(e),s*Math.sin(e),-s*Math.cos(a)*Math.cos(e));sun.color.set(0xffaf70).lerp(new THREE.Color(0xfff3dd),ease);sun.intensity=.42+1.23*ease;ambient.intensity=1.00+.12*ease;fitShadows()}
+  if(t<1||!last||last<start+4800){sun.position.set(s*Math.sin(a)*Math.cos(e),s*Math.sin(e),-s*Math.cos(a)*Math.cos(e));sun.color.set(0xffaf70).lerp(new THREE.Color(0xffe6bf),ease);sun.intensity=.55+1.43*ease;ambient.intensity=1.36+.14*ease;fitShadows()}
   const distance=40075016.68557849*Math.cos(row.latitude*Math.PI/180)/(512*2**map.getZoom())*map.getCanvas().clientHeight;
   life.update(now,distance);last=now;
   renderer.resetState();renderer.render(scene,camera);renderer.resetState();
