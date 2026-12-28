@@ -106,8 +106,10 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         details[-1].update(named(fp,{"church","castle","building"}))
+        if b.get("special_kind"):
+            details[-1]["special_kind"]=b["special_kind"];details[-1]["modern_match"]=b.get("church_modern_match",details[-1]["modern_match"])
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":13,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":14,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -182,7 +184,7 @@ def build_details(path, scene=None, meta=None):
     land=np.asarray(Image.open(mask_path).convert("RGB")) if mask_path.exists() else None
     raw_mask=path/"gemini-raw.png"
     raw_land=np.asarray(Image.open(raw_mask).convert("RGB")) if raw_mask.exists() else None
-    palette=[(0,0,0),(0,0,255),(86,169,66),(255,255,0),(64,100,60),(139,69,19),(255,0,255),(142,135,125)]
+    palette=[(0,0,0),(0,0,255),(86,169,66),(255,255,0),(64,100,60),(139,69,19),(255,0,255),(142,135,125),(64,64,64),(0,166,166),(192,96,32),(112,128,224),(255,128,0)]
     def classify(g):
         if land is None:return "unknown"
         h,w=land.shape[:2]; x0,z0,x1,z1=g.bounds
@@ -195,7 +197,7 @@ def build_details(path, scene=None, meta=None):
         if not len(pixels):return "unknown"
         counts=[int(np.all(pixels==color,axis=1).sum()) for color in palette]
         k=int(np.argmax(counts))
-        return ["building","water","vegetation","field","forest","road","unknown","yard"][k] if counts[k]>=len(pixels)*.45 else "unknown"
+        return ["building","water","vegetation","field","forest","road","unknown","yard","building","cemetery","road","road","road"][k] if counts[k]>=len(pixels)*.45 else "unknown"
     def garden_from_raw(g):
         if raw_land is None:return False
         from shapely.affinity import translate
@@ -240,7 +242,7 @@ def build_details(path, scene=None, meta=None):
             # Transfer a printed building name only on substantial unique overlap.
             hits=[i for i,f in enumerate(outlines) if not f.is_empty and f.intersection(g).area>=.55*g.area and f.intersection(g).area>=.5*f.area]
             if len(hits)==1:details[hits[0]]["historical_name"]=p["historical_name"]
-        if p["land_use"] in ("road","water"):
+        if p["land_use"] in ("road","water","cemetery"):
             p.update(number="",house_number=None,evidence="",label_kind="",readings=[],number_conflict=False,ownership_excluded=True,adjacent_buildings=[])
             continue
         p["adjacent_buildings"]=[i for i,f in enumerate(outlines) if not f.is_empty and f.distance(g)<=2.0] if p["number"] or p["house_number"] else []
@@ -264,7 +266,7 @@ def load_details(path):
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==13 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==14 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
