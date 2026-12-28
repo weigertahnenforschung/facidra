@@ -5,7 +5,9 @@ export function terrain(data,texture){
  const pos=geom.attributes.position;for(let i=0;i<pos.count;i++)pos.setY(i,h[Math.floor(i/n)][i%n]-data.minElevation);
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1});
+ const cloudTime={value:0};mat.onBeforeCompile=shader=>{shader.uniforms.cloudTime=cloudTime;shader.vertexShader='varying vec3 cloudWorld;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');shader.fragmentShader='varying vec3 cloudWorld; uniform float cloudTime;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>','vec2 cp=cloudWorld.xz/105.0+vec2(cloudTime*.009,cloudTime*.004);float cl=sin(cp.x+sin(cp.y*.8))*sin(cp.y+cos(cp.x*.6))+.35*sin(cp.x*1.7+cp.y*.9);outgoingLight*=1.0-.17*smoothstep(.12,.85,cl);\n#include <opaque_fragment>');};mat.customProgramCacheKey=()=> 'historical-cloud-shadow-v1';
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;
+ mesh.onBeforeRender=()=>{cloudTime.value=matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000};
  return mesh;
 }
 function faceGeometry(face,datum,size){
@@ -487,6 +489,32 @@ function makeBirds(data){
 }
 
 /** Lightweight, explicitly illustrative historical details, in one instanced batch. */
+function farmProps(data,details,ground){
+ const group=new THREE.Group(),rng=histRandom(18309),occupied=buildFootprintIndex(data),roads=data.walkways||[],used=[];
+ const mats=[0x745136,0xb38a5d,0x51402c,0xc2a45e,0xeee9dc].map(color=>new THREE.MeshStandardMaterial({color,roughness:1}));
+ const box=new THREE.BoxGeometry(1,1,1),log=new THREE.CylinderGeometry(.13,.16,1,7),wheel=new THREE.TorusGeometry(.53,.065,5,16),hay=new THREE.ConeGeometry(1,1.5,9);
+ const batches=new Map(),o=new THREE.Object3D();
+ function part(g,m,x,y,z,sx,sy,sz,rx=0,ry=0,rz=0){const key=g.uuid+m.uuid;let b=batches.get(key);if(!b){b={g,m,matrices:[]};batches.set(key,b)}o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.rotation.set(rx,ry,rz);o.updateMatrix();b.matrices.push(o.matrix.clone())}
+ function clear(x,z,r){return Math.abs(x)<data.size/2-r&&Math.abs(z)<data.size/2-r&&!used.some(p=>Math.hypot(x-p[0],z-p[1])<r+p[2])&&[[0,0],[r,0],[-r,0],[0,r],[0,-r]].every(([a,b])=>!occupied(x+a,z+b)&&!roads.some(p=>inRegion(p,x+a,z+b)))}
+ function place(x,z,r){if(!clear(x,z,r))return false;used.push([x,z,r]);return true}
+ for(const [i,b] of (data.historical||[]).entries()){
+  if(used.length>=100||b.special_kind||rng()>.32)continue;
+  const pts=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);if(!pts.length)continue;
+  const bounds=new THREE.Box3().setFromPoints(pts.map(p=>new THREE.Vector3(...p))),c=bounds.getCenter(new THREE.Vector3());
+  const kind=i%3,r=kind===0?1.1:kind===1?2:2.5;
+  const candidates=[[bounds.max.x+r+.25,c.z],[bounds.min.x-r-.25,c.z],[c.x,bounds.max.z+r+.25],[c.x,bounds.min.z-r-.25]];
+  const p=candidates.find(([x,z])=>place(x,z,r));if(!p)continue;const [x,z]=p,y=ground(x,z);
+  if(kind===0){for(let row=0;row<4;row++)for(let j=0;j<6-row%2;j++)part(log,mats[(j+row)%2],x+(j-2.5+row%2*.5)*.25,y+.15+row*.23,z,1,.85,1,Math.PI/2)}
+  else if(kind===1){part(box,mats[0],x,y+.72,z,1.15,.16,2.1);for(const dx of [-.68,.68]){for(const dz of [-.73,.73]){part(wheel,mats[2],x+dx,y+.58,z+dz,1,1,1,0,Math.PI/2);for(let k=0;k<6;k++)part(box,mats[0],x+dx,y+.58,z+dz,.05,1,.05,k*Math.PI/6)}for(let j=0;j<5;j++)part(box,mats[0],x+dx,y+.98,z+(j-2)*.43,.07,.5,.07);part(box,mats[0],x+dx,y+1.23,z,.09,.09,2.2);part(box,mats[0],x+dx*.6,y+.65,z+1.55,.09,.09,1.2)}}
+  else {for(const dx of [-2,2])part(box,mats[0],x+dx,y+1.15,z,.09,2.3,.09);part(box,mats[2],x,y+2.18,z,4,.025,.025);for(let j=0;j<3;j++)part(box,mats[4],x+(j-1)*1.12,y+1.75,z,.8,.82,.025,0,0,(rng()-.5)*.1)}
+ }
+ const meadows=(details.parcels||[]).filter(p=>/meadow|grass|wiese/i.test(p.land_use||'')&&p.ring?.length>=3);
+ for(const p of meadows.slice(0,40)){const [a,b,c,d]=regionBounds(p);for(let j=0;j<12;j++){const x=a+rng()*(c-a),z=b+rng()*(d-b);if(inRegion(p,x,z)&&place(x,z,1.3)){part(hay,mats[3],x,ground(x,z)+.75,z,1.1,1,1.1,0,rng()*6);break}}}
+ for(const p of roads.slice(0,25)){if(rng()>.25||!p.ring?.length)continue;const [x,z]=p.ring[0];for(const dx of [-2,2]){if(!place(x+dx,z,.6))continue;const y=ground(x+dx,z);part(box,mats[0],x+dx,y+1.2,z,.17,2.4,.17);part(box,mats[0],x+dx,y+1.85,z,1.1,.16,.17);break}}
+ for(const b of batches.values()){const mesh=new THREE.InstancedMesh(b.g,b.m,b.matrices.length);b.matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh)}
+ return group;
+}
+
 export function historicalLife(data,details={}){
  const explicitCastle=(data.historical||[]).some(b=>['castle_ruin','castle_tower'].includes(b.special_kind));
  const group=new THREE.Group(),smokePoints=[],wheels=[],labels=[],chimneys=[];
@@ -518,6 +546,7 @@ export function historicalLife(data,details={}){
  if(chimneys.length){const body=new THREE.InstancedMesh(cube,brick,chimneys.length),top=new THREE.InstancedMesh(cube,cap,chimneys.length);chimneys.forEach((v,i)=>{dummy.position.set(v.x,v.y,v.z);dummy.scale.set(.58,v.h,.58);dummy.updateMatrix();body.setMatrixAt(i,dummy.matrix);dummy.position.y=v.y+v.h/2;dummy.scale.set(.73,.15,.73);dummy.updateMatrix();top.setMatrixAt(i,dummy.matrix)});body.castShadow=top.castShadow=true;group.add(body,top)}
  const smoke=!reduced?makeSmoke(smokePoints):null;if(smoke)group.add(smoke);
  const birds=!reduced?makeBirds(data):null;if(birds)group.add(birds.group);
+ group.add(farmProps(data,details,ground));
  const crops=makeCrops(data,details);if(crops)group.add(crops.group);
  for(const p of details.historical_places||[]){
   if(!p.name||!p.point)continue;const [x,z]=p.point;if(Math.hypot(x,z)<s*.07)continue;
