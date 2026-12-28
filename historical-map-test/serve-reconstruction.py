@@ -163,6 +163,20 @@ class Handler(BaseHTTPRequestHandler):
             OLD,OUT,TITLE=DASHBOARD.folders()
         else:
             OLD,OUT,TITLE=p.OUT,globals()["OUT"],p.TITLE
+        if path=="/api/ocr-tiles":
+            from PIL import Image
+            tiles=[]
+            for row in range(2):
+                for col in range(2):
+                    name=f"{row}-{col}"
+                    folder=OUT/"parcel-grid-ocr-tiles"
+                    original=folder/f"{name}-original.png"
+                    if not original.is_file():continue
+                    try:
+                        with Image.open(original) as im:width,height=im.size
+                    except OSError:continue
+                    tiles.append(dict(id=name,width=width,height=height,original=f"/ocr-tile/{name}-original.png",reference=f"/ocr-tile/{name}-reference.png" if (folder/f"{name}-reference.png").is_file() else None))
+            self.json_response({"tiles":tiles});return
         if path=="/api/rebuild":
             self.json_response({**JOB,"hasGrid":(OUT/"parcel-grid-raw.png").exists()});return
         if path=="/api/solar":
@@ -204,7 +218,11 @@ class Handler(BaseHTTPRequestHandler):
                     tiles.append({"phase":phase,"image":"/live-tile/"+str(img.relative_to(BASE)),"done":result.exists(),"result":json.loads(result.read_text()) if result.exists() else None})
             body=json.dumps({"tiles":tiles,"ready":(OUT/"scene.json").exists() and (OUT/"manifest.json").exists()}).encode()
             self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body);return
-        if path.startswith("/live-tile/"):
+        if path.startswith("/ocr-tile/"):
+            name=path[len("/ocr-tile/"):]
+            if name not in {f"{r}-{c}-{kind}.png" for r in range(2) for c in range(2) for kind in ("original","reference")}:self.send_error(404);return
+            f=OUT/"parcel-grid-ocr-tiles"/name
+        elif path.startswith("/live-tile/"):
             f=(BASE/path[len("/live-tile/"):]).resolve()
             if not f.is_relative_to(BASE.resolve()) or f.suffix!=".png" or f.parent.name not in ("qwen-grounding","qwen-landuse"):self.send_error(404);return
         elif path=="/" and DASHBOARD:f=ROOT/"reconstruction-dashboard.html"
