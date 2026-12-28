@@ -25,7 +25,7 @@ BOUNDS=box(*A)
 N=p.N
 PALETTE=np.array([[0,0,0],[0,0,255],[86,169,66],[255,255,0],[64,100,60],[139,69,19],[255,0,255],[142,135,125]],np.uint8)
 CLASSES=["Gebäude","Wasser","Vegetation","Offenland","Wald","Weg","Unbekannt","Hof / Platz"]
-from historical_features import CHURCH,CEMETERY,WOOD,STONE,BRIDGES,SPECIAL_COLORS,polygons,church_kind,decorations,bank_relief
+from historical_features import CHURCH,CEMETERY,WOOD,STONE,ECONOMY,BRIDGES,SPECIAL_COLORS,polygons,church_kind,decorations,bank_relief,field_regions
 GML="{http://www.opengis.net/gml}"
 LOD="https://download1.bayernwolke.de/a/lod2/citygml"
 def log(s): print(s,flush=True)
@@ -417,16 +417,17 @@ def prepare(refresh_mask=False):
         from rasterio.features import shapes
         # The model's pixel mask is the sole source of historical building outlines.
         hist=[]
-        building_ids=np.isin(ids,[0,CHURCH]).astype(np.uint8)
+        building_ids=np.where(np.isin(ids,[0,CHURCH,ECONOMY]),ids+1,0).astype(np.uint8)
         for gm,value in shapes(building_ids,mask=building_ids>0,transform=p.GRID):
+            min_area=4 if value==ECONOMY+1 else 7
             for g in parts(make_valid(shape(gm))):
-                if g.area>=7:
+                if g.area>=min_area:
                     # Remove raster stair steps with a tolerance tied to pixel size.
                     # Preserve diagonal walls, real corners and irregular footprints.
                     # Simplify the vector boundary, not the semantic raster.
                     for part in parts(g.simplify(max(.30,S*1.65),preserve_topology=True)):
-                        if part.area>=7:hist.append((.7,part))
-        semantic=np.take(np.array([6,1,2,3,4,2,5,5,7,6,6,2,5,5],np.uint8),ids)
+                        if part.area>=min_area:hist.append((.7,part))
+        semantic=np.take(np.array([6,1,2,3,4,2,5,5,7,6,6,2,5,5,6],np.uint8),ids)
         route=(ids==6)|historic_bridge
         forest=ids==4
         log(f"{len(hist)} Gebäudeumrisse aus Gemini-Maske; keine Qwen-Anfrage.")
@@ -440,7 +441,7 @@ def prepare(refresh_mask=False):
     if not hist:raise RuntimeError("Keine historischen Gebäudeumrisse erkannt.")
     dx,dy,anchors=register(hist,modern)
     hist=[(score,translate(g,dx,dy).intersection(BOUNDS)) for score,g in hist]
-    hist=[(s,g) for s,g in hist if g.area>7]
+    hist=[(s,g) for s,g in hist if g.area>=(4 if GEMINI else 7)]
     # Separate touching historic houses only where independent modern outlines
     # explain the historic ink. Preserve every substantial unmatched remainder.
     split_hist=[]
@@ -478,6 +479,9 @@ def prepare(refresh_mask=False):
     special=cv2.warpAffine(special,affine,(N,N),flags=cv2.INTER_NEAREST,borderValue=9)
     churches=polygons(special==CHURCH,p.GRID,7)
     cemeteries=polygons(special==CEMETERY,p.GRID,20)
+    economy_polys=polygons(special==ECONOMY,p.GRID,4)
+    economy_tree=STRtree(economy_polys)
+    economy_types={i for i,(_,g) in enumerate(hist) if any(g.intersection(economy_polys[int(j)]).area/g.area>=.50 for j in economy_tree.query(g))}
     church_types={i:kind for i,(_,g) in enumerate(hist) if (kind:=church_kind(g,churches,cemeteries))}
     if GEMINI:
         # Legacy masks and occasional black church output: check the scan only
@@ -487,7 +491,7 @@ def prepare(refresh_mask=False):
         ink=(gray<100)&(chroma<55)
         from affine import Affine
         for i,(_,g) in enumerate(hist):
-            if i in church_types or g.area<12 or 4*math.pi*g.area/max(g.length*g.length,.01)<.24:continue
+            if i in church_types or i in economy_types or g.area<12 or 4*math.pi*g.area/max(g.length*g.length,.01)<.24:continue
             w,south,e,north=g.bounds;col,row=~p.GRID*(w,north);col2,row2=~p.GRID*(e,south)
             x0,y0=max(0,int(col)),max(0,int(row));x1,y1=min(N,int(math.ceil(col2))+1),min(N,int(math.ceil(row2))+1)
             if x1<=x0 or y1<=y0:continue
@@ -579,7 +583,7 @@ def prepare(refresh_mask=False):
     # An unpreserved bridge is a 3D deck, not a strip of road painted into water.
     target[under_bridge&~protected]=1
     change|=under_bridge&~protected
-    # Matching cemetery surfaces survive; obsolete infrastructure still gets erased.
+    # Modern grave positions are replaced visually by the historical scene; the photographic soil remains a source.
     change[(special==CEMETERY)&modern_cemetery&~modern_unmatched&~modern_road&~changed_surface]=False
     if restore_water.any():log(f"Historisches Wasser wiederherstellen: {int(restore_water.sum())} Pixel.")
     modern_cls[modern_water&~visible_water]=6
@@ -605,10 +609,11 @@ def prepare(refresh_mask=False):
                 b=modern[pairs[i]]; record=record_modern(b,terrain)
             else:
                 kind=church_types.get(i)
-                record=model_building(part,terrain,ident,{"height":4.5 if kind=="cemetery_chapel" else 7.0} if kind else None)
+                record=model_building(part,terrain,ident,{"height":4.5 if kind=="cemetery_chapel" else 7.0} if kind else {"height":4.0} if i in economy_types else None)
+            if i in economy_types and i not in church_types:record["building_use"]="economy"
             if i in church_types:record["special_kind"]=church_types[i];record["church_modern_match"]=i in pairs
             if i not in pairs or part==max(parts(g),key=lambda q:q.area):reconstructed.append(record)
-            features.append(feature(part,{"class":"building","id":ident,"area_m2":round(part.area,2),"confidence_score":None if GEMINI else round(score,3),"matched":i in pairs,"modern_id":modern[pairs[i]]["id"] if i in pairs else None,"status":"candidate","special_kind":church_types.get(i)}))
+            features.append(feature(part,{"class":"building","id":ident,"area_m2":round(part.area,2),"confidence_score":None if GEMINI else round(score,3),"matched":i in pairs,"modern_id":modern[pairs[i]]["id"] if i in pairs else None,"status":"candidate","special_kind":church_types.get(i),"building_use":record.get("building_use")}))
     # Keep only explicitly documented, unmixed modern castle geometry; preserve
     # surviving mapped walls as provisional roofless masonry, never a gabled house.
     for j in sorted(castle_kept-kept):
@@ -638,14 +643,14 @@ def prepare(refresh_mask=False):
     cx,cy=p.XY.transform(11.95185,49.16241)
     relief=bank_relief(target==1,labels==0,historic_bridge,S)
     (OUT/"scene-before-grid.json").unlink(missing_ok=True)
-    write_json(OUT/"scene.json",{"bridges":bridge_data,"cemeteries":cemetery_data,"shore_relief":relief,"castle":[cx-p.X,p.Y-cy] if p.PLACE=="kallmuenz" else None,"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
+    write_json(OUT/"scene.json",{"bridges":bridge_data,"cemeteries":cemetery_data,"fields":field_regions((special==3)&(labels==3) if GEMINI else labels==3,p.GRID,A),"shore_relief":relief,"castle":[cx-p.X,p.Y-cy] if p.PLACE=="kallmuenz" else None,"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
     # Explicit provisional ground keeps original image available if AI fails; never presented as completed.
     Image.fromarray(photo).save(OUT/"ground.png")
     info={"phase":8,"private_only":True,"status":"geometry_ready","place":p.TITLE,"size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
     if GEMINI:
-        names={CHURCH:"Kirchliches Gebäude",CEMETERY:"Friedhof",WOOD:"Holzbrücke",STONE:"Steinbrücke",7:"Brücke (Material unbekannt)"}
+        names={ECONOMY:"Ökonomiegebäude",CHURCH:"Kirchliches Gebäude",CEMETERY:"Friedhof",WOOD:"Holzbrücke",STONE:"Steinbrücke",7:"Brücke (Material unbekannt)"}
         info["classes"].extend({"label":names[code],"color":"#"+bytes(color).hex(),"pixels":int((special==code).sum())} for code,color in SPECIAL_COLORS.items())
-    info["special_features"]={"churches":len(church_types),"cemeteries":len(cemetery_data),"bridges":len(bridge_data),"shore_relief":len(relief)}
+    info["special_features"]={"economy_buildings":len(economy_types-set(church_types)),"churches":len(church_types),"cemeteries":len(cemetery_data),"bridges":len(bridge_data),"shore_relief":len(relief)}
     if GEMINI:info["segmentation"]=gemini_meta;info["model"]="Nano Banana 3 · 2K (gesamte Uraufnahme); PatchMatch lokal"
     write_json(OUT/"manifest.json",info)
     return info,photo,target,change
@@ -690,7 +695,7 @@ def main():
             labels=np.full(mask.shape[:2],6,np.uint8)
             for i,c in enumerate(PALETTE):labels[np.all(mask==c,axis=2)]=i
             historical=np.asarray(Image.open(OUT/"mask.png").convert("RGB"))
-            hist_buildings=np.all(historical==PALETTE[0],axis=2)|np.all(historical==SPECIAL_COLORS[CHURCH],axis=2)
+            hist_buildings=np.all(historical==PALETTE[0],axis=2)|np.all(historical==SPECIAL_COLORS[CHURCH],axis=2)|np.all(historical==SPECIAL_COLORS[ECONOMY],axis=2)
             change=np.asarray(Image.open(OUT/"difference.png").convert("L"))>0
             backup=OUT/"ground-before-road-surface.png"
             if not backup.exists():shutil.copy2(OUT/"ground.png",backup)
