@@ -106,6 +106,7 @@ def build_details(path, scene=None, meta=None):
         g,pr=chosen if chosen else (fp,{})
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         details[-1].update(named(fp,{"church","castle","building"}))
+        if b.get("building_use"):details[-1]["building_use"]=b["building_use"]
         if b.get("special_kind"):
             details[-1]["special_kind"]=b["special_kind"];details[-1]["modern_match"]=b.get("church_modern_match",details[-1]["modern_match"])
         outlines.append(g)
@@ -184,7 +185,7 @@ def build_details(path, scene=None, meta=None):
     land=np.asarray(Image.open(mask_path).convert("RGB")) if mask_path.exists() else None
     raw_mask=path/"gemini-raw.png"
     raw_land=np.asarray(Image.open(raw_mask).convert("RGB")) if raw_mask.exists() else None
-    palette=[(0,0,0),(0,0,255),(86,169,66),(255,255,0),(64,100,60),(139,69,19),(255,0,255),(142,135,125),(64,64,64),(0,166,166),(192,96,32),(112,128,224),(255,128,0)]
+    palette=[(0,0,0),(0,0,255),(86,169,66),(255,255,0),(64,100,60),(139,69,19),(255,0,255),(142,135,125),(64,64,64),(0,166,166),(192,96,32),(112,128,224),(255,128,0),(212,0,0)]
     def classify(g):
         if land is None:return "unknown"
         h,w=land.shape[:2]; x0,z0,x1,z1=g.bounds
@@ -197,7 +198,7 @@ def build_details(path, scene=None, meta=None):
         if not len(pixels):return "unknown"
         counts=[int(np.all(pixels==color,axis=1).sum()) for color in palette]
         k=int(np.argmax(counts))
-        return ["building","water","vegetation","field","forest","road","unknown","yard","building","cemetery","road","road","road"][k] if counts[k]>=len(pixels)*.45 else "unknown"
+        return ["building","water","vegetation","field","forest","road","unknown","yard","building","cemetery","road","road","road","building"][k] if counts[k]>=len(pixels)*.45 else "unknown"
     def garden_from_raw(g):
         if raw_land is None:return False
         from shapely.affinity import translate
