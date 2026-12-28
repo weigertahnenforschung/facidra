@@ -6411,7 +6411,7 @@ function personRecordEvents(person){
                     treePlaceAnimation=requestAnimationFrame(spin);
                 }
                 function startRotation(){if(!ready||!rotating||treePlaceAnimation||!valid()||!map)return;lastFrame=0;treePlaceAnimation=requestAnimationFrame(spin);}
-                orbit.onclick=()=>{if(!map||activeStyle==='history')return;if(activeStyle==='reconstruction'){if(rotating){stopRotation();return;}rotating=true;orbitElapsed=0;refreshOrbitButton();startRotation();return;}if(rotating){stopRotation();return;}rotating=true;orbitElapsed=0;refreshOrbitButton();map.stop();map.once('moveend',startRotation);map.easeTo({center,zoom:initialZoom,pitch:57,duration:500});if(!map.isMoving())startRotation();};
+                orbit.onclick=()=>{if(activeStyle==='reconstruction'){rotating=!rotating;refreshOrbitButton();frame.contentWindow?.postMessage({type:'facidra-historical-set-orbit',rotating},location.origin);return;}if(!map||activeStyle==='history')return;if(activeStyle==='reconstruction'){if(rotating){stopRotation();return;}rotating=true;orbitElapsed=0;refreshOrbitButton();startRotation();return;}if(rotating){stopRotation();return;}rotating=true;orbitElapsed=0;refreshOrbitButton();map.stop();map.once('moveend',startRotation);map.easeTo({center,zoom:initialZoom,pitch:57,duration:500});if(!map.isMoving())startRotation();};
                 function removePlaceMap(){historicalLayer?.remove();historicalLayer=null;pauseFrame();ready=false;treePlaceMarker?.remove();treePlaceMarker=null;marker=null;const old=map;map=null;treePlaceMap=null;old?.remove();}
                 function hideHistory(){history.hidden=true;frame.hidden=true;frame.removeAttribute('src');historyMessage.hidden=true;historyLinks.hidden=true;historyFull.hidden=true;}
                 async function showHistory(version){
@@ -6426,16 +6426,12 @@ function personRecordEvents(person){
                     frame.src=placeHistoryAtlasUrl(candidate,layer,true);frame.hidden=false;historyMessage.hidden=true;
                 }
                 async function showReconstruction(version){
-                    if(!map||historicalLayer||historicalPending===version)return;
-                    historicalPending=version;const instance=map;
-                    status.hidden=false;status.textContent='Loading historical reconstruction…';
-                    try{
-                        const mod=await import('/historical-hybrid.js?v=3');
-                        const layer=await mod.showHistoricalOnMap(instance,historicalPlace,{container:mapEl,house:historicalHouse,valid:()=>valid()&&map===instance&&activeStyle==='reconstruction'&&styleVersion===version,onHouse:(number,pos)=>{$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+number+' · '+pos.lat.toFixed(5)+'°, '+pos.lng.toFixed(5)+'°';}});
-                        if(!valid()||styleVersion!==version||map!==instance){layer?.remove();return;}
-                        historicalLayer=layer;ready=true;status.hidden=true;heading.hidden=false;startRotation();
-                    }catch(error){if(valid()&&styleVersion===version){console.warn('Historical layer unavailable',error);status.hidden=false;status.textContent='Historical model could not load. Select Hybrid to retry.';ready=true;}}
-                    finally{if(historicalPending===version)historicalPending=0;}
+                    removePlaceMap();mapEl.hidden=true;history.hidden=false;heading.hidden=false;historyLinks.hidden=true;historyFull.hidden=true;historyMessage.hidden=true;
+                    frame.hidden=false;frame.title='Historical 3D reconstruction';
+                    const query=new URLSearchParams({place:historicalPlace.slug,embed:'1',rotate:rotating?'1':'0',surround:'white'});
+                    if(historicalHouse)query.set('house',historicalHouse);
+                    frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
+                    window.addEventListener('message',e=>{if(!valid()||styleVersion!==version||e.origin!==location.origin||e.source!==frame.contentWindow)return;if(e.data?.type==='facidra-historical-orbit'){rotating=!!e.data.rotating;refreshOrbitButton();}if(e.data?.type==='facidra-historical-house')$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+e.data.number;},{signal:treePlaceInputAbort.signal});
                 }
                 function startStyleTimer(version,key){
                     clearTimeout(treePlaceStyleTimer);
@@ -6458,6 +6454,7 @@ function personRecordEvents(person){
                     }
                     frame.title='Historical map of selected locality';
                     if(key==='history'){await showHistory(version);return;}
+                    if(key==='reconstruction'){await showReconstruction(version);return;}
                     if(key==='hybrid'||key==='reconstruction')module.prepareHybridRoofs?.(candidate);
                     hideHistory();mapEl.hidden=false;status.hidden=false;status.textContent='Loading map style…';
                     try{
