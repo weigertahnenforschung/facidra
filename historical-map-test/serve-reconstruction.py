@@ -11,6 +11,12 @@ from reconstruction import OUT,GEMINI
 OLD=p.OUT
 DASHBOARD=None
 JOB_LOCK=threading.Lock()
+from functools import lru_cache
+@lru_cache(maxsize=6)
+def cached_fields(folder,mask_revision,manifest_revision):
+    from historical_features import fields_from_saved_mask
+    path=Path(folder)
+    return fields_from_saved_mask(path,json.loads((path/"manifest.json").read_text()))
 JOB={'running':False,'error':'','logs':[]}
 if "--dashboard" in sys.argv:
     from auto_reconstruction import Dashboard
@@ -111,6 +117,16 @@ class Handler(BaseHTTPRequestHandler):
             try:solar=json.loads((OUT/"solar.json").read_text())
             except (OSError,ValueError):solar={"azimuth":305,"elevation":47}
             self.json_response({**solar,"place":DASHBOARD.active if DASHBOARD else p.PLACE});return
+        if path=="/reconstruction/scene.json" and (OUT/"scene.json").exists():
+            try:
+                scene=json.loads((OUT/"scene.json").read_text())
+                if "fields" not in scene and (OUT/"mask.png").exists() and (OUT/"manifest.json").exists():
+                    scene["fields"]=cached_fields(str(OUT),(OUT/"mask.png").stat().st_mtime_ns,(OUT/"manifest.json").stat().st_mtime_ns)
+            except (OSError,ValueError,KeyError):
+                # If reconstruction is writing the files, fall through to ordinary serving.
+                pass
+            else:
+                self.json_response(scene);return
         if path=="/reconstruction/details.json":
             try:
                 from historical_details import load_details
@@ -162,6 +178,7 @@ if __name__=="__main__":
     try:server.serve_forever()
     except KeyboardInterrupt:pass
     finally:server.server_close()
+
 
 
 
