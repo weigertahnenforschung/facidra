@@ -123,7 +123,7 @@ def road_surfaces(photo,labels,change,historic_buildings,meters_per_px,log,refer
     log(f"Wege/Höfe: {int((pv>=.55).sum())} Pixel mit historisch angenäherter Pflasterung, {int((pv<.55).sum())} Pixel Erd-/Fahrweg.")
     return result
 
-FIELD_WATER_VERSION="parcel-colours-water-v3"
+FIELD_WATER_VERSION="parcel-colours-water-v4"
 FIELD_TONES=np.array([[105,72,43],[127,87,53],[73,116,43],[92,129,57],[186,151,64],[198,165,83],[161,140,105],[178,159,118]],np.uint8)
 
 def field_surfaces(photo,labels,meters_per_px,log,parcels=None):
@@ -156,19 +156,21 @@ def field_surfaces(photo,labels,meters_per_px,log,parcels=None):
             fill=remaining&(near_ids>0);ids[fill]=near_ids[fill]
     out=photo.copy()
     assigned=fields&(ids>0)
-    if assigned.any():out[assigned]=np.rint(photo[assigned].astype(np.float32)*.88+FIELD_TONES[np.asarray(tones,np.uint8)[ids[assigned]]].astype(np.float32)*.12).astype(np.uint8)
+    if assigned.any():out[assigned]=np.rint(photo[assigned].astype(np.float32)*.96+FIELD_TONES[np.asarray(tones,np.uint8)[ids[assigned]]].astype(np.float32)*.04).astype(np.uint8)
     # When no cadastral boundary is available, retain the actual connected semantic field.
     missing=fields&~assigned
     if missing.any():
         n,components,stats,centres=cv2.connectedComponentsWithStats(missing.astype(np.uint8),connectivity=8)
         fallback=np.zeros(n,np.uint8)
         for i in range(1,n):fallback[i]=colour((centres[i,0]-w/2)*m,(centres[i,1]-h/2)*m)
-        out[missing]=np.rint(photo[missing].astype(np.float32)*.88+FIELD_TONES[fallback[components[missing]]].astype(np.float32)*.12).astype(np.uint8)
-    log(f"Ackerflächen: {len(np.unique(ids[assigned]))} Katasterpolygone; 12% Farbton je Feld, 88% originale Bodentextur.")
+        out[missing]=np.rint(photo[missing].astype(np.float32)*.96+FIELD_TONES[fallback[components[missing]]].astype(np.float32)*.04).astype(np.uint8)
+    log(f"Ackerflächen: {len(np.unique(ids[assigned]))} Katasterpolygone; 4% Farbton je Feld, 96% originale Bodentextur.")
     return out
 
-def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None,historic_buildings=None,parcels=None):
-    if not change.any():return field_surfaces(photo,labels,meters_per_px,log,parcels)
+def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None,historic_buildings=None,parcels=None,base_callback=None):
+    if not change.any():
+        if base_callback:base_callback(photo)
+        return field_surfaces(photo,labels,meters_per_px,log,parcels)
     hsv=cv2.cvtColor(photo,cv2.COLOR_RGB2HSV);lab=cv2.cvtColor(photo,cv2.COLOR_RGB2LAB)
     H,S,V=cv2.split(hsv);L,A,B=cv2.split(lab)
     historical_water=labels==1
@@ -196,7 +198,9 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
     # Missing appropriate donors must not manufacture gravel or blue water.
     if not wooded.any():meadow_target|=forest_target;forest_target[:]=False
     # A missing dirt donor is handled by procedural earthen road material, never grass.
-    jobs=[(n,t,d) for n,t,d in [('Wiese',meadow_target,grassy),('Wald',forest_target,wooded),('Historischer Weg',road_target,dirt),('Hof / Platz',yard_target,dirt)] if t.any()]
+    field_donors=clean&(modern_cls==3) if modern_cls is not None else clean&~wooded
+    if not field_donors.any():field_donors=grassy if grassy.any() else clean
+    jobs=[(n,t,d) for n,t,d in [('Acker',field_target,field_donors),('Wiese',meadow_target,grassy),('Wald',forest_target,wooded),('Historischer Weg',road_target,dirt),('Hof / Platz',yard_target,dirt)] if t.any()]
     output=photo.copy();alpha=np.minimum(cv2.distanceTransform(change.astype(np.uint8),cv2.DIST_L2,5)/3,1)
     # Do not blend the former bridge deck into the reconstructed river.
     alpha[target_water]=1
@@ -225,5 +229,6 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
     if target_water.any():
         wet=water_fallback(photo,target_water,cache_root,log,water,change|near(buildings|roads,max(1,round(1.0/meters_per_px))))
         output[target_water]=wet[target_water]
+    if base_callback:base_callback(output)
     return field_surfaces(output,labels,meters_per_px,log,parcels)
 
