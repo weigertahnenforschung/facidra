@@ -10,6 +10,7 @@ def read(path):
     return json.loads(Path(path).read_text())
 
 def footprint(b):
+    if b.get("type")=="ruin" and len(b.get("outline",[]))>=3:return make_valid(Polygon(b["outline"]))
     rings=[]
     for f in b.get("faces",[]):
         if f["kind"] not in ("roof","estimated-roof","ground"):continue
@@ -185,7 +186,7 @@ def build_details(path, scene=None, meta=None):
     land=np.asarray(Image.open(mask_path).convert("RGB")) if mask_path.exists() else None
     raw_mask=path/"gemini-raw.png"
     raw_land=np.asarray(Image.open(raw_mask).convert("RGB")) if raw_mask.exists() else None
-    palette=[(0,0,0),(0,0,255),(86,169,66),(255,255,0),(64,100,60),(139,69,19),(255,0,255),(142,135,125),(64,64,64),(0,166,166),(192,96,32),(112,128,224),(255,128,0),(212,0,0)]
+    palette=[(0,0,0),(0,0,255),(86,169,66),(255,255,0),(64,100,60),(139,69,19),(255,0,255),(142,135,125),(64,64,64),(0,166,166),(192,96,32),(112,128,224),(255,128,0),(212,0,0),(102,51,153),(0,200,255)]
     def classify(g):
         if land is None:return "unknown"
         h,w=land.shape[:2]; x0,z0,x1,z1=g.bounds
@@ -198,7 +199,7 @@ def build_details(path, scene=None, meta=None):
         if not len(pixels):return "unknown"
         counts=[int(np.all(pixels==color,axis=1).sum()) for color in palette]
         k=int(np.argmax(counts))
-        return ["building","water","vegetation","field","forest","road","unknown","yard","building","cemetery","road","road","road","building"][k] if counts[k]>=len(pixels)*.45 else "unknown"
+        return ["building","water","vegetation","field","forest","road","unknown","yard","building","cemetery","road","road","road","building","building","building"][k] if counts[k]>=len(pixels)*.45 else "unknown"
     def garden_from_raw(g):
         if raw_land is None:return False
         from shapely.affinity import translate
