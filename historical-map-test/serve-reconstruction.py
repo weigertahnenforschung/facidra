@@ -17,6 +17,12 @@ if "--dashboard" in sys.argv:
     DASHBOARD=Dashboard()
 
 class Handler(BaseHTTPRequestHandler):
+    def handle(self):
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError):
+            # Browser navigation or cancelled polling: client has disconnected.
+            self.close_connection=True
     def json_response(self,data,status=200):
         body=json.dumps(data,ensure_ascii=False).encode()
         self.send_response(status);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(body)
