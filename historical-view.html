@@ -37,7 +37,7 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <button id="photoCapture" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h4l2-3h6l2 3h4v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button><section id="photoStudio" hidden><button id="photoClose" style="float:right">×</button><h2>Photo Studio</h2><img id="photoPreview" alt="Aktuelle Ansicht"><select id="photoEffect"><option value="realistic">Make it realistic · 1830</option><option value="depth">Depth Map</option><option value="two">Two Colors</option><option value="painting">Oil Painting</option><option value="engraving">Copper Engraving</option></select><button id="photoGenerate">Generate with Gemini</button><button id="photoCompare" hidden>Original / Ergebnis</button><button id="photoDownload">Download</button><div id="photoProgress" hidden style="display:flex;align-items:center;gap:10px;margin:12px 0"><span class="photoSpinner"></span><span id="photoElapsed"></span></div><p id="photoStatus" role="status" aria-live="polite"></p><small>KI-Rekonstruktion, kein historisches Original. Bildgenerierung kann Kosten verursachen.</small></section><script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents} from './historical-scene.js?v=vegetation-fast-10';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents} from './historical-scene.js?v=natural-ground-11';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 import {installHistoricalGame,placeStatus} from './historical-game.js?v=vegetation-fast-10';
 import {updateBridges} from './historical-bridges.js?v=2';
@@ -55,7 +55,7 @@ function atmosphere(scene,size){
    vec3 right=normalize(cross(s,vec3(0.,1.,0.))),up=cross(right,s);
    float angle=atan(dot(d,up),dot(d,right)+.000001);float rays=pow(.5+.5*cos(angle*8.+sin(angle*3.)*.8),5.);
    float radial=(1.-smoothstep(.988,.9998,mu))*pow(mu,25.);
-   float shine=(aura*.15+halo*.27+core*1.05+rays*radial*.045*warmth)*sunlight;
+   float shine=(aura*.24+halo*.48+core*1.35+rays*radial*(.24+.32*warmth))*sunlight;
    c+=mix(vec3(1.,.86,.60),vec3(1.,.58,.22),warmth*.55)*shine;
    gl_FragColor=vec4(clamp(c,0.,1.),1.);
    #include <colorspace_fragment>
@@ -196,7 +196,7 @@ try{
   ctx.putImageData(pixels,0,0);
   const surface=document.createElement('canvas');surface.width=texture.image.width;surface.height=texture.image.height;
   const paint=surface.getContext('2d');paint.drawImage(texture.image,0,0);
-  paint.drawImage(mask,0,0,surface.width,surface.height);texture.image=surface;texture.needsUpdate=true;
+  paint.save();paint.filter='blur('+Math.max(.7,surface.width/n*.85)+'px)';paint.drawImage(mask,0,0,surface.width,surface.height);paint.restore();texture.image=surface;texture.needsUpdate=true;
   const relief=document.createElement('canvas');relief.width=relief.height=n;const rc=relief.getContext('2d');rc.fillStyle='#bcbcbc';rc.fillRect(0,0,n,n);rc.drawImage(mask,0,0);const bump=new THREE.CanvasTexture(relief);groundMesh.material.bumpMap=bump;groundMesh.material.bumpScale=.045;groundMesh.material.needsUpdate=true
  }
  
