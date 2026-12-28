@@ -7,7 +7,7 @@
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {terrain,makeBuildings,installBuildingPicker,legacyBuildingDetails} from './historical-scene.js?v=walls-gardens-2';
+import {terrain,makeBuildings,historicalLife,installBuildingPicker,legacyBuildingDetails} from './historical-scene.js?v=historical-life-1';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
 
 // Lightweight atmospheric sky: one sphere, no postprocessing passes or assets.
@@ -67,10 +67,10 @@ try{
  const details=await json(placeAsset(row,'details.json')).catch(()=>json(placeAsset(row,'vectors.geojson')).then(v=>legacyBuildingDetails(data,v))).catch(()=>null);
  if(details){picker.setDetails(details);const requested=params.get('house');if(requested){const norm=v=>String(v??'').toLowerCase().replace(/\s+/g,'');const hits=details.buildings.map((b,i)=>({b,i})).filter(({b})=>norm(b.number)===norm(requested));if(hits.length===1){const {b,i}=hits[0];const pts=(data.historical[i]?.faces||[]).flatMap(f=>f.rings?.[0]||[]);if(pts.length){const box=new THREE.Box3().setFromPoints(pts.map(v=>new THREE.Vector3(v[0],v[1]-data.minElevation,v[2])));box.getCenter(focus);focusRadius=Math.max(18,box.getSize(new THREE.Vector3()).length()*1.25);picker.selectHouse(i);const lat=row.latitude-focus.z/111320,lon=row.longitude+focus.x/(111320*Math.cos(row.latitude*Math.PI/180));const label=document.createElement('div');label.style.cssText='position:absolute;bottom:32px;left:12px;background:#fffe;padding:7px 10px;border-radius:6px;z-index:4';label.textContent='Haus '+b.number+' · ≈ '+lat.toFixed(5)+'°, '+lon.toFixed(5)+'°';$('view').append(label);signal('house',{number:b.number,lat,lon})}}else{const label=document.createElement('div');label.style.cssText='position:absolute;bottom:32px;left:12px;background:#fffe;padding:7px;z-index:4';label.textContent='Haus '+requested+' nicht eindeutig indexiert';$('view').append(label)}}}
 
- reset();resize();window.addEventListener('resize',resize);$('status').hidden=true;setOrbit(rotating);signal('ready',{rotating});
+ const life=historicalLife(data,details||{});scene.add(life.group); reset();resize();window.addEventListener('resize',resize);$('status').hidden=true;setOrbit(rotating);signal('ready',{rotating});
  let prev=0,sunElapsed=0;const solar=data.solar||{azimuth:305,elevation:47},riseDuration=4800;const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;function rise(t){const a=solar.azimuth*Math.PI/180,e=(2+(solar.elevation-2)*t)*Math.PI/180;sun.position.set(size*Math.sin(a)*Math.cos(e),size*Math.sin(e),-size*Math.cos(a)*Math.cos(e));air.update(sun,ambient);renderer.shadowMap.needsUpdate=true;dirty=true}rise(reduced?1:0);
- renderer.setAnimationLoop(now=>{if(document.hidden){prev=0;return}const dt=prev?Math.min(now-prev,100):16;prev=now;if(!reduced&&sunElapsed<riseDuration){sunElapsed=Math.min(riseDuration,sunElapsed+dt);rise(1-Math.pow(1-sunElapsed/riseDuration,3))}if(rotating){elapsed+=dt;controls.autoRotate=true;controls.autoRotateSpeed=.22+2.55*Math.exp(-elapsed/1700);dirty=true}else controls.autoRotate=false;controls.update(dt/1000);if(dirty){air.draw(camera);renderer.render(scene,camera);dirty=false}});
- window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);controls.dispose();renderer.dispose()},{once:true});
+ renderer.setAnimationLoop(now=>{if(document.hidden){prev=0;return}const dt=prev?Math.min(now-prev,100):16;prev=now;if(!reduced&&sunElapsed<riseDuration){sunElapsed=Math.min(riseDuration,sunElapsed+dt);rise(1-Math.pow(1-sunElapsed/riseDuration,3))}if(rotating){elapsed+=dt;controls.autoRotate=true;controls.autoRotateSpeed=.22+2.55*Math.exp(-elapsed/1700);dirty=true}else controls.autoRotate=false;controls.update(dt/1000);if(life.update(now,camera.position.distanceTo(controls.target)))dirty=true;if(dirty){air.draw(camera);renderer.render(scene,camera);dirty=false}});
+ window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);life.dispose();controls.dispose();renderer.dispose()},{once:true});
 }catch(e){$('status').textContent=e.message;signal('error',{message:e.message})}
 </script></body></html>
 
