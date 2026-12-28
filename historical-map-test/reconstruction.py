@@ -916,13 +916,22 @@ def upscale_ground():
     log("Replicate-Upscale abgeschlossen; Original gesichert.")
 
 def main():
-    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args.add_argument("--upscale-ground",action="store_true");args=args.parse_args()
+    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args.add_argument("--restore-ground",action="store_true");args.add_argument("--upscale-ground",action="store_true");args=args.parse_args()
     if args.refresh_mask:
         if not GEMINI:raise SystemExit("--refresh-mask erfordert Gemini-Modus.")
         args.rebuild=True
     OUT.mkdir(parents=True,exist_ok=True)
     with (OUT/"run.lock").open("w") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        if args.restore_ground:
+            backup=OUT/"ground-before-replicate.png"
+            if not backup.exists():raise SystemExit("Kein Boden vor Replicate gespeichert.")
+            tmp=OUT/"ground-restore-tmp.png"
+            shutil.copy2(backup,tmp);tmp.replace(OUT/"ground.png")
+            manifest=OUT/"manifest.json"
+            if manifest.exists():
+                info=json.loads(manifest.read_text());info.pop("replicate_output_sha",None);info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
+            log("Originaler bearbeiteter Boden vor Replicate wiederhergestellt.");return
         if args.upscale_ground:
             upscale_ground();return
         if args.refresh_surfaces:
