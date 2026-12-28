@@ -116,6 +116,20 @@ try{
  camera=new THREE.PerspectiveCamera(43,1,.15,Math.max(4500,size*5));controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
  controls.enableZoom=false;
  const canvas=renderer.domElement,zoomRay=new THREE.Raycaster(),aim=new THREE.Vector2();
+ const terrainY=(x,z)=>{const n=data.elevation.length,u=THREE.MathUtils.clamp((x/size+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/size+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j,h=data.elevation;return (a+b<=1?h[j][i]+a*(h[j][i+1]-h[j][i])+b*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-a)*(h[j+1][i]-h[j][i+1])+(1-b)*(h[j+1][i]-h[j+1][i+1]))-data.minElevation};
+ function limitTerrainTravel(origin,shift){
+  const clearance=p=>p.y-terrainY(p.x,p.z)-.65;
+  const length=shift.length();if(length<1e-8)return shift;
+  const probe=new THREE.Vector3(),initial=clearance(origin);
+  const steps=Math.max(1,Math.ceil(length/1.5));let last=0;
+  for(let i=1;i<=steps;i++){
+   const t=i/steps;probe.copy(origin).addScaledVector(shift,t);
+   if(clearance(probe)<Math.min(0,initial)){
+    let lo=last,hi=t;for(let j=0;j<14;j++){const m=(lo+hi)/2;probe.copy(origin).addScaledVector(shift,m);if(clearance(probe)>=Math.min(0,initial))lo=m;else hi=m;}
+    return shift.multiplyScalar(lo);
+   }last=t;
+  }return shift;
+ }
  function travel(amount,x,y){
   if(game?.active||!controls.enabled)return;
   followId=null;houseFlight=null;houseCancelled=true;setOrbit(false);
@@ -123,7 +137,7 @@ try{
   zoomRay.setFromCamera(aim,camera);
   const speed=Math.max(16,camera.position.distanceTo(controls.target)*.8);
   const shift=zoomRay.ray.direction.clone().multiplyScalar(amount*speed);
-  camera.position.add(shift);controls.target.add(shift);dirty=true
+  limitTerrainTravel(camera.position,shift);camera.position.add(shift);controls.target.add(shift);dirty=true
  }
  canvas.addEventListener('wheel',e=>{
   if(game?.active)return;e.preventDefault();
@@ -229,8 +243,13 @@ $('status').hidden=true;setOrbit(rotating);signal('ready',{rotating});
  if(followId){const point=crowd?.focus(followId);if(point){const old=controls.target.clone(),offset=camera.position.clone().sub(old),targetDistance=22;const blend=1-Math.exp(-dt/(now-followStarted<1300?210:90));controls.target.lerp(point,blend);offset.setLength(THREE.MathUtils.lerp(offset.length(),targetDistance,blend));camera.position.copy(controls.target).add(offset);dirty=true}}
  controls.update(dt/1000);
  // OrbitControls limits its angle relative to the target, not the actual hillside.
- const terrainY=(x,z)=>{const n=data.elevation.length,u=THREE.MathUtils.clamp((x/size+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/size+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j,h=data.elevation;return (a+b<=1?h[j][i]+a*(h[j][i+1]-h[j][i])+b*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-a)*(h[j+1][i]-h[j][i+1])+(1-b)*(h[j+1][i]-h[j+1][i+1]))-data.minElevation};
- const floor=terrainY(camera.position.x,camera.position.z)+.65,minTarget=terrainY(controls.target.x,controls.target.z)+.15;if(controls.target.y<minTarget){controls.target.y=minTarget;dirty=true}const minY=floor;if(camera.position.y<minY){const lift=minY-camera.position.y;camera.position.y+=lift;controls.target.y+=lift;dirty=true}
+ // The target may be underground; only the physical camera needs clearance.
+ if(terrainY(camera.position.x,camera.position.z)+.65>camera.position.y){
+  const correction=limitTerrainTravel(safeCamera,camera.position.clone().sub(safeCamera));
+  const adjust=safeCamera.clone().add(correction).sub(camera.position);
+  camera.position.add(adjust);controls.target.add(adjust);dirty=true;
+ }
+
  const motion=camera.position.clone().sub(safeCamera),travelled=motion.length();
  if(travelled>.0001){
   collision.set(safeCamera,motion.multiplyScalar(1/travelled));collision.far=travelled+.35;
