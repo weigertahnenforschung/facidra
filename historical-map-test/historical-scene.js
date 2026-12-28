@@ -129,7 +129,7 @@ export function makeBuildings(data,items,texture){
 
 
 // Selection keeps batched building meshes and their shadow performance intact.
-export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true,rayForNDC=null}){
+export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true,rayForNDC=null,pickPerson=null,onNonPersonPick=()=>{}}){
  let fences=null;const overlay=new THREE.Group(), cadastral=new THREE.Group();scene.add(overlay,cadastral);
  const ray=new THREE.Raycaster(),mouse=new THREE.Vector2(),canvas=renderer.domElement,events=new AbortController();
  const panel=document.createElement('section');panel.hidden=true;
@@ -261,8 +261,10 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  canvas.addEventListener('pointerup',e=>{
   pointers.delete(e.pointerId);if(!down||moved||down[2]!==e.pointerId||e.button!==0){down=null;return}down=null;
   const box=canvas.getBoundingClientRect();mouse.set((e.clientX-box.left)/box.width*2-1,-(e.clientY-box.top)/box.height*2+1);if(rayForNDC)rayForNDC(ray,mouse);else ray.setFromCamera(mouse,camera);
+  const personGroup=getGroup(),personObstacle=personGroup&&ray.intersectObjects(personGroup.children,false)[0],personGround=ground&&ray.intersectObject(ground,false)[0];
+  if(pickPerson&&isHistorical()&&pickPerson(ray,Math.min(personObstacle?.distance??Infinity,personGround?.distance??Infinity))){clear();return}onNonPersonPick();
   if(cadastral.visible&&isHistorical()){const label=ray.intersectObjects(cadastral.children.filter(o=>o.isSprite),false)[0];if(label){selectHouse(label.object.userData.houseIndex);return}}
-  const group=getGroup(),hit=group&&ray.intersectObjects(group.children,false)[0],land=ground&&ray.intersectObject(ground,false)[0];
+  const hit=personObstacle,land=personGround;
   if(hit&&(!land||hit.distance<=land.distance+.05)){const ranges=hit.object.userData.pickRanges||[];let lo=0,hi=ranges.length-1;while(lo<=hi){const m=(lo+hi)>>1,r=ranges[m];if(hit.faceIndex<r.start)hi=m-1;else if(hit.faceIndex>=r.end)lo=m+1;else{selectHouse(r.index);return}}}
   if(land&&isHistorical()){const {x,z}=land.point;const overBridge=(data.bridges||[]).find(b=>contains(b.ring,x,z)&&!(b.holes||[]).some(r=>contains(r,x,z)));if(overBridge){clear();title(overBridge.kind==='wood'?'Holzbrücke':overBridge.kind==='stone'?'Steinbrücke':'Historische Brücke');row('Grundriss','Aus der Uraufnahme erkannt');row('Material',overBridge.kind==='unknown'?'Nicht eindeutig':overBridge.kind==='wood'?'Holz (KI-Zuordnung)':'Stein (KI-Zuordnung)');if(overBridge.kind!=='unknown')row('Aufbau',overBridge.preserved?'Heutige passende Decktextur erhalten; Höhe und Bögen illustrativ modelliert':'Prozedural rekonstruiert');onChange();return}let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)&&!(p.holes||[]).some(h=>contains(h,x,z))&&!(p.holes||[]).some(r=>contains(r,x,z))){best=i;min=p.area_m2}});if(best>=0){selectParcel(best);return}const burial=(data.cemeteries||[]).find(c=>contains(c.ring,x,z)&&!(c.holes||[]).some(r=>contains(r,x,z)));if(burial){clear();title('Friedhof');row('Nachweis','Gräberzeichen auf der historischen Karte (KI-Erkennung)');row('Darstellung','Mauer und Gräber illustrativ rekonstruiert');onChange();return}}
   clear();
@@ -424,23 +426,32 @@ function addMasonryBridge(group,data,b,axis,t0,t1,top,stone){
 function makeCrops(data,details){
  const fields=(data.fields?.length?data.fields:(details.parcels||[]).filter(p=>p.land_use==='field')).filter(p=>p.ring?.length>=3&&(p.area_m2||0)>=15);if(!fields.length)return null;
  const group=new THREE.Group(),texture=noiseTexture([190,163,91],741,true),mat=new THREE.MeshStandardMaterial({map:texture,color:0xffffff,roughness:1,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
- drapedPatches(group,data,fields,Math.max(4,Math.sqrt(fields.reduce((a,p)=>a+p.area_m2,0)/9000)),.11,190000); // Continuous golden canopy at every distance, not sparse isolated tufts.
- const occupied=buildFootprintIndex(data),cells=new Map(),cell=20;
+ const area=fields.reduce((a,p)=>a+p.area_m2,0);
+ // Full-area golden textured canopy stays at all zoom levels. Mipmaps filter its detail.
+ // The former call accidentally omitted its material, step and offset were shifted.
+ drapedPatches(group,data,fields,mat,Math.max(4,data.size/(data.elevation.length-1)*1.8,Math.sqrt(area/11000)),.10,210000);
+ const occupied=buildFootprintIndex(data),cells=new Map(),cell=24;
  for(const p of fields){const [x0,z0,x1,z1]=regionBounds(p);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(p)}}
  const fieldAt=(x,z)=>(cells.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
- const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0x99914c),ear=new THREE.Color(0xd6b664);
- function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
- // Each square metre contains many cereal stalks, distributed over the whole tuft.
- for(let i=0;i<15;i++){const x=(rng()-.5)*.88,z=(rng()-.5)*.88,hh=.65+rng()*.42;for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.022,0,z-dz*.022],[x+dx*.022,0,z+dz*.022],[x+dx*.035,hh,z+dz*.035],stem.toArray());tri([x-dx*.05,hh-.16,z-dz*.05],[x+dx*.05,hh-.16,z+dz*.05],[x,hh+.14,z],ear.toArray())}}
- const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(points,3));geom.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geom.computeVertexNormals();
- const max=6500,mesh=new THREE.InstancedMesh(geom,new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1}),max),o=new THREE.Object3D();mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.receiveShadow=true;group.add(mesh);
- let lastX=Infinity,lastZ=Infinity,lastStep=0;
- return {group,update(distance,target){if(!target||distance>240){if(mesh.count){mesh.count=0;lastStep=0;return true}return false}
-  const step=distance<100?1:1.55,radius=distance<100?44:62;
-  if(lastStep===step&&Math.hypot(target.x-lastX,target.z-lastZ)<8)return false;lastX=target.x;lastZ=target.z;lastStep=step;
-  const x0=Math.floor((target.x-radius)/step),x1=Math.ceil((target.x+radius)/step),z0=Math.floor((target.z-radius)/step),z1=Math.ceil((target.z+radius)/step);let i=0;
-  for(let xi=x0;xi<=x1&&i<max;xi++)for(let zi=z0;zi<=z1&&i<max;zi++){const x=xi*step,z=zi*step;if(Math.hypot(x-target.x,z-target.z)>radius)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.45,.45],[.45,-.45],[-.45,.45],[-.45,-.45]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
-   const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(step,.76+k*.36,step);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,new THREE.Color().setRGB(.86+k*.14,.83+k*.17,.76+k*.24));i++}
+ const max=5200,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[];
+ const cropMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1});
+ for(const count of [12,5,2]){
+  const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0x99914c),ear=new THREE.Color(0xd6b664);
+  function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
+  for(let i=0;i<count;i++){const x=(rng()-.5)*.88,z=(rng()-.5)*.88,hh=.65+rng()*.42;for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.022,0,z-dz*.022],[x+dx*.022,0,z+dz*.022],[x+dx*.035,hh,z+dz*.035],stem.toArray());tri([x-dx*.05,hh-.16,z-dz*.05],[x+dx*.05,hh-.16,z+dz*.05],[x,hh+.14,z],ear.toArray())}}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
+  const mesh=new THREE.InstancedMesh(g,cropMat,max);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.receiveShadow=true;group.add(mesh);meshes.push(mesh)
+ }
+ let lastX=Infinity,lastZ=Infinity,lastStep=0,lastLod=-1;
+ return {group,update(distance,target){if(!target||distance>data.size*2){if(lastLod!==-1){meshes.forEach(m=>m.count=0);lastLod=-1;return true}return false}
+  const lod=distance<115?0:distance<290?1:2;
+  // Coverage grows with the visible map, density decreases instead of a tiny fixed circle.
+  const radius=Math.min(data.size*.78,Math.max(155,distance*1.12)),step=Math.max([1.25,2.4,5][lod],Math.ceil(radius*Math.sqrt(Math.PI/max)*2)/2);
+  if(lastLod===lod&&lastStep===step&&Math.hypot(target.x-lastX,target.z-lastZ)<Math.max(10,step*2))return false;
+  lastX=target.x;lastZ=target.z;lastStep=step;lastLod=lod;meshes.forEach(m=>m.count=0);const mesh=meshes[lod];
+  const half=data.size/2,x0=Math.ceil(Math.max(-half,target.x-radius)/step),x1=Math.floor(Math.min(half,target.x+radius)/step),z0=Math.ceil(Math.max(-half,target.z-radius)/step),z1=Math.floor(Math.min(half,target.z+radius)/step);let i=0;
+  for(let xi=x0;xi<=x1&&i<max;xi++)for(let zi=z0;zi<=z1&&i<max;zi++){const x=xi*step,z=zi*step;if(Math.hypot(x-target.x,z-target.z)>radius)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.4,.4],[.4,-.4],[-.4,.4],[-.4,-.4]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
+   const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(Math.min(step,3.8),.76+k*.36,Math.min(step,3.8));o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24));i++}
   mesh.count=i;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;return true;
  }};
 }
@@ -527,11 +538,29 @@ export function historicalLife(data,details={}){
 }
 
 /** A small dry-bank shoulder on the existing official DGM; no holes or water excavation. */
+/** Fit estimated houses to slopes without altering their plan or LoD2 geometry. */
+function fitSlopeBuilding(data,b){
+ if(b.type!=='estimated'||b.special_kind||!b.faces?.length)return b;
+ const pts=b.faces.flatMap(f=>f.rings?.[0]||[]);if(pts.length<3)return b;
+ const outline=b.outline?.length>=3?b.outline:null;if(!outline)return b;
+ const [x0,z0,x1,z1]=regionBounds({ring:outline});if(x1-x0<.5||z1-z0<.5)return b;
+ const base=Number.isFinite(b.ground)?b.ground:Math.min(...pts.map(v=>v[1])),wall=Number.isFinite(b.wall)?b.wall:Math.max(...pts.map(v=>v[1]))-base;
+ if(wall<2)return b;
+ const samples=[];for(let i=0;i<12;i++)for(let j=0;j<12;j++){const x=x0+(x1-x0)*(i+.5)/12,z=z0+(z1-z0)*(j+.5)/12;if(inRing(outline,x,z))samples.push(terrainHeight(data,x,z))}
+ if(samples.length<4)return b;samples.sort((a,b)=>a-b);
+ const lo=samples[0],hi=samples.at(-1),median=samples[Math.floor(samples.length/2)];
+ const buried=y=>samples.reduce((a,h)=>a+THREE.MathUtils.clamp((h-y)/wall,0,1),0)/samples.length;
+ if(hi-lo<1.6&&buried(base)<=.5&&base-lo<2)return b;
+ let y=Math.min(base,median-Math.min(wall*.30,(hi-lo)*.28));
+ // Find the lowest acceptable floor (at most half of estimated wall volume underground).
+ if(buried(y)>.5){let a=y,c=Math.max(hi,y);for(let i=0;i<20;i++){const m=(a+c)/2;if(buried(m)>.5)a=m;else c=m}y=c}
+ const dy=y-base;if(Math.abs(dy)<.12)return b;
+ return {...b,ground:y,faces:b.faces.map(f=>({...f,rings:f.rings.map(r=>r.map(v=>[v[0],v[1]+dy,v[2]]))}))};
+}
 export function historicalTerrainData(data){
- if(!data.shore_relief?.length)return data;
- const h=data.elevation.map(r=>r.slice()),n=h.length;
- for(const [i,d] of data.shore_relief)if(i>=0&&i<n*n)h[Math.floor(i/n)][i%n]+=d;
- return {...data,elevation:h};
+ let fitted=data;
+ if(data.shore_relief?.length){const h=data.elevation.map(r=>r.slice()),n=h.length;for(const [i,d] of data.shore_relief)if(i>=0&&i<n*n)h[Math.floor(i/n)][i%n]+=d;fitted={...data,elevation:h}}
+ return {...fitted,historical:(fitted.historical||[]).map(b=>fitSlopeBuilding(fitted,b))};
 }
 export function updateTerrain(mesh,data){
  const h=data.elevation,n=h.length,p=mesh.geometry.attributes.position;
