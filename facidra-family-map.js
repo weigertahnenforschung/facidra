@@ -110,6 +110,8 @@
                             if(!validPolygon)break;
                         }
                         if(!validPolygon||points.length<3)continue;
+                        const mask=map.__facidraHistoricalBounds;
+                        if(mask){const xs=points.map(p=>p[0]+origin.x),ys=points.map(p=>p[1]+origin.y);if(Math.max(...xs)>=mask.minX&&Math.min(...xs)<=mask.maxX&&Math.max(...ys)>=mask.minY&&Math.min(...ys)<=mask.maxY)continue;}
                         const signature=JSON.stringify([height,flat]);if(seen.has(signature))continue;seen.add(signature);
                         // MapLibre 5.6 places the native extrusion ceiling above the mean of
                         // its polygon vertices. Use the same centroid and exaggerated DEM height.
@@ -130,6 +132,7 @@
         }
         const onSource=e=>{if(e.sourceId===source||e.sourceId===PLACE_TERRAIN_SOURCE)queueBuild();};
         const onIdle=()=>{if(!vertices&&imageReady)queueBuild();};
+        const onHistoric=()=>{if(imageReady&&triangulate)build();};
         function requestPatch(entry){
             if(!entry||entry===requested||disposed)return;
             requested=entry;const version=++requestVersion;
@@ -170,7 +173,7 @@
                 locations={pos:gl.getAttribLocation(program,'a_pos'),uv:gl.getAttribLocation(program,'a_uv'),matrix:gl.getUniformLocation(program,'u_matrix'),image:gl.getUniformLocation(program,'u_image')};
                 gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(locations.pos);gl.vertexAttribPointer(locations.pos,3,gl.FLOAT,false,20,0);gl.enableVertexAttribArray(locations.uv);gl.vertexAttribPointer(locations.uv,2,gl.FLOAT,false,20,12);gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,null);
                 requestPatch(initial);
-                map.on('sourcedata',onSource);map.on('idle',onIdle);map.on('moveend',onMove);onMove();
+                map.on('sourcedata',onSource);map.on('facidra-historical-bounds',onHistoric);map.on('idle',onIdle);map.on('moveend',onMove);onMove();
             },
             render(gl,args){
                 if(disposed||!imageReady||!vertices||!program||map.getZoom()<14.5)return;
@@ -181,7 +184,7 @@
                 gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);gl.uniform1i(locations.image,0);gl.disable(gl.CULL_FACE);const offsetEnabled=gl.isEnabled(gl.POLYGON_OFFSET_FILL),oldFactor=gl.getParameter(gl.POLYGON_OFFSET_FACTOR),oldUnits=gl.getParameter(gl.POLYGON_OFFSET_UNITS);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-1,-2);gl.drawArrays(gl.TRIANGLES,0,vertices);gl.polygonOffset(oldFactor,oldUnits);if(!offsetEnabled)gl.disable(gl.POLYGON_OFFSET_FILL);
                 gl.bindTexture(gl.TEXTURE_2D,null);gl.bindVertexArray(null);
             },
-            onRemove(_map,gl){disposed=true;clearTimeout(buildTimer);clearTimeout(patchTimer);map.off('sourcedata',onSource);map.off('idle',onIdle);map.off('moveend',onMove);if(buffer)gl.deleteBuffer(buffer);if(vao)gl.deleteVertexArray(vao);if(texture)gl.deleteTexture(texture);if(program)gl.deleteProgram(program);}
+            onRemove(_map,gl){disposed=true;clearTimeout(buildTimer);clearTimeout(patchTimer);map.off('sourcedata',onSource);map.off('facidra-historical-bounds',onHistoric);map.off('idle',onIdle);map.off('moveend',onMove);if(buffer)gl.deleteBuffer(buffer);if(vao)gl.deleteVertexArray(vao);if(texture)gl.deleteTexture(texture);if(program)gl.deleteProgram(program);}
         });
     }
     const CACHE_KEY = 'facidra-place-candidates-v1';
