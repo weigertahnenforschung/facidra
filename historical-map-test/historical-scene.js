@@ -572,30 +572,30 @@ function addMasonryBridge(group,data,b,axis,t0,t1,top,stone){
  meshFromTriangles(group,positions,stone);meshFromTriangles(group,trim,material(0xb1a692));
 }
 function makeCrops(data,details){
- const fields=(data.fields?.length?data.fields:(details.parcels||[]).filter(p=>p.land_use==='field')).filter(p=>p.ring?.length>=3&&(p.area_m2||0)>=15);if(!fields.length)return null;
+ const fields=[...(data.fields||[]),...(details.parcels||[]).filter(p=>p.land_use==='field')].filter(p=>p.ring?.length>=3&&(p.area_m2??15)>=15);if(!fields.length)return null;
  const group=new THREE.Group();
  const occupied=buildFootprintIndex(data),cells=new Map(),cell=24;
  for(const p of fields){const [x0,z0,x1,z1]=regionBounds(p);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(p)}}
  const fieldAt=(x,z)=>(cells.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
- const max=5200,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[];
+ const max=18000,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[];
  const cropMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1});
- for(const count of [12,5,2]){
-  const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0x99914c),ear=new THREE.Color(0xd6b664);
+ for(const count of [24,12,5]){
+  const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0x9e9162),ear=new THREE.Color(0xc5ae78);
   function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
   for(let i=0;i<count;i++){const x=(rng()-.5)*.88,z=(rng()-.5)*.88,hh=.65+rng()*.42;for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.022,0,z-dz*.022],[x+dx*.022,0,z+dz*.022],[x+dx*.035,hh,z+dz*.035],stem.toArray());tri([x-dx*.05,hh-.16,z-dz*.05],[x+dx*.05,hh-.16,z+dz*.05],[x,hh+.14,z],ear.toArray())}}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
   const mesh=new THREE.InstancedMesh(g,cropMat,max);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.receiveShadow=true;group.add(mesh);meshes.push(mesh)
  }
  let lastX=Infinity,lastZ=Infinity,lastStep=0,lastLod=-1;
- return {group,update(distance,target){if(!target||distance>data.size*2){if(lastLod!==-1){meshes.forEach(m=>m.count=0);lastLod=-1;return true}return false}
-  const lod=distance<115?0:distance<290?1:2;
+ return {group,update(distance,target){if(!target||distance>data.size*4){if(lastLod!==-1){meshes.forEach(m=>m.count=0);lastLod=-1;return true}return false}
+  const lod=distance<150?0:distance<400?1:2;
   // Coverage grows with the visible map, density decreases instead of a tiny fixed circle.
-  const radius=Math.min(data.size*.78,Math.max(155,distance*1.12)),step=Math.max([1.25,2.4,5][lod],Math.ceil(radius*Math.sqrt(Math.PI/max)*2)/2);
+  const radius=Math.min(data.size*1.42,Math.max(180,distance*1.25)),step=Math.max([.85,1.8,3.5][lod],Math.ceil(radius*Math.sqrt(Math.PI/max)*2)/2);
   if(lastLod===lod&&lastStep===step&&Math.hypot(target.x-lastX,target.z-lastZ)<Math.max(10,step*2))return false;
   lastX=target.x;lastZ=target.z;lastStep=step;lastLod=lod;meshes.forEach(m=>m.count=0);const mesh=meshes[lod];
   const half=data.size/2,x0=Math.ceil(Math.max(-half,target.x-radius)/step),x1=Math.floor(Math.min(half,target.x+radius)/step),z0=Math.ceil(Math.max(-half,target.z-radius)/step),z1=Math.floor(Math.min(half,target.z+radius)/step);let i=0;
-  for(let xi=x0;xi<=x1&&i<max;xi++)for(let zi=z0;zi<=z1&&i<max;zi++){const x=xi*step,z=zi*step;if(Math.hypot(x-target.x,z-target.z)>radius)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.4,.4],[.4,-.4],[-.4,.4],[-.4,-.4]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
-   const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(Math.min(step,3.8),.76+k*.36,Math.min(step,3.8));o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24));i++}
+  for(let xi=x0;xi<=x1&&i<max;xi++)for(let zi=z0;zi<=z1&&i<max;zi++){const x=xi*step,z=zi*step;if(Math.hypot(x-target.x,z-target.z)>radius)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.15,.15],[.15,-.15],[-.15,.15],[-.15,-.15]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
+   const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(Math.min(step,7),.76+k*.36,Math.min(step,7));o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24));i++}
   mesh.count=i;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;return true;
  }};
 }
