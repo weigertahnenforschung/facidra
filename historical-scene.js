@@ -414,7 +414,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     const nx=Math.max(1,Math.ceil((x1-x0)/step)),nz=Math.max(1,Math.ceil((z1-z0)/step));
     function point(i,j){const key=j*(nx+1)+i;if(cache.has(key))return cache.get(key);const x=x0+(x1-x0)*i/nx,z=z0+(z1-z0)*j/nz;const p={x,z,ok:inRegion(patch,x,z)&&distanceToEdge(patch,x,z)>=inset};cache.set(key,p);return p}
     function emit(a,b,c){if(![a,b,c].every(p=>p.ok))return;for(const [u,v] of [[a,b],[b,c],[c,a]]){const x=(u.x+v.x)/2,z=(u.z+v.z)/2;if(!inRegion(patch,x,z)||distanceToEdge(patch,x,z)<inset)return}
-     for(const p of [a,b,c]){const {x,z}=p,relief=.65*Math.sin(x*.71+Math.sin(z*.39)*1.3)*Math.cos(z*.67)+.38*Math.sin(x*1.17+z*.91)+.28*Math.cos(x*.43-z*.53);positions.push(x,height(x,z)+8.2+relief,z);uv.push(.5+x/data.size,.5-z/data.size)}
+     for(const p of [a,b,c]){const {x,z}=p,relief=.65*Math.sin(x*.71+Math.sin(z*.39)*1.3)*Math.cos(z*.67)+.38*Math.sin(x*1.17+z*.91)+.28*Math.cos(x*.43-z*.53);positions.push(x,height(x,z)+7.3+relief*.75,z);uv.push(.5+x/data.size,.5-z/data.size)}
     }
     for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const a=point(i,j),b=point(i+1,j),c=point(i,j+1),d=point(i+1,j+1);emit(a,c,b);emit(b,c,d)}
     if(positions.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();const mesh=new THREE.Mesh(g,canopyMat);mesh.castShadow=mesh.receiveShadow=true;canopyMeshes.push({patch,mesh});}
@@ -428,7 +428,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      if(!length)continue;
      for(;carry<length;carry+=3.1){
       const bx=a[0]+dx*carry/length,bz=a[1]+dz*carry/length;
-      const rng=histRandom(hash(bx,bz)),small=!large(patch),h=small?4.5+rng()*2:9.1+rng()*1.5;let r=small?Math.min(2.4,Math.max(.45,Math.sqrt(patchArea(patch))*.19)):3.2+rng()*.65;
+      const rng=histRandom(hash(bx,bz)),h=8.5+rng()*2.2;let r=2.7+rng()*1.25;
       const nx=-dz/length,nz=dx/length;
       let spot=null;
       for(const sign of [1,-1])for(const inset of [r*1.35,r*1.65,r*2]){
@@ -445,13 +445,13 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
         if(!plants.boxFree(x,z,.2))continue;
         if(!best||clearance>best.clearance)best={x,z,clearance};
        }
-       if(best){r=Math.min(r,Math.max(.12,best.clearance/1.35));spot=[best.x,best.z]}
+       if(best&&plants.boxFree(best.x,best.z,r*.65)){spot=[best.x,best.z]}
       }
       if(!spot)continue;
       const [x,z]=spot,key=Math.round(x/2)+','+Math.round(z/2);
       if(used.has(key))continue;used.add(key);
       plants.tree(x,z,h,r,rng,{map:true});
-      if(!forestTrees.has(patch))forestTrees.set(patch,[]);forestTrees.get(patch).push({x,z,r});
+      if(!forestTrees.has(patch))forestTrees.set(patch,[]);forestTrees.get(patch).push({x,z,r,h,y:height(x,z)});
       for(let j=0;j<4;j++){const angle=rng()*Math.PI*2,d=2+rng()*5,tx=x+Math.cos(angle)*d,tz=z+Math.sin(angle)*d,tk='trunk:'+Math.round(tx*1.3)+','+Math.round(tz*1.3);if(!used.has(tk)&&inRegion(patch,tx,tz)&&distanceToEdge(patch,tx,tz)>1&&plants.boxFree(tx,tz,.25)){used.add(tk);plants.trunk(tx,tz,5.5+rng()*2,.10+rng()*.13)}}
      }
      carry-=length
@@ -462,8 +462,8 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     // Keep interior canopy only where a planted boundary encloses it; near the
     // perimeter require actual crown coverage, not just a forest polygon.
     if(trees.length)for(let i=0;i<pos.count;i+=3){
-     const covered=(x,z)=>{const d=distanceToEdge(patch,x,z);return d>9||trees.some(t=>Math.hypot(x-t.x,z-t.z)<=t.r*1.15)};
-     if(![i,i+1,i+2].every(k=>covered(pos.getX(k),pos.getZ(k))))continue;
+     const covered=(x,y,z)=>{const d=distanceToEdge(patch,x,z);return d>6||trees.some(t=>{const horizontal=Math.hypot(x-t.x,z-t.z)/(t.r*.95),vertical=(y-t.y-t.h*.72)/(t.h*.32);return horizontal*horizontal+vertical*vertical<=1})};
+     if(![i,i+1,i+2].every(k=>covered(pos.getX(k),pos.getY(k),pos.getZ(k))))continue;
      for(let k=i;k<i+3;k++){pp.push(pos.getX(k),pos.getY(k),pos.getZ(k));uu.push(uv.getX(k),uv.getY(k))}
     }
     mesh.geometry.dispose();if(!pp.length)continue;
