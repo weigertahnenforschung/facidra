@@ -171,6 +171,62 @@ def field_surfaces(photo,labels,meters_per_px,log,parcels=None):
     log(f"Ackerflächen: {len(np.unique(ids[assigned]))} Katasterpolygone; 14% dezenter Farbton und individuelle Helligkeit je Feld, 86% Bodentextur.")
     return out
 
+
+SEMANTIC_SURFACE_VERSION="semantic-splat-v1"
+
+def semantic_surfaces(photo,original,labels,change,meters_per_px,log,modern_cls=None,blocked=None):
+    """Bake class-conditioned photographic statistics and soft material weights."""
+    h,w=labels.shape;m=max(float(meters_per_px),.01)
+    rng=np.random.default_rng(81471)
+    def noise(scale):
+        # Independent isotropic random fields, never repeated image tiles.
+        a=rng.standard_normal((max(2,round(h*m/scale)),max(2,round(w*m/scale)))).astype(np.float32)
+        return np.clip(cv2.resize(a,(w,h),interpolation=cv2.INTER_LINEAR),-2.5,2.5)
+    broad=noise(12);medium=noise(2.4);fine=noise(max(.35,m*1.5))
+    valid=~change
+    if blocked is not None:valid &= ~blocked
+    out=photo.astype(np.float32)
+    palette={2:[104,122,77],3:[151,135,101],4:[65,87,52],5:[131,111,86],7:[133,103,75]}
+    material={}
+    for k,fallback in palette.items():
+        donors=valid&((modern_cls==k) if modern_cls is not None else (labels==k))
+        samples=original[donors]
+        if len(samples)>50000:samples=samples[rng.choice(len(samples),50000,replace=False)]
+        if len(samples)>100:
+            center=np.median(samples,axis=0).astype(np.float32)
+            spread=np.clip(np.percentile(samples,75,axis=0)-np.percentile(samples,25,axis=0),7,36).astype(np.float32)
+            if k in (5,7):center=center*.35+np.asarray(fallback,np.float32)*.65
+        else:center=np.asarray(fallback,np.float32);spread=np.array([19,19,15],np.float32)
+        material[k]=(center,spread)
+    land=np.isin(labels,list(palette))
+    target=change&land
+    # Splat weights are blurred semantic masks; original water/buildings stay protected.
+    weights={k:cv2.GaussianBlur((labels==k).astype(np.float32),(0,0),max(.65,.65/m)) for k in palette}
+    total=np.maximum(sum(weights.values()),1e-6)
+    ys,xs=np.where(target)
+    if len(ys):
+        mixed=np.zeros((len(ys),3),np.float32)
+        for k,(center,spread) in material.items():
+            a=weights[k][ys,xs]/total[ys,xs]
+            variation=(broad[ys,xs]*.55+medium[ys,xs]*.38+fine[ys,xs]*.28)
+            tone=center+variation[:,None]*spread*.65
+            mixed+=tone*a[:,None]
+        # Retain low-frequency donor colour but suppress repetitive high-frequency seams.
+        smooth=cv2.GaussianBlur(photo,(0,0),max(.7,.7/m))
+        out[ys,xs]=mixed*.76+smooth[ys,xs]*.24
+    # Blend the immediate land-to-land edge on both sides, not water or roofs.
+    boundary=land & (np.max(np.stack(list(weights.values())),axis=0)<.94)
+    near_change=cv2.dilate(change.astype(np.uint8),np.ones((3,3),np.uint8),iterations=max(1,min(6,round(.7/m))))>0
+    edge=boundary&near_change
+    ys,xs=np.where(edge)
+    if len(ys):
+        mixed=np.zeros((len(ys),3),np.float32)
+        for k,(center,spread) in material.items():
+            mixed+=(center+(broad[ys,xs]*.55+medium[ys,xs]*.38+fine[ys,xs]*.28)[:,None]*spread*.65)*(weights[k][ys,xs]/total[ys,xs])[:,None]
+        out[ys,xs]=out[ys,xs]*.65+mixed*.35
+    log("Semantic Texture Synthesis + Splat Mapping: natürliche Materialvariation und weiche Landgrenzen gebacken.")
+    return np.clip(np.rint(out),0,255).astype(np.uint8)
+
 def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None,historic_buildings=None,parcels=None,base_callback=None):
     if not change.any():
         if base_callback:base_callback(photo)
@@ -234,5 +290,6 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
         wet=water_fallback(photo,target_water,cache_root,log,water,change|near(buildings|roads,max(1,round(1.0/meters_per_px))))
         output[target_water]=wet[target_water]
     if base_callback:base_callback(output)
-    return field_surfaces(output,labels,meters_per_px,log,parcels)
+    output=field_surfaces(output,labels,meters_per_px,log,parcels)
+    return semantic_surfaces(output,photo,labels,change,meters_per_px,log,modern_cls,buildings|roads|water)
 
