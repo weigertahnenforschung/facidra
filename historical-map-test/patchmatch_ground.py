@@ -123,7 +123,7 @@ def road_surfaces(photo,labels,change,historic_buildings,meters_per_px,log,refer
     log(f"Wege/Höfe: {int((pv>=.55).sum())} Pixel mit historisch angenäherter Pflasterung, {int((pv<.55).sum())} Pixel Erd-/Fahrweg.")
     return result
 
-FIELD_WATER_VERSION="parcel-colours-water-v5"
+FIELD_WATER_VERSION="parcel-colours-water-v6"
 FIELD_TONES=np.array([[153,137,100],[169,151,110],[145,132,105],[180,163,120],[160,145,112],[173,158,126],[148,135,110],[165,150,118]],np.uint8)
 
 def field_surfaces(photo,labels,meters_per_px,log,parcels=None):
@@ -138,13 +138,13 @@ def field_surfaces(photo,labels,meters_per_px,log,parcels=None):
     def colour(x,z):
         key=f"{round(x,1)}:{round(z,1)}".encode()
         return int.from_bytes(hashlib.blake2s(key,digest_size=4).digest(),"little")%len(FIELD_TONES)
-    shapes=[];tones=[0]
+    shapes=[];tones=[0];offsets=[0]
     for p in parcels or []:
         if p.get("land_use") not in ("field","unknown","vegetation") or len(p.get("ring",[]))<3:continue
         try:
             g=Polygon(p["ring"],p.get("holes",[]))
             if not g.is_valid or g.is_empty:continue
-            q=g.representative_point();tones.append(colour(q.x,q.y));shapes.append((g,len(tones)-1))
+            q=g.representative_point();tones.append(colour(q.x,q.y));offsets.append((colour(q.x,q.y)*5%8-3.5)*3.2);shapes.append((g,len(tones)-1))
         except (ValueError,TypeError):continue
     ids=rasterize(shapes,out_shape=(h,w),transform=Affine(m,0,-w*m/2,0,m,-h*m/2),dtype="int32") if shapes else np.zeros((h,w),np.int32)
     ids[~fields]=0
@@ -157,18 +157,18 @@ def field_surfaces(photo,labels,meters_per_px,log,parcels=None):
     out=photo.copy()
     # Neutralize strong green while retaining pixel-level aerial detail.
     base=photo.astype(np.float32)
-    rgb=base[fields];green=np.maximum(0,rgb[:,1]-rgb[:,0]);rgb[:,0]+=green*.78;rgb[:,1]-=green*.12;rgb[:,2]+=green*.18
+    rgb=base[fields];green=np.maximum(0,rgb[:,1]-rgb[:,0]);rgb[:,0]+=green*.32;rgb[:,1]-=green*.04;rgb[:,2]+=green*.08
     base[fields]=np.clip(rgb,0,255)
     assigned=fields&(ids>0)
-    if assigned.any():out[assigned]=np.rint(base[assigned]*.90+FIELD_TONES[np.asarray(tones,np.uint8)[ids[assigned]]].astype(np.float32)*.10).astype(np.uint8)
+    if assigned.any():out[assigned]=np.rint(np.clip(base[assigned]*.86+FIELD_TONES[np.asarray(tones,np.uint8)[ids[assigned]]].astype(np.float32)*.14+np.asarray(offsets,np.float32)[ids[assigned],None],0,255)).astype(np.uint8)
     # When no cadastral boundary is available, retain the actual connected semantic field.
     missing=fields&~assigned
     if missing.any():
         n,components,stats,centres=cv2.connectedComponentsWithStats(missing.astype(np.uint8),connectivity=8)
         fallback=np.zeros(n,np.uint8)
         for i in range(1,n):fallback[i]=colour((centres[i,0]-w/2)*m,(centres[i,1]-h/2)*m)
-        out[missing]=np.rint(base[missing]*.90+FIELD_TONES[fallback[components[missing]]].astype(np.float32)*.10).astype(np.uint8)
-    log(f"Ackerflächen: {len(np.unique(ids[assigned]))} Katasterpolygone; 10% dezenter Farbton je Feld, 90% farbkorrigierte Bodentextur.")
+        out[missing]=np.rint(np.clip(base[missing]*.86+FIELD_TONES[fallback[components[missing]]].astype(np.float32)*.14+((fallback[components[missing]].astype(np.float32)*5%8-3.5)*3.2)[:,None],0,255)).astype(np.uint8)
+    log(f"Ackerflächen: {len(np.unique(ids[assigned]))} Katasterpolygone; 14% dezenter Farbton und individuelle Helligkeit je Feld, 86% Bodentextur.")
     return out
 
 def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None,historic_buildings=None,parcels=None,base_callback=None):
