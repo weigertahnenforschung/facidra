@@ -90,7 +90,7 @@ def enrich(path,meta,scene,result,outlines):
     for f in path.glob('historical-objects-*.json'):
         try:
             raw=json.loads(f.read_text())
-            if raw.get('bbox')!=meta['bbox']:continue
+            if raw.get('bbox')!=meta['bbox'] or raw.get('year')!=meta.get('historical_year',1830):continue
             for obj in raw.get('objects',[]):
                 x,y=proj.transform(obj['lon'],obj['lat']);x-=cx;z=cy-y
                 if max(abs(x),abs(z))>scene['size']/2:continue
@@ -133,6 +133,17 @@ def enrich(path,meta,scene,result,outlines):
             if g.distance(w)<=12:
                 a,c=nearest_points(g,w)
                 b['waterwheel']={'wall':[a.x,a.y],'water':[c.x,c.y],'inferred':kind!='watermill'}
+    # A name actually read on the historical sheet is additional evidence,
+    # unlike a modern OSM mill name alone.
+    for i,b in enumerate(result['buildings']):
+        if b.get('historical_object') or not water or not re.search(r'\b(?:[\wäöüß-]*mühle|[\wäöüß-]*mühl)\b',b.get('historical_name',''),re.I):continue
+        g=outlines[i]
+        if g.is_empty:continue
+        w=min(water,key=lambda w:g.distance(w))
+        if g.distance(w)>12:continue
+        a,c=nearest_points(g,w)
+        b['historical_object']={'name':b['historical_name'],'kind':'mill','source':'Uraufnahme (KI-Lesung)','license':'CC BY 4.0'}
+        b['waterwheel']={'wall':[a.x,a.y],'water':[c.x,c.y],'inferred':True}
     result['historical_places']=labels
     return result
 
