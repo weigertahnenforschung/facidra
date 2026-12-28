@@ -258,7 +258,8 @@ def refine_buildings(meta,parcels):
             for k,q in enumerate(parts(smooth)):
                 if q.area<7:continue
                 world=affine_transform(q,[1,0,0,-1,cx,cy])
-                item=model_building(world,terrain,str(b["id"])+"-grid-"+str(j)+"-"+str(k))
+                item=model_building(world,terrain,str(b["id"])+"-grid-"+str(j)+"-"+str(k),{"height":4.0} if b.get("building_use")=="economy" else None)
+                if b.get("building_use"):item["building_use"]=b["building_use"]
                 pieces.append(item)
         if pieces:output.extend(pieces);changed+=1
         else:output.append(b)
