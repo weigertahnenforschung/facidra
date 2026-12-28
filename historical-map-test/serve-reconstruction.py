@@ -47,6 +47,7 @@ class Handler(BaseHTTPRequestHandler):
                 DASHBOARD.select(body);self.json_response(DASHBOARD.status());return
             slug=DASHBOARD.active if DASHBOARD else p.PLACE
             out=DASHBOARD.folders()[1] if DASHBOARD else OUT
+            if not slug:raise ValueError("Bitte zuerst einen Ort auswählen.")
             if body.get("place")!=slug:raise ValueError("Ort hat gewechselt. Bitte neu laden.")
             if DASHBOARD and DASHBOARD.running:raise ValueError("Berechnung läuft noch.")
             if self.path=="/api/import-mask":
@@ -125,6 +126,18 @@ class Handler(BaseHTTPRequestHandler):
         if not self.safe_host():self.send_error(403);return
         u=urlparse(self.path);path=u.path
         if DASHBOARD:
+            if path=="/api/places":self.json_response({"places":DASHBOARD.saved()});return
+            if path=="/api/place-thumbnail":
+                from place_registry import places,source_version
+                slug=parse_qs(u.query).get("id",[""])[0]
+                if slug not in places():self.send_error(404);return
+                f=BASE/slug/source_version(slug)/"historic.png"
+                if not f.is_file():self.send_error(404);return
+                import io
+                from PIL import Image
+                with Image.open(f) as im:
+                    im.thumbnail((640,640));buf=io.BytesIO();im.convert("RGB").save(buf,"JPEG",quality=82)
+                body=buf.getvalue();self.send_response(200);self.send_header("Content-Type","image/jpeg");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body);return
             if path=="/api/status":self.json_response(DASHBOARD.status());return
             if path=="/api/extent-preview":
                 try:
