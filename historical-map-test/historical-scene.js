@@ -633,6 +633,31 @@ function makeBirds(data){
 }
 
 /** Lightweight, explicitly illustrative historical details, in one instanced batch. */
+function makeVillageAnimals(data,details,ground){
+ const group=new THREE.Group(),actors=[],parcels=(details.parcels||[]).filter(p=>p.ring?.length>=3);
+ const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:1});
+ const brown=mat(0x80634c),cream=mat(0xd8d1b9),dark=mat(0x51483e),red=mat(0x9b4435),wood=mat(0x69513a),skin=mat(0xc5a080),cloth=mat(0x5c655c);
+ const ball=new THREE.SphereGeometry(1,8,6),box=new THREE.BoxGeometry(1,1,1);
+ function part(g,m,x,y,z,a,b,c,geom=ball){const o=new THREE.Mesh(geom,m);o.position.set(x,y,z);o.scale.set(a,b,c);g.add(o);return o}
+ function animal(kind,i){const g=new THREE.Group(),hen=kind==='hen',cow=kind==='cow',m=hen?(i%2?brown:cream):cow?(i%2?brown:dark):cream;
+ if(hen){part(g,m,0,.24,0,.15,.17,.22);part(g,m,0,.38,.15,.085,.12,.08);part(g,red,0,.49,.15,.04,.05,.05);part(g,brown,0,.37,.24,.045,.035,.07);for(const x of [-.06,.06])part(g,brown,x,.08,0,.025,.16,.025,box)}
+ else{const k=cow?1:.58;part(g,m,0,1.05*k,0,.39*k,.45*k,.82*k);part(g,cow?m:dark,0,1.08*k,.83*k,.25*k,.28*k,.32*k);for(const x of [-.27,.27])for(const z of [-.5,.5])part(g,dark,x*k,.39*k,z*k,.12*k,.78*k,.12*k,box);if(cow)for(const x of [-.25,.25])part(g,cream,x,1.36,.88,.15,.06,.06)}
+ return g}
+ const inside=(p,x,z)=>inRing(p.ring,x,z)&&!(p.holes||[]).some(h=>inRing(h,x,z));
+ const blocked=parcels.filter(p=>['road','building','water','cemetery'].includes(p.land_use));
+ const buildings=(data.historical||[]).map(b=>b.outline?.length>=3?b.outline:null).filter(Boolean);
+ function safe(p,x,z,r,kind){for(const [dx,dz] of [[0,0],[r,0],[-r,0],[0,r],[0,-r]]){const a=x+dx,b=z+dz;if(!inside(p,a,b)||blocked.some(q=>q!==p&&inside(q,a,b))||buildings.some(q=>inRing(q,a,b)))return false}return true}
+ function sample(p,r,kind){const [a,b,c,d]=regionBounds(p);for(let i=0;i<80;i++){const x=a+Math.random()*(c-a),z=b+Math.random()*(d-b);if(safe(p,x,z,r,kind))return [x,z]}return null}
+ let count=0;
+ for(const p of parcels){const meadow=p.land_use==='vegetation',yard=['garden','yard'].includes(p.land_use);if(!meadow&&!yard)continue;if(count>=100)break;const area=p.area_m2||0;if(area<(meadow?100:12))continue;
+ const kind=yard?'hen':count%3===0?'cow':'sheep',r=kind==='cow'?1.1:kind==='sheep'?.65:.25;
+ for(let i=0;i<Math.min(meadow?5:3,Math.max(1,Math.floor(area/(meadow?180:35))));i++){const pos=sample(p,r,kind);if(!pos)continue;const g=animal(kind,count++);g.position.set(pos[0],ground(...pos),pos[1]);group.add(g);actors.push({g,p,r,kind,home:pos,phase:Math.random()*6.28})}}
+ const waters=parcels.filter(p=>p.land_use==='water'&&(p.area_m2||0)>500);
+ const boatSites=[];
+ for(const p of waters){const [a,b,c,d]=regionBounds(p);for(let i=0;i<250&&boatSites.length<2;i++){const x=a+Math.random()*(c-a),z=b+Math.random()*(d-b);if(![[0,0],[4,0],[-4,0],[0,4],[0,-4],[3,3],[-3,-3],[3,-3],[-3,3]].every(([dx,dz])=>inside(p,x+dx,z+dz)))continue;if(boatSites.some(q=>Math.hypot(q[0]-x,q[1]-z)<12))continue;boatSites.push([x,z]);const g=new THREE.Group();part(g,wood,0,.18,0,.65,.25,1.65);part(g,cloth,0,.65,0,.22,.38,.17);part(g,skin,0,1.05,0,.13,.15,.13);part(g,wood,0,.48,0,2.4,.045,.07,box);g.position.set(x,ground(x,z)+.12,z);group.add(g);actors.push({g,p,r:4,kind:'boat',home:[x,z],phase:Math.random()*6.28})}}
+ return {group,update(t,distance){group.visible=distance<1800;if(!group.visible)return false;for(const a of actors){const radius=a.kind==='boat'?2:a.kind==='hen'?.7:1.5,theta=t*(a.kind==='boat'?.12:.22)+a.phase,x=a.home[0]+Math.cos(theta)*radius,z=a.home[1]+Math.sin(theta)*radius;const ok=a.kind==='boat'?[[0,0],[4,0],[-4,0],[0,4],[0,-4]].every(([dx,dz])=>inside(a.p,x+dx,z+dz)):safe(a.p,x,z,a.r,a.kind);if(ok){a.g.position.set(x,ground(x,z)+(a.kind==='boat'?.12:0),z);a.g.rotation.y=-theta}}return actors.length>0}};
+}
+
 export function historicalLife(data,details={}){
  const explicitCastle=(data.historical||[]).some(b=>['castle_ruin','castle_tower'].includes(b.special_kind));
  const group=new THREE.Group(),smokePoints=[],wheels=[],labels=[],chimneys=[];
@@ -664,6 +689,7 @@ export function historicalLife(data,details={}){
  if(chimneys.length){const body=new THREE.InstancedMesh(cube,brick,chimneys.length),top=new THREE.InstancedMesh(cube,cap,chimneys.length);chimneys.forEach((v,i)=>{dummy.position.set(v.x,v.y,v.z);dummy.scale.set(.58,v.h,.58);dummy.updateMatrix();body.setMatrixAt(i,dummy.matrix);dummy.position.y=v.y+v.h/2;dummy.scale.set(.73,.15,.73);dummy.updateMatrix();top.setMatrixAt(i,dummy.matrix)});body.castShadow=top.castShadow=true;group.add(body,top)}
  const smoke=!reduced?makeSmoke(smokePoints):null;if(smoke)group.add(smoke);
  const birds=!reduced?makeBirds(data):null;if(birds)group.add(birds.group);
+ const animals=makeVillageAnimals(data,details,ground);group.add(animals.group);
  const crops=makeCrops(data,details);if(crops)group.add(crops.group);
  for(const p of details.historical_places||[]){
   if(!p.name||!p.point)continue;const [x,z]=p.point;if(Math.hypot(x,z)<s*.07)continue;
@@ -675,10 +701,11 @@ export function historicalLife(data,details={}){
   if(smoke){smoke.visible=distance<850;if(smoke.visible){smoke.material.uniforms.time.value=t;smoke.material.uniforms.pixelHeight.value=Math.min(1800,window.innerHeight*(window.devicePixelRatio||1))}}
   if(birds)birds.update(t,distance);
   const cropsChanged=crops?.update(distance,target);
+  const animalsChanged=!reduced&&animals.update(t,distance);
 
 
   for(const l of labels){l.material.opacity=THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
-  return !!(cropsChanged||wheels.length||smoke?.visible||birds?.group.visible||labels.length);
+  return !!(animalsChanged||cropsChanged||wheels.length||smoke?.visible||birds?.group.visible||labels.length);
  },dispose(){group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.removeFromParent()}};
 }
 
