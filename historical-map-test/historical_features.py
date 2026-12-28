@@ -48,7 +48,7 @@ def decorations(ids,grid,bounds,preserved,modern_water,modern_cemetery,building_
             crossing=m&nearby
             if crossing.sum()<max(2,m.sum()*.12):continue
             keep=kind!="wood" and (preserved&m).sum()/m.sum()>=.45
-            if not keep:under|=crossing
+            if not keep and kind!='unknown':under|=crossing
             axis=edges[int(lengths.argmax())]/max(length,.001)
             # Convert UTM axis to scene X/Z coordinates.
             bridges.append({"ring":ring(g.exterior),"holes":[ring(r) for r in g.interiors],"kind":kind,"preserved":bool(keep),"axis":[float(axis[0]),float(-axis[1])],"length":round(length,2),"width":round(width,2)})
@@ -84,5 +84,6 @@ def bank_relief(water,buildings,bridges,s,grid_n=257):
     protected=cv2.dilate(protected,np.ones((max(3,round(2/s)|1),)*2,np.uint8))>0
     delta[water|protected]=0
     h=cv2.resize(delta,(grid_n,grid_n),interpolation=cv2.INTER_AREA)
+    h[cv2.resize((water|protected).astype(np.uint8),(grid_n,grid_n),interpolation=cv2.INTER_NEAREST)>0]=0
     h[:1,:]=h[-1:,:]=h[:,:1]=h[:,-1:]=0
     return [[int(i),round(float(v),3)] for i,v in enumerate(h.ravel()) if v>=.025]
