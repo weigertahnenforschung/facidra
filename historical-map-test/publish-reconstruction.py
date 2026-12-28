@@ -55,7 +55,7 @@ def find_model(slug,selected=None):
 
 def webp(path):
     out=io.BytesIO()
-    with Image.open(path) as im:im.convert("RGB").save(out,"WEBP",quality=88,method=4)
+    with Image.open(path) as im:im.convert("RGB").save(out,"WEBP",quality=95,method=4)
     return out.getvalue()
 
 def publish(slug,year,key,selected=None):
