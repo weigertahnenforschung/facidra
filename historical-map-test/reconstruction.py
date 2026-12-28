@@ -787,7 +787,7 @@ def surface_parcels(path):
 
 def refresh_field_water(path=OUT,source=SOURCE/"dop.png",details=None):
     """Update only fields and reconstructed water in an already completed place."""
-    from patchmatch_ground import field_surfaces,water_fallback,FIELD_WATER_VERSION
+    from patchmatch_ground import field_surfaces,water_fallback,erase,FIELD_WATER_VERSION
     import shutil
     path=Path(path);manifest=path/"manifest.json"
     required=("ground.png","target.png","difference.png","modern-water.png","modern-buildings.png","modern-roads.png")
@@ -807,7 +807,25 @@ def refresh_field_water(path=OUT,source=SOURCE/"dop.png",details=None):
     for i,c in enumerate(PALETTE):labels[np.all(target==c,axis=2)]=i
     change=read("difference.png");water=read("modern-water.png")
     metre=float(info["size_m"])/ground.shape[1]
-    result=field_surfaces(ground,labels,metre,log,details if details is not None else surface_parcels(path))
+    fields=labels==3
+    base_path=path/"ground-untinted-v4.png"
+    base=None
+    if base_path.exists():
+        candidate=np.asarray(Image.open(base_path).convert("RGB"))
+        if candidate.shape==ground.shape:base=candidate
+    if base is None:
+        modern_cls=None
+        if (path/"modern-land.png").exists():
+            modern_rgb=np.asarray(Image.open(path/"modern-land.png").convert("RGB"))
+            modern_cls=np.full(labels.shape,6,np.uint8)
+            for i,c in enumerate(PALETTE):modern_cls[np.all(modern_rgb==c,axis=2)]=i
+        def save_base(image):
+            Image.fromarray(image).save(base_path)
+        erase(original,labels,change&fields,read("modern-buildings.png"),read("modern-roads.png"),water,metre,log,lambda *args:None,modern_cls,cache_root=p.CACHE,base_callback=save_base)
+        base=np.asarray(Image.open(base_path).convert("RGB"))
+    result=ground.copy()
+    tinted=field_surfaces(base,labels,metre,log,details if details is not None else surface_parcels(path))
+    result[fields]=tinted[fields]
     wet=change&(labels==1)
     if wet.any():
         from context_eraser import near
@@ -831,7 +849,7 @@ def ai_ground(photo,labels,change,info):
     for i,c in enumerate(PALETTE):modern_cls[np.all(modern_rgb==c,axis=2)]=i
     historical_rgb=np.asarray(Image.open(OUT/"mask.png").convert("RGB"))
     historical_buildings=np.all(historical_rgb==PALETTE[0],axis=2)|np.all(historical_rgb==SPECIAL_COLORS[CHURCH],axis=2)
-    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress,modern_cls,cache_root=p.CACHE,historic_buildings=historical_buildings,parcels=surface_parcels(OUT))
+    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress,modern_cls,cache_root=p.CACHE,historic_buildings=historical_buildings,parcels=surface_parcels(OUT),base_callback=lambda image:Image.fromarray(image).save(OUT/"ground-untinted-v4.png"))
 
 def vendor():
     for name,url in [("three.module.js","https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"),("OrbitControls.js","https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js")]:
