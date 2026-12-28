@@ -44,7 +44,7 @@ function atmosphere(scene,size){
   sun.color.set(0xfff5e5).lerp(new THREE.Color(0xffcf9a),warm*.55);
   ambient.color.set(0xf1f5ff).lerp(new THREE.Color(0xdce5f4),warm*.25);ambient.groundColor.set(0xc5c0b5);
   sun.intensity=enabled?2.40*(.55+.45*THREE.MathUtils.smoothstep(e,.025,.46)):0;
-  ambient.intensity=enabled?1.72+.15*(1-warm):2.35;
+  ambient.intensity=enabled?1.56+.15*(1-warm):2.35;
  },draw(camera){sky.position.copy(camera.position);sky.scale.setScalar(camera.far*.75);}};
 }
 
