@@ -343,9 +343,14 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return tex;
   }
   function addMesh(group,items,geometry,mat){
-   if(!items.length){geometry.dispose();mat.dispose();return}const mesh=new THREE.InstancedMesh(geometry,mat,items.length),o=new THREE.Object3D(),color=new THREE.Color();
-   items.forEach((v,i)=>{o.position.set(...v.p);o.scale.set(...v.s);if(v.q)o.quaternion.copy(v.q);else o.rotation.set(0,v.a,0);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,color.setHex(v.c))});
-   mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
+   if(!items.length){geometry.dispose();mat.dispose();return}
+   const chunks=new Map(),o=new THREE.Object3D(),color=new THREE.Color();
+   for(const v of items){const key=Math.floor(v.p[0]/48)+':'+Math.floor(v.p[2]/48);if(!chunks.has(key))chunks.set(key,[]);chunks.get(key).push(v)}
+   for(const batch of chunks.values()){
+    const mesh=new THREE.InstancedMesh(geometry,mat,batch.length);
+    batch.forEach((v,i)=>{o.position.set(...v.p);o.scale.set(...v.s);if(v.q)o.quaternion.copy(v.q);else o.rotation.set(0,v.a,0);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,color.setHex(v.c))});
+    mesh.computeBoundingSphere();mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
+   }
   }
   return {boxFree,shrub,tree,trunk(x,z,h,r){const y=height(x,z);branch(new THREE.Vector3(x,y,z),new THREE.Vector3(x,y+h,z),r,0x39271b)},finish(group){
    addMesh(group,branches,new THREE.CylinderGeometry(.56,1,1,7),new THREE.MeshStandardMaterial({color:0xffffff,roughness:1}));
@@ -737,7 +742,7 @@ function makeCrops(data,details){
  const occupied=buildFootprintIndex(data),cells=new Map(),cell=24;
  for(const p of fields){const [x0,z0,x1,z1]=regionBounds(p);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(p)}}
  const fieldAt=(x,z)=>(cells.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
- const max=24000,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[];
+ const max=24000,o=new THREE.Object3D(),tint=new THREE.Color(),meshes=[],geometries=[],chunks=new Map();
  const cropMat=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1});
  const wind={value:0};
  cropMat.onBeforeCompile=shader=>{
@@ -762,13 +767,14 @@ function makeCrops(data,details){
    }
   }
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.computeVertexNormals();
-  const mesh=new THREE.InstancedMesh(g,cropMat,max);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.receiveShadow=true;group.add(mesh);meshes.push(mesh)
+  geometries.push(g)
  }
  const half=data.size/2,step=Math.max(1.15,data.size/Math.sqrt(max)),limit=Math.ceil(half/step);let n=0;
  for(let xi=-limit;xi<=limit&&n<max;xi++)for(let zi=-limit;zi<=limit&&n<max;zi++){const jitter=histRandom((Math.imul(xi,1597334677)^Math.imul(zi,3812015801)^739)>>>0),x=(xi+(jitter()-.5)*.88)*step,z=(zi+(jitter()-.5)*.88)*step;if(Math.abs(x)>half||Math.abs(z)>half)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.15,.15],[.15,-.15],[-.15,.15],[-.15,-.15]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
- const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(step*(.85+jitter()*.3),.9+k*.4,step*(.85+jitter()*.3));o.updateMatrix();for(const mesh of meshes){mesh.setMatrixAt(n,o.matrix);mesh.setColorAt(n,tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24))}n++}
- for(const mesh of meshes){mesh.count=n;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();mesh.frustumCulled=true;mesh.visible=false}
- let lastLod=-1;return {group,update(distance,t){wind.value=t;const lod=distance<180?0:distance<550?1:2;if(lod===lastLod)return false;lastLod=lod;meshes.forEach((m,i)=>m.visible=i===lod);return true}};
+ const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(step*(.85+jitter()*.3),.9+k*.4,step*(.85+jitter()*.3));o.updateMatrix();const key=Math.floor(x/48)+':'+Math.floor(z/48);if(!chunks.has(key))chunks.set(key,[]);chunks.get(key).push({matrix:o.matrix.clone(),color:tint.setRGB(.86+k*.14,.83+k*.17,.76+k*.24).clone()});n++}
+ for(const items of chunks.values())for(const [lod,g] of geometries.entries()){const mesh=new THREE.InstancedMesh(g,cropMat,items.length);items.forEach((v,i)=>{mesh.setMatrixAt(i,v.matrix);mesh.setColorAt(i,v.color)});mesh.receiveShadow=true;mesh.userData.cropLod=lod;group.add(mesh);meshes.push(mesh)}
+ for(const mesh of meshes){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();mesh.frustumCulled=true;mesh.visible=false}
+ let lastLod=-1;return {group,update(distance,t){wind.value=t;const lod=distance<180?0:distance<550?1:2;if(lod===lastLod)return false;lastLod=lod;meshes.forEach(m=>m.visible=m.userData.cropLod===lod);return true}};
 }
 
 function makeSmoke(origins){
