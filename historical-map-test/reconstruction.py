@@ -984,8 +984,43 @@ def refresh_semantic_ground():
     tmp=OUT/"ground-semantic-tmp.png";Image.fromarray(result).save(tmp);tmp.replace(ground)
     info["semantic_surface_version"]=SEMANTIC_SURFACE_VERSION;info.pop("replicate_output_sha",None);info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
 
+def high_definition_ground():
+    import cv2
+    """Bake a 2x ground texture with subpixel semantic edges and new fine detail."""
+    manifest=OUT/"manifest.json";info=json.loads(manifest.read_text())
+    if info.get("status")!="complete":raise ValueError("Zuerst die Bodenberechnung abschließen.")
+    ground=OUT/"ground.png";backup=OUT/"ground-before-hd.png"
+    target=np.asarray(Image.open(OUT/"target.png").convert("RGB"))
+    h,w=target.shape[:2]
+    if not backup.exists():shutil.copy2(ground,backup)
+    base=np.asarray(Image.open(backup).convert("RGB"))
+    if base.shape[:2]!=(h,w):raise ValueError("Zuerst Boden in Originalauflösung wiederherstellen.")
+    labels=np.full((h,w),255,np.uint8)
+    for i,col in enumerate(PALETTE):labels[np.all(target==col,axis=2)]=i
+    change=np.asarray(Image.open(OUT/"difference.png").convert("L"))>0
+    out=cv2.resize(base,(w*2,h*2),interpolation=cv2.INTER_CUBIC)
+    rng=np.random.default_rng(72631)
+    # Work in strips; no full-resolution float RGB allocation.
+    for y in range(0,h*2,256):
+        end=min(h*2,y+256);a=max(0,y//2-4);b=min(h,(end+1)//2+4)
+        offset=y-a*2;length=end-y
+        def weight(mask):
+            f=cv2.resize(mask[a:b].astype(np.float32),(w*2,(b-a)*2),interpolation=cv2.INTER_LINEAR)
+            return f[offset:offset+length]
+        land=weight(change&np.isin(labels,[2,3,4,5,7]))
+        road=weight(labels==5);grass=weight(labels==2)
+        fine=rng.normal(0,1,(length,w*2)).astype(np.float32)
+        fine=cv2.GaussianBlur(fine,(3,3),.55)
+        strength=land*(9+road*9+grass*4)
+        strip=out[y:end].astype(np.float32)
+        strip+=fine[:,:,None]*strength[:,:,None]
+        out[y:end]=np.clip(strip,0,255).astype(np.uint8)
+    tmp=OUT/"ground-hd-tmp.png";Image.fromarray(out).save(tmp);tmp.replace(ground)
+    info["ground_hd_version"]="2x-detail-v1";info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
+    log("HD-Boden gespeichert: %d × %d Pixel."%(w*2,h*2))
+
 def main():
-    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args.add_argument("--restore-ground",action="store_true");args.add_argument("--upscale-ground",action="store_true");args.add_argument("--refresh-semantic-ground",action="store_true");args=args.parse_args()
+    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args.add_argument("--restore-ground",action="store_true");args.add_argument("--upscale-ground",action="store_true");args.add_argument("--refresh-semantic-ground",action="store_true");args.add_argument("--hd-ground",action="store_true");args=args.parse_args()
     if args.refresh_mask:
         if not GEMINI:raise SystemExit("--refresh-mask erfordert Gemini-Modus.")
         args.rebuild=True
@@ -1003,6 +1038,8 @@ def main():
             log("Originaler bearbeiteter Boden vor Replicate wiederhergestellt.");return
         if args.upscale_ground:
             upscale_ground();return
+        if args.hd_ground:
+            high_definition_ground();return
         if args.refresh_semantic_ground:
             refresh_semantic_ground();return
         if args.refresh_surfaces:
