@@ -192,6 +192,40 @@ try{
  }
  const [ground,roofs]=await Promise.all([texture(placeAsset(row,'ground.webp')),texture(placeAsset(row,'roof.webp'))]);
  const groundMesh=terrain(data,ground),houses=makeBuildings(data,data.historical,roofs);
+ // Anchor each new orbit to the visible surface under the initial pointer.
+ const orbitPickRay=new THREE.Raycaster(),orbitPickNdc=new THREE.Vector2();
+ canvas.addEventListener('pointerdown',e=>{
+  if(game?.active||!controls.enabled||!e.isPrimary||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey)return;
+  const rect=canvas.getBoundingClientRect();
+  orbitPickNdc.set(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height);
+  camera.updateMatrixWorld();orbitPickRay.setFromCamera(orbitPickNdc,camera);
+  const hit=orbitPickRay.intersectObjects([groundMesh,houses],true)[0];
+  if(!hit)return;
+  // Preserve the current view until the drag begins: the picked point is
+  // an off-axis pivot, so rotate the camera and its existing target together.
+  orbitDragPivot=hit.point.clone();
+ },true);
+ let orbitDragPivot=null;
+ let orbitDragPrevious=null;
+ canvas.addEventListener('pointerdown',e=>{if(orbitDragPivot&&e.isPrimary&&e.button===0){orbitDragPrevious=new THREE.Vector2(e.clientX,e.clientY);controls.enableRotate=false;}},true);
+ canvas.addEventListener('pointermove',e=>{
+  if(!orbitDragPrevious||!orbitDragPivot||!e.isPrimary||game?.active)return;
+  const dx=e.clientX-orbitDragPrevious.x,dy=e.clientY-orbitDragPrevious.y;
+  orbitDragPrevious.set(e.clientX,e.clientY);if(!dx&&!dy)return;
+  const scale=2*Math.PI/Math.max(1,canvas.clientHeight),up=new THREE.Vector3(0,1,0);
+  const yaw=new THREE.Quaternion().setFromAxisAngle(up,-dx*scale);
+  const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion).applyQuaternion(yaw).normalize();
+  const polar=controls.getPolarAngle(),delta=THREE.MathUtils.clamp(-dy*scale, .001-polar,Math.PI/2-.005-polar);
+  const pitch=new THREE.Quaternion().setFromAxisAngle(right,delta);
+  const q=pitch.multiply(yaw);
+  const next=camera.position.clone().sub(orbitDragPivot).applyQuaternion(q).add(orbitDragPivot);
+  if(next.y<terrainY(next.x,next.z)+.65)return;
+  camera.position.copy(next);controls.target.sub(orbitDragPivot).applyQuaternion(q).add(orbitDragPivot);
+  camera.lookAt(controls.target);camera.updateMatrixWorld();dirty=true;
+ },true);
+ const endOrbitDrag=()=>{orbitDragPivot=null;orbitDragPrevious=null;controls.enableRotate=true;};
+ window.addEventListener('pointerup',endOrbitDrag);window.addEventListener('pointercancel',endOrbitDrag);
+
  if(params.get('surround')==='white'){
   // Extend the edge height continuously, relaxing its slope into neutral terrain.
   const n=data.elevation.length,step=size/(n-1),bands=48,outer=size*4;
