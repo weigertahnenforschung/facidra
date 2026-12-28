@@ -21,6 +21,7 @@ function faceGeometry(face,datum,size){
  if(!pts.length)return null;let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();return g;
 }
 export function makeBuildings(data,items,texture){
+ const explicitCastle=(data.historical||[]).some(b=>['castle_ruin','castle_tower'].includes(b.special_kind));
  const group=new THREE.Group(),walls=Array.from({length:32},(_,i)=>{const hues=[.10,.115,.085,.12,.08,.105,.095,.13];return material(new THREE.Color().setHSL(hues[i%8],.10+(i%4)*.045,.56+Math.floor(i/8)*.075,THREE.SRGBColorSpace))}),roof=material(0xffffff,texture),estimated=[0x865241,0x70483b,0x97644c,0x674c44].map(c=>material(c));
  // One small repeatable plank texture, not one texture per barn.
  const plankCanvas=document.createElement('canvas');plankCanvas.width=128;plankCanvas.height=128;
@@ -28,13 +29,14 @@ export function makeBuildings(data,items,texture){
  for(let i=0;i<8;i++){const shade=86+(i*29%37);pc.fillStyle='rgb('+Math.round(shade*1.25)+','+shade+','+Math.round(shade*.75)+')';pc.fillRect(i*16,0,15,128);pc.fillStyle='#44382c';pc.fillRect(i*16,0,1,128);pc.fillStyle='#b2957130';pc.fillRect(i*16+3,0,1,128)}
  const plankTex=new THREE.CanvasTexture(plankCanvas);plankTex.colorSpace=THREE.SRGBColorSpace;plankTex.wrapS=plankTex.wrapT=THREE.RepeatWrapping;
  const barnWalls=[0xc4b49e,0xa99a85,0xd4c0a3,0x948677].map(c=>material(c,plankTex)),barnRoof=[0x675247,0x604a3b,0x765844,0x7e6752].map(c=>material(c)),barnDoor=material(0x48392b),barnTrim=material(0x9a8060);
+ const castleStone=material(0x968a76),castleTop=material(0xb1a28d);
  const frameMat=material(0x9a8d7a),glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0;group.userData.items=items;
  function append(g,mat){if(barnWalls.includes(mat)){const a=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv;for(let i=0;i<a.count;i++){const t=Math.abs(n.getX(i))>Math.abs(n.getZ(i))?a.getZ(i):a.getX(i);u.setXY(i,t/2.0,a.getY(i)/4)}}let b=buckets.get(mat);if(!b){b={p:[],uv:[],n:[],ranges:[]};buckets.set(mat,b)}const start=b.p.length/9;for(const v of g.attributes.position.array)b.p.push(v);const last=b.ranges.at(-1);if(last?.index===buildingIndex)last.end=b.p.length/9;else b.ranges.push({start,end:b.p.length/9,index:buildingIndex});for(const v of g.attributes.uv.array)b.uv.push(v);for(const v of g.attributes.normal.array)b.n.push(v);g.dispose()}
  function inside(poly,x,y){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
  function windows(f,center,economy=false,mainDoor=false){
   if(f.kind!=='wall'||!f.rings?.[0]||f.rings[0].length<4)return;
   // Do not embellish the castle ruin with guessed residential windows.
-  if(data.castle&&Math.hypot(center[0]-data.castle[0],center[1]-data.castle[1])<95)return;
+  if(data.castle&&!explicitCastle&&Math.hypot(center[0]-data.castle[0],center[1]-data.castle[1])<95)return;
   const r=f.rings[0],yMin=Math.min(...r.map(x=>x[1])),yMax=Math.max(...r.map(x=>x[1]));
   if(yMax-yMin<2.6||yMax-yMin>17)return;
   let a=r[0],b=r[1],width=0;
@@ -119,7 +121,7 @@ export function makeBuildings(data,items,texture){
   }
  }
  function wallIndex(b,center){let hash=2166136261;for(const c of String(b.id)+'@'+center.map(v=>v.toFixed(2)).join(',')){hash=Math.imul(hash^c.charCodeAt(0),16777619)}return (hash>>>0)%walls.length}
- items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const economy=b.building_use==='economy',wall=economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;if(f.kind==='wall')renderedWalls.push(f);append(g,f.kind==='roof'?roof:f.kind==='estimated-roof'?(economy?barnRoof[i%4]:estimated[i%4]):wall);foundation(f,wall);windows(f,center,economy,f===doorWall)}closeMissingWalls(b,wall,renderedWalls)});
+ items.forEach((b,i)=>{buildingIndex=i;const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;if(f.kind==='wall')renderedWalls.push(f);append(g,f.kind==='masonry-top'?castleTop:f.kind==='roof'?roof:f.kind==='estimated-roof'?(economy?barnRoof[i%4]:estimated[i%4]):wall);foundation(f,wall);if(!masonry)windows(f,center,economy,f===doorWall)}closeMissingWalls(b,wall,renderedWalls)});
 
  for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=true;mesh.receiveShadow=true;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
  return group;
@@ -221,10 +223,11 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   const d=isHistorical()?details?.buildings?.[i]:null;if(d?.number!=null)housesList.value=String(i);
   for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;
    const edges=new THREE.EdgesGeometry(g,20);g.dispose();const l=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xffe254,depthTest:false}));l.renderOrder=11;overlay.add(l)}
-  const buildingKind=(d?.special_kind||b.special_kind)==='cemetery_chapel'?'Friedhofskapelle':(d?.special_kind||b.special_kind)==='church'?'Kirche': ['watermill','mill'].includes(d?.historical_object?.kind)?'Mühle':d?.historical_object?.kind==='church'||d?.modern_kind==='church'?'Kirche / Kapelle':d?.modern_kind==='castle'?'Burg / Schloss':(d?.building_use||b.building_use)==='economy'?'Ökonomiegebäude':isHistorical()?'Historisches Gebäude':'Heutiges Gebäude';
+  const buildingKind=b.special_kind==='castle_tower'?'Burgturm':b.special_kind==='castle_ruin'||b.type==='ruin'?'Burgruine':(d?.special_kind||b.special_kind)==='cemetery_chapel'?'Friedhofskapelle':(d?.special_kind||b.special_kind)==='church'?'Kirche': ['watermill','mill'].includes(d?.historical_object?.kind)?'Mühle':d?.historical_object?.kind==='church'||d?.modern_kind==='church'?'Kirche / Kapelle':d?.modern_kind==='castle'?'Burg / Schloss':(d?.building_use||b.building_use)==='economy'?'Ökonomiegebäude':isHistorical()?'Historisches Gebäude':'Heutiges Gebäude';
   title((d?.special_kind||b.special_kind)==='cemetery_chapel'?'Friedhofskapelle':d?.historical_name||d?.modern_name|| ((d?.special_kind||b.special_kind)==='church'?buildingKind:d?.number?'Haus '+d.number:buildingKind));
   if(d?.historical_name||d?.modern_name){row('Art',buildingKind);if(d.historical_name)row('Historischer Kartenname',d.historical_name);if(d.modern_name)row('Heutiger Name (OSM)',d.modern_name);if(d.number)row('Hausnummer',String(d.number));}
   if((d?.building_use||b.building_use)==='economy'){if(!d?.historical_name&&!d?.modern_name)row('Art','Ökonomiegebäude');row('Bauweise','Holzfassade modelliert; Nutzung aus der Kartenfarbe abgeleitet')}
+  if(['castle_ruin','castle_tower'].includes(b.special_kind))row('Bauform','Mauerwerk und Höhen rekonstruiert');
   row('Grundfläche',format(d?.area_m2??area(b)));
   if(d?.historical_object){const o=d.historical_object;if(o.start)row('Datierung / Beginn',String(o.start));row('Historischer Nachweis',o.source+' · '+o.license);if(o.url){const a=document.createElement('a');a.href=o.url;a.target='_blank';a.rel='noopener';a.textContent='Quelle öffnen';panel.append(a)}if(d.waterwheel)row('Mühlrad','Modellierte Lage und Bewegung (Näherung)')}
   if(isHistorical()){
@@ -312,11 +315,28 @@ function instanceBoxes(group,boxes,mat,shadow=true){
  if(!boxes.length)return;const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),mat,boxes.length),o=new THREE.Object3D();
  boxes.forEach((v,i)=>{o.position.set(...v.p);o.scale.set(...v.s);o.rotation.set(0,v.rot||0,0);o.updateMatrix();mesh.setMatrixAt(i,o.matrix)});mesh.castShadow=shadow;mesh.receiveShadow=true;group.add(mesh);return mesh;
 }
+function rectangularAxis(rings){
+ const pts=rings.flat();let best=Infinity,angle=0;
+ for(const ring of rings)for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length];if(Math.hypot(b[0]-a[0],b[1]-a[1])<.6)continue;const t=Math.atan2(b[1]-a[1],b[0]-a[0]),cs=Math.cos(t),sn=Math.sin(t);let lo=Infinity,hi=-Infinity,lv=Infinity,hv=-Infinity;for(const [x,z] of pts){const u=x*cs+z*sn,v=-x*sn+z*cs;lo=Math.min(lo,u);hi=Math.max(hi,u);lv=Math.min(lv,v);hv=Math.max(hv,v)}const area=(hi-lo)*(hv-lv);if(area<best){best=area;angle=t+((hv-lv)>(hi-lo)?Math.PI/2:0)}}
+ return angle;
+}
+function chapelAxis(data,c){
+ const [x0,z0,x1,z1]=regionBounds(c),mid=[(x0+x1)/2,(z0+z1)/2];let best=null;
+ for(const b of data.historical||[]){if(!['cemetery_chapel','church'].includes(b.special_kind))continue;
+  const rings=b.outline?.length>=3?[b.outline]:(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)).map(f=>(f.rings?.[0]||[]).map(v=>[v[0],v[2]])).filter(r=>r.length>=3);if(!rings.length)continue;
+  const pts=rings.flat(),cx=pts.reduce((a,p)=>a+p[0],0)/pts.length,cz=pts.reduce((a,p)=>a+p[1],0)/pts.length;
+  const inside=inRegion(c,cx,cz)||pts.some(([x,z])=>inRegion(c,x,z))||inRing(c.ring,cx,cz);
+  if(!inside&&(cx<x0-4||cx>x1+4||cz<z0-4||cz>z1+4))continue;
+  const score=(inside?0:100)+(b.special_kind==='cemetery_chapel'?0:20)+Math.hypot(cx-mid[0],cz-mid[1])*.1;
+  if(!best||score<best.score)best={score,ang:rectangularAxis(rings),center:[cx,cz]};
+ }
+ return best||{ang:rectangularAxis([c.ring]),center:mid};
+}
 function addCemeteries(group,data){
  const regions=(data.cemeteries||[]).filter(p=>p.ring?.length>=3);if(!regions.length)return;
  const ground=new THREE.MeshStandardMaterial({color:0xffffff,map:noiseTexture([136,114,87],123),roughness:1,side:THREE.DoubleSide});
  drapedPatches(group,data,regions,ground,2.4,.15,45000);
- const wall=[],cap=[],crosses=[],slabs=[],headstones=[],rng=histRandom(1830),occupied=buildFootprintIndex(data),half=data.size/2;
+ const wall=[],cap=[],crosses=[],slabs=[],headstones=[],paths=[],rng=histRandom(1830),occupied=buildFootprintIndex(data),half=data.size/2;
  const h=(x,z)=>terrainHeight(data,x,z)-data.minElevation;
  for(const c of regions){
   const ring=c.ring;let longest=0,gate=-1;for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length],d=Math.hypot(b[0]-a[0],b[1]-a[1]);if(d>longest){longest=d;gate=i}}
@@ -336,18 +356,28 @@ function addCemeteries(group,data){
     for(const t of [u,v]){quadTo(wall,at(t,-.24,-.08),at(t,.24,-.08),at(t,.24,1.22),at(t,-.24,1.22));cap.push(...at(t,-.32,1.22),...at(t,.32,1.22),...at(t,0,1.57))}
    }
   }
-  // Aligned small graves, not the current aerial photo's modern grave rows.
-  const [x0,z0,x1,z1]=regionBounds(c),a=ring[Math.max(0,gate)],b=ring[(Math.max(0,gate)+1)%ring.length],ang=Math.atan2(b[1]-a[1],b[0]-a[0]),cs=Math.cos(ang),sn=Math.sin(ang);
-  const corners=ring.map(([x,z])=>[x*cs+z*sn,-x*sn+z*cs]);const us=corners.map(v=>v[0]),vs=corners.map(v=>v[1]),step=Math.max(1,Math.sqrt((x1-x0)*(z1-z0)/3500));
-  for(let u=Math.min(...us)+1.4;u<Math.max(...us)-.7&&slabs.length<1000;u+=2.65*step)
-   for(let v=Math.min(...vs)+1.2;v<Math.max(...vs)-.6&&slabs.length<1000;v+=1.55*step){
-    const x=u*cs-v*sn,z=u*sn+v*cs;if(![[0,0],[-1.35,0],[1.35,0],[0,-.8],[0,.8]].every(([du,dv])=>{const xx=x+du*cs-dv*sn,zz=z+du*sn+dv*cs;return inRegion(c,xx,zz)&&!occupied(xx,zz)}))continue;
-    if(rng()<.08)continue;const y=h(x,z),rot=-ang,headX=x-.72*cs,headZ=z-.72*sn,hy=h(headX,headZ),height=.57+rng()*.42;
+  // Chapel-aligned blocks, clear longitudinal and transverse aisles, and a central cross.
+  const [x0,z0,x1,z1]=regionBounds(c),layout=chapelAxis(data,c),ang=layout.ang,cs=Math.cos(ang),sn=Math.sin(ang);
+  const corners=ring.map(([x,z])=>[x*cs+z*sn,-x*sn+z*cs]);const us=corners.map(v=>v[0]),vs=corners.map(v=>v[1]),umin=Math.min(...us),umax=Math.max(...us),vmin=Math.min(...vs),vmax=Math.max(...vs);
+  const cu=layout.center[0]*cs+layout.center[1]*sn,cv=-layout.center[0]*sn+layout.center[1]*cs;
+  const world=(u,v)=>[u*cs-v*sn,u*sn+v*cs],free=(u,v)=>{const [x,z]=world(u,v);return inRegion(c,x,z)&&!occupied(x,z)};
+  const mod=(a,b)=>((a%b)+b)%b,stepU=2.3,stepV=1.35,blockU=3*stepU+1.25,blockV=2*stepV+1.05;
+  const aisle=(u,v)=>Math.abs(u-cu)<.68||Math.abs(v-cv)<.68||mod(u-cu-.68,blockU)>blockU-1.25||mod(v-cv-.68,blockV)>blockV-1.05;
+  // Thin, softly coloured soil paths are clipped to the enclosure and stay outside buildings.
+  const tile=.75;for(let u=umin;u<umax&&paths.length<135000;u+=tile)for(let v=vmin;v<vmax&&paths.length<135000;v+=tile){if(!aisle(u+tile/2,v+tile/2))continue;const corners=[[u,v],[u+tile,v],[u+tile,v+tile],[u,v+tile]];if(!corners.every(([a,b])=>free(a,b)))continue;quadTo(paths,...corners.map(([a,b])=>{const [x,z]=world(a,b);return [x,h(x,z)+.20,z]}))}
+  // Three graves per longitudinal block and two rows; missing graves remain gaps.
+  for(let blockX=Math.floor((umin-cu-.68)/blockU);cu+.68+blockX*blockU<umax&&slabs.length<1000;blockX++)
+   for(let blockZ=Math.floor((vmin-cv-.68)/blockV);cv+.68+blockZ*blockV<vmax&&slabs.length<1000;blockZ++)
+    for(let i=0;i<3;i++)for(let j=0;j<2;j++){
+    if(slabs.length>=1000)continue;const u=cu+.68+blockX*blockU+(i+.5)*stepU,v=cv+.68+blockZ*blockV+(j+.5)*stepV;
+    if(![[0,0],[-1.02,-.46],[-1.02,.46],[1.02,-.46],[1.02,.46]].every(([du,dv])=>free(u+du,v+dv)&&!aisle(u+du,v+dv)))continue;
+    const [x,z]=world(u,v);if(rng()<.13)continue;const y=h(x,z),rot=-ang,headX=x-.72*cs,headZ=z-.72*sn,hy=h(headX,headZ),height=.57+rng()*.42;
     slabs.push({p:[x,y+.19,z],s:[1.65,.20,.63],rot});
     if(rng()<.78)crosses.push({p:[headX,hy+.16+height/2,headZ],s:[.12,height,.13],rot},{p:[headX,hy+.16+height*.72,headZ],s:[.15,.11,.5],rot});
     else headstones.push({p:[headX,hy+.48,headZ],s:[.19,.67,.53],rot});
    }
  }
+ meshFromTriangles(group,paths,material(0xa58d6d),null,false);
  meshFromTriangles(group,wall,material(0x9a8c77));meshFromTriangles(group,cap,material(0x865b49));
  instanceBoxes(group,slabs,material(0x755c45),false);instanceBoxes(group,crosses,material(0x746e62));instanceBoxes(group,headstones,material(0xa69b87));
 }
@@ -392,21 +422,26 @@ function addMasonryBridge(group,data,b,axis,t0,t1,top,stone){
 }
 function makeCrops(data,details){
  const fields=(data.fields?.length?data.fields:(details.parcels||[]).filter(p=>p.land_use==='field')).filter(p=>p.ring?.length>=3&&(p.area_m2||0)>=15);if(!fields.length)return null;
- const group=new THREE.Group(),texture=noiseTexture([173,151,87],741,true),mat=new THREE.MeshStandardMaterial({map:texture,color:0xffffff,roughness:1,side:THREE.DoubleSide,transparent:true,opacity:.67,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
- const cover=drapedPatches(group,data,fields,6,.10,100000);if(cover)cover.renderOrder=1; // not above any roof or water
- const rng=histRandom(739),occupied=buildFootprintIndex(data),max=4200,total=fields.reduce((a,p)=>a+(p.area_m2||20),0),step=Math.max(1.6,Math.sqrt(total/max)),spots=[];
- for(const p of fields){const [x0,z0,x1,z1]=regionBounds(p);const local=Math.max(step,Math.sqrt((x1-x0)*(z1-z0)/7500));for(let x=x0+local*.5;x<x1&&spots.length<max;x+=local)for(let z=z0+local*.5;z<z1&&spots.length<max;z+=local){const xx=x+(rng()-.5)*local*.24,zz=z+(rng()-.5)*local*.24;if(inRegion(p,xx,zz)&&!occupied(xx,zz))spots.push([xx,zz,rng(),rng()])}}
- if(!spots.length)return group;
- // Each instance represents a small cereal tuft with stems and visible ears.
- const points=[],colors=[];
+ const group=new THREE.Group(),texture=noiseTexture([190,163,91],741,true),mat=new THREE.MeshStandardMaterial({map:texture,color:0xffffff,roughness:1,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+ drapedPatches(group,data,fields,Math.max(4,Math.sqrt(fields.reduce((a,p)=>a+p.area_m2,0)/9000)),.11,190000); // Continuous golden canopy at every distance, not sparse isolated tufts.
+ const occupied=buildFootprintIndex(data),cells=new Map(),cell=20;
+ for(const p of fields){const [x0,z0,x1,z1]=regionBounds(p);for(let x=Math.floor(x0/cell);x<=Math.floor(x1/cell);x++)for(let z=Math.floor(z0/cell);z<=Math.floor(z1/cell);z++){const key=x+':'+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(p)}}
+ const fieldAt=(x,z)=>(cells.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
+ const rng=histRandom(739),points=[],colors=[],stem=new THREE.Color(0x99914c),ear=new THREE.Color(0xd6b664);
  function tri(a,b,c,color){points.push(...a,...b,...c);for(let i=0;i<3;i++)colors.push(...color)}
- const stem=new THREE.Color(0x9f9858),ear=new THREE.Color(0xc9ae61);
- for(const [x,z,hh] of [[-.28,-.16,.85],[.21,-.19,1.0],[-.10,.25,.71],[.31,.24,.89],[0,0,1.10]]){
-  for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.026,0,z-dz*.026],[x+dx*.026,0,z+dz*.026],[x+dx*.035,hh,z+dz*.035],stem.toArray());tri([x-dx*.065,hh-.17,z-dz*.065],[x+dx*.065,hh-.17,z+dz*.065],[x,hh+.14,z],ear.toArray())}
- }
+ // Each square metre contains many cereal stalks, distributed over the whole tuft.
+ for(let i=0;i<15;i++){const x=(rng()-.5)*.88,z=(rng()-.5)*.88,hh=.65+rng()*.42;for(const a of [0,Math.PI/2]){const dx=Math.cos(a),dz=Math.sin(a);tri([x-dx*.022,0,z-dz*.022],[x+dx*.022,0,z+dz*.022],[x+dx*.035,hh,z+dz*.035],stem.toArray());tri([x-dx*.05,hh-.16,z-dz*.05],[x+dx*.05,hh-.16,z+dz*.05],[x,hh+.14,z],ear.toArray())}}
  const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(points,3));geom.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geom.computeVertexNormals();
- const mesh=new THREE.InstancedMesh(geom,new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1}),spots.length),o=new THREE.Object3D();
- spots.forEach(([x,z,k,r],i)=>{o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.10,z);o.rotation.y=r*Math.PI;o.scale.set(Math.min(1.7,step*.65),.74+k*.42,Math.min(1.7,step*.65));o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,new THREE.Color().setRGB(.83+k*.17,.84+k*.15,.78+k*.20))});mesh.receiveShadow=true;group.add(mesh);return group;
+ const max=6500,mesh=new THREE.InstancedMesh(geom,new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,roughness:1}),max),o=new THREE.Object3D();mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.count=0;mesh.receiveShadow=true;group.add(mesh);
+ let lastX=Infinity,lastZ=Infinity,lastStep=0;
+ return {group,update(distance,target){if(!target||distance>240){if(mesh.count){mesh.count=0;lastStep=0;return true}return false}
+  const step=distance<100?1:1.55,radius=distance<100?44:62;
+  if(lastStep===step&&Math.hypot(target.x-lastX,target.z-lastZ)<8)return false;lastX=target.x;lastZ=target.z;lastStep=step;
+  const x0=Math.floor((target.x-radius)/step),x1=Math.ceil((target.x+radius)/step),z0=Math.floor((target.z-radius)/step),z1=Math.ceil((target.z+radius)/step);let i=0;
+  for(let xi=x0;xi<=x1&&i<max;xi++)for(let zi=z0;zi<=z1&&i<max;zi++){const x=xi*step,z=zi*step;if(Math.hypot(x-target.x,z-target.z)>radius)continue;const p=fieldAt(x,z);if(!p||occupied(x,z)||![[.45,.45],[.45,-.45],[-.45,.45],[-.45,-.45]].every(([a,b])=>inRegion(p,x+a*step,z+b*step)&&!occupied(x+a*step,z+b*step)))continue;
+   const rand=histRandom((Math.imul(xi,73856093)^Math.imul(zi,19349663))>>>0),k=rand();o.position.set(x,terrainHeight(data,x,z)-data.minElevation+.12,z);o.rotation.y=rand()*Math.PI;o.scale.set(step,.76+k*.36,step);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,new THREE.Color().setRGB(.86+k*.14,.83+k*.17,.76+k*.24));i++}
+  mesh.count=i;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;return true;
+ }};
 }
 function makeSmoke(origins){
  if(!origins.length)return null;const points=[],phase=[],rng=histRandom(876),count=Math.min(320,origins.length),stride=origins.length/count;
@@ -443,6 +478,7 @@ function makeBirds(data){
 
 /** Lightweight, explicitly illustrative historical details, in one instanced batch. */
 export function historicalLife(data,details={}){
+ const explicitCastle=(data.historical||[]).some(b=>['castle_ruin','castle_tower'].includes(b.special_kind));
  const group=new THREE.Group(),smokePoints=[],wheels=[],labels=[],chimneys=[];
  const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
  const n=data.elevation.length,s=data.size;
@@ -453,7 +489,7 @@ export function historicalLife(data,details={}){
   const d=details.buildings?.[i]||{},obj=d.historical_object,faces=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)),pts=faces.flatMap(f=>f.rings?.[0]||[]);
   if(!pts.length)continue;
   const box=new THREE.Box3().setFromPoints(pts.map(p=>new THREE.Vector3(...p))),center=box.getCenter(new THREE.Vector3()),area=d.area_m2||((box.max.x-box.min.x)*(box.max.z-box.min.z));
-  const nonResidential=b.building_use==='economy'||!!b.special_kind||!!d.special_kind||b.type==='ruin'||['church','castle'].includes(obj?.kind)||['church','castle'].includes(d.modern_kind)||(data.castle&&Math.hypot(center.x-data.castle[0],center.z-data.castle[1])<65);
+  const nonResidential=b.building_use==='economy'||!!b.special_kind||!!d.special_kind||b.type==='ruin'||['church','castle'].includes(obj?.kind)||['church','castle'].includes(d.modern_kind)||(data.castle&&!explicitCastle&&Math.hypot(center.x-data.castle[0],center.z-data.castle[1])<65);
   if(!nonResidential&&area>=9){
    const triangles=[];
    for(const f of faces){const g=faceGeometry(f,data.minElevation,s);if(!g)continue;const a=g.attributes.position;for(let j=0;j<a.count;j+=3){const p=new THREE.Vector3().fromBufferAttribute(a,j),q=new THREE.Vector3().fromBufferAttribute(a,j+1),r=new THREE.Vector3().fromBufferAttribute(a,j+2),area=Math.abs((q.x-p.x)*(r.z-p.z)-(q.z-p.z)*(r.x-p.x))/2;if(area>.8)triangles.push({p:p.add(q).add(r).multiplyScalar(1/3),area})}g.dispose()}
@@ -472,19 +508,20 @@ export function historicalLife(data,details={}){
  if(chimneys.length){const body=new THREE.InstancedMesh(cube,brick,chimneys.length),top=new THREE.InstancedMesh(cube,cap,chimneys.length);chimneys.forEach((v,i)=>{dummy.position.set(v.x,v.y,v.z);dummy.scale.set(.58,v.h,.58);dummy.updateMatrix();body.setMatrixAt(i,dummy.matrix);dummy.position.y=v.y+v.h/2;dummy.scale.set(.73,.15,.73);dummy.updateMatrix();top.setMatrixAt(i,dummy.matrix)});body.castShadow=top.castShadow=true;group.add(body,top)}
  const smoke=!reduced?makeSmoke(smokePoints):null;if(smoke)group.add(smoke);
  const birds=!reduced?makeBirds(data):null;if(birds)group.add(birds.group);
- const crops=makeCrops(data,details);if(crops)group.add(crops);
+ const crops=makeCrops(data,details);if(crops)group.add(crops.group);
  for(const p of details.historical_places||[]){
   if(!p.name||!p.point)continue;const [x,z]=p.point;if(Math.hypot(x,z)<s*.07)continue;
   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;const ctx=canvas.getContext('2d');ctx.font='bold 42px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';ctx.strokeStyle='#26352be0';ctx.lineWidth=7;ctx.strokeText(p.name,256,48,490);ctx.fillStyle='#fff9e8';ctx.fillText(p.name,256,48,490);
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false,depthWrite:false}));sprite.position.set(x,ground(x,z)+22,z);sprite.scale.set(112,21,1);sprite.renderOrder=12;group.add(sprite);labels.push(sprite)
  }
  let last=-Infinity;
- return {group,update(now,distance=500){if(now-last<50)return false;last=now;const t=now/1000;for(const w of wheels)w.rotation.z=reduced?0:-t*.75;
+ return {group,update(now,distance=500,target=null){if(now-last<50)return false;last=now;const t=now/1000;for(const w of wheels)w.rotation.z=reduced?0:-t*.75;
   if(smoke){smoke.visible=distance<850;if(smoke.visible){smoke.material.uniforms.time.value=t;smoke.material.uniforms.pixelHeight.value=Math.min(1800,window.innerHeight*(window.devicePixelRatio||1))}}
   if(birds)birds.update(t,distance);
+  const cropsChanged=crops?.update(distance,target);
 
   for(const l of labels){l.material.opacity=THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
-  return !!(wheels.length||smoke?.visible||birds?.group.visible||labels.length);
+  return !!(wheels.length||smoke?.visible||birds?.group.visible||labels.length||cropsChanged);
  },dispose(){group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.removeFromParent()}};
 }
 
