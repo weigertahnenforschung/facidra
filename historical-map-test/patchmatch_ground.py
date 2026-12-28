@@ -54,7 +54,7 @@ def water_fallback(photo,target,cache_root,log):
     out[target]=np.clip(sample+texture+low[ys,xs,None],0,255).astype(np.uint8)
     return out
 
-ROAD_SURFACE_VERSION="earth-cobbles-v1"
+ROAD_SURFACE_VERSION="earth-cobbles-v2-brown-yards"
 
 def road_surfaces(photo,labels,change,historic_buildings,meters_per_px,log,reference=True):
     """Make only reconstructed road/yard pixels look like historical surfaces.
@@ -82,12 +82,8 @@ def road_surfaces(photo,labels,change,historic_buildings,meters_per_px,log,refer
     density=cv2.blur(hist,(radius,radius))
     house_near=cv2.distanceTransform((~historic_buildings).astype(np.uint8),cv2.DIST_L2,5)*m
     paved=smoothstep(density,.065,.19)* (1-smoothstep(house_near,9,24))
-    if yard.any():
-        yard_dist=cv2.distanceTransform((~yard).astype(np.uint8),cv2.DIST_L2,5)*m
-        # Courtyard access and the adjacent street get the same material.
-        paved=np.maximum(paved,(1-smoothstep(yard_dist,2,10))*.88)
-    paved[yard]=np.maximum(paved[yard],.86)
     paved=np.clip(cv2.GaussianBlur(paved,(0,0),max(.65,1.3/m)),0,1)
+    paved[yard]=0
     # Dark damp patches and slightly lighter dry ground, with real-looking
     # low-frequency variation rather than a single bright sand colour.
     moisture=smoothstep(noise(5.5)*.8+noise(17)*.65,-.65,1.1)
@@ -98,13 +94,15 @@ def road_surfaces(photo,labels,change,historic_buildings,meters_per_px,log,refer
     yd,xd=np.where(target)
     wet=moisture[yd,xd];pv=paved[yd,xd]
     dirt=np.array([139,119,94],np.float32)[None,:]*(1-wet[:,None])+np.array([98,84,66],np.float32)[None,:]*wet[:,None]
+    is_yard=yard[yd,xd]
+    dirt[is_yard]=np.array([143,108,76],np.float32)*(1-wet[is_yard,None])+np.array([94,66,45],np.float32)*wet[is_yard,None]
     dirt+=((medium[yd,xd]*5.5+fine[yd,xd]*4.0+edge_light[yd,xd]*2.8)[:,None])
     # Small irregular stone aggregate and joints. At coarse map resolution,
     # avoid a giant checkerboard: the fine component is aerial-scale grain.
     stone=noise(max(.16,m))
     joint=np.minimum(stone[yd,xd]+.5,0)*5.0
     stone_tone=medium[yd,xd]*4.5+fine[yd,xd]*3.1+stone[yd,xd]*5.0+joint
-    cobble=np.array([126,121,110],np.float32)[None,:]+stone_tone[:,None]
+    cobble=np.array([126,126,122],np.float32)[None,:]+stone_tone[:,None]
     cobble+=((wet-.5)*8)[:,None]*np.array([-1,-1,-.8],np.float32)
     out=dirt*(1-pv[:,None])+cobble*pv[:,None]
     if reference:
@@ -118,6 +116,7 @@ def road_surfaces(photo,labels,change,historic_buildings,meters_per_px,log,refer
     # texture out; unchanged pixels remain bit-identical.
     alpha=np.minimum(cv2.distanceTransform(target.astype(np.uint8),cv2.DIST_L2,5)[yd,xd]/max(1,.75/m),1)
     alpha=.65+.35*alpha
+    alpha[is_yard]=np.maximum(alpha[is_yard],.90)
     result=photo.copy()
     result[yd,xd]=np.clip(np.rint(out*alpha[:,None]+photo[yd,xd]*(1-alpha[:,None])),0,255).astype(np.uint8)
     log(f"Wege/Höfe: {int((pv>=.55).sum())} Pixel mit historisch angenäherter Pflasterung, {int((pv<.55).sum())} Pixel Erd-/Fahrweg.")
