@@ -395,10 +395,17 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   const woods=data.forestRegions?.length?data.forestRegions:(details?.parcels||[]).filter(p=>p.land_use==='forest');
   const map=ground?.material?.map;
   if(woods.length&&map?.image){
-   const canopy=drapedPatches(fences,data,woods,new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide,roughness:1}),12,5.1,360000);
+   const canopy=drapedPatches(fences,data,woods,new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide,roughness:1}),3.2,7.0,720000);
    if(canopy){
     const {position,uv}=canopy.geometry.attributes;
-    for(let i=0;i<position.count;i++)uv.setXY(i,.5+position.getX(i)/data.size,.5-position.getZ(i)/data.size);
+    for(let i=0;i<position.count;i++){
+     const x=position.getX(i),z=position.getZ(i);
+     uv.setXY(i,.5+x/data.size,.5-z/data.size);
+     // Continuous, deterministic crown-scale relief on top of the original DGM.
+     const relief=.65*Math.sin(x*.71+Math.sin(z*.39)*1.3)*Math.cos(z*.67)+.38*Math.sin(x*1.17+z*.91)+.28*Math.cos(x*.43-z*.53);
+     position.setY(i,position.getY(i)+relief);
+    }
+    position.needsUpdate=true;uv.needsUpdate=true;canopy.geometry.computeVertexNormals();canopy.geometry.computeBoundingSphere();
     canopy.castShadow=true;
    }
    const used=new Set();
@@ -409,10 +416,18 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      const a=ring[i],b=ring[(i+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
      if(!length)continue;
      for(;carry<length;carry+=3.1){
-      const x=a[0]+dx*carry/length,z=a[1]+dz*carry/length,key=Math.round(x/2)+','+Math.round(z/2);
-      if(used.has(key)||!plants.boxFree(x,z,.65))continue;used.add(key);
-      const rng=histRandom(hash(x,z));
-      plants.tree(x,z,6.6+rng()*1.25,3.2+rng()*.65,rng,{map:true});
+      const bx=a[0]+dx*carry/length,bz=a[1]+dz*carry/length;
+      const rng=histRandom(hash(bx,bz)),h=8.1+rng()*1.5,r=3.2+rng()*.65;
+      const nx=-dz/length,nz=dx/length;
+      let spot=null;
+      for(const sign of [1,-1])for(const inset of [r*1.35,r*1.65,r*2]){
+       const x=bx+nx*sign*inset,z=bz+nz*sign*inset;
+       if(!spot&&inRegion(patch,x,z)&&plants.boxFree(x,z,r)&&Array.from({length:16},(_,j)=>j*Math.PI/8).every(t=>inRegion(patch,x+Math.cos(t)*r*1.28,z+Math.sin(t)*r*1.28)))spot=[x,z];
+      }
+      if(!spot)continue;
+      const [x,z]=spot,key=Math.round(x/2)+','+Math.round(z/2);
+      if(used.has(key))continue;used.add(key);
+      plants.tree(x,z,h,r,rng,{map:true});
      }
      carry-=length
     }
