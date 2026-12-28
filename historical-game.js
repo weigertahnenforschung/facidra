@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import {regionsIndex,inRegion,updateBridges} from './historical-bridges.js?v=1';
-import {historicalWalkways,historicalTerrainData,terrain,makeBuildings,historicalSpecials} from './historical-scene.js?v=historical-game-1';
+import {regionsIndex,inRegion,updateBridges} from './historical-bridges.js?v=2';
+import {historicalWalkways,historicalTerrainData,terrain,makeBuildings,historicalSpecials} from './historical-scene.js?v=landscape-3';
 import {placeAsset} from './historical-catalog.js';
 
 const clamp=THREE.MathUtils.clamp;
 const icons={foot:'<circle cx="13" cy="4" r="2"/><path d="m8 21 3-7-2-4 4-3 3 5 4 1M9 10l-4 4m7 0 4 3 2 4"/>',horse:'<path d="m5 21 1-10 5-6 2-3 2 3 5 2-1 5-5-1-2 4 3 6M6 17h7"/>',carriage:'<path d="M3 16h18l-2-7-6-4-7 4-3 7Zm3 0V9m7-4v11"/><circle cx="7" cy="18" r="3"/><circle cx="18" cy="18" r="3"/>',boat:'<path d="M3 16h18l-4 5H7l-4-5Zm9-14v14M12 3 4 13h8m0-8 7 8h-7"/>'};
 const labels={foot:'Zu Fuß',horse:'Pferd',carriage:'Kutsche',boat:'Boot'};
-const speeds={foot:4.2,horse:10,carriage:12,boat:5.5},eyes={foot:1.75,horse:2.55,carriage:2.85,boat:1.35},radii={foot:.38,horse:.7,carriage:1.05,boat:.75};
+const speeds={foot:4.2,horse:10,carriage:12,boat:5.5},eyes={foot:1.75,horse:2.55,carriage:2.85,boat:1.35},radii={foot:.31,horse:.7,carriage:1.05,boat:.75};
 function yTerrain(d,x,z){const h=d.elevation,n=h.length,u=clamp((x/d.size+.5)*(n-1),0,n-1),v=clamp((z/d.size+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j;return (a+b<=1?h[j][i]+a*(h[j][i+1]-h[j][i])+b*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-a)*(h[j+1][i]-h[j+1][i+1])+(1-b)*(h[j+1][i]-h[j+1][i+1]))-d.minElevation}
 function colliders(d,details){
  const out=[];for(const b of d.historical||[]){const r=b.outline?.length>=3?[b.outline]:(b.faces||[]).filter(f=>['roof','estimated-roof','masonry-top'].includes(f.kind)).map(f=>(f.rings?.[0]||[]).map(v=>[v[0],v[2]]));for(const ring of r)if(ring.length>=3)out.push({ring});if(!r.some(q=>q.length>=3)){const p=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);if(p.length){const xs=p.map(v=>v[0]),zs=p.map(v=>v[2]),a=Math.min(...xs),right=Math.max(...xs),c=Math.min(...zs),e=Math.max(...zs);out.push({ring:[[a,c],[right,c],[right,e],[a,e]]})}}}
@@ -76,7 +76,20 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
   for(const c of catalog){const m=Number(c.row.size_m||840),a=X(c.x-m/2),b=Z(c.z-m/2);ctx.fillStyle=c.status.includes('& indexiert')?'#78a68b':'#c6a469';ctx.fillRect(a,b,m*s,m*s);ctx.strokeStyle='#4b6455';ctx.strokeRect(a,b,m*s,m*s);ctx.beginPath();for(const p of c.details?.parcels||[]){if(!p.ring?.length)continue;for(let i=0;i<p.ring.length;i++){const v=p.ring[i],x=X(c.x+v[0]),z=Z(c.z+v[1]);i?ctx.lineTo(x,z):ctx.moveTo(x,z)}ctx.closePath()}ctx.strokeStyle='#3c534d88';ctx.lineWidth=.6;ctx.stroke();ctx.fillStyle='#23342c';ctx.font='11px system-ui';ctx.fillText(c.row.name,a,b-3)}
   if(chosen){ctx.beginPath();ctx.setLineDash([5,4]);ctx.moveTo(X(px),Z(pz));ctx.lineTo(X(chosen.x),Z(chosen.z));ctx.strokeStyle='#345345';ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([])}ctx.beginPath();ctx.arc(X(px),Z(pz),5,0,Math.PI*2);ctx.fillStyle='#2163b9';ctx.fill();ctx.fillStyle='#23342c';ctx.fillText('N ↑',8,14);destination.textContent=chosen?chosen.row.name+' · '+(Math.hypot(px-chosen.x,pz-chosen.z)/1000).toFixed(2)+' km Luftlinie · '+chosen.status:'Blauer Punkt: deine Position. Wähle einen Ort als Reiseziel.'}
  function tick(dt){if(!active)return false;const t=Math.min(.075,dt/1000);let dx=jx+(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0),dz=jz+(keys.has('KeyS')||keys.has('ArrowDown')?1:0)-(keys.has('KeyW')||keys.has('ArrowUp')?1:0);if(!map.hidden)dx=dz=0;const len=Math.max(1,Math.hypot(dx,dz));dx/=len;dz/=len;const speed=speeds[mode]*(mode==='foot'&&(keys.has('ShiftLeft')||keys.has('ShiftRight'))?1.4:1),vx=(dx*Math.cos(yaw)+dz*Math.sin(yaw))*speed*t,vz=(-dx*Math.sin(yaw)+dz*Math.cos(yaw))*speed*t,n=Math.max(1,Math.ceil(Math.hypot(vx,vz)/.16));
-  for(let i=0;i<n;i++)for(const [mx,mz] of [[vx/n,0],[0,vz/n]]){if(!mx&&!mz)continue;const x=px+mx,z=pz+mz;if(!allowed(x,z))continue;const next=surface(x,z).y,cur=surface(px,pz).y,limit=Math.hypot(mx,mz)*(mode==='foot'?.9:.65)+.035;if(next>cur+limit&&(grounded||next>py+.08))continue;px=x;pz=z}
+  function advance(mx,mz){
+   if(!mx&&!mz)return false;
+   const x=px+mx,z=pz+mz;if(!allowed(x,z))return false;
+   const next=surface(x,z).y,cur=surface(px,pz).y;
+   const grade=mode==='foot'?1.45:.78;
+   if(next>cur+Math.hypot(mx,mz)*grade+.025&&(grounded||next>py+.08))return false;
+   px=x;pz=z;return true
+  }
+  for(let i=0;i<n;i++){
+   const x=vx/n,z=vz/n;
+   if(advance(x,z))continue;
+   if(Math.abs(x)>Math.abs(z)){if(!advance(x,0))advance(0,z)}
+   else if(!advance(0,z))advance(x,0)
+  }
   const floor=surface(px,pz).y;if(mode==='foot'){if(!grounded||py>floor+.03){vy-=12*t;py+=vy*t;if(py<=floor){py=floor;vy=0;grounded=true}else grounded=false}else py=floor}else{py=floor;vy=0;grounded=true}
   camera.position.set(px,py+eyes[mode],pz);camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);controls.target.set(px-Math.sin(yaw)*10,py+eyes[mode],pz-Math.cos(yaw)*10);if(ride){ride.position.set(px,py,pz);ride.rotation.y=yaw}
   if(++frame%12===0){refresh();if(world){stream();buildLandscape();if(!map.hidden)drawMap()}}return true
