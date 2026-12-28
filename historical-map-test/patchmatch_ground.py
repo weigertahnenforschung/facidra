@@ -123,8 +123,8 @@ def road_surfaces(photo,labels,change,historic_buildings,meters_per_px,log,refer
     log(f"Wege/Höfe: {int((pv>=.55).sum())} Pixel mit historisch angenäherter Pflasterung, {int((pv<.55).sum())} Pixel Erd-/Fahrweg.")
     return result
 
-FIELD_WATER_VERSION="parcel-colours-water-v4"
-FIELD_TONES=np.array([[105,72,43],[127,87,53],[73,116,43],[92,129,57],[186,151,64],[198,165,83],[161,140,105],[178,159,118]],np.uint8)
+FIELD_WATER_VERSION="parcel-colours-water-v5"
+FIELD_TONES=np.array([[153,137,100],[169,151,110],[145,132,105],[180,163,120],[160,145,112],[173,158,126],[148,135,110],[165,150,118]],np.uint8)
 
 def field_surfaces(photo,labels,meters_per_px,log,parcels=None):
     """Subtle parcel-specific tint over the original PatchMatch texture."""
@@ -155,16 +155,20 @@ def field_surfaces(photo,labels,meters_per_px,log,parcels=None):
             near_ids=cv2.dilate(ids.astype(np.float32),np.ones((3,3),np.uint8),iterations=min(4,max(1,round(.65/m)))).astype(np.int32)
             fill=remaining&(near_ids>0);ids[fill]=near_ids[fill]
     out=photo.copy()
+    # Neutralize strong green while retaining pixel-level aerial detail.
+    base=photo.astype(np.float32)
+    rgb=base[fields];green=np.maximum(0,rgb[:,1]-rgb[:,0]);rgb[:,0]+=green*.78;rgb[:,1]-=green*.12;rgb[:,2]+=green*.18
+    base[fields]=np.clip(rgb,0,255)
     assigned=fields&(ids>0)
-    if assigned.any():out[assigned]=np.rint(photo[assigned].astype(np.float32)*.96+FIELD_TONES[np.asarray(tones,np.uint8)[ids[assigned]]].astype(np.float32)*.04).astype(np.uint8)
+    if assigned.any():out[assigned]=np.rint(base[assigned]*.90+FIELD_TONES[np.asarray(tones,np.uint8)[ids[assigned]]].astype(np.float32)*.10).astype(np.uint8)
     # When no cadastral boundary is available, retain the actual connected semantic field.
     missing=fields&~assigned
     if missing.any():
         n,components,stats,centres=cv2.connectedComponentsWithStats(missing.astype(np.uint8),connectivity=8)
         fallback=np.zeros(n,np.uint8)
         for i in range(1,n):fallback[i]=colour((centres[i,0]-w/2)*m,(centres[i,1]-h/2)*m)
-        out[missing]=np.rint(photo[missing].astype(np.float32)*.96+FIELD_TONES[fallback[components[missing]]].astype(np.float32)*.04).astype(np.uint8)
-    log(f"Ackerflächen: {len(np.unique(ids[assigned]))} Katasterpolygone; 4% Farbton je Feld, 96% originale Bodentextur.")
+        out[missing]=np.rint(base[missing]*.90+FIELD_TONES[fallback[components[missing]]].astype(np.float32)*.10).astype(np.uint8)
+    log(f"Ackerflächen: {len(np.unique(ids[assigned]))} Katasterpolygone; 10% dezenter Farbton je Feld, 90% farbkorrigierte Bodentextur.")
     return out
 
 def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None,historic_buildings=None,parcels=None,base_callback=None):
