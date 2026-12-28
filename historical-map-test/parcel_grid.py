@@ -94,14 +94,14 @@ def read_tiled(key,model,original,grid,region,osig,preview=False):
             y0,y1=row*h//2,(row+1)*h//2
             margin=round(w*.065)
             a,b,c,d=max(0,x0-margin),max(0,y0-margin),min(w,x1+margin),min(h,y1+margin)
-            sig={**osig,"method":"coordinates-only-v4","tile":[row,col]}
+            sig={**osig,"method":"region-mapping-v5","tile":[row,col]}
             file=cache/f"{row}-{col}.json"
             ow,oh=original.size
             crop=original.crop((round(a/w*ow),round(b/h*oh),round(c/w*ow),round(d/h*oh)))
             native_size=crop.size
             crop=crop.resize((min(2304,max(1600,crop.width)),round(min(2304,max(1600,crop.width))*(d-b)/(c-a))),Image.Resampling.LANCZOS)
             ref=grid.crop((a,b,c,d)).resize(crop.size,Image.Resampling.NEAREST)
-            sub=region[b:d,a:c];draw=ImageDraw.Draw(ref)
+            sub=region[b:d,a:c];draw=ImageDraw.Draw(ref); anchors={}
             try:font=ImageFont.truetype("DejaVuSans.ttf",15)
             except OSError:font=ImageFont.load_default()
             for ident in np.unique(sub):
@@ -114,6 +114,7 @@ def read_tiled(key,model,original,grid,region,osig,preview=False):
                 _,radius,_,(px,py)=cv2.minMaxLoc(dist)
                 if radius<1.4:continue
                 u=(xx+px-1)*ref.width/(c-a);v=(yy+py-1)*ref.height/(d-b)
+                anchors[int(ident)]=(u,v)
                 draw.text((u,v),f"R{ident}",font=font,anchor="mm",fill="#0049a9",stroke_width=1,stroke_fill="white")
             ref.save(cache/f"{row}-{col}-reference.png")
             crop.save(cache/f"{row}-{col}-original.png")
@@ -124,25 +125,30 @@ def read_tiled(key,model,original,grid,region,osig,preview=False):
                 raw=read(file)
                 print(f"Abschnitt {row*2+col+1}/4 · gespeicherte OCR-Antwort",flush=True)
             else:
-                print(f"Gemini Nummern · Abschnitt {row*2+col+1}/4 (nur Nummern und Koordinaten)",flush=True)
+                print(f"Gemini Nummern · Abschnitt {row*2+col+1}/4 (direkte Flächen-ID-Zuordnung)",flush=True)
                 core=[(x0-a)/(c-a)*1000,(y0-b)/(d-b)*1000,(x1-a)/(c-a)*1000,(y1-b)/(d-b)*1000]
-                prompt="Read every visible printed or handwritten numeric identifier in this original historical map crop. Return JSON readings with exact number and point [x,y] at the center of the actual ink, normalized 0..1000 over the entire image, x right y down. Do not classify or associate with buildings; return only number and point. Preserve repeated numbers at distinct positions. Scan systematically, including tiny labels. Do not invent illegible numbers. Only report centers inside this central rectangle: "+str(core)
-                content,usage=request(key,{"model":model,"input":[image_input(crop),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"medium","max_output_tokens":32768},"response_format":{"type":"text","mime_type":"application/json","schema":{"type":"object","properties":{"readings":{"type":"array","items":{"type":"object","properties":{"number":{"type":"string"},"point":{"type":"array","items":{"type":"number"}}},"required":["number","point"]}}},"required":["readings"]}}},f"parcel-ocr-{row}-{col}")
+                prompt="Image 1 is the original historical map. Image 2 shows exactly the same area with blue region IDs R123 etc. Compare both images region by region. For every legible historical numeric identifier in image 1 return the corresponding region_id (integer without R) from image 2 and the exact number as a string. Read small buildings and fields exhaustively. Never copy blue reference IDs as historical numbers. Do not return coordinates or classify houses. Do not invent missing numbers. Include all visible regions including margins; duplicates across tiles will be merged."
+                content,usage=request(key,{"model":model,"input":[image_input(crop),image_input(ref),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"medium","max_output_tokens":32768},"response_format":{"type":"text","mime_type":"application/json","schema":{"type":"object","properties":{"readings":{"type":"array","items":{"type":"object","properties":{"number":{"type":"string"},"region_id":{"type":"integer"}}},"required":["number","region_id"]}}},"required":["readings"]}}},f"parcel-ocr-{row}-{col}")
                 txt="".join(v.get("text","") for v in content if v.get("type")=="text")
                 atomic_bytes(cache/f"{row}-{col}-response.txt",txt.encode())
                 raw=json.loads(txt)
                 if not isinstance(raw.get("readings"),list):raise ValueError("Keine verwertbare OCR-Antwort.")
                 raw.update(signature=sig,usage=usage);write_json(file,raw)
             usages.append(raw.get("usage",{}))
+            feedback=crop.copy(); fd=ImageDraw.Draw(feedback)
             for r in raw["readings"]:
                 try:
-                    px,py=r["point"]
-                    if not (0<=px<=1000 and 0<=py<=1000):continue
-                    x=a+px/1000*(c-a);y=b+py/1000*(d-b)
-                    if not (x0<=x<x1 and y0<=y<y1):continue
-                    found.append({**r,"point":[x/w*1000,y/h*1000]})
+                    ident=int(r["region_id"]);number=normalize_number(r["number"])
+                    if ident not in anchors or not number:continue
+                    u,v=anchors[ident]
+                    x=a+u/ref.width*(c-a);y=b+v/ref.height*(d-b)
+                    found.append({"region_id":ident,"number":number,"point":[x/w*1000,y/h*1000]})
+                    fd.text((u,v),f"R{ident}: {number}",font=font,anchor="mm",fill="#d00000",stroke_width=2,stroke_fill="white")
                 except (TypeError,ValueError,KeyError):continue
-    return {"readings":found,"usage":usages,"signature":osig,"method":"coordinates-only-v4"}
+            feedback.save(cache/f"{row}-{col}-result.png")
+            print(f"Gemini: {len(raw['readings'])} Zuordnungen · Ergebnisbild: {cache / f'{row}-{col}-result.png'}",flush=True)
+    found=list({(r["region_id"],r["number"]):r for r in found}.values())
+    return {"readings":found,"usage":usages,"signature":osig,"method":"region-mapping-v5"}
 
 def apply_readings(raw,region,by_region):
     h,w=region.shape
@@ -156,6 +162,7 @@ def apply_readings(raw,region,by_region):
             if kind not in ("house","parcel","name"):continue
             px=min(w-1,int(x*w/1000));py=min(h-1,int(y*h/1000))
             ident=int(region[py,px])
+            if raw.get("method")=="region-mapping-v5":ident=int(r["region_id"])
             options=by_region.get(ident,[])
             if len(options)>1:
                 q=Point(x,y)
