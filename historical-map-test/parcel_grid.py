@@ -187,7 +187,7 @@ def refine_buildings(meta,parcels):
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
     from shapely.affinity import affine_transform
-    from reconstruction import model_building, parts
+    from reconstruction import model_building, parts, substantial_remainder
     from historical_details import footprint
     scene_path=OUT/"scene.json"
     backup=OUT/"scene-before-grid.json"
@@ -222,7 +222,14 @@ def refine_buildings(meta,parcels):
     print(f"{recovered} numerische Flächenbeschriftungen geometrisch als Hausnummern zugeordnet (nicht separat OCR-bestätigt).",flush=True)
     with rasterio.open(SOURCE/"terrain.tif") as ds:terrain=ds.read(1)
     import math
-    output=[];changed=0;rejected=[];removed_shapes=[]
+    output=[];changed=0
+    rejected=list(scene.get("building_cleanup",{}).get("removed",[]))
+    removed_shapes=[Polygon(v["outline"],v.get("holes",[])) for v in rejected if len(v.get("outline",[]))>=3]
+    # Original matched buildings own their footprint; subdivision must not
+    # generate decorative strips along the edge of those footprints.
+    retained_fps=[footprint(b) for b in scene["historical"] if b.get("type")=="lod2" or str(b.get("id","")).startswith(("osm-","DEBY_LOD2"))]
+    retained_fps=[g for g in retained_fps if not g.is_empty]
+    retained_tree=STRtree(retained_fps)
     if not regions:raise RuntimeError('Keine verwertbaren Grenzflächen; Gebäude bleiben unverändert.')
     def reject(b,fp,reason):
         if not fp.is_empty:removed_shapes.append(fp)
@@ -238,6 +245,14 @@ def refine_buildings(meta,parcels):
             if overlap/g.area>=.75 and overlap>=7:
                 candidates.append((g,p))
         coverage=unary_union([g for g,p in candidates]).intersection(fp).area/fp.area if candidates else 0
+        # Older cached scenes may already contain thin artificial leftovers.
+        # Only discard them here when beside a confirmed modern footprint and
+        # lacking a real, independently numbered matching house region.
+        if b.get("type")=="estimated" and not b.get("special_kind") and not str(b.get("id","")).startswith(("osm-","DEBY_LOD2")):
+            adjacent=any(fp.distance(retained_fps[int(j)])<.9 for j in retained_tree.query(fp.buffer(.9)))
+            numbered=any(p.get("label_kind")=="house" and p.get("number") and g.intersection(fp).area/fp.area>=.75 and g.intersection(fp).area/g.area>=.75 for g,p in candidates)
+            if adjacent and not numbered and not substantial_remainder(fp):
+                reject(b,fp,"Schmaler künstlicher Rest neben zugeordnetem Bestandsgebäude");continue
         if coverage<.80:
             rect=fp.minimum_rotated_rectangle
             dims=[math.dist(a,c) for a,c in zip(list(rect.exterior.coords),list(rect.exterior.coords)[1:])] if rect.geom_type=='Polygon' else [0]
@@ -255,11 +270,18 @@ def refine_buildings(meta,parcels):
         pieces=[]
         for j,(g,p) in enumerate(candidates):
             smooth=g.simplify(max(.30,size/2048*1.5),preserve_topology=True)
-            for k,q in enumerate(parts(smooth)):
+            owners=[retained_fps[int(i)] for i in retained_tree.query(smooth) if smooth.intersection(retained_fps[int(i)]).area>.4]
+            # Do not trim authoritative LoD2 models themselves. Only a
+            # regenerated estimated region is constrained/subtracted.
+            clipped=smooth.difference(unary_union(owners)) if owners else smooth
+            generated=bool(owners or b.get("split_remainder"))
+            valid=substantial_remainder(clipped) if generated else parts(clipped)
+            for k,q in enumerate(valid):
                 if q.area<7:continue
                 world=affine_transform(q,[1,0,0,-1,cx,cy])
                 item=model_building(world,terrain,str(b["id"])+"-grid-"+str(j)+"-"+str(k),{"height":4.0} if b.get("building_use")=="economy" else None)
                 if b.get("building_use"):item["building_use"]=b["building_use"]
+                if generated:item["split_remainder"]=True
                 pieces.append(item)
         if pieces:output.extend(pieces);changed+=1
         else:output.append(b)
@@ -390,3 +412,4 @@ def main():
     details=build_details(OUT);write_json(OUT/"details.json",details)
     print(f"{len(parcels)} Flächen · {sum(bool(p.get('number')) for p in parcels)} mit Nummer/Buchstabe · {len(houses)} direkt gelesene Hausnummern · {sum(bool(p.get('house_number_inferred')) for p in parcels)} geometrisch zugeordnete Nummern. Bodentextur bleibt unverändert.",flush=True)
 if __name__=="__main__":main()
+
