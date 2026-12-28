@@ -459,24 +459,49 @@ def record_modern(b,terrain):
 
 def fit_building_outline(g):
     coarse = g.simplify(max(.30, S * 1.65), preserve_topology=True)
-    if g.interiors or coarse.geom_type != "Polygon":
+    if g.interiors or coarse.geom_type != "Polygon" or round_footprint(g):
         return coarse
-    # Long facade runs vote for an axis modulo 90 degrees. Median wall
-    # positions reject the stair steps and the short diagonal corner cuts.
+    # Fit dominant facade directions, then recover sharp corners from wall intersections.
     points = np.asarray(coarse.exterior.coords)
     edges = np.diff(points, axis=0)
     lengths = np.linalg.norm(edges, axis=1)
     angles = np.arctan2(edges[:, 1], edges[:, 0])
     vote = np.sum(lengths ** 2 * np.exp(4j * angles))
-    if abs(vote) < .75 * np.sum(lengths ** 2):
+    if abs(vote) < .60 * np.sum(lengths ** 2):
         return coarse
     theta = np.angle(vote) / 4
     axes = np.array([[math.cos(theta), -math.sin(theta)], [math.sin(theta), math.cos(theta)]])
     outline = np.asarray(g.exterior.coords) @ axes
-    lo, hi = np.percentile(outline, [3, 97], axis=0)
+    lo, hi = np.percentile(outline, [1, 99], axis=0)
     candidate = Polygon(np.array([[lo[0],lo[1]], [hi[0],lo[1]], [hi[0],hi[1]], [lo[0],hi[1]]]) @ axes.T)
-    if candidate.area and candidate.intersection(g).area / candidate.union(g).area >= .90 and candidate.hausdorff_distance(g) <= max(.45, 2.2*S):
+    if candidate.area and candidate.intersection(g).area / candidate.union(g).area >= .86 and candidate.hausdorff_distance(g) <= max(.75, 3.2*S):
         return candidate
+    # Preserve real recesses and extensions: fit each substantial wall separately.
+    q = points @ axes
+    runs = []
+    for a, b in zip(q[:-1], q[1:]):
+        d = b-a
+        length = np.linalg.norm(d)
+        axis = int(np.argmax(np.abs(d)))
+        if length < max(.45, 2*S) or abs(d[1-axis]) > .45*abs(d[axis]):
+            continue
+        offset = (a[1-axis]+b[1-axis])/2
+        if runs and runs[-1][0] == axis and abs(runs[-1][1]-offset) <= max(.35, 1.5*S):
+            _, old, weight = runs[-1]
+            runs[-1] = (axis, (old*weight+offset*length)/(weight+length), weight+length)
+        else:
+            runs.append((axis, offset, length))
+    if len(runs)>1 and runs[0][0]==runs[-1][0] and abs(runs[0][1]-runs[-1][1])<=max(.35,1.5*S):
+        a,b=runs[0],runs.pop()
+        runs[0]=(a[0],(a[1]*a[2]+b[1]*b[2])/(a[2]+b[2]),a[2]+b[2])
+    if len(runs)<4 or any(a[0]==b[0] for a,b in zip(runs,runs[1:]+runs[:1])):
+        return coarse
+    corners=[]
+    for a,b in zip(runs,runs[1:]+runs[:1]):
+        corners.append([a[1] if a[0]==1 else b[1], a[1] if a[0]==0 else b[1]])
+    fitted=Polygon(np.asarray(corners) @ axes.T)
+    if fitted.is_valid and fitted.area>0 and fitted.intersection(g).area/fitted.union(g).area>=.88 and fitted.hausdorff_distance(g)<=max(.75,3.2*S):
+        return fitted
     return coarse
 
 
