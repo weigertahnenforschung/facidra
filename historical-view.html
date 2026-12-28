@@ -48,10 +48,10 @@ function atmosphere(scene,size){
   const e=Math.max(0,sun.position.y/sun.position.length()),warm=1-THREE.MathUtils.smoothstep(e,.06,.65);
   sky.material.uniforms.sunDirection.value.copy(sun.position).normalize();sky.material.uniforms.warmth.value=warm;sky.material.uniforms.sunlight.value=enabled?1:0;
   scene.fog.color.copy(base).lerp(dawn,warm*.28);
-  sun.color.set(0xfff3dd).lerp(new THREE.Color(0xffaf70),warm*.82);
+  sun.color.set(0xffe6bf).lerp(new THREE.Color(0xffaf70),warm*.82);
   ambient.color.set(0xe4efff).lerp(new THREE.Color(0xb9c9e8),warm*.30);ambient.groundColor.set(0xa19a88);
-  sun.intensity=enabled?1.65*(.23+.77*THREE.MathUtils.smoothstep(e,.025,.46)):0;
-  ambient.intensity=enabled?1.00+.12*(1-warm):1.95;
+  sun.intensity=enabled?1.98*(.28+.72*THREE.MathUtils.smoothstep(e,.025,.46)):0;
+  ambient.intensity=enabled?1.36+.14*(1-warm):1.95;
  },draw(camera){sky.position.copy(camera.position);sky.scale.setScalar(camera.far*.75);}};
 }
 
@@ -90,7 +90,7 @@ try{
  $('name').textContent=row.name;$('year').textContent='um '+row.year;document.title=row.name+' · um '+row.year+' · Facidra';
  $('sources').href=placeAsset(row,'sources.json');$('geojson').href=placeAsset(row,'vectors.geojson');
  const data=historicalTerrainData(await json(placeAsset(row,'scene.json')));size=data.size;
- renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.90;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;$('view').append(renderer.domElement);
+ renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(1.5,devicePixelRatio));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.96;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;$('view').append(renderer.domElement);
  scene=new THREE.Scene();scene.background=new THREE.Color(0xb9c7c8);const ambient=new THREE.HemisphereLight(0xfff9e9,0x9ca99e,1.45);scene.add(ambient);const air=atmosphere(scene,size);
  const sun=new THREE.DirectionalLight(0xfff7e8,2);sun.position.set(-size*.65,size*.85,-size*.45);scene.add(sun,sun.target);const fitShadows=configureHistoricalShadows(renderer,sun,data);fitShadows();
  camera=new THREE.PerspectiveCamera(43,1,1,Math.max(4500,size*5));controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
