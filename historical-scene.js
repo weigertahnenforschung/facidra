@@ -20,15 +20,15 @@ export function configureHistoricalShadows(renderer,sun,data){
   const cx=Math.round((extent.min.x+extent.max.x)*.5/texel)*texel,cy=Math.round((extent.min.y+extent.max.y)*.5/texel)*texel;
   Object.assign(cam,{left:cx-width/2,right:cx+width/2,bottom:cy-width/2,top:cy+width/2,near:Math.max(.5,-extent.max.z-pad),far:Math.max(1,-extent.min.z+pad)});
   cam.updateProjectionMatrix();const e=Math.max(0,sun.position.y/sun.position.length());
-  sun.shadow.bias=-THREE.MathUtils.lerp(.000065,.000025,THREE.MathUtils.smoothstep(e,.08,.55));
-  sun.shadow.normalBias=THREE.MathUtils.clamp(texel*.22+(1-e)*.015,.015,.12);
+  sun.shadow.bias=-THREE.MathUtils.lerp(.00035,.00016,THREE.MathUtils.smoothstep(e,.08,.55));
+  sun.shadow.normalBias=THREE.MathUtils.clamp(texel*.85+(1-e)*.035,.045,.24);
   renderer.shadowMap.needsUpdate=true;
  };
 }
 
 function material(color,map=null){return new THREE.MeshStandardMaterial({color,map,roughness:.93,side:THREE.DoubleSide})}
 export function flattenHistoricalWater(data,regions){
- const h=data.elevation,n=h.length,step=data.size/(n-1),half=data.size/2;data.flatWaterRegions=regions||[];
+ const h=data.elevation,n=h.length,step=data.size/(n-1),half=data.size/2;data.flatWaterRegions=regions||[];data.originalElevation=h.map(row=>Array.from(row));
  for(const p of regions||[]){
   if(!p.ring?.length)continue;
   const [x0,z0,x1,z1]=regionBounds(p),points=[],values=[];
@@ -36,12 +36,20 @@ export function flattenHistoricalWater(data,regions){
    const x=i*step-half,z=j*step-half;if(!inRegion(p,x,z))continue;points.push([i,j]);values.push(h[j][i]);
   }
   if(!values.length){for(const [x,z] of p.ring){const i=Math.max(0,Math.min(n-1,Math.round((x+half)/step))),j=Math.max(0,Math.min(n-1,Math.round((z+half)/step)));values.push(h[j][i]);}}if(!values.length)continue;values.sort((a,b)=>a-b);const level=values[Math.floor(values.length*.25)];p.waterLevel=level-data.minElevation;
-  for(const [i,j] of points)h[j][i]=level;
+  for(const [i,j] of points)h[j][i]=level-.35;
  }
 }
 export function terrain(data,texture){
- const h=data.elevation,n=h.length,s=data.size;const geom=new THREE.PlaneGeometry(s,s,n-1,n-1);geom.rotateX(-Math.PI/2);
- const pos=geom.attributes.position;for(let i=0;i<pos.count;i++)pos.setY(i,h[Math.floor(i/n)][i%n]-data.minElevation);
+ const h=data.originalElevation||data.elevation,n=h.length,s=data.size,regions=data.flatWaterRegions||[];
+ const subdivisions=regions.length?Math.min(1024,(n-1)*3):n-1;
+ const geom=new THREE.PlaneGeometry(s,s,subdivisions,subdivisions);geom.rotateX(-Math.PI/2);
+ const pos=geom.attributes.position,spacing=s/subdivisions,half=s/2;
+ function sample(x,z){const u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j;return (h[j][i]*(1-a)+h[j][i+1]*a)*(1-b)+(h[j+1][i]*(1-a)+h[j+1][i+1]*a)*b-data.minElevation}
+ for(let i=0;i<pos.count;i++)pos.setY(i,sample(pos.getX(i),pos.getZ(i)));
+ for(const p of regions){if(!Number.isFinite(p.waterLevel))continue;const [x0,z0,x1,z1]=regionBounds(p),blend=Math.max(2.5,spacing*3),rings=[p.ring,...(p.holes||[])];
+ const distance=(x,z)=>{let best=Infinity;for(const ring of rings)for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],t=THREE.MathUtils.clamp(((x-a[0])*dx+(z-a[1])*dz)/Math.max(1e-9,dx*dx+dz*dz),0,1);best=Math.min(best,Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz));}return best};
+ for(let j=Math.max(0,Math.floor((z0+half-blend)/spacing));j<=Math.min(subdivisions,Math.ceil((z1+half+blend)/spacing));j++)for(let i=Math.max(0,Math.floor((x0+half-blend)/spacing));i<=Math.min(subdivisions,Math.ceil((x1+half+blend)/spacing));i++){const k=j*(subdivisions+1)+i,x=pos.getX(k),z=pos.getZ(k),d=distance(x,z),inside=inRegion(p,x,z);if(inside||d<spacing*.85){pos.setY(k,Math.min(pos.getY(k),p.waterLevel-.45));}else if(d<blend){const t=THREE.MathUtils.smoothstep(d,spacing*.85,blend);pos.setY(k,THREE.MathUtils.lerp(Math.min(pos.getY(k),p.waterLevel-.45),pos.getY(k),t));}}
+ }
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
  const cloudTime={value:0};mat.onBeforeCompile=shader=>{
@@ -65,7 +73,7 @@ export function terrain(data,texture){
  #include <opaque_fragment>`);
  };mat.customProgramCacheKey=()=> 'historical-natural-ground-v2';
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;
- for(const p of data.flatWaterRegions||[]){if(!Number.isFinite(p.waterLevel)||p.ring.length<3)continue;const rings=[p.ring,...(p.holes||[])].map(r=>r.map(v=>[v[0],p.waterLevel+data.minElevation+.035,v[1]]));const g=faceGeometry({rings},data.minElevation,s);if(!g)continue;const surface=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x526763,roughness:.48,metalness:.08,side:THREE.DoubleSide}));surface.receiveShadow=true;mesh.add(surface);}
+ for(const p of data.flatWaterRegions||[]){if(!Number.isFinite(p.waterLevel)||p.ring.length<3)continue;const rings=[p.ring,...(p.holes||[])].map(r=>r.map(v=>[v[0],p.waterLevel+data.minElevation+.035,v[1]]));const g=faceGeometry({rings},data.minElevation,s);if(!g)continue;const surface=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x526763,roughness:.48,metalness:.08,side:THREE.DoubleSide}));surface.receiveShadow=false;mesh.add(surface);}
 
  mesh.onBeforeRender=()=>{cloudTime.value=matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000};
  return mesh;
