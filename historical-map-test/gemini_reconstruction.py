@@ -93,8 +93,8 @@ def whole_mask(source,out,n,log,refresh=False):
                 source_size=list(image.size)
             prompt=nano_prompt()
             contents=[{"role":"user","parts":[{"inlineData":{"mimeType":mime,"data":base64.b64encode(payload_image).decode("ascii")}},{"text":prompt}]}]
-            payload={"contents":contents,"generationConfig":{"responseModalities":["IMAGE"],"thinkingConfig":{"thinkingLevel":"HIGH","includeThoughts":False},"imageConfig":{"imageSize":"2K","aspectRatio":"1:1"}}}
-            log(f"Nano Banana 3: vollständige Karte ({source_size[0]} × {source_size[1]}, {len(payload_image)/1024/1024:.2f} MiB JPEG), {len(prompt)} Prompt-Zeichen, generateContent; 2K-Rasterausgabe.")
+            payload={"model":MODEL,"input":[{"type":"image","mime_type":mime,"data":base64.b64encode(payload_image).decode("ascii")},{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"2K","aspect_ratio":"1:1"}}
+            log(f"Nano Banana 3: vollständige Karte ({source_size[0]} × {source_size[1]}, {len(payload_image)/1024/1024:.2f} MiB JPEG), {len(prompt)} Prompt-Zeichen, Interactions API; 2K-Rasterausgabe.")
             stage="countTokens"
             estimated=None
             try:
@@ -122,10 +122,11 @@ def whole_mask(source,out,n,log,refresh=False):
                             detail=f"Gemini zählt {estimated:,} Eingabetokens für eine 2K-Karte. Modelllimit {INPUT_TOKEN_LIMIT:,}; keine Bildgenerierung ausgeführt."
                             (out/"gemini-error.json").write_text(json.dumps({"stage":stage,"estimated_tokens":estimated,"limit":INPUT_TOKEN_LIMIT,"message":detail},ensure_ascii=False))
                             raise RuntimeError(detail)
-                stage="generateContent"
+                stage="interactions"
                 save_status("Nano Banana: eine 2K-Modellanfrage läuft …")
-                log("Nano Banana: eine Bildgenerierung über generateContent; keine automatischen Neuversuche.")
-                response=api_request("generateContent",payload,key,300)
+                log("Nano Banana: eine Bildgenerierung über die Interactions API; keine automatischen Neuversuche.")
+                req=Request(f"{API_BASE}/v1beta/interactions",data=json.dumps(payload,separators=(",",":")).encode(),headers={"x-goog-api-key":key,"Content-Type":"application/json","Api-Revision":"2026-05-20"},method="POST")
+                with urlopen(req,timeout=300) as f:response=json.load(f)
             except HTTPError as exc:
                 error_status,detail=error_detail(exc,key)
                 (out/"gemini-error.json").write_text(json.dumps({"stage":stage,"http":exc.code,"status":error_status,"message":detail},ensure_ascii=False))
@@ -133,18 +134,12 @@ def whole_mask(source,out,n,log,refresh=False):
                 raise RuntimeError(f"Gemini {stage} HTTP {exc.code} {error_status}: {detail}. Kein automatischer Neuversuch.") from None
             except (URLError,TimeoutError):
                 raise RuntimeError(f"Gemini {stage}: Verbindung/Timeout; kein automatischer Neuversuch.") from None
-            images=[]
-            for candidate in response.get("candidates",[]):
-                for part in candidate.get("content",{}).get("parts",[]):
-                    blob=part.get("inlineData",part.get("inline_data",{}))
-                    if not part.get("thought") and blob.get("data") and blob.get("mimeType",blob.get("mime_type","")).startswith("image/"):
-                        images.append(blob)
+            images=[c for step in response.get("steps",[]) if step.get("type")=="model_output" for c in step.get("content",[]) if c.get("type")=="image" and c.get("data")]
             if len(images)!=1:
-                reasons=[c.get("finishReason","") for c in response.get("candidates",[])]
-                raise RuntimeError(f"Gemini lieferte {len(images)} statt einer Bildmaske (Status: {reasons}); kein Neuversuch.")
+                raise RuntimeError(f"Gemini lieferte {len(images)} statt einer Bildmaske (Status: {response.get('status')}); kein Neuversuch.")
             raw=base64.b64decode(images[0]["data"],validate=True)
-            usage=response.get("usageMetadata",{})
-            meta={"model":MODEL,"requested_size":"2K","source_sha256":digest,"usage":usage,"palette_version":4,"image_transport":"generate_content_inline_image","source_size":source_size,"input_mime":mime,"input_bytes":len(payload_image),"estimated_input_tokens":estimated}
+            usage=response.get("usage",{})
+            meta={"model":MODEL,"requested_size":"2K","source_sha256":digest,"usage":usage,"palette_version":4,"image_transport":"interactions_inline_image","source_size":source_size,"input_mime":mime,"input_bytes":len(payload_image),"estimated_input_tokens":estimated}
             # Save the paid answer before any validation or decoding can fail.
             tmp=pending.with_suffix(".tmp");tmp.write_bytes(raw);tmp.replace(pending)
             tmp=pending_meta.with_suffix(".tmp");tmp.write_text(json.dumps(meta));tmp.replace(pending_meta)
