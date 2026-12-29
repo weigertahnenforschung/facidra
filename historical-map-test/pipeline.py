@@ -123,6 +123,34 @@ def dop():
     if a.shape!=(N,N,3): raise RuntimeError("DOP20 size mismatch")
     return a, url
 
+
+def dop_hd(pixels):
+    """Native WMS samples, tiled at the existing request size; exact shared bbox."""
+    pixels=int(pixels)
+    if pixels==N:return dop()[0]
+    if pixels<N or pixels>8192:raise ValueError("DOP-Auflösung außerhalb des unterstützten Bereichs")
+    import hashlib
+    key=hashlib.sha256(repr((BBOX,pixels,DOP)).encode()).hexdigest()[:20]
+    path=OUT/f"dop-hd-{key}.png"
+    if path.exists():
+        a=image_bytes(path.read_bytes())
+        if a.shape==(pixels,pixels,3):return a
+    bounds=BBOX;west,south,east,north=bounds
+    result=np.empty((pixels,pixels,3),np.uint8)
+    jobs=[(x,y,min(x+N,pixels),min(y+N,pixels)) for y in range(0,pixels,N) for x in range(0,pixels,N)]
+    def tile(job):
+        x,y,x1,y1=job
+        bbox=(west+(east-west)*x/pixels,north-(north-south)*y1/pixels,west+(east-west)*x1/pixels,north-(north-south)*y/pixels)
+        params={"SERVICE":"WMS","VERSION":"1.1.1","REQUEST":"GetMap","LAYERS":"by_dop20c","STYLES":"","FORMAT":"image/png","TRANSPARENT":"FALSE","SRS":CRS,"BBOX":",".join(f"{v:.6f}" for v in bbox),"WIDTH":x1-x,"HEIGHT":y1-y}
+        a=image_bytes(fetch(DOP+"?"+urlencode(params),f"dop/hd-{key}-{x}-{y}.png"))
+        if a.shape!=(y1-y,x1-x,3):raise RuntimeError("HD-DOP-Kachel hat falsche Abmessungen")
+        return job,a
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        for (x,y,x1,y1),a in pool.map(tile,jobs):result[y:y1,x:x1]=a
+    OUT.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_suffix(".tmp");Image.fromarray(result).save(tmp,format="PNG");tmp.replace(path)
+    return result
+
 def elevation():
     lo_e,lo_n,hi_e,hi_n=BBOX
     dest=np.full((N,N),np.nan,np.float32)
