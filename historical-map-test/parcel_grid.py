@@ -93,43 +93,64 @@ def read_label_image(path,region):
     gray=np.min(rgb,axis=2).copy()
     gray[(rgb.min(axis=2)>175)&(rgb.max(axis=2)-rgb.min(axis=2)<18)]=255
     readings=[];unassigned=[];seen=set()
-    for y0 in (0,max(0,h//2-100)):
-        for x0 in (0,max(0,w//2-100)):
-            tile=gray[y0:min(h,y0+h//2+100),x0:min(w,x0+w//2+100)]
-            # Magnify generated text for small labels, preserving its original coordinates.
-            tile=cv2.resize(tile,None,fx=2,fy=2,interpolation=cv2.INTER_CUBIC)
-            ok,buf=cv2.imencode(".png",tile)
-            proc=subprocess.run(["tesseract","stdin","stdout","-l","eng","--psm","11","--dpi","300","-c","tessedit_char_whitelist=0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ/.-","tsv"],input=buf.tobytes(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True)
-            rows=list(csv.DictReader(io.StringIO(proc.stdout.decode(errors="replace")),delimiter="\t"))
-            for row in rows:
-                token=row.get("text","").strip()
-                if not token:continue
-                try:
-                    if float(row["conf"])<50:continue
-                    x,y,bw,bh=[int(row[k]) for k in ("left","top","width","height")]
-                except (ValueError,KeyError):continue
-                if not re.fullmatch(r"[0-9]+[a-zA-Z]?(?:[/.-][0-9]+[a-zA-Z]?)*",token):continue
-                right=(x+bw+1)//2;bottom=(y+bh+1)//2
-                x//=2;y//=2;bw=right-x;bh=bottom-y
-                x+=x0;y+=y0;cx=x+bw//2;cy=y+bh//2
-                if not (0<=cx<w and 0<=cy<h):continue
-                kind="parcel";number=token  # Neutral candidate; classify from existing geometry later.
-                colors=rgb[y:y+bh,x:x+bw][color[y:y+bh,x:x+bw]]
-                if len(colors)>3:
-                    tint=np.median(colors,axis=0)
-                    matches=[(i,p) for i,p,c in dots if np.linalg.norm(c-tint)<75 and not (x<=p[0]<=x+bw and y<=p[1]<=y+bh)]
-                    if len(matches)!=1:
-                        unassigned.append({"number":number,"kind":kind,"point":[(cx+.5)/w*1000,(cy+.5)/h*1000],"reason":"ambiguous colored callout"});continue
-                    _,(cx,cy)=matches[0];cx,cy=int(cx),int(cy)
-                else:
-                    ident=region[cy,cx]
-                    # Require the text box itself to lie almost entirely within its region.
-                    sample=region[y:y+bh,x:x+bw]
-                    if not ident or not sample.size or (sample==ident).mean()<.90:
-                        unassigned.append({"number":number,"kind":kind,"point":[(cx+.5)/w*1000,(cy+.5)/h*1000],"region_id":int(ident),"reason":"label overlaps boundary"});continue
-                ident=int(region[cy,cx]);key=(kind,number,ident)
-                if not ident or key in seen:continue
-                seen.add(key);readings.append({"number":number,"kind":kind,"point":[(cx+.5)/w*1000,(cy+.5)/h*1000],"region_id":ident})
+    # Read smaller overlapping windows twice with different offsets/contrast.
+    # This avoids Tesseract silently skipping tiny labels in a full-sheet crop.
+    whitelist="0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ/.-½¼¾"
+    candidates=[]
+    env={**os.environ,"OMP_THREAD_LIMIT":"1"}
+    for divisions,scale,threshold,min_conf in ((4,3,175,40),(3,2,150,55)):
+        for iy in range(divisions):
+            for ix in range(divisions):
+                margin=max(25,round(w*.022))
+                x0=max(0,ix*w//divisions-margin);x1=min(w,(ix+1)*w//divisions+margin)
+                y0=max(0,iy*h//divisions-margin);y1=min(h,(iy+1)*h//divisions+margin)
+                tile=gray[y0:y1,x0:x1]
+                if not (tile<threshold).any():continue
+                tile=cv2.resize(tile,None,fx=scale,fy=scale,interpolation=cv2.INTER_CUBIC)
+                tile=cv2.threshold(tile,threshold,255,cv2.THRESH_BINARY)[1]
+                ok,buf=cv2.imencode(".png",tile)
+                proc=subprocess.run(["tesseract","stdin","stdout","-l","eng","--psm","11","--dpi","300","-c","tessedit_char_whitelist="+whitelist,"tsv"],input=buf.tobytes(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,env=env)
+                for row in csv.DictReader(io.StringIO(proc.stdout.decode(errors="replace")),delimiter="\t"):
+                    token=row.get("text","").strip()
+                    if not re.fullmatch(r"[0-9]+[a-zA-Z]?(?:[/.-][0-9]+[a-zA-Z]?)*[½¼¾]?",token):continue
+                    try:
+                        conf=float(row["conf"])
+                        x,y,bw,bh=[int(row[k]) for k in ("left","top","width","height")]
+                    except (ValueError,KeyError):continue
+                    if conf<min_conf:continue
+                    right=(x+bw+scale-1)//scale;bottom=(y+bh+scale-1)//scale
+                    x//=scale;y//=scale;bw=right-x;bh=bottom-y
+                    x+=x0;y+=y0;cx=x+bw//2;cy=y+bh//2
+                    if not (0<=cx<w and 0<=cy<h):continue
+                    candidates.append((conf,token,x,y,bw,bh,cx,cy))
+        print(f"Lokale OCR · {divisions} × {divisions} Ausschnitte · {len(candidates)} Lesekandidaten",flush=True)
+    # Highest-confidence result wins only for overlapping glyphs, not for
+    # separate occurrences of the same number on neighbouring plots.
+    accepted_boxes=[]
+    for conf,number,x,y,bw,bh,cx,cy in sorted(candidates,reverse=True):
+        if any(abs(cx-u)<=max(2,min(bw,b)*.45) and abs(cy-v)<=max(2,min(bh,a)*.55) for u,v,b,a in accepted_boxes):continue
+        accepted_boxes.append((cx,cy,bw,bh))
+        text_point=[(cx+.5)/w*1000,(cy+.5)/h*1000]
+        record={"number":number,"kind":"parcel","point":text_point,"confidence":round(conf,1)}
+        colors=rgb[y:y+bh,x:x+bw][color[y:y+bh,x:x+bw]]
+        if len(colors)>3:
+            tint=np.median(colors,axis=0)
+            matches=[(i,p) for i,p,c in dots if np.linalg.norm(c-tint)<75 and not (x<=p[0]<=x+bw and y<=p[1]<=y+bh)]
+            if len(matches)!=1:
+                unassigned.append({**record,"reason":"ambiguous colored callout"});continue
+            _,(cx,cy)=matches[0];cx,cy=int(cx),int(cy)
+            record["point"]=[(cx+.5)/w*1000,(cy+.5)/h*1000]
+            record["text_point"]=text_point
+        else:
+            ident=int(region[cy,cx]);sample=region[y:y+bh,x:x+bw]
+            # The text box can touch an edge; the centre and a clear majority
+            # still identify the region. Ambiguous neighbouring plots remain open.
+            if not ident or not sample.size or (sample==ident).mean()<.60:
+                unassigned.append({**record,"region_id":ident,"reason":"label overlaps boundary"});continue
+        ident=int(region[cy,cx]);key=(number,ident)
+        if not ident or key in seen:continue
+        seen.add(key);readings.append({**record,"region_id":ident})
+
     return readings,unassigned
 
 def propagate_ownership(grid,original,region,by_region):
@@ -557,6 +578,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--vision-ocr",action="store_true",help="Lokale Apple Vision OCR je Fläche")
     parser.add_argument("--assign-only",action="store_true",help="Nur vorhandene OCR-Positionen neu zuordnen")
+    parser.add_argument("--reread-local",action="store_true",help="Gespeicherte Gemini-Nummernkarte erneut lokal lesen, keine API/Geometrieänderung")
     parser.add_argument("--preview-ocr",action="store_true",help="Nur hochauflösende OCR-Vorschau erzeugen, keine Gemini-Anfragen")
     parser.add_argument("--local-only",action="store_true",help="Nur vorhandene Daten verwenden; niemals API aufrufen")
     parser.add_argument("--refresh",action="store_true",help="Grenzbild und OCR neu abrufen (kostenpflichtig)")
@@ -564,6 +586,7 @@ def main():
     parser.add_argument("--resume-ocr",action="store_true",help="Nur Gemini-Nummernkarte ergänzen; vorhandenes Grenzbild und Boden bleiben erhalten")
     parser.add_argument("--boundaries-only",action="store_true",help="Nur Grenzbild erzeugen, keine OCR-Anfrage")
     args=parser.parse_args()
+    if args.reread_local:args.local_only=True
     if not (OUT/"scene.json").exists():raise SystemExit("Zuerst die Rekonstruktion dieses Ortes abschließen.")
     source=SOURCE/"historic.png";sd=digest(source.read_bytes());meta=read(OUT/"manifest.json")
     original=Image.open(source).convert("RGB")
@@ -576,7 +599,7 @@ def main():
     if (args.resume_ocr or (args.refresh_ocr and not args.refresh)) and need_image:
         raise SystemExit("Passendes Grenzbild fehlt. Bitte zuerst Grenzbild erstellen; keine API-Kosten.")
     def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":image_model,"method":"image-ocr-v1","label_revision":3}
-    need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or not cached(ocr_path,ocr_signature()) or read(ocr_path).get("method")!="image-ocr-v1")
+    need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or args.reread_local or not cached(ocr_path,ocr_signature()) or read(ocr_path).get("method")!="image-ocr-v1" or (not args.assign_only and read(ocr_path).get("local_ocr_revision")!=2))
     if args.vision_ocr:
         if need_image:raise SystemExit("Passendes Grenzbild fehlt. Keine API-Anfrage.")
         need_ocr=False
@@ -592,12 +615,12 @@ def main():
         print(f"Uraufnahme OCR: {high.width} × {high.height} px · {hd}",flush=True)
         read_tiled(None,text_model,high,grid,region,{},preview=True)
         return
-    if (args.local_only or args.assign_only) and (need_image or need_ocr):
-        raise SystemExit("Gespeicherte Grenz- oder OCR-Daten fehlen bzw. passen nicht. Für neue Daten bitte die separate Gemini-Aktion verwenden. Keine API-Kosten.")
     if need_ocr and not shutil.which("tesseract"):raise SystemExit("Tesseract fehlt: macOS brew install tesseract; Linux apt install tesseract-ocr.")
     key=None
     label_path=OUT/"parcel-grid-labels.png";label_meta=OUT/"parcel-grid-labels-meta.json"
     need_label=need_ocr and (need_image or args.refresh_ocr or not label_path.exists() or not cached(label_meta,ocr_signature()))
+    if (args.local_only or args.assign_only) and (need_image or need_label or (args.assign_only and need_ocr)):
+        raise SystemExit("Passende gespeicherte Grenz-/Nummernkarte fehlt. Keine API-Kosten.")
     if need_image or need_label:
         print(f"Kostenpflichtig: {int(need_image)} 4K-Grenzbild + {int(need_label)} 4K-Nummernkarte. OCR ausschließlich auf dem Gemini-Ergebnis. Keine automatischen Wiederholungen.",flush=True)
         if input("Fortfahren? [j/N] ").strip().lower() not in ("j","y"):return
@@ -619,9 +642,20 @@ def main():
             atomic_bytes(label_path,data);write_json(label_meta,{"signature":osig,"usage":usage})
             (OUT/"parcel-grid-labels-error.txt").unlink(missing_ok=True)
         if not label_path.exists() or not cached(label_meta,osig):raise RuntimeError("Gemini-Nummernkarte fehlt.")
+        if not need_label:print("Gespeicherte Gemini-Nummernkarte wird erneut lokal gelesen (kostenlos).",flush=True)
         readings,rejected=read_label_image(label_path,region)
         if not readings:raise RuntimeError("Keine sicheren OCR-Nummern auf der Gemini-Nummernkarte. Vorhandene Bilder bleiben erhalten.")
-        raw={"signature":osig,"method":"image-ocr-v1","readings":readings,"unassigned":rejected,"usage":read(label_meta).get("usage",{})}
+        if not need_label and cached(ocr_path,osig):
+            previous=read(ocr_path)
+            if previous.get("method")=="image-ocr-v1":
+                atomic_bytes(OUT/"parcel-grid-ocr-before-local-upgrade.json",ocr_path.read_bytes())
+                keys={(r["number"],r["region_id"]) for r in readings}
+                for r in previous.get("readings",[]):
+                    key=(r["number"],r["region_id"])
+                    x,y=r["point"]
+                    if key not in keys and not any(abs(x-q["point"][0])<2.2 and abs(y-q["point"][1])<2.2 for q in readings):
+                        readings.append(r);keys.add(key)
+        raw={"signature":osig,"method":"image-ocr-v1","local_ocr_revision":2,"readings":readings,"unassigned":rejected,"usage":read(label_meta).get("usage",{})}
         write_json(ocr_path,raw)
     raw=read(ocr_path) if cached(ocr_path,osig) else {}
     if raw.get("method")=="apple-vision-regions" and not args.vision_ocr:
@@ -646,7 +680,7 @@ def main():
     unassigned+=raw.get("unassigned",[])
     def ownership():propagate_ownership(grid,high_scan(original),region,by_region)
     print('OCR-Nummern (vor geometrischer Zuordnung):',len(raw.get('readings',[])),flush=True)
-    if args.assign_only or args.vision_ocr or args.refresh_ocr:
+    if args.assign_only or args.vision_ocr or args.refresh_ocr or args.reread_local:
         scene=read(OUT/"scene.json");classify_numeric_labels(scene,parcels,meta)
         ownership()
         assign_house_points(scene,parcels,meta);write_json(OUT/"scene.json",scene)
@@ -656,7 +690,7 @@ def main():
     from historical_details import fetch_modern_names
     if not args.local_only and not args.assign_only and not args.vision_ocr:fetch_modern_names(OUT,meta)
     details=build_details(OUT);write_json(OUT/"details.json",details)
-    if not args.assign_only and not args.vision_ocr and not args.refresh_ocr and not args.resume_ocr and meta.get("status")=="complete":
+    if not args.assign_only and not args.vision_ocr and not args.refresh_ocr and not args.resume_ocr and not args.reread_local and meta.get("status")=="complete":
         from reconstruction import refresh_field_water
         try:refresh_field_water(details=details.get("parcels",[]))
         except (OSError,ValueError,TypeError,KeyError) as exc:print(f"Acker-/Wasser-Aktualisierung übersprungen: {exc}. Über den lokalen Button erneut versuchen.",flush=True)
