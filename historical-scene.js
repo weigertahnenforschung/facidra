@@ -451,7 +451,7 @@ function roofRelief(){
 let historicalMaterialPromise;
 export function loadHistoricalMaterialMaps(){
  if(!historicalMaterialPromise){
-  const files=[...['roof','historical-roof','economy-roof','plaster','economy-wall','wood'].flatMap(prefix=>['color','normal','roughness','ao','height'].map(kind=>prefix+'-'+kind)),...['color','normal','roughness','height'].map(kind=>'mud-'+kind),...['window-interior-1','window-interior-2','window-interior-3','water-normal']];
+  const files=[...['roof','historical-roof','economy-roof','plaster','economy-wall','wood','stone-floor','stone-wall'].flatMap(prefix=>['color','normal','roughness','ao','height'].map(kind=>prefix+'-'+kind)),...['color','normal','roughness','height'].map(kind=>'mud-'+kind),...['window-interior-1','window-interior-2','window-interior-3','water-normal']];
   const loader=new THREE.TextureLoader(),base=new URL('./image_assets/historical_materials/',import.meta.url);
   historicalMaterialPromise=Promise.all(files.map(name=>new Promise(resolve=>loader.load(new URL(name+'.png',base).href,t=>{
    t.wrapS=t.wrapT=name.startsWith('window-')?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping;t.minFilter=THREE.LinearMipmapLinearFilter;t.anisotropy=8;t.colorSpace=name.endsWith('-color')||name.startsWith('window-')?THREE.SRGBColorSpace:THREE.NoColorSpace;t.channel=/^(roof|historical-roof|economy-roof)-/.test(name)?1:0;resolve([name,t]);
@@ -507,7 +507,7 @@ export function makeBuildings(data,items,texture,custom={}){
  const plaster=historicSurface("plaster"),stone=historicSurface("stone"),tiles=historicSurface("tile"),shingles=historicSurface("shingle"),thatch=historicSurface("thatch");
  const surface=new Map();function finish(m,t,scale,bump){m.bumpMap=t;m.bumpScale=bump*.8;surface.set(m,scale)}
  const customPlaster=Object.keys(custom).some(k=>k.startsWith('plaster-')&&custom[k]);
- walls.forEach(m=>{finish(m,plaster,customPlaster?1:.72,.035);m.roughness=.98});[castleStone,castleTop].forEach(m=>{m.map=stone;finish(m,stone,2,.055)});
+ walls.forEach(m=>{finish(m,plaster,customPlaster?1:.72,.035);m.roughness=.98});[castleStone,castleTop].forEach(m=>{m.map=stone;finish(m,stone,2,.055)});applyHistoricalMaps(castleStone,custom,"stone-wall",{normal:1.05,bump:.075,ao:.48,neutralColor:true});applyHistoricalMaps(castleTop,custom,"stone-floor",{normal:1.05,bump:.065,ao:.48,neutralColor:true});
  const oldRoofs=[...estimated, ...barnRoof];oldRoofs.forEach((m,i)=>{const t=i===3||i===5?shingles:i===7?thatch:tiles;m.map=t;finish(m,t,2.25,.075)});const tileNormal=roofRelief();tileNormal.channel=1;
  for(const m of [roof,...oldRoofs]){if(m===roof||m.map===tiles){m.bumpMap=null;m.normalMap=tileNormal;m.normalScale.set(.78,.78);m.roughness=.88}}
  // The aerial roof is a separate material when a custom historical roof is supplied.
@@ -1303,7 +1303,14 @@ function chapelAxis(data,c){
  return best||{ang:rectangularAxis([c.ring]),center:mid};
 }
 // Small rounded wheel guards at exposed building corners facing two road sides.
-function addCornerGuards(group,data){
+// Consistent meter-based stone UVs for procedural masonry, including curved arches.
+function masonryUV(positions,scale=1.6){
+ const uv=[];for(let i=0;i<positions.length;i+=9){
+  const ax=positions[i+3]-positions[i],ay=positions[i+4]-positions[i+1],az=positions[i+5]-positions[i+2],bx=positions[i+6]-positions[i],by=positions[i+7]-positions[i+1],bz=positions[i+8]-positions[i+2],nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
+  for(let j=i;j<i+9;j+=3){const x=positions[j],y=positions[j+1],z=positions[j+2];if(Math.abs(ny)>=Math.max(Math.abs(nx),Math.abs(nz)))uv.push(x/scale,z/scale);else uv.push((Math.abs(nx)>Math.abs(nz)?z:x)/scale,y/scale)}
+ }return uv
+}
+function addCornerGuards(group,data,custom={}){
  const roads=data.vegetationRegions?.roads||data.walkways||[];if(!roads.length)return;
  const bins=new Map(),cell=20;for(const p of roads){if(!p.ring?.length)continue;const [a,b,c,d]=regionBounds(p);for(let x=Math.floor(a/cell);x<=Math.floor(c/cell);x++)for(let z=Math.floor(b/cell);z<=Math.floor(d/cell);z++){const key=x+':'+z;if(!bins.has(key))bins.set(key,[]);bins.get(key).push(p)}}
  const roadAt=(x,z)=>(bins.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).some(p=>inRegion(p,x,z)),occupied=buildFootprintIndex(data),items=[],rng=histRandom(4635);
@@ -1316,9 +1323,9 @@ function addCornerGuards(group,data){
    const x=q[0]-(ax+bx)/n*.018,z=q[1]-(az+bz)/n*.018;if(items.some(p=>Math.hypot(p.x-x,p.z-z)<2))continue;items.push({x,z,y:terrainHeight(data,q[0]+(ax+bx)/n*.10,q[1]+(az+bz)/n*.10)-data.minElevation,scale:.82+rng()*.30});break;
   }if(items.length>=120)break;
  }
- if(!items.length)return;const geo=new THREE.LatheGeometry([[0,-.08],[.25,-.08],[.25,.25],[.23,.46],[.18,.59],[.10,.66],[0,.67]].map(p=>new THREE.Vector2(...p)),10),mat=new THREE.MeshStandardMaterial({color:0x918479,roughness:.98}),mesh=new THREE.InstancedMesh(geo,mat,items.length),o=new THREE.Object3D();items.forEach((v,i)=>{o.position.set(v.x,v.y,v.z);o.scale.setScalar(v.scale);o.updateMatrix();mesh.setMatrixAt(i,o.matrix)});mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
+ if(!items.length)return;const geo=new THREE.LatheGeometry([[0,-.08],[.25,-.08],[.25,.25],[.23,.46],[.18,.59],[.10,.66],[0,.67]].map(p=>new THREE.Vector2(...p)),10),mat=new THREE.MeshStandardMaterial({color:0x918479,roughness:.98}),mesh=new THREE.InstancedMesh(geo,mat,items.length),o=new THREE.Object3D();applyHistoricalMaps(mat,custom,'stone-wall',{normal:.6,bump:.03,ao:.35,neutralColor:true});items.forEach((v,i)=>{o.position.set(v.x,v.y,v.z);o.scale.setScalar(v.scale);o.updateMatrix();mesh.setMatrixAt(i,o.matrix)});mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
 }
-function addCemeteries(group,data){
+function addCemeteries(group,data,custom={}){
  const regions=(data.cemeteries||[]).filter(p=>p.ring?.length>=3);if(!regions.length)return;
  const ground=new THREE.MeshStandardMaterial({color:0xffffff,map:noiseTexture([136,114,87],123),roughness:1,side:THREE.DoubleSide});
  drapedPatches(group,data,regions,ground,2.4,.15,45000);
@@ -1365,11 +1372,11 @@ function addCemeteries(group,data){
    }
  }
  meshFromTriangles(group,paths,material(0xa58d6d),null,false);
- meshFromTriangles(group,wall,material(0x9a8c77));meshFromTriangles(group,cap,material(0x865b49));
+ const masonry=material(0x9a8c77);applyHistoricalMaps(masonry,custom,'stone-wall',{normal:1.05,bump:.07,ao:.45,neutralColor:true});meshFromTriangles(group,wall,masonry,masonryUV(wall));meshFromTriangles(group,cap,material(0x865b49));
  instanceBoxes(group,slabs,material(0x755c45),false);instanceBoxes(group,crosses,material(0x746e62));instanceBoxes(group,headstones,material(0xa69b87));
 }
 // Cross-sections of the actual deck: compare local width with the narrow deck.
-function addMasonryBridge(group,data,b,axis,t0,t1,top,stone){
+function addMasonryBridge(group,data,b,axis,t0,t1,top,stone,stoneTrim){
  const len=t1-t0,normal=[-axis[1],axis[0]],dot=p=>p[0]*axis[0]+p[1]*axis[1],cross=p=>p[0]*normal[0]+p[1]*normal[1];
  function section(t){
   const hits=[];for(const ring of [b.ring,...(b.holes||[])])for(let i=0;i<ring.length;i++){const a=ring[i],q=ring[(i+1)%ring.length],v=dot(a),w=dot(q);if((v<=t&&w>t)||(w<=t&&v>t))hits.push(cross(a)+(cross(q)-cross(a))*(t-v)/(w-v))}
@@ -1406,7 +1413,7 @@ function addMasonryBridge(group,data,b,axis,t0,t1,top,stone){
  for(const s of [samples[0],samples.at(-1)]){const [x,z]=world(s.t,(s.lo+s.hi)/2),lo=world(s.t,s.lo),hi=world(s.t,s.hi),y=Math.min(ground(s.t,s.lo),ground(s.t,s.hi))-.3;quadTo(positions,[lo[0],y,lo[1]],[hi[0],y,hi[1]],[hi[0],top(...hi)-datum,hi[1]],[lo[0],top(...lo)-datum,lo[1]])}
  const entryGap=Math.min(1.15,len*.19);
  for(let k=0;k<samples.length-1;k++){const a=samples[k],c=samples[k+1];if(c.t-a.t>1.5||a.t<t0+entryGap||c.t>t1-entryGap)continue;for(const side of ['lo','hi']){if(Math.abs(c[side]-a[side])>(c.t-a.t)*1.65)continue;const sign=side==='lo'?1:-1;const p=(s,d,y)=>{const [x,z]=world(s.t,s[side]+sign*d);return [x,top(x,z)-datum+y,z]};quadTo(trim,p(a,.03,0),p(c,.03,0),p(c,.03,.65),p(a,.03,.65));quadTo(trim,p(a,.27,0),p(c,.27,0),p(c,.27,.65),p(a,.27,.65));quadTo(trim,p(a,.03,.65),p(c,.03,.65),p(c,.27,.65),p(a,.27,.65))}}
- meshFromTriangles(group,positions,stone);meshFromTriangles(group,trim,material(0xb1a692));
+ meshFromTriangles(group,positions,stone,masonryUV(positions));meshFromTriangles(group,trim,stoneTrim,masonryUV(trim));
 }
 // Stream small deterministic patches. No full-map instance arrays and no thicker distant blades.
 export function makeCrops(data,details){
@@ -1764,6 +1771,7 @@ export function bridgeDeckHeight(data,b,x,z){
 /** Illustrative masonry arches follow mapped bridge widths; burial details follow mapped enclosures. */
 export function historicalSpecials(data,groundTexture,originalTexture=groundTexture,custom={}){
  const group=new THREE.Group(),wood=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.96,side:THREE.DoubleSide}),woodSide=new THREE.MeshStandardMaterial({color:0x66513b,roughness:1,side:THREE.DoubleSide}),stone=new THREE.MeshStandardMaterial({color:0x9b9180,roughness:.96,side:THREE.DoubleSide}),oldStone=new THREE.MeshStandardMaterial({color:0xffffff,map:originalTexture,roughness:.97,side:THREE.DoubleSide}),rail=new THREE.MeshStandardMaterial({color:0x66513b,roughness:.96}),grave=new THREE.MeshStandardMaterial({color:0x8e8d80,roughness:1});
+ const stoneFloor=new THREE.MeshStandardMaterial({color:0x9b9180,roughness:.96,side:THREE.DoubleSide}),stoneTrim=material(0xb1a692);const customFloor=applyHistoricalMaps(stoneFloor,custom,'stone-floor',{normal:1.1,bump:.075,ao:.5,neutralColor:true});applyHistoricalMaps(stone,custom,'stone-wall',{normal:1.1,bump:.075,ao:.5,neutralColor:true});applyHistoricalMaps(stoneTrim,custom,'stone-wall',{normal:.85,bump:.055,ao:.45,neutralColor:true});stoneTrim.side=THREE.DoubleSide;
  const canvas=document.createElement('canvas');canvas.width=128;canvas.height=64;const ctx=canvas.getContext('2d');ctx.fillStyle='#9a8060';ctx.fillRect(0,0,128,64);for(let y=0;y<64;y+=4){ctx.fillStyle=y%8?'#887052':'#a28a69';ctx.globalAlpha=.35;ctx.fillRect(0,y,128,1)}ctx.globalAlpha=1;ctx.fillStyle='#62513b';ctx.fillRect(0,0,3,64);ctx.fillRect(125,0,3,64);wood.map=new THREE.CanvasTexture(canvas);wood.map.colorSpace=THREE.SRGBColorSpace;wood.map.wrapS=wood.map.wrapT=THREE.RepeatWrapping;
  const customWood=hasHistoricalMaps(custom,'wood'),woodColors=customWood?[0xc8ae8a,0xe0c7a6,0xa88d70,0xbda387]:[0xffffff,0xdfd5c7,0xb7aa96,0xf6e4cc];
  const deckMats=woodColors.map(c=>{const m=wood.clone();m.color.setHex(c);applyHistoricalMaps(m,custom,'wood',{normal:1.05,bump:.055,ao:.5});return m});
@@ -1779,13 +1787,13 @@ export function historicalSpecials(data,groundTexture,originalTexture=groundText
   const end=t=>[center[0]+axis[0]*(t-dot(center)),center[1]+axis[1]*(t-dot(center))];
   const top=(x,z)=>bridgeDeckHeight(data,b,x,z);
   const rings=[b.ring,...(b.holes||[])].map(r=>r.map(([x,z])=>new THREE.Vector2(x,z))),pts=rings.flat(),tri=THREE.ShapeUtils.triangulateShape(rings[0],rings.slice(1)),positions=[],uv=[];
-  function vertex(p){positions.push(p.x,top(p.x,p.y)-data.minElevation,p.y);if(b.kind==='wood')uv.push((-p.x*axis[1]+p.y*axis[0])/(customWood?.85:2.0),(dot([p.x,p.y])-t0)/(customWood?.85:.34));else uv.push(p.x/data.size+.5,.5-p.y/data.size)}
+  function vertex(p){positions.push(p.x,top(p.x,p.y)-data.minElevation,p.y);if(b.kind==='wood')uv.push((-p.x*axis[1]+p.y*axis[0])/(customWood?.85:2.0),(dot([p.x,p.y])-t0)/(customWood?.85:.34));else if(customFloor)uv.push((-p.x*axis[1]+p.y*axis[0])/1.5,dot([p.x,p.y])/1.5);else uv.push(p.x/data.size+.5,.5-p.y/data.size)}
   // Split long triangles so a subtle raised deck follows the banks instead of being flat.
   function split(a,c,d,depth=0){const lengths=[a.distanceTo(c),c.distanceTo(d),d.distanceTo(a)],mx=Math.max(...lengths);if(mx<=1.2||depth>=10){vertex(a);vertex(c);vertex(d);return}const k=lengths.indexOf(mx);if(k===0){const m=a.clone().lerp(c,.5);split(a,m,d,depth+1);split(m,c,d,depth+1)}else if(k===1){const m=c.clone().lerp(d,.5);split(a,c,m,depth+1);split(a,m,d,depth+1)}else{const m=d.clone().lerp(a,.5);split(a,c,m,depth+1);split(m,c,d,depth+1)}}
   for(const [a,c,d] of tri)split(pts[a],pts[c],pts[d]);
   if(!positions.length)continue;
-  const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geom.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geom.computeVertexNormals();const deck=new THREE.Mesh(geom,b.kind==='wood'?deckMats[woodStyle]:b.preserved&&originalTexture?oldStone:stone);deck.castShadow=deck.receiveShadow=true;group.add(deck);
-  if(b.kind==='stone')addMasonryBridge(group,data,b,axis,t0,t1,top,stone);
+  const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geom.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geom.computeVertexNormals();const deck=new THREE.Mesh(geom,b.kind==='wood'?deckMats[woodStyle]:customFloor?stoneFloor:b.preserved&&originalTexture?oldStone:stoneFloor);deck.castShadow=deck.receiveShadow=true;group.add(deck);
+  if(b.kind==='stone')addMasonryBridge(group,data,b,axis,t0,t1,top,stone,stoneTrim);
   const sidePositions=[],sideUV=[];const thickness=b.kind==='wood'?.24:.42;
   for(const ring of [b.ring,...(b.holes||[])])for(let i=0;i<ring.length;i++){
    const a=ring[i],c=ring[(i+1)%ring.length],span=Math.hypot(c[0]-a[0],c[1]-a[1]);if(span<.06)continue;const n=Math.max(1,Math.ceil(span/1.5)),at=t=>[a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t];
@@ -1798,7 +1806,7 @@ export function historicalSpecials(data,groundTexture,originalTexture=groundText
   if(sidePositions.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(sidePositions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(sideUV,2));g.computeVertexNormals();const side=new THREE.Mesh(g,b.kind==='wood'?sideMats[woodStyle]:stone);side.castShadow=true;side.receiveShadow=true;group.add(side)}
  }
  for(let style=0;style<railMats.length;style++){const own=elements.filter(v=>v.style===style);if(!own.length)continue;const mesh=new THREE.InstancedMesh(box,railMats[style],own.length);own.forEach((v,i)=>{dummy.position.copy(v.center);dummy.scale.copy(v.scale);dummy.quaternion.copy(v.q);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)});mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh)}
- addCemeteries(group,data);addCornerGuards(group,data);
+ addCemeteries(group,data,custom);addCornerGuards(group,data,custom);
 
  return group;
 }
