@@ -633,9 +633,13 @@ def prepare(refresh_mask=False):
     known_churches=[b["poly"] for b in ob if b["tags"].get("building") in ("church","chapel","cathedral") or b["tags"].get("amenity")=="place_of_worship"]
     church_index=STRtree(known_churches)
     church_types={};church_evidence={}
+    proposed_churches={i:kind for i,(_,g) in enumerate(hist) if (kind:=church_kind(g,churches,cemeteries))}
+    # Sparse explicit semantic church markings may identify a simple chapel
+    # by its cross or label, even when modern geometry is unavailable.
+    sparse_church_mask=len(proposed_churches)<=max(2,round(len(hist)*.035))
     for i,(_,g) in enumerate(hist):
         if i in explicit_castle or i in economy_types:continue
-        proposed=church_kind(g,churches,cemeteries)
+        proposed=proposed_churches.get(i)
         modern_match=any(g.intersection(known_churches[int(j)]).area>=.45*g.area and g.intersection(known_churches[int(j)]).area>=.35*known_churches[int(j)].area for j in church_index.query(g))
         if modern_match:
             church_types[i]=proposed or "church";church_evidence[i]="modern-footprint"
@@ -648,6 +652,8 @@ def prepare(refresh_mask=False):
             if near_cemetery or distinctive:
                 church_types[i]="cemetery_chapel" if near_cemetery else "church"
                 church_evidence[i]="cemetery" if near_cemetery else "distinctive-footprint"
+            elif sparse_church_mask:
+                church_types[i]=proposed;church_evidence[i]="semantic-symbol-unverified"
 
     # Allow a modestly changed footprint only with independent modern church evidence.
     if known_churches:
