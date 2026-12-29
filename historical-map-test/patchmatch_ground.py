@@ -214,8 +214,10 @@ def semantic_surfaces(photo,original,labels,change,meters_per_px,log,modern_cls=
         # Retain low-frequency donor colour but suppress repetitive high-frequency seams.
         smooth=cv2.GaussianBlur(photo,(0,0),max(.7,.7/m))
         out[ys,xs]=mixed*.76+smooth[ys,xs]*.24
+        # Preserve fine photographic detail rather than smoothing it away at HD.
+        if m<.35:out[ys,xs]+=np.clip(photo[ys,xs].astype(np.float32)-smooth[ys,xs],-25,25)*.65
     # Blend the immediate land-to-land edge on both sides, not water or roofs.
-    boundary=land & (np.max(np.stack(list(weights.values())),axis=0)<.94)
+    boundary=land & (np.maximum.reduce(list(weights.values()))<.94)
     near_change=cv2.dilate(change.astype(np.uint8),np.ones((3,3),np.uint8),iterations=max(1,min(6,round(.7/m))))>0
     edge=boundary&near_change
     ys,xs=np.where(edge)
@@ -227,7 +229,7 @@ def semantic_surfaces(photo,original,labels,change,meters_per_px,log,modern_cls=
     log("Semantic Texture Synthesis + Splat Mapping: natürliche Materialvariation und weiche Landgrenzen gebacken.")
     return np.clip(np.rint(out),0,255).astype(np.uint8)
 
-def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None,historic_buildings=None,parcels=None,base_callback=None):
+def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,modern_cls=None,cache_root=None,historic_buildings=None,parcels=None,base_callback=None,patch_scale=1):
     if not change.any():
         if base_callback:base_callback(photo)
         return field_surfaces(photo,labels,meters_per_px,log,parcels)
@@ -235,9 +237,10 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
     H,S,V=cv2.split(hsv);L,A,B=cv2.split(lab)
     historical_water=labels==1
     clean=~(change|near(buildings|roads,max(1,round(1.0/meters_per_px)))|water|historical_water)
-    lum=L.astype(np.float32);mean=cv2.blur(lum,(15,15));var=np.maximum(0,cv2.blur(lum*lum,(15,15))-mean*mean);rough=np.sqrt(var)
+    scale=max(1,int(patch_scale));window=15*scale|1
+    lum=L.astype(np.float32);mean=cv2.blur(lum,(window,window));var=np.maximum(0,cv2.blur(lum*lum,(window,window))-mean*mean);rough=np.sqrt(var)
     green=((H>=24)&(H<=95)&(S>=28)&(A<130))|((A<123)&(B>133)&(S>24))
-    green_density=cv2.blur(green.astype(np.float32),(11,11))
+    green_density=cv2.blur(green.astype(np.float32),(11*scale|1,11*scale|1))
     grassy=clean&(green_density>=.60)&(mean>=99)&(rough<19)
     wooded=clean&(green_density>=.48)&(mean<145)&(rough>=13)
     if modern_cls is not None:
@@ -260,15 +263,16 @@ def erase(photo,labels,change,buildings,roads,water,meters_per_px,log,progress,m
     # A missing dirt donor is handled by procedural earthen road material, never grass.
     field_donors=clean&(modern_cls==3) if modern_cls is not None else clean&~wooded
     if not field_donors.any():field_donors=grassy if grassy.any() else clean
+    del hsv,lab,H,S,V,L,A,B,lum,mean,var,rough,green,green_density
     jobs=[(n,t,d) for n,t,d in [('Acker',field_target,field_donors),('Wiese',meadow_target,grassy),('Wald',forest_target,wooded),('Historischer Weg',road_target,dirt),('Hof / Platz',yard_target,dirt)] if t.any()]
-    output=photo.copy();alpha=np.minimum(cv2.distanceTransform(change.astype(np.uint8),cv2.DIST_L2,5)/3,1)
+    output=photo.copy();alpha=np.minimum(cv2.distanceTransform(change.astype(np.uint8),cv2.DIST_L2,5)/(3*scale),1)
     # Do not blend the former bridge deck into the reconstructed river.
     alpha[target_water]=1
-    workers=min(len(jobs),max(1,int(os.getenv("FACIDRA_PATCH_WORKERS","2"))),os.cpu_count() or 1)
+    workers=min(len(jobs),1 if scale>1 else max(1,int(os.getenv("FACIDRA_PATCH_WORKERS","2"))),os.cpu_count() or 1)
     def run(job):
         name,target,donors=job
         log(f'3/4 – PatchMatch gestartet: {name}')
-        patched=fill_patches(photo,target,donors,log,name,propagate=True)
+        patched=fill_patches(photo,target,donors,log,name,propagate=True,patch_scale=scale)
         return name,target,np.rint(patched[target]*alpha[target,None]+photo[target]*(1-alpha[target,None])).astype(np.uint8)
     if workers:
         log(f'PatchMatch: {workers} parallele Bodenklassen')
