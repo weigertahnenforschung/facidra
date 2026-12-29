@@ -108,6 +108,8 @@ function vegetationMask(data,texture,details){
  const parcels=details?.parcels||[],v=data.vegetationRegions||{};
  for(const p of [...(v.grass||[]),...parcels.filter(p=>['garden','vegetation','meadow','grass'].includes(p.land_use))])draw(p,'#00ff00');
  for(const p of [...(data.fields||[]),...(v.fields||[]),...parcels.filter(p=>p.land_use==='field')])draw(p,'#ff0000');
+ // Riparian growth band; buildings, roads and water are excluded below.
+ for(const p of data.flatWaterRegions||[]){if(!p.waterConnector)draw(p,'#00ff80',4.8);}
  for(const b of data.historical||[]){const r=b.outline?.length>=3?b.outline:(b.faces||[]).find(f=>['roof','estimated-roof'].includes(f.kind))?.rings?.[0]?.map(p=>[p[0],p[2]]);if(!r?.length)continue;draw({ring:r},'#00ffff',1.45);draw({ring:r},'#000000')}
  for(const p of [...(data.walkways||[]),...(v.roads||[]),...(data.flatWaterRegions||[]),...(v.forest||[]),...parcels.filter(p=>['road','water','forest','cemetery'].includes(p.land_use)),...(v.exclude||[])]){draw(p,'#000000');if(p.land_use==='road'||p.waterLevel!==undefined)draw(p,'#000000',.35)}
  const pixels=ctx.getImageData(0,0,n,n).data,tex=new THREE.DataTexture(new Uint8Array(pixels),n,n,THREE.RGBAFormat);tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;
@@ -136,6 +138,8 @@ function mudSurfaceMask(data){
  return {tex,pixels:a,n,sample(x,z){const i=Math.floor((x+half)*scale),j=Math.floor((z+half)*scale);return i>=0&&j>=0&&i<n&&j<n?a[(j*n+i)*4]:0}};
 }
 const historicalPlantLight={value:new THREE.Color(1,1,1)};
+const waterAir={waterSun:{value:new THREE.Vector3(0,1,0)},waterAirState:{value:new THREE.Vector4(0,1,0,0)}};
+export function setHistoricalWaterAtmosphere(direction,warmth,daylight,sunset,twilight){waterAir.waterSun.value.copy(direction).normalize();waterAir.waterAirState.value.set(warmth,daylight,sunset,twilight)}
 export function terrain(data,texture,details=null,custom={}){
  const vegetation=vegetationMask(data,texture,details);data.vegetationMask=vegetation;data.vegetationGroundTexture=texture;const mud=mudSurfaceMask(data);data.mudSurface=mud;
  const h=data.originalElevation||data.elevation,n=h.length,s=data.size,regions=data.flatWaterRegions||[];
@@ -230,25 +234,115 @@ export function terrain(data,texture,details=null,custom={}){
  }
  for(let j=0;j<subdivisions;j++)for(let i=0;i<subdivisions;i++){const a=j*stride+i,b=a+1,c=a+stride,d=c+1;if(Math.max(depth[a],depth[b],depth[c],depth[d])<=0)continue;emit([node(a),node(c),node(b)]);emit([node(b),node(c),node(d)])}
  if(waterChunks.size){
-  const wm=new THREE.MeshStandardMaterial({color:0x60654c,roughness:.32,metalness:0,side:THREE.DoubleSide});
-  wm.customProgramCacheKey=()=> 'historical-static-water-v1';
+  // Single sheet: depth-dependent transmission and view-dependent Fresnel reflection.
+  const reflectN=Math.min(320,subdivisions+1),rh=new Float32Array(reflectN*reflectN);
+  for(let j=0;j<reflectN;j++)for(let i=0;i<reflectN;i++)rh[j*reflectN+i]=terrainHeight(data,(i/(reflectN-1)-.5)*s,(j/(reflectN-1)-.5)*s)-data.minElevation;
+  const reflectGround=new THREE.DataTexture(rh,reflectN,reflectN,THREE.RedFormat,THREE.FloatType);reflectGround.needsUpdate=true;
+  const wm=new THREE.MeshStandardMaterial({color:0x66694d,roughness:.48,metalness:0,side:THREE.FrontSide,transparent:true,depthWrite:false});
+  wm.customProgramCacheKey=()=> 'historical-clear-water-fresnel-v2';wm.addEventListener('dispose',()=>reflectGround.dispose());
   wm.onBeforeCompile=shader=>{
-   shader.vertexShader='attribute float waterDepth;varying float riverDepth;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;');
-   shader.fragmentShader='varying float riverDepth;\n'+shader.fragmentShader;
+   Object.assign(shader.uniforms,waterAir,{waterGround:{value:reflectGround},waterGroundColor:{value:texture},waterSize:{value:s},waterGrid:{value:reflectN}});
+   shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec3 riverLocal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;riverLocal=position;');
+   shader.fragmentShader=`varying float riverDepth;varying vec3 riverLocal;uniform vec3 waterSun;uniform vec4 waterAirState;uniform sampler2D waterGround,waterGroundColor;uniform float waterSize,waterGrid;
+    vec3 reflectSky(vec3 d){
+     float warmth=waterAirState.x,light=waterAirState.y,sunset=waterAirState.z,twilight=waterAirState.w,h=smoothstep(-.12,.86,d.y);
+     vec3 horizon=mix(vec3(.62,.73,.79),vec3(.94,.64,.38),warmth*.55);
+     vec3 c=mix(horizon,mix(vec3(.25,.47,.70),vec3(.20,.29,.49),warmth*.32),h);
+     float toward=pow(max(0.,dot(normalize(vec3(d.x,.001,d.z)),normalize(vec3(waterSun.x,.001,waterSun.z)))),1.5);
+     c=mix(c,mix(mix(vec3(.41,.19,.26),vec3(1.,.28,.045),toward*.76+.24),vec3(.095,.13,.29),smoothstep(-.05,.70,d.y)),sunset);
+     c=mix(c,mix(vec3(.22,.15,.28),vec3(.035,.075,.19),h),twilight*.80);
+     return (c+vec3(1.,.72,.42)*pow(max(0.,dot(d,waterSun)),28.)*.14*(1.-twilight))*light;
+    }
+    float bankH(vec2 uv){vec2 p=clamp(uv,0.,1.)*(waterGrid-1.),g=min(floor(p),vec2(waterGrid-2.)),f=p-g;vec2 a=(g+.5)/waterGrid,b=vec2(1./waterGrid,0.),c=b.yx;
+     return mix(mix(texture2D(waterGround,a).r,texture2D(waterGround,a+b).r,f.x),mix(texture2D(waterGround,a+c).r,texture2D(waterGround,a+b+c).r,f.x),f.y);}
+   `+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-    float shallow=1.-smoothstep(.02,1.15,riverDepth);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.205,.182,.113),shallow*.38);
-   `).replace('#include <opaque_fragment>',`float grazing=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),4.);
-    vec3 skyReflection=vec3(.42,.49,.50);
-    outgoingLight=mix(outgoingLight,skyReflection*(.24+.55*clamp(length(outgoingLight),0.,1.)),.035+.16*grazing);
+    float shallow=1.-smoothstep(.06,1.15,riverDepth);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.205,.182,.113),shallow*.22);
+   `).replace('#include <opaque_fragment>',`
+    vec3 V=normalize(vViewPosition);
+    float cosV=clamp(dot(normal,V),0.,1.),F=.022+.978*pow(1.-cosV,5.);
+    vec3 R=normalize(inverseTransformDirection(reflect(-V,normal),viewMatrix)),reflected=reflectSky(R);
+    // Approximate nearby reflected banks with three fixed heightfield samples.
+    if(F>.045&&R.y<.34){float coverage=0.;
+     for(int i=0;i<3;i++){float travel=i==0?3.5:i==1?9.:22.;vec2 uv=(riverLocal.xz+R.xz*travel)/waterSize+.5;
+      if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
+       float hit=smoothstep(-.18,.65,bankH(uv)-(riverLocal.y+R.y*travel))*(1.-coverage);
+       vec3 bank=texture2D(waterGroundColor,vec2(uv.x,1.-uv.y)).rgb*waterAirState.y*.82;
+       reflected=mix(reflected,bank,hit*.82);coverage+=hit;
+      }
+     }
+    }
+    float transmission=.91*exp(-riverDepth/max(.25,cosV)*1.32),opacity=1.-(1.-F)*transmission;
+    outgoingLight=mix(outgoingLight,reflected,clamp(F/max(.08,opacity),0.,1.));
+    diffuseColor.a=clamp(opacity,.10,1.);
     #include <opaque_fragment>`);
   };
-  for(const chunk of waterChunks.values()){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(chunk.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(chunk.n,3));g.setAttribute('waterDepth',new THREE.Float32BufferAttribute(chunk.d,1));g.computeBoundingSphere();const surface=new THREE.Mesh(g,wm);surface.receiveShadow=false;mesh.add(surface)}
+  for(const chunk of waterChunks.values()){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(chunk.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(chunk.n,3));g.setAttribute('waterDepth',new THREE.Float32BufferAttribute(chunk.d,1));g.computeBoundingSphere();const surface=new THREE.Mesh(g,wm);surface.receiveShadow=false;surface.renderOrder=2;mesh.add(surface)}
+  const foam=makeLocalizedRiverFoam(data);if(foam)mesh.add(foam);
  }
 
 
  mesh.onBeforeRender=()=>{cloudTime.value=matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()/1000};
  return mesh;
+}
+// Sparse, downstream-only surface particles. No foam texture or fluid simulation.
+function makeLocalizedRiverFoam(data){
+ data.waterFoamSites=[];if(typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches)return null;
+ const candidates=[],half=data.size/2,norm=(x,z)=>{const l=Math.hypot(x,z)||1;return [x/l,z/l]},dot=(a,b)=>a[0]*b[0]+a[1]*b[1];
+ const wet=(x,z)=>{if(Math.abs(x)>half-.25||Math.abs(z)>half-.25)return undefined;const y=waterSurfaceAt(data,x,z);return Number.isFinite(y)&&y-terrainHeight(data,x,z)+data.minElevation>.085?y:undefined};
+ for(const p of data.flatWaterRegions||[]){
+  const flow=p.waterFlow;if(p.waterConnector||!flow||Math.hypot(...flow)<.5)continue;
+  for(const [ri,raw] of [p.ring,...(p.holes||[])].entries()){
+   const ring=roundedRing(raw,.55);if(ring.length<3)continue;
+   const lengths=[0];for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length];lengths.push(lengths.at(-1)+Math.hypot(b[0]-a[0],b[1]-a[1]))}
+   const total=lengths.at(-1);if(total<15)continue;
+   const at=t=>{t=(t%total+total)%total;let lo=0,hi=ring.length;while(lo+1<hi){const m=(lo+hi)>>1;if(lengths[m]<=t)lo=m;else hi=m}const a=ring[lo],b=ring[(lo+1)%ring.length],u=(t-lengths[lo])/Math.max(.0001,lengths[lo+1]-lengths[lo]);return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u]};
+   for(let t=0;t<total;t+=Math.max(3.2,total/1000)){
+    const c=at(t),a=at(t-5),b=at(t+5),axis=norm(b[0]-a[0],b[1]-a[1]);let inward=null,origin=null;
+    for(const sign of [-1,1]){const n=[-axis[1]*sign,axis[0]*sign];if(wet(c[0]-n[0]*.85,c[1]-n[1]*.85)!==undefined)continue;for(const offset of [.55,.85,1.2,1.65]){const x=c[0]+n[0]*offset,z=c[1]+n[1]*offset,y=wet(x,z);if(y!==undefined){inward=n;origin=[x,y+.025,z];break}}if(origin)break}
+    if(!origin)continue;
+    // The local bank tangent follows the bend; use DEM fall to orient it if reliable,
+    // otherwise retain the established downstream direction of the connected river.
+    const delta=waterElevation(p,...a)-waterElevation(p,...b),sign=Math.abs(delta)>.14?Math.sign(delta):dot(axis,flow)>=0?1:-1;
+    const upstream=sign>0?a:b,downstream=sign>0?b:a;
+    const incoming=norm(c[0]-upstream[0],c[1]-upstream[1]),outgoing=norm(downstream[0]-c[0],downstream[1]-c[1]);
+    const impact=-dot(incoming,inward),island=ri>0&&-dot(flow,inward)>.38;
+    if(ri>0&&dot(flow,inward)>.18)continue; // never emit on the downstream/leeward face of an island
+    const turn=1-dot(incoming,outgoing);
+    if(!island&&(impact<.15||turn<.055))continue;
+    let direction=norm(outgoing[0]+axis[0]*sign*.5+inward[0]*.10,outgoing[1]+axis[1]*sign*.5+inward[1]*.10);
+    if(dot(direction,flow)<-.55&&Math.abs(delta)<.14)continue;
+    for(const length of [2.4,1.7,1.1]){
+     const end=[origin[0]+direction[0]*length,0,origin[2]+direction[1]*length],mid=[(origin[0]+end[0])*.5,0,(origin[2]+end[2])*.5];
+     let ok=true;for(let u=.2;u<=1.001;u+=.2)if(wet(origin[0]+(end[0]-origin[0])*u,origin[2]+(end[2]-origin[2])*u)===undefined){ok=false;break}if(!ok)continue;
+     end[1]=wet(end[0],end[2])+.025;mid[1]=wet(mid[0],mid[2])+.025;
+     candidates.push({origin,mid,end,score:Math.max(impact,island?.45:0)+turn*.6});break
+    }
+   }
+  }
+ }
+ candidates.sort((a,b)=>b.score-a.score);const chosen=[];
+ for(const p of candidates){if(chosen.length>=60)break;if(chosen.some(q=>Math.hypot(p.origin[0]-q.origin[0],p.origin[2]-q.origin[2])<8))continue;chosen.push(p)}
+ if(!chosen.length)return null;
+ const pos=[],mid=[],end=[],meta=[],rng=histRandom(97461);
+ for(const p of chosen){data.waterFoamSites.push(p.origin);for(let i=0;i<6;i++){pos.push(...p.origin);mid.push(...p.mid);end.push(...p.end);meta.push((i/6+rng()*.10)%1,.052+rng()*.075,.28+rng()*.20)}}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('foamMid',new THREE.Float32BufferAttribute(mid,3));g.setAttribute('foamEnd',new THREE.Float32BufferAttribute(end,3));g.setAttribute('foamMeta',new THREE.Float32BufferAttribute(meta,3));g.computeBoundingSphere();g.boundingSphere.radius+=3;
+ const mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{time:{value:0},pixelHeight:{value:800},waterAirState:waterAir.waterAirState},vertexShader:`
+  attribute vec3 foamMid,foamEnd,foamMeta;uniform float time,pixelHeight;varying float opacity,seed;
+  void main(){float age=fract(time*(.28+foamMeta.z*.36)+foamMeta.x);vec3 p=age<.5?mix(position,foamMid,age*2.):mix(foamMid,foamEnd,(age-.5)*2.);
+   seed=foamMeta.x;vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
+   float pixels=foamMeta.y*pixelHeight*projectionMatrix[1][1]*.5/max(1.,-mv.z);
+   opacity=smoothstep(0.,.11,age)*(1.-smoothstep(.55,1.,age))*(1.-smoothstep(25.,70.,length(mv.xyz)))*min(1.,pixels)*foamMeta.z;
+   gl_PointSize=clamp(pixels,1.,8.);
+  }`,fragmentShader:`
+  uniform vec4 waterAirState;varying float opacity,seed;
+  void main(){vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);float alpha=(1.-smoothstep(.08,1.,r))*opacity;
+   if(alpha<.012)discard;vec3 color=mix(vec3(.69,.73,.68),vec3(.86,.64,.45),waterAirState.z*.45)*waterAirState.y;
+   gl_FragColor=vec4(color,alpha);
+   #include <colorspace_fragment>
+  }`});
+ const points=new THREE.Points(g,mat);points.renderOrder=4;points.onBeforeRender=renderer=>{mat.uniforms.time.value=performance.now()/1000;mat.uniforms.pixelHeight.value=Math.min(1800,renderer.domElement.height)};return points;
 }
 function faceGeometry(face,datum,size){
  if(!Number.isFinite(datum)||!face.rings?.[0]?.every(p=>p.length>=3&&p.slice(0,3).every(Number.isFinite)))return null;
@@ -1169,8 +1263,9 @@ export function makeCrops(data,details){
   for(let ix=Math.ceil(x0/step);ix*step<x0+chunkSize;ix++)for(let iz=Math.ceil(z0/step);iz*step<z0+chunkSize;iz++){
    const rand=histRandom((Math.imul(ix,1597334677)^Math.imul(iz,3812015801)^739)>>>0),x=(ix+(rand()-.5)*.88)*step,z=(iz+(rand()-.5)*.88)*step;if(Math.abs(x)>half||Math.abs(z)>half)continue;
    const i=mask.sample(x,z);if(i<0)continue;if(data.mudSurface?.sample(x,z)>127){for(let j=0;j<3;j++){const xx=x+(rand()-.5)*step,zz=z+(rand()-.5)*step;if(data.mudSurface.sample(xx,zz)<128)continue;const y=terrainHeight(data,xx,zz)-data.minElevation;if(!Number.isFinite(y))continue;const r=.025+Math.pow(rand(),2)*.095;o.position.set(xx,y+r*.24,zz);o.rotation.set(rand()*.7,rand()*Math.PI*2,rand()*.65);o.scale.set(r*(.8+rand()*.7),r*(.36+rand()*.28),r*(.75+rand()*.65));o.updateMatrix();buckets.stone.push({matrix:o.matrix.clone(),color:tint.setHex([0x6a665b,0x857a66,0x9b8e79,0x686b66][Math.floor(rand()*4)]).clone()})}continue;}const a=mask.pixels,kind=a[i]>110?'grain':a[i+1]>100?'grass':null;if(!kind)continue;
-   const grain=kind==='grain',k=rand(),h=grain?.78+k*.30:a[i+2]>100?.40+k*.24:.17+k*.17;
-   const y=terrainHeight(data,x,z)-data.minElevation;if(!Number.isFinite(y))continue;o.position.set(x,y,z);o.rotation.set(0,rand()*Math.PI*2,0);o.scale.set(step*(.92+rand()*.16),h,step*(.92+rand()*.16));o.updateMatrix();buckets[kind].push({matrix:o.matrix.clone(),color:tint.setScalar(.87+rand()*.19).clone()});
+   const grain=kind==='grain',k=rand(),shore=!grain&&a[i+2]>=70&&a[i+2]<195,h=grain?.78+k*.30:shore?.66+k*.52:a[i+2]>100?.40+k*.24:.17+k*.17;
+   const y=terrainHeight(data,x,z)-data.minElevation;if(!Number.isFinite(y)||shore&&waterSurfaceAt(data,x,z)!==undefined)continue;o.position.set(x,y,z);o.rotation.set(0,rand()*Math.PI*2,0);o.scale.set(step*(.92+rand()*.16),h,step*(.92+rand()*.16));o.updateMatrix();buckets[kind].push({matrix:o.matrix.clone(),color:tint.setScalar(.87+rand()*.19).clone()});
+    if(shore)for(let j=0;j<2;j++){const xx=x+(rand()-.5)*step,zz=z+(rand()-.5)*step,k=mask.sample(xx,zz);if(k<0||a[k+1]<110||a[k+2]<70||a[k+2]>=195||waterSurfaceAt(data,xx,zz)!==undefined)continue;const yy=terrainHeight(data,xx,zz)-data.minElevation;if(!Number.isFinite(yy))continue;o.position.set(xx,yy,zz);o.rotation.set(0,rand()*Math.PI*2,0);o.scale.set(step*.72,.60+rand()*.66,step*.72);o.updateMatrix();buckets.grass.push({matrix:o.matrix.clone(),color:tint.setScalar(.83+rand()*.22).clone()})}
   }
   const meshes=[];for(const kind of types){const list=buckets[kind];if(!list.length)continue;for(let lod=0;lod<2;lod++){const k=kind+lod,m=new THREE.InstancedMesh(geom[k],mats[k],list.length);list.forEach((v,i)=>{m.setMatrixAt(i,v.matrix);m.setColorAt(i,v.color)});m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();m.boundingSphere.radius+=2;m.userData.cropLod=lod;m.userData.plantKind=kind;m.castShadow=m.receiveShadow=false;m.visible=false;group.add(m);meshes.push(m)}}
   if(buckets.stone.length){const m=new THREE.InstancedMesh(stoneGeo,stones,buckets.stone.length);buckets.stone.forEach((v,i)=>{m.setMatrixAt(i,v.matrix);m.setColorAt(i,v.color)});m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();m.userData.cropLod=2;m.userData.plantKind='stone';m.castShadow=false;m.receiveShadow=true;m.visible=false;group.add(m);meshes.push(m)}const out={meshes,last:0};cache.set(key,out);return out;
