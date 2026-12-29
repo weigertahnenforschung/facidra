@@ -42,7 +42,7 @@ def cached(path,signature):
     except (OSError,ValueError,TypeError):return False
 
 
-LABEL_PROMPT="""Input 1 is the historical cadastral survey. Input 2 is its aligned boundary and building-footprint reference. Create a square 4K cadastral annotation layer using the exact full extent of both inputs, edge to edge. Trace the reference boundaries and building footprints as thin pale gray (#DDDDDD) outlines on white. Keep every outline in its original position and shape. Read every legible numerical identifier from input 1 and place it inside its corresponding footprint or parcel at its actual position. Use clear black sans-serif text with H prefix for house numbers, P for parcel numbers, PG for Gemeinde. Use small text where necessary; only if impossible, use a unique colored dot inside the correct region and a nearby matching colored label. Do not invent identifiers or positions. No title, axes, legend, margins, grid overlay, scale, or decorative elements. Do not crop, shift, rescale or rearrange the map. Preserve all four corners."""
+LABEL_PROMPT="""Input 1 is the historical cadastral survey and the sole source of identifiers. Input 2 is the aligned boundary and building-footprint reference, for geometry only. Create a square 4K annotation layer, preserving the exact full extent, all four corners, every boundary and building footprint in its original position, as very thin pale gray (#DDDDDD) outlines on white. PRIORITY: exhaustive, literal transcription of EVERY visible numeric label in input 1, including tiny, faint, rotated and densely packed numbers in the village, fields, outbuildings and narrow parcels. Systematically inspect the entire map in small sections, row by row, and check every footprint and every parcel before finalizing. Do not select only prominent numbers or omit repeated numbers; transcribe every occurrence at its original location inside its corresponding region. Copy the actual digits and any original suffix or fraction exactly, never renumber, classify, infer ownership or add H, P or any other prefix. Use only the original numeric labels in clear black sans-serif type; reduce font size as needed to fit without crossing boundaries or overlapping other labels. If a number cannot fit, use a unique colored dot at its exact location and a nearby matching colored number. Leave genuinely unreadable or unlabeled regions blank rather than guessing. No names, titles, axes, legend, margins, grid overlay, scale or decoration. No cropping, shifting, zooming or rearranging. Before returning, check the original again for missed labels, especially the smallest ones."""
 def orange_pixels(im):
     rgb=np.asarray(im.convert("RGB"),dtype=np.int16)
     r,g,b=rgb[:,:,0],rgb[:,:,1],rgb[:,:,2]
@@ -95,25 +95,24 @@ def read_label_image(path,region):
     for y0 in (0,max(0,h//2-100)):
         for x0 in (0,max(0,w//2-100)):
             tile=gray[y0:min(h,y0+h//2+100),x0:min(w,x0+w//2+100)]
+            # Magnify generated text for small labels, preserving its original coordinates.
+            tile=cv2.resize(tile,None,fx=2,fy=2,interpolation=cv2.INTER_CUBIC)
             ok,buf=cv2.imencode(".png",tile)
-            proc=subprocess.run(["tesseract","stdin","stdout","-l","eng","--psm","11","--dpi","300","-c","tessedit_char_whitelist=HPG0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ/.-","tsv"],input=buf.tobytes(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True)
+            proc=subprocess.run(["tesseract","stdin","stdout","-l","eng","--psm","11","--dpi","300","-c","tessedit_char_whitelist=0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ/.-","tsv"],input=buf.tobytes(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True)
             rows=list(csv.DictReader(io.StringIO(proc.stdout.decode(errors="replace")),delimiter="\t"))
-            for j,row in enumerate(rows):
+            for row in rows:
                 token=row.get("text","").strip()
                 if not token:continue
                 try:
                     if float(row["conf"])<50:continue
                     x,y,bw,bh=[int(row[k]) for k in ("left","top","width","height")]
                 except (ValueError,KeyError):continue
-                if token in ("H","P") and j+1<len(rows):
-                    nxt=rows[j+1];tail=nxt.get("text","").strip()
-                    if nxt.get("line_num")==row.get("line_num") and nxt.get("block_num")==row.get("block_num") and re.fullmatch(r"[0-9]+[a-zA-Z]?(?:[/.-][0-9]+[a-zA-Z]?)?|G",tail) and int(nxt["left"])-x-bw<=bh:
-                        token+=tail;bw=int(nxt["left"])+int(nxt["width"])-x
-                match=re.fullmatch(r"([HP])([0-9]+[a-zA-Z]?(?:[/.-][0-9]+[a-zA-Z]?)?|G)",token)
-                if not match:continue
+                if not re.fullmatch(r"[0-9]+[a-zA-Z]?(?:[/.-][0-9]+[a-zA-Z]?)*",token):continue
+                right=(x+bw+1)//2;bottom=(y+bh+1)//2
+                x//=2;y//=2;bw=right-x;bh=bottom-y
                 x+=x0;y+=y0;cx=x+bw//2;cy=y+bh//2
                 if not (0<=cx<w and 0<=cy<h):continue
-                kind="house" if match[1]=="H" else "parcel";number=match[2]
+                kind="parcel";number=token  # Neutral candidate; classify from existing geometry later.
                 colors=rgb[y:y+bh,x:x+bw][color[y:y+bh,x:x+bw]]
                 if len(colors)>3:
                     tint=np.median(colors,axis=0)
@@ -333,6 +332,35 @@ def assign_house_points(scene,parcels,meta):
         if len(ns)==1:b["grid_house_number"]=next(iter(ns))
     print(f"{sum(bool(b.get('grid_house_number')) for b in buildings)} Hausnummern über nummerierte Grenzflächen zugeordnet.",flush=True)
 
+def classify_numeric_labels(scene,parcels,meta):
+    # Assign untyped numerical labels using existing building footprints.
+    from historical_details import footprint
+    from shapely.affinity import affine_transform
+    size=scene["size"];dx,dy=meta.get("shift_m",[0,0])
+    regions=[]
+    for p in parcels:
+        g=Polygon(p["boundary"],p.get("holes",[]))
+        if g.is_valid:
+            g=affine_transform(g,[size/1000,0,0,size/1000,-size/2+dx,-size/2-dy])
+            if g.area>=7:regions.append((g,p))
+    from shapely.strtree import STRtree
+    footprints=[footprint(b) for b in scene["historical"]]
+    footprints=[g for g in footprints if not g.is_empty and g.area>=7]
+    index=STRtree(footprints)
+    recovered=0
+    for g,p in regions:
+        if p.get("label_kind")!="parcel" or p.get("number_conflict") or not re.fullmatch(r"\d+[a-zA-Z]?",str(p.get("number") or "")):continue
+        matches=[]
+        for i in index.query(g):
+            fp=footprints[int(i)]
+            overlap=g.intersection(fp).area
+            if overlap/g.area>=.75 and overlap/fp.area>=.60:matches.append(fp)
+        if len(matches)==1:
+            p["label_kind"]="house"
+            p["house_number_inferred"]=True
+            recovered+=1
+    print(f"{recovered} numerische Flächenbeschriftungen geometrisch als Hausnummern zugeordnet (nicht separat OCR-bestätigt).",flush=True)
+
 def refine_buildings(meta,parcels,ownership=None):
     import rasterio
     from shapely.geometry import Polygon
@@ -352,26 +380,8 @@ def refine_buildings(meta,parcels,ownership=None):
         if not g.is_valid:continue
         g=affine_transform(g,[size/1000,0,0,size/1000,-size/2+dx,-size/2-dy])
         if g.area>=7:regions.append((g,p))
-    # Recover numeric labels classified as parcels only where the region
-    # closely matches a building footprint. Never infer from nearby labels.
-    from shapely.strtree import STRtree
-    footprints=[footprint(b) for b in scene["historical"]]
-    footprints=[g for g in footprints if not g.is_empty and g.area>=7]
-    index=STRtree(footprints)
-    recovered=0
-    for g,p in regions:
-        if p.get("label_kind")!="parcel" or p.get("number_conflict") or not re.fullmatch(r"\d+[a-zA-Z]?",str(p.get("number") or "")):continue
-        matches=[]
-        for i in index.query(g):
-            fp=footprints[int(i)]
-            overlap=g.intersection(fp).area
-            if overlap/g.area>=.75 and overlap/fp.area>=.60:matches.append(fp)
-        if len(matches)==1:
-            p["label_kind"]="house"
-            p["house_number_inferred"]=True
-            recovered+=1
+    classify_numeric_labels(scene,parcels,meta)
     if ownership:ownership()
-    print(f"{recovered} numerische Flächenbeschriftungen geometrisch als Hausnummern zugeordnet (nicht separat OCR-bestätigt).",flush=True)
     with rasterio.open(SOURCE/"terrain.tif") as ds:terrain=ds.read(1)
     import math
     output=[];changed=0
@@ -564,7 +574,7 @@ def main():
     need_image=args.refresh or not raw_path.exists() or not cached(raw_meta,sig)
     if (args.resume_ocr or (args.refresh_ocr and not args.refresh)) and need_image:
         raise SystemExit("Passendes Grenzbild fehlt. Bitte zuerst Grenzbild erstellen; keine API-Kosten.")
-    def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":image_model,"method":"image-ocr-v1","label_revision":2}
+    def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":image_model,"method":"image-ocr-v1","label_revision":3}
     need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or not cached(ocr_path,ocr_signature()) or read(ocr_path).get("method")!="image-ocr-v1")
     if args.vision_ocr:
         if need_image:raise SystemExit("Passendes Grenzbild fehlt. Keine API-Anfrage.")
@@ -634,11 +644,11 @@ def main():
     houses,unassigned=apply_readings(raw,region,by_region)
     unassigned+=raw.get("unassigned",[])
     def ownership():propagate_ownership(grid,high_scan(original),region,by_region)
-    from collections import Counter
-    print('OCR-Kategorien:',dict(Counter(r.get('kind') for r in raw.get('readings',[]))),flush=True)
+    print('OCR-Nummern (vor geometrischer Zuordnung):',len(raw.get('readings',[])),flush=True)
     if args.assign_only or args.vision_ocr or args.refresh_ocr:
+        scene=read(OUT/"scene.json");classify_numeric_labels(scene,parcels,meta)
         ownership()
-        scene=read(OUT/"scene.json");assign_house_points(scene,parcels,meta);write_json(OUT/"scene.json",scene)
+        assign_house_points(scene,parcels,meta);write_json(OUT/"scene.json",scene)
     else:refine_buildings(meta,parcels,ownership)
     houses=[{"number":r["number"],"point":r["point"],"region_id":ident} for ident,options in by_region.items() for p in options for r in p.get("readings",[]) if r["kind"]=="house"]
     write_json(OUT/"parcel-grid.json",{"version":VERSION,"bbox":meta["bbox"],"source_sha256":sd,"grid_sha256":osig["grid"],"ocr_complete":bool(raw),"ocr_method":raw.get("method"),"parcels":parcels,"house_numbers":houses,"unassigned":unassigned})
