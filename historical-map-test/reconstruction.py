@@ -836,6 +836,22 @@ def surface_parcels(path):
         log(f"Kataster für Ackerfarben noch nicht verfügbar: {exc}")
         return []
 
+GROUND_VERSION="native-dop-patchmatch-v1"
+
+def resize_grid(a, size):
+    if a.shape[:2]==(size,size):return a
+    if a.dtype==bool:return cv2.resize(a.astype(np.uint8),(size,size),interpolation=cv2.INTER_NEAREST)>0
+    return cv2.resize(a,(size,size),interpolation=cv2.INTER_NEAREST)
+
+def ground_photo(photo,size):
+    if size==photo.shape[1]:return photo,"original-dop"
+    try:
+        log(f"DOP: Luftbild direkt mit {size} × {size} Pixeln laden.")
+        return p.dop_hd(size),"wms-dop"
+    except (OSError,ValueError,RuntimeError) as exc:
+        log(f"HD-DOP nicht verfügbar ({exc}); vorhandenes Luftbild vor PatchMatch interpolieren.")
+        return cv2.resize(photo,(size,size),interpolation=cv2.INTER_CUBIC),"interpolated-dop"
+
 def refresh_field_water(path=OUT,source=SOURCE/"dop.png",details=None):
     """Update only fields and reconstructed water in an already completed place."""
     from patchmatch_ground import field_surfaces,water_fallback,erase,FIELD_WATER_VERSION
@@ -847,15 +863,19 @@ def refresh_field_water(path=OUT,source=SOURCE/"dop.png",details=None):
     info=json.loads(manifest.read_text())
     if info.get("status")!="complete":raise ValueError("Zuerst die Bodenberechnung abschließen.")
     ground=np.asarray(Image.open(path/"ground.png").convert("RGB"))
-    if info.get("ground_hd_version") and (path/"ground-before-hd.png").exists():
+    if info.get("ground_hd_version")=="2x-detail-v1" and (path/"ground-before-hd.png").exists():
         ground=np.asarray(Image.open(path/"ground-before-hd.png").convert("RGB"))
     original=np.asarray(Image.open(source).convert("RGB"))
     target=np.asarray(Image.open(path/"target.png").convert("RGB"))
-    if ground.shape!=original.shape or ground.shape!=target.shape:raise ValueError("Boden und DOP haben unterschiedliche Abmessungen.")
+    size=ground.shape[1]
+    if ground.shape[:2]!=(size,size):raise ValueError("Boden muss quadratisch sein.")
+    if original.shape!=ground.shape:
+        if path==OUT and info.get("ground_photo_source")!="interpolated-dop":original,_=ground_photo(original,size)
+        else:original=cv2.resize(original,(size,size),interpolation=cv2.INTER_CUBIC)
+    target=resize_grid(target,size)
     def read(name):
         mask=np.asarray(Image.open(path/name).convert("L"))>0
-        if mask.shape!=ground.shape[:2]:raise ValueError("Bodenmaske hat abweichende Abmessungen: "+name)
-        return mask
+        return resize_grid(mask,size)
     labels=np.full(target.shape[:2],6,np.uint8)
     for i,c in enumerate(PALETTE):labels[np.all(target==c,axis=2)]=i
     change=read("difference.png");water=read("modern-water.png")
@@ -869,17 +889,17 @@ def refresh_field_water(path=OUT,source=SOURCE/"dop.png",details=None):
     if base is None:
         modern_cls=None
         if (path/"modern-land.png").exists():
-            modern_rgb=np.asarray(Image.open(path/"modern-land.png").convert("RGB"))
+            modern_rgb=resize_grid(np.asarray(Image.open(path/"modern-land.png").convert("RGB")),size)
             modern_cls=np.full(labels.shape,6,np.uint8)
             for i,c in enumerate(PALETTE):modern_cls[np.all(modern_rgb==c,axis=2)]=i
         def save_base(image):
             Image.fromarray(image).save(base_path)
-        erase(original,labels,change&fields,read("modern-buildings.png"),read("modern-roads.png"),water,metre,log,lambda *args:None,modern_cls,cache_root=p.CACHE,base_callback=save_base)
+        erase(original,labels,change&fields,read("modern-buildings.png"),read("modern-roads.png"),water,metre,log,lambda *args:None,modern_cls,cache_root=p.CACHE,base_callback=save_base,patch_scale=max(1,size//N))
         base=np.asarray(Image.open(base_path).convert("RGB"))
     # Existing meadows and arable land are valid photographic ground donors.
     base=base.copy()
     if (path/"modern-land.png").exists():
-        modern_rgb=np.asarray(Image.open(path/"modern-land.png").convert("RGB"))
+        modern_rgb=resize_grid(np.asarray(Image.open(path/"modern-land.png").convert("RGB")),size)
         compatible=fields&(np.all(modern_rgb==PALETTE[2],axis=2)|np.all(modern_rgb==PALETTE[3],axis=2))
         compatible &= ~(read("modern-buildings.png")|read("modern-roads.png")|water)
         base[compatible]=original[compatible]
@@ -895,21 +915,31 @@ def refresh_field_water(path=OUT,source=SOURCE/"dop.png",details=None):
     backup=path/"ground-before-field-water.png"
     if not backup.exists():shutil.copy2(path/"ground.png",backup)
     tmp=path/"ground-field-water-tmp.png";Image.fromarray(result).save(tmp);tmp.replace(path/"ground.png")
-    info.pop("ground_hd_version",None);info["field_water_version"]=FIELD_WATER_VERSION;info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
+    if info.get("ground_hd_version")=="2x-detail-v1":info.pop("ground_hd_version",None)
+    info["field_water_version"]=FIELD_WATER_VERSION;info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
     log("Ackerfarben und rekonstruiertes Wasser aktualisiert. Andere Bodenflächen, Geometrie und Kataster unverändert.")
 
-def ai_ground(photo,labels,change,info):
+def ai_ground(photo,labels,change,info,preview=True):
     from patchmatch_ground import erase
-    def read(name):return np.asarray(Image.open(OUT/name).convert("L"))>0
-    def progress(done,total,preview):
-        tmp=OUT/"ground-preview-tmp.png";Image.fromarray(preview).save(tmp,compress_level=1);tmp.replace(OUT/"ground.png")
+    # Keep terrain/registration grids unchanged. Only the photographic bake grows.
+    factor=2
+    size=labels.shape[1]*factor
+    photo,source_kind=ground_photo(photo,size)
+    labels=resize_grid(labels,size);change=resize_grid(change,size)
+    def read(name):return resize_grid(np.asarray(Image.open(OUT/name).convert("L"))>0,size)
+    def progress(done,total,image):
+        if not preview:return
+        tmp=OUT/"ground-preview-tmp.png";Image.fromarray(cv2.resize(image,(N,N),interpolation=cv2.INTER_AREA)).save(tmp,compress_level=1);tmp.replace(OUT/"ground.png")
         info["progress"]=[done,total];info["preview_revision"]=str(time.time_ns());write_json(OUT/"manifest.json",info)
-    modern_rgb=np.asarray(Image.open(OUT/"modern-land.png").convert("RGB"))
-    modern_cls=np.full((N,N),6,np.uint8)
+    modern_rgb=resize_grid(np.asarray(Image.open(OUT/"modern-land.png").convert("RGB")),size)
+    modern_cls=np.full(labels.shape,6,np.uint8)
     for i,c in enumerate(PALETTE):modern_cls[np.all(modern_rgb==c,axis=2)]=i
-    historical_rgb=np.asarray(Image.open(OUT/"mask.png").convert("RGB"))
+    historical_rgb=resize_grid(np.asarray(Image.open(OUT/"mask.png").convert("RGB")),size)
     historical_buildings=np.all(historical_rgb==PALETTE[0],axis=2)|np.all(historical_rgb==SPECIAL_COLORS[CHURCH],axis=2)
-    return erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S,log,progress,modern_cls,cache_root=p.CACHE,historic_buildings=historical_buildings,parcels=surface_parcels(OUT),base_callback=lambda image:Image.fromarray(image).save(OUT/"ground-untinted-v4.png"))
+    del modern_rgb,historical_rgb
+    result=erase(photo,labels,change,read("modern-buildings.png"),read("modern-roads.png"),read("modern-water.png"),S/factor,log,progress,modern_cls,cache_root=p.CACHE,historic_buildings=historical_buildings,parcels=surface_parcels(OUT),base_callback=lambda image:Image.fromarray(image).save(OUT/"ground-untinted-v4.png"),patch_scale=factor)
+    info["ground_hd_version"]=GROUND_VERSION;info["ground_photo_source"]=source_kind;info["ground_resolution"]=size
+    return result
 
 def vendor():
     for name,url in [("three.module.js","https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js"),("OrbitControls.js","https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/controls/OrbitControls.js")]:
@@ -982,53 +1012,43 @@ def refresh_semantic_ground():
     modern_cls=np.full(labels.shape,6,np.uint8)
     for i,col in enumerate(PALETTE):modern_cls[np.all(modern==col,axis=2)]=i
     ground=OUT/"ground.png";backup=OUT/"ground-before-semantic-splat.png"
+    with Image.open(ground) as current:
+        current_size=current.size
+    if backup.exists():
+        with Image.open(backup) as old:stale=old.size!=current_size
+        if stale:backup.unlink()
     if not backup.exists():shutil.copy2(ground,backup)
     photo=np.asarray(Image.open(backup).convert("RGB"))
-    if photo.shape!=original.shape:raise ValueError("Boden vor Upscaling wiederherstellen, dann erneut aktualisieren.")
+    size=photo.shape[1]
+    if photo.shape!=original.shape:
+        original,_=ground_photo(original,size)
+        labels=resize_grid(labels,size);modern_cls=resize_grid(modern_cls,size)
+    def read(name):return resize_grid(np.asarray(Image.open(OUT/name).convert("L"))>0,size)
     result=semantic_surfaces(photo,original,labels,read("difference.png"),float(info["size_m"])/labels.shape[1],log,modern_cls,read("modern-buildings.png")|read("modern-roads.png")|read("modern-water.png"))
     tmp=OUT/"ground-semantic-tmp.png";Image.fromarray(result).save(tmp);tmp.replace(ground)
     info["semantic_surface_version"]=SEMANTIC_SURFACE_VERSION;info.pop("replicate_output_sha",None);info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
 
 def high_definition_ground():
-    import cv2
-    """Bake a 2x ground texture with subpixel semantic edges and new fine detail."""
+    """Upgrade an existing texture without regenerating geometry or calling Gemini."""
     manifest=OUT/"manifest.json";info=json.loads(manifest.read_text())
     if info.get("status")!="complete":raise ValueError("Zuerst die Bodenberechnung abschließen.")
-    ground=OUT/"ground.png";backup=OUT/"ground-before-hd.png"
+    ground=OUT/"ground.png"
     target=np.asarray(Image.open(OUT/"target.png").convert("RGB"))
     h,w=target.shape[:2]
     with Image.open(ground) as current:
-        if current.size==(w,h):shutil.copy2(ground,backup)
-        elif current.size==(w*2,h*2) and info.get("ground_hd_version")=="2x-detail-v1":
-            log("HD-Boden bereits vorhanden.");return
-    base=np.asarray(Image.open(backup).convert("RGB"))
-    if base.shape[:2]!=(h,w):raise ValueError("Zuerst Boden in Originalauflösung wiederherstellen.")
-    labels=np.full((h,w),255,np.uint8)
+        if current.size==(w*2,h*2) and info.get("ground_hd_version")==GROUND_VERSION:
+            log("HD-PatchMatch bereits vorhanden.");return
+    labels=np.full((h,w),6,np.uint8)
     for i,col in enumerate(PALETTE):labels[np.all(target==col,axis=2)]=i
     change=np.asarray(Image.open(OUT/"difference.png").convert("L"))>0
-    out=cv2.resize(base,(w*2,h*2),interpolation=cv2.INTER_CUBIC)
-    rng=np.random.default_rng(72631)
-    # Work in strips; no full-resolution float RGB allocation.
-    for y in range(0,h*2,256):
-        end=min(h*2,y+256);a=max(0,y//2-4);b=min(h,(end+1)//2+4)
-        offset=y-a*2;length=end-y
-        def weight(mask):
-            f=cv2.resize(mask[a:b].astype(np.float32),(w*2,(b-a)*2),interpolation=cv2.INTER_LINEAR)
-            return f[offset:offset+length]
-        land=weight(change&np.isin(labels,[2,3,4,5,7]))
-        road=weight(labels==5);grass=weight(labels==2)
-        fine=rng.normal(0,1,(length,w*2)).astype(np.float32)
-        fine=cv2.GaussianBlur(fine,(3,3),.55)
-        strength=land*(9+road*9+grass*4)
-        strip=out[y:end].astype(np.float32)
-        strip+=fine[:,:,None]*strength[:,:,None]
-        out[y:end]=np.clip(strip,0,255).astype(np.uint8)
-    tmp=OUT/"ground-hd-tmp.png";Image.fromarray(out).save(tmp);tmp.replace(ground)
-    info["ground_hd_version"]="2x-detail-v1";info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
-    log("HD-Boden gespeichert: %d × %d Pixel."%(w*2,h*2))
+    result=ai_ground(rgb("dop.png"),labels,change,info,preview=False)
+    tmp=OUT/"ground-hd-tmp.png";Image.fromarray(result).save(tmp);tmp.replace(ground)
+    for name in ("ground-before-semantic-splat.png","ground-before-road-surface.png"):(OUT/name).unlink(missing_ok=True)
+    info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
+    log("HD-PatchMatch-Boden gespeichert: %d × %d Pixel."%(w*2,h*2))
 
 def main():
-    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args.add_argument("--restore-ground",action="store_true");args.add_argument("--upscale-ground",action="store_true");args.add_argument("--refresh-semantic-ground",action="store_true");args.add_argument("--hd-ground",action="store_true");args=args.parse_args()
+    args=argparse.ArgumentParser();args.add_argument("--rebuild",action="store_true");args.add_argument("--refresh-mask",action="store_true",help="Eine kostenpflichtige Nano-Banana-Bodenmaske neu erstellen");args.add_argument("--geometry-only",action="store_true");args.add_argument("--refresh-roads",action="store_true",help="Nur bereits rekonstruierte Wege und Höfe nachbearbeiten");args.add_argument("--refresh-surfaces",action="store_true",help="Nur Ackerfarben und rekonstruiertes Wasser lokal aktualisieren");args.add_argument("--restore-ground",action="store_true");args.add_argument("--upscale-ground",action="store_true");args.add_argument("--refresh-semantic-ground",action="store_true");args.add_argument("--hd-ground",action="store_true");args.add_argument("--export-ground-8k",action="store_true",help="Optionaler lokaler 2x-Export des HD-Bodens, ohne Upload");args=args.parse_args()
     if args.refresh_mask:
         if not GEMINI:raise SystemExit("--refresh-mask erfordert Gemini-Modus.")
         args.rebuild=True
@@ -1046,6 +1066,13 @@ def main():
             log("Originaler bearbeiteter Boden vor Replicate wiederhergestellt.");return
         if args.upscale_ground:
             upscale_ground();return
+        if args.export_ground_8k:
+            info=json.loads((OUT/"manifest.json").read_text())
+            if info.get("ground_hd_version")!=GROUND_VERSION:raise SystemExit("Zuerst --hd-ground ausführen.")
+            with Image.open(OUT/"ground.png") as im:
+                final=im.convert("RGB").resize((im.width*2,im.height*2),Image.Resampling.LANCZOS)
+            tmp=OUT/"ground-8k-tmp.png";final.save(tmp);tmp.replace(OUT/"ground-8k.png")
+            log("Optionaler 2x-Export: ground-8k.png (kein Upload).");return
         if args.hd_ground:
             high_definition_ground();return
         if args.refresh_semantic_ground:
@@ -1069,9 +1096,10 @@ def main():
             historical=np.asarray(Image.open(OUT/"mask.png").convert("RGB"))
             hist_buildings=np.all(historical==PALETTE[0],axis=2)|np.all(historical==SPECIAL_COLORS[CHURCH],axis=2)|np.all(historical==SPECIAL_COLORS[ECONOMY],axis=2)|np.all(historical==SPECIAL_COLORS[RUIN],axis=2)|np.all(historical==SPECIAL_COLORS[TOWER],axis=2)
             change=np.asarray(Image.open(OUT/"difference.png").convert("L"))>0
+            size=photo.shape[1];labels=resize_grid(labels,size);hist_buildings=resize_grid(hist_buildings,size);change=resize_grid(change,size)
             backup=OUT/"ground-before-road-surface.png"
             if not backup.exists():shutil.copy2(OUT/"ground.png",backup)
-            result=road_surfaces(photo,labels,change,hist_buildings,S,log)
+            result=road_surfaces(photo,labels,change,hist_buildings,p.SIZE_M/size,log)
             Image.fromarray(result).save(OUT/"ground-tmp.png");(OUT/"ground-tmp.png").replace(OUT/"ground.png")
             info["road_surface_version"]=ROAD_SURFACE_VERSION;info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
             log("Wege und Höfe aktualisiert. Andere Pixel, Geometrie und Kataster unverändert.");return
