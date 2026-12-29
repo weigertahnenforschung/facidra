@@ -163,6 +163,34 @@ class Handler(BaseHTTPRequestHandler):
             OLD,OUT,TITLE=DASHBOARD.folders()
         else:
             OLD,OUT,TITLE=p.OUT,globals()["OUT"],p.TITLE
+        if path=="/api/parcel-debug":
+            try:
+                from historical_details import load_details,read
+                raw=read(OUT/"parcel-grid-ocr.json")
+                grid=read(OUT/"parcel-grid.json") if (OUT/"parcel-grid.json").exists() else {}
+                details=load_details(OUT)
+                regions={}
+                for parcel in grid.get("parcels",[]):regions.setdefault(parcel.get("region_id"),[]).append(parcel)
+                visible={}
+                for parcel in details.get("parcels",[]):visible.setdefault(parcel.get("region_id"),[]).append(parcel)
+                diags={(d.get("number"),d.get("region_id"),tuple(d.get("source_point") or [])):d for d in details.get("readings",[])}
+                rows=[]
+                for r in raw.get("readings",[]):
+                    number=str(r.get("number",""));ident=r.get("region_id");pt=r.get("point");d=diags.get((number,ident,tuple(pt or [])),{})
+                    idx=d.get("building_index");buildings=details.get("buildings",[])
+                    final=buildings[idx].get("number") if isinstance(idx,int) and 0<=idx<len(buildings) else None
+                    candidates=regions.get(ident,[]);shown=visible.get(ident,[])
+                    if final is not None and str(final)==number:status="house"
+                    elif final is not None or any(p.get("number_conflict") for p in candidates):status="conflict"
+                    elif any(p.get("label_kind")=="house" and str(p.get("number"))==number for p in candidates):status="house-region"
+                    elif any(str(p.get("number"))==number for p in shown):status="parcel"
+                    elif shown and all(p.get("ownership_excluded") for p in shown):status="excluded"
+                    else:status="unassigned"
+                    rows.append({**r,"status":status,"building_index":idx,"building_number":final,"world_point":d.get("point")})
+                for r in raw.get("unassigned",[]):rows.append({**r,"status":"rejected"})
+                self.json_response({"rows":rows,"grid_version":grid.get("version"),"raw_count":len(raw.get("readings",[])),"house_count":sum(bool(b.get("number")) for b in details.get("buildings",[])),"parcel_count":len(details.get("parcels",[])),"numbered_count":sum(bool(p.get("number")) for p in details.get("parcels",[])),"label_image":"/reconstruction/parcel-grid-labels.png"});return
+            except FileNotFoundError:self.json_response({"error":"Noch keine gespeicherte Nummernerkennung."},404);return
+            except Exception as exc:self.json_response({"error":str(exc)},500);return
         if path=="/api/ocr-tiles":
             from PIL import Image
             tiles=[]
@@ -230,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path=="/historical-map-test.html":f=ROOT/"historical-map-test.html"
         elif path in ("/historical-scene.js","/cadastre-preview.js"):f=ROOT/path[1:]
         elif path.startswith("/data/") and path[6:] in {"manifest.json","historic.png","dop.png","terrain.png","terrain.tif","mask.png","vectors.geojson","mask.tif","mask.pgw"}:f=OLD/path[6:]
-        elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png","gemini-raw.png","gemini-meta.json","parcel-boundaries.png","parcel-grid-raw.png","removed-buildings.png"}:f=OUT/path[16:]
+        elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png","gemini-raw.png","gemini-meta.json","parcel-boundaries.png","parcel-grid-raw.png","parcel-grid-labels.png","parcel-grid-ocr.json","parcel-grid.json","removed-buildings.png"}:f=OUT/path[16:]
         elif path.startswith("/vendor/") and path[8:] in {"three.module.js","OrbitControls.js"}:f=BASE/"raw"/"vendor"/path[8:]
         else:self.send_error(404);return
         if not f.is_file():self.send_error(404);return
