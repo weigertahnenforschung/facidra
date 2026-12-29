@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // Fit the orthographic light frustum to the terrain instead of wasting texels on empty space.
 export function configureHistoricalShadows(renderer,sun,data){
  const size=data.size, mobile=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
- const resolution=Math.min(mobile?4096:8192,renderer.capabilities.maxTextureSize);
+ const resolution=Math.min(mobile?2048:4096,renderer.capabilities.maxTextureSize);
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
  sun.castShadow=true;sun.shadow.mapSize.set(resolution,resolution);sun.shadow.radius=1.15;
  let low=Infinity,high=-Infinity;for(const row of data.elevation||[])for(const v of row){if(Number.isFinite(v)){low=Math.min(low,v-data.minElevation);high=Math.max(high,v-data.minElevation)}}
@@ -28,6 +28,14 @@ export function configureHistoricalShadows(renderer,sun,data){
 
 function material(color,map=null){return new THREE.MeshStandardMaterial({color,map,roughness:.93,side:THREE.DoubleSide})}
 // Round digitised right-angle steps without moving a mapped boundary by more than the tolerance.
+// Remove raster stair-steps without moving surveyed boundaries by more than the chosen tolerance.
+function normalizedBoundary(input,tolerance=.48){
+ const r=input.filter((p,i)=>!i||Math.hypot(p[0]-input[i-1][0],p[1]-input[i-1][1])>.015);if(r.length>2&&Math.hypot(r[0][0]-r.at(-1)[0],r[0][1]-r.at(-1)[1])<.015)r.pop();if(r.length<=4)return r;
+ let a=0,b=0;for(let i=1;i<r.length;i++)if(r[i][0]<r[a][0])a=i;for(let i=0;i<r.length;i++)if(Math.hypot(r[i][0]-r[a][0],r[i][1]-r[a][1])>Math.hypot(r[b][0]-r[a][0],r[b][1]-r[a][1]))b=i;
+ const chain=(u,v)=>{const arr=[r[u]];while(u!==v){u=(u+1)%r.length;arr.push(r[u])}return arr};
+ function simplify(arr){const keep=new Uint8Array(arr.length);keep[0]=keep[arr.length-1]=1;const stack=[[0,arr.length-1]];while(stack.length){const [i,j]=stack.pop(),p=arr[i],q=arr[j],dx=q[0]-p[0],dz=q[1]-p[1],l=Math.max(1e-9,dx*dx+dz*dz);let best=tolerance*tolerance,k=-1;for(let h=i+1;h<j;h++){const x=arr[h][0]-p[0],z=arr[h][1]-p[1],t=Math.max(0,Math.min(1,(x*dx+z*dz)/l)),d=(x-t*dx)**2+(z-t*dz)**2;if(d>best){best=d;k=h}}if(k>=0){keep[k]=1;stack.push([i,k],[k,j])}}return arr.filter((_,i)=>keep[i])}
+ const out=[...simplify(chain(a,b)).slice(0,-1),...simplify(chain(b,a)).slice(0,-1)];return out.length>=3?out:r;
+}
 function roundedRing(input,tolerance=.55){
  const ring=input.filter((p,i)=>!i||Math.hypot(p[0]-input[i-1][0],p[1]-input[i-1][1])>.001);
  if(ring.length>2&&Math.hypot(ring[0][0]-ring.at(-1)[0],ring[0][1]-ring.at(-1)[1])<.001)ring.pop();
@@ -158,6 +166,10 @@ function vegetationMask(data,texture,details){
  const parcels=details?.parcels||[],v=data.vegetationRegions||{};
  for(const p of [...(v.grass||[]),...parcels.filter(p=>['garden','vegetation','meadow','grass'].includes(p.land_use))])draw(p,'#00ff00');
  for(const p of [...(data.fields||[]),...(v.fields||[]),...parcels.filter(p=>p.land_use==='field')])draw(p,'#ff0000');
+ const fields=(v.fields?.length?v.fields:data.fields?.length?data.fields:parcels.filter(p=>p.land_use==='field')).filter(p=>p.ring?.length>=3);
+ const harvest=fields.map((p,i)=>({p,i,key:histRandom((Math.imul(i+1,15823)^Math.round(p.ring[0][0]*31)^Math.round(p.ring[0][1]*53))>>>0)()})).sort((a,b)=>a.key-b.key).slice(0,Math.ceil(fields.length*.05));
+ for(const {p,i} of harvest){const [x0,z0,x1,z1]=regionBounds(p),rng=histRandom(71371+i*37),a=(x0+half)*scale,b=(z0+half)*scale,w=(x1-x0)*scale,h=(z1-z0)*scale;if(w<1||h<1)continue;ctx.save();ctx.beginPath();for(const r of [p.ring,...(p.holes||[])]){r.forEach(([x,z],k)=>ctx[k?'lineTo':'moveTo']((x+half)*scale,(z+half)*scale));ctx.closePath()}ctx.clip('evenodd');ctx.fillStyle='#0000ff';ctx.beginPath();const edge=.32+rng()*.30,flip=rng()<.5;ctx.moveTo(a+(flip?1:0)*w,b);for(let j=0;j<=7;j++){const f=edge+(rng()-.5)*.16;ctx.lineTo(a+w*(flip?1-f:f),b+h*j/7)}ctx.lineTo(a+(flip?1:0)*w,b+h);ctx.closePath();ctx.fill();ctx.restore()}
+
  // Recover taller grass along yard margins and leave the actual wheel paths clear.
  if(data.yardSurface){const yard=data.yardSurface,im=ctx.getImageData(0,0,n,n),a=im.data;for(let j=0;j<n;j++)for(let i=0;i<n;i++){const k=(j*n+i)*4,q=yard.sample((i+.5)/scale-half,(j+.5)/scale-half);if(q<0||yard.pixels[q]<80)continue;const regrow=yard.pixels[q+2],rut=yard.pixels[q+1];a[k]=0;a[k+1]=rut<95&&regrow>65?Math.min(255,regrow*2.35):0;a[k+2]=a[k+1]>100?220:0;a[k+3]=255}ctx.putImageData(im,0,0)}
  // Riparian growth band; buildings, roads and water are excluded below.
@@ -237,10 +249,10 @@ export function terrain(data,texture,details=null,custom={}){
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
  const cloudTime={value:0};mat.onBeforeCompile=shader=>{
- shader.uniforms.cloudTime=cloudTime;shader.uniforms.mudMask={value:mud.tex};shader.uniforms.yardMask={value:data.yardSurface?.tex||mud.tex};shader.uniforms.yardEnabled={value:data.yardSurface?1:0};shader.uniforms.localGrass={value:data.localGrassColor};shader.uniforms.localEarth={value:data.localEarthColor};shader.uniforms.mudTexel={value:1/mud.tex.image.width};shader.uniforms.yardTexel={value:1/(data.yardSurface?.n||1)};shader.uniforms.mudSize={value:s};shader.uniforms.mudColor={value:custom['mud-color']||texture};shader.uniforms.mudNormal={value:custom['mud-normal']||mud.tex};shader.uniforms.mudRoughness={value:custom['mud-roughness']||mud.tex};shader.uniforms.mudHeight={value:custom['mud-height']||mud.tex};
+ shader.uniforms.cloudTime=cloudTime;shader.uniforms.harvestMask={value:vegetation.tex};shader.uniforms.mudMask={value:mud.tex};shader.uniforms.yardMask={value:data.yardSurface?.tex||mud.tex};shader.uniforms.yardEnabled={value:data.yardSurface?1:0};shader.uniforms.localGrass={value:data.localGrassColor};shader.uniforms.localEarth={value:data.localEarthColor};shader.uniforms.mudTexel={value:1/mud.tex.image.width};shader.uniforms.yardTexel={value:1/(data.yardSurface?.n||1)};shader.uniforms.mudSize={value:s};shader.uniforms.mudColor={value:custom['mud-color']||texture};shader.uniforms.mudNormal={value:custom['mud-normal']||mud.tex};shader.uniforms.mudRoughness={value:custom['mud-roughness']||mud.tex};shader.uniforms.mudHeight={value:custom['mud-height']||mud.tex};
  shader.vertexShader='varying vec3 cloudWorld;varying vec2 mudLocal;\n'+shader.vertexShader;
  shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;mudLocal=position.xz;');
- shader.fragmentShader=`varying vec3 cloudWorld;varying vec2 mudLocal;uniform float cloudTime,mudSize,yardEnabled,mudTexel,yardTexel;uniform vec3 localGrass,localEarth;uniform sampler2D mudMask,mudColor,mudNormal,mudRoughness,mudHeight,yardMask;
+ shader.fragmentShader=`varying vec3 cloudWorld;varying vec2 mudLocal;uniform float cloudTime,mudSize,yardEnabled,mudTexel,yardTexel;uniform vec3 localGrass,localEarth;uniform sampler2D mudMask,mudColor,mudNormal,mudRoughness,mudHeight,yardMask,harvestMask;
  float groundHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  float groundNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(groundHash(i),groundHash(i+vec2(1,0)),f.x),mix(groundHash(i+vec2(0,1)),groundHash(i+vec2(1,1)),f.x),f.y);}
  `+shader.fragmentShader;
@@ -253,13 +265,14 @@ export function terrain(data,texture,details=null,custom={}){
  float fine=(groundNoise(gp*5.5)-.5)*(1.-smoothstep(.15,.65,length(fwidth(gp))));
  diffuseColor.rgb*=1.+land*(broad*.32+fine*.19);
  vec2 maskUV=mudLocal/mudSize+.5,roadSample=texture2D(mudMask,maskUV).rg;
+  vec3 harvest=texture2D(harvestMask,maskUV).rgb;float ploughed=smoothstep(.72,.97,harvest.b)*(1.-smoothstep(.02,.17,max(harvest.r,harvest.g)));diffuseColor.rgb=mix(diffuseColor.rgb,localEarth*(.80+.19*broad+.13*fine),ploughed*.68);
   vec3 yardSample=texture2D(yardMask,maskUV).rgb*yardEnabled;
   float grow=yardSample.r*yardSample.b,soil=yardSample.r*(1.-yardSample.b*.90);
   diffuseColor.rgb=mix(diffuseColor.rgb,localEarth,soil*.17);diffuseColor.rgb=mix(diffuseColor.rgb,localGrass*(1.+broad*.35+fine*.23),grow*.87);diffuseColor.rgb*=1.-yardSample.r*yardSample.g*.29;
  float road=max(roadSample.r,soil),wet=max(roadSample.g*roadSample.r,yardSample.r*yardSample.g);
  vec2 mudUV=gp/1.6;
  float mudDetail=1.-smoothstep(.10,.70,length(fwidth(gp)));
-  float microMud=(groundNoise(gp*22.)-.5)*(1.-smoothstep(.035,.18,length(fwidth(gp))));
+  float microMud=0.;if(road>.05&&mudDetail>.01)microMud=(groundNoise(gp*22.)-.5)*(1.-smoothstep(.035,.18,length(fwidth(gp))));
  ${custom['mud-color']?'diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(mudColor,mudUV).rgb,road*.30*mudDetail);':''}
  `);
  shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
@@ -278,7 +291,7 @@ export function terrain(data,texture,details=null,custom={}){
  `);
  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.38*smoothstep(.35,.68,cl);
  #include <opaque_fragment>`);
- };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v4-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
+ };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v5-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose()});
  // Clip water against the actual carved terrain triangles. Its perimeter
  // terminates at the bank intersection, not the original raster outline.
@@ -514,7 +527,7 @@ export function makeBuildings(data,items,texture,custom={}){
  const wallDirtMats=new Set([...walls,...barnWalls,...paintedTrim]);
  for(const m of wallDirtMats){
   const prior=m.onBeforeCompile,priorKey=m.customProgramCacheKey.bind(m),groundColor=data.vegetationGroundTexture,earth=data.localEarthColor||new THREE.Color(0x947b5c),grass=data.localGrassColor||new THREE.Color(0x77865a);
-  m.customProgramCacheKey=()=> 'historical-wall-weathering-v1-'+Number(!!groundColor)+Number(!!custom['mud-color'])+'-'+priorKey();
+  m.customProgramCacheKey=()=> 'historical-wall-weathering-v2-'+Number(!!groundColor)+Number(!!custom['mud-color'])+'-'+priorKey();
   m.onBeforeCompile=shader=>{
    prior?.call(m,shader);
    shader.uniforms.wallEarth={value:earth};shader.uniforms.wallGrass={value:grass};shader.uniforms.wallGroundSize={value:data.size};shader.uniforms.wallGroundTex={value:groundColor||custom['mud-color']||null};shader.uniforms.wallMudTex={value:custom['mud-color']||groundColor||null};
@@ -524,9 +537,9 @@ export function makeBuildings(data,items,texture,custom={}){
    float wallNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wallHash(i),wallHash(i+vec2(1,0)),f.x),mix(wallHash(i+vec2(0,1)),wallHash(i+vec2(1,1)),f.x),f.y);}
    `+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-    if(dirtHeight<.80){
+    if(dirtHeight<1.15){
      vec2 p=dirtPos.xz;float broad=wallNoise(p*.72),fine=wallNoise(vec2(p.x+p.y*.83,dirtPos.y)*17.);
-     float top=.09+.26*broad+.21*wallNoise(p*2.7),dirt=(1.-smoothstep(.025,top,max(0.,dirtHeight)))*(.40+.31*fine);
+     float exposure=wallNoise(p*.13);float top=.12+.34*broad+.20*wallNoise(p*2.7)+.40*exposure*exposure,dirt=(1.-smoothstep(.025,top,max(0.,dirtHeight)))*(.40+.30*fine+.20*exposure);
      vec3 dirtColor=wallEarth;
      ${groundColor?'vec3 local=texture2D(wallGroundTex,vec2(p.x/wallGroundSize+.5,.5-p.y/wallGroundSize)).rgb;dirtColor=mix(dirtColor,local,.26);':''}
      ${custom['mud-color']?'vec3 dust=texture2D(wallMudTex,vec2(p.x+p.y,dirtPos.y)*1.6).rgb;dirtColor*=clamp(.65+dot(dust,vec3(.2126,.7152,.0722)),.73,1.12);':''}
@@ -1000,7 +1013,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     spots.push({x,z,r});plantCount++;if(isTree)plants.tree(x,z,h,r,rng);else plants.shrub(x,z,h,r,rng);
    }
    if(p.clipped||p.area_m2>3500||segments>=7000)continue;
-   const r=roundedRing(p.fence_ring||p.ring,.85);if(r.length<3)continue;
+   const r=roundedRing(normalizedBoundary(p.fence_ring||p.ring,.48),.24);if(r.length<3)continue;
     let lastPost=null;
    for(let i=0;i<r.length;i++){
     let a=r[i],b=r[(i+1)%r.length];const len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len<.025)continue;
@@ -1263,6 +1276,22 @@ function chapelAxis(data,c){
  }
  return best||{ang:rectangularAxis([c.ring]),center:mid};
 }
+// Small rounded wheel guards at exposed building corners facing two road sides.
+function addCornerGuards(group,data){
+ const roads=data.vegetationRegions?.roads||data.walkways||[];if(!roads.length)return;
+ const bins=new Map(),cell=20;for(const p of roads){if(!p.ring?.length)continue;const [a,b,c,d]=regionBounds(p);for(let x=Math.floor(a/cell);x<=Math.floor(c/cell);x++)for(let z=Math.floor(b/cell);z<=Math.floor(d/cell);z++){const key=x+':'+z;if(!bins.has(key))bins.set(key,[]);bins.get(key).push(p)}}
+ const roadAt=(x,z)=>(bins.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).some(p=>inRegion(p,x,z)),occupied=buildFootprintIndex(data),items=[],rng=histRandom(4635);
+ for(const b of data.historical||[]){if(b.special_kind||rng()>.68)continue;const ring=normalizedBoundary(b.outline?.length>=3?b.outline:(b.faces||[]).find(f=>['roof','estimated-roof'].includes(f.kind))?.rings?.[0]?.map(p=>[p[0],p[2]])||[],.25);if(ring.length<3)continue;
+  const area=ring.reduce((s,p,i)=>{const q=ring[(i+1)%ring.length];return s+p[0]*q[1]-q[0]*p[1]},0),sign=Math.sign(area)||1;
+  for(let i=0;i<ring.length;i++){const p=ring[(i+ring.length-1)%ring.length],q=ring[i],r=ring[(i+1)%ring.length],a=Math.hypot(q[0]-p[0],q[1]-p[1]),b=Math.hypot(r[0]-q[0],r[1]-q[1]);if(a<2||b<2)continue;
+   const ux=(q[0]-p[0])/a,uz=(q[1]-p[1])/a,vx=(r[0]-q[0])/b,vz=(r[1]-q[1])/b;if((ux*vz-uz*vx)*sign<.42||Math.abs(ux*vx+uz*vz)>.75)continue;
+   const ax=uz*sign,az=-ux*sign,bx=vz*sign,bz=-vx*sign,n=Math.hypot(ax+bx,az+bz)||1;
+   const sideA=[.8,1.7,2.7].some(d=>roadAt(q[0]-ux*1.4+ax*d,q[1]-uz*1.4+az*d)),sideB=[.8,1.7,2.7].some(d=>roadAt(q[0]+vx*1.4+bx*d,q[1]+vz*1.4+bz*d));if(!sideA||!sideB)continue;
+   const x=q[0]+(ax+bx)/n*.30,z=q[1]+(az+bz)/n*.30;if(occupied(x,z)||items.some(p=>Math.hypot(p.x-x,p.z-z)<2))continue;items.push({x,z,y:terrainHeight(data,x,z)-data.minElevation,scale:.82+rng()*.30});break;
+  }if(items.length>=120)break;
+ }
+ if(!items.length)return;const geo=new THREE.LatheGeometry([[0,-.08],[.25,-.08],[.25,.25],[.23,.46],[.18,.59],[.10,.66],[0,.67]].map(p=>new THREE.Vector2(...p)),10),mat=new THREE.MeshStandardMaterial({color:0x918479,roughness:.98}),mesh=new THREE.InstancedMesh(geo,mat,items.length),o=new THREE.Object3D();items.forEach((v,i)=>{o.position.set(v.x,v.y,v.z);o.scale.setScalar(v.scale);o.updateMatrix();mesh.setMatrixAt(i,o.matrix)});mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
+}
 function addCemeteries(group,data){
  const regions=(data.cemeteries||[]).filter(p=>p.ring?.length>=3);if(!regions.length)return;
  const ground=new THREE.MeshStandardMaterial({color:0xffffff,map:noiseTexture([136,114,87],123),roughness:1,side:THREE.DoubleSide});
@@ -1276,7 +1305,8 @@ function addCemeteries(group,data){
    const a=ring[i],b=ring[(i+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz);if(l<.15)continue;
    if([0,1].some(k=>Math.abs(a[k])>half-.5&&Math.abs(b[k])>half-.5&&Math.sign(a[k])===Math.sign(b[k])))continue;
    const n=Math.max(1,Math.ceil(l/1.6)),nx=-dz/l,nz=dx/l;
-   const at=(t,w,y)=>{const x=a[0]+dx*t+nx*w,z=a[1]+dz*t+nz*w;return [x,h(a[0]+dx*t,a[1]+dz*t)+y,z]};
+   const join=k=>{const p=ring[(k+ring.length-1)%ring.length],q=ring[k],r=ring[(k+1)%ring.length],u=Math.hypot(q[0]-p[0],q[1]-p[1])||1,v=Math.hypot(r[0]-q[0],r[1]-q[1])||1,ax=-(q[1]-p[1])/u,az=(q[0]-p[0])/u,bx=-(r[1]-q[1])/v,bz=(r[0]-q[0])/v,den=Math.max(.35,1+ax*bx+az*bz);return [(ax+bx)/den,(az+bz)/den]};const ja=join(i),jb=join((i+1)%ring.length);
+   const at=(t,w,y)=>{const normal=t===0?ja:t===1?jb:[nx,nz],x=a[0]+dx*t+normal[0]*w,z=a[1]+dz*t+normal[1]*w;return [x,h(a[0]+dx*t,a[1]+dz*t)+y,z]};
    for(let j=0;j<n;j++){
     const u=j/n,v=(j+1)/n,m=(u+v)/2,x=a[0]+dx*m,z=a[1]+dz*m;
     if((i===gate&&l>4&&Math.abs(m-.5)*l<.9)||occupied(x,z))continue;
@@ -1357,9 +1387,9 @@ export function makeCrops(data,details){
  const group=new THREE.Group(),cache=new Map(),chunkSize=28,step=1.35,wind={value:0},o=new THREE.Object3D(),tint=new THREE.Color(),light={value:1};
  const grid=data.renderedGround,gridN=grid?grid.subdivisions+1:data.elevation.length,heights=grid?grid.heights:Float32Array.from(data.elevation.flat(),v=>v-data.minElevation);
  const heightTex=new THREE.DataTexture(heights,gridN,gridN,THREE.RedFormat,THREE.FloatType);heightTex.needsUpdate=true;
- const types=['grain','grass'],geom={},mats={};const stones=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.89});const stoneGeo=new THREE.IcosahedronGeometry(1,1),sp=stoneGeo.attributes.position;for(let i=0;i<sp.count;i++){const x=sp.getX(i),y=sp.getY(i),z=sp.getZ(i),k=.86+.19*Math.sin(x*11+y*7-z*13);sp.setXYZ(i,x*k,y*k,z*k)}stoneGeo.computeVertexNormals();stoneGeo.computeBoundingSphere();stones.onBeforeCompile=shader=>{shader.vertexShader='varying float stoneDistance;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nstoneDistance=length(mvPosition.xyz);');shader.fragmentShader='varying float stoneDistance;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nfloat stoneFade=smoothstep(28.,62.,stoneDistance);float stoneNoise=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));if(stoneNoise<stoneFade)discard;')};stones.customProgramCacheKey=()=> 'historic-road-stones-v1';let tickId=0;
+ const types=['grain','grass'],geom={},mats={};const stones=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.89});const stoneGeo=new THREE.IcosahedronGeometry(1,1),sp=stoneGeo.attributes.position;for(let i=0;i<sp.count;i++){const x=sp.getX(i),y=sp.getY(i),z=sp.getZ(i),k=.86+.19*Math.sin(x*11+y*7-z*13);sp.setXYZ(i,x*k,y*k,z*k)}stoneGeo.computeVertexNormals();stoneGeo.computeBoundingSphere();stones.onBeforeCompile=shader=>{shader.vertexShader='varying float stoneDistance;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nstoneDistance=length(mvPosition.xyz);');shader.fragmentShader='varying float stoneDistance;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nfloat stoneFade=smoothstep(28.,62.,stoneDistance);float stoneNoise=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));if(stoneNoise<stoneFade)discard;')};stones.customProgramCacheKey=()=> 'historic-road-stones-v1';let tickId=0,lastCull=-Infinity;
  function blades(kind,lod){
-  const grain=kind==='grain',count=lod?7:grain?24:21,points=[],colors=[],roots=[],rng=histRandom(grain?1941:9812);
+  const grain=kind==='grain',count=lod?5:grain?24:21,points=[],colors=[],roots=[],rng=histRandom(grain?1941:9812);
   const base=new THREE.Color(grain?0x8c784b:0x435b2a),tip=new THREE.Color(grain?0xc2aa70:0x77874b),ear=new THREE.Color(0xcab17a);
   function tri(a,b,c,root,cl){points.push(...a,...b,...c);for(let i=0;i<3;i++){colors.push(...(Array.isArray(cl)?cl[i]:cl).toArray());roots.push(...root)}}
   for(let i=0;i<count;i++){
@@ -1417,7 +1447,7 @@ export function makeCrops(data,details){
  }
  const frustum=new THREE.Frustum(),vp=new THREE.Matrix4(),localCam=new THREE.Vector3(),worldCenter=new THREE.Vector3(),sphere=new THREE.Sphere();
  return {group,setLight(value,color){historicalPlantLight.value.copy(color||new THREE.Color(1,1,1)).multiplyScalar(value)},dispose(){heightTex.dispose();stoneGeo.dispose();stones.dispose();for(const m of Object.values(mats))m.dispose();for(const g of Object.values(geom))g.dispose()},update(distance,t,camera){
-  wind.value=t;tickId++;if(!camera)return false;group.updateWorldMatrix(true,false);localCam.copy(camera.position);group.worldToLocal(localCam);frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  wind.value=t;if(!camera)return false;const clock=performance.now();if(clock-lastCull<120)return cache.size>0;lastCull=clock;tickId++;group.updateWorldMatrix(true,false);localCam.copy(camera.position);group.worldToLocal(localCam);frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   const candidates=[],radius=150,half=data.size/2,range=Math.ceil(radius/chunkSize)+1,cx=Math.floor(localCam.x/chunkSize),cz=Math.floor(localCam.z/chunkSize);
   for(const entry of cache.values())for(const m of entry.meshes)m.visible=false;
   for(let x=cx-range;x<=cx+range;x++)for(let z=cz-range;z<=cz+range;z++){const mx=(x+.5)*chunkSize,mz=(z+.5)*chunkSize;if(Math.abs(mx)>half+chunkSize/2||Math.abs(mz)>half+chunkSize/2)continue;const y=terrainHeight(data,mx,mz)-data.minElevation;worldCenter.set(mx,y,mz).applyMatrix4(group.matrixWorld);sphere.set(worldCenter,chunkSize*.89+10);const d=worldCenter.distanceTo(camera.position);if(d>radius+sphere.radius||!frustum.intersectsSphere(sphere))continue;candidates.push({x,z,d})}
@@ -1577,12 +1607,13 @@ export function historicalLife(data,details={},treeMode=false){
  }
  let last=-Infinity;
  group.traverse(o=>{if(o.isMesh&&o.userData.cropLod===undefined&&!(Array.isArray(o.material)?o.material.some(m=>m.transparent):o.material?.transparent)){o.castShadow=true;o.receiveShadow=true;}});
+ animals.group.traverse(o=>{if(o.isMesh)o.castShadow=false});birds?.group.traverse(o=>{if(o.isMesh)o.castShadow=false});for(const w of wheels)w.traverse(o=>{if(o.isMesh)o.castShadow=false});
  let shadowChanged=false,lastShadow=-Infinity;
  return {group,get shadowChanged(){return shadowChanged},setCropLight(value,color){crops?.setLight(value,color)},setPeople:people=>animals.setPeople(people),update(now,distance=500,target=null,camera=null){shadowChanged=false;if(now-last<50)return false;last=now;const t=now/1000;for(const w of wheels)w.rotation.z=reduced?0:-t*.75;
   if(smoke){smoke.visible=distance<2200;if(smoke.visible){smoke.material.uniforms.time.value=t;smoke.material.uniforms.pixelHeight.value=Math.min(1800,window.innerHeight*(window.devicePixelRatio||1))}}
   if(birds)birds.update(t,distance);
   const animalsChanged=!reduced&&animals.update(t,distance,camera);
-  const cropsChanged=crops?.update(distance,reduced?0:t,camera);if(now-lastShadow>250&&(animalsChanged||wheels.length)){shadowChanged=true;lastShadow=now}
+  const cropsChanged=crops?.update(distance,reduced?0:t,camera);
 
 
   for(const l of labels){l.material.opacity=THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
@@ -1669,7 +1700,7 @@ export function historicalTerrainData(data,details=null){
  if(data.shore_relief?.length){const h=data.elevation.map(r=>r.slice()),n=h.length;for(const [i,d] of data.shore_relief)if(i>=0&&i<n*n)h[Math.floor(i/n)][i%n]+=d;fitted={...data,elevation:h}}
  const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,''),landByHouse=new Map();
  for(const p of details?.parcels||[]){if(p.label_kind==='house'||p.ownership_excluded||['building','road','water','cemetery'].includes(p.land_use))continue;const key=norm(p.evidence?p.house_number||p.number:p.number);if(key)landByHouse.set(key,(landByHouse.get(key)||0)+Math.max(0,Number(p.area_m2)||0))}
- return {...fitted,historical:(fitted.historical||[]).map((b,i)=>{const d=details?.buildings?.[i];return shapeEstimatedEaves(fitSlopeBuilding(fitted,estimatedHouseDimensions(b,d,landByHouse.get(norm(d?.number))||0)))})};
+ return {...fitted,cemeteries:(fitted.cemeteries||[]).map(c=>({...c,ring:normalizedBoundary(c.ring||[],.52),holes:(c.holes||[]).map(r=>normalizedBoundary(r,.42))})),historical:(fitted.historical||[]).map((b,i)=>{const d=details?.buildings?.[i];return shapeEstimatedEaves(fitSlopeBuilding(fitted,estimatedHouseDimensions(b,d,landByHouse.get(norm(d?.number))||0)))})};
 }
 export function updateTerrain(mesh,data){
  const h=data.elevation,n=h.length,p=mesh.geometry.attributes.position;
@@ -1732,7 +1763,7 @@ export function historicalSpecials(data,groundTexture,originalTexture=groundText
   if(sidePositions.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(sidePositions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(sideUV,2));g.computeVertexNormals();const side=new THREE.Mesh(g,b.kind==='wood'?sideMats[woodStyle]:stone);side.castShadow=true;side.receiveShadow=true;group.add(side)}
  }
  for(let style=0;style<railMats.length;style++){const own=elements.filter(v=>v.style===style);if(!own.length)continue;const mesh=new THREE.InstancedMesh(box,railMats[style],own.length);own.forEach((v,i)=>{dummy.position.copy(v.center);dummy.scale.copy(v.scale);dummy.quaternion.copy(v.q);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)});mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh)}
- addCemeteries(group,data);
+ addCemeteries(group,data);addCornerGuards(group,data);
 
  return group;
 }
@@ -1806,7 +1837,7 @@ function loadHistoricalPeople(){
  return historicalPeopleModels;
 }
 export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
- const group=new THREE.Group(),s=data.size,half=s/2,rng=histRandom(92437),reduced=false;
+ const group=new THREE.Group(),s=data.size,half=s/2,rng=histRandom(92437),reduced=false;if(!people.length)return {group,count:0,update:()=>false,focus:()=>null,select:()=>{},pick:()=>null,dispose:()=>group.removeFromParent()};
  const resolution=Math.min(2048,Math.max(128,Math.ceil(s/.72))),canvas=document.createElement('canvas');canvas.width=canvas.height=resolution;
  const ctx=canvas.getContext('2d',{willReadFrequently:true}),pixel=resolution/s;
  function draw(p,color,stroke=false){if(!p.ring?.length)return;ctx.beginPath();for(const r of [p.ring,...(p.holes||[])]){if(r.length<3)continue;r.forEach(([x,z],i)=>{const a=(x+half)*pixel,b=(z+half)*pixel;i?ctx.lineTo(a,b):ctx.moveTo(a,b)});ctx.closePath()}ctx.fillStyle=color;ctx.fill('evenodd');if(stroke){ctx.strokeStyle=color;ctx.lineWidth=.65*pixel;ctx.stroke()}}
@@ -1870,8 +1901,8 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
   }
   near.sort((a,b)=>a.best-b.best);const result=near.length?near.filter(a=>a.best<=near[0].best+4).map(a=>a.v):[];houseRoads.set(i,result);return result;
  }
- const used=new Set();let unassigned=0;const walkers=people.map((p,i)=>{let home=null;if(Number.isInteger(p.homeIndex)){const pool=nearHouse(p.homeIndex);if(pool.length)home=pickStart(pool,used)}for(const number of p.houses||[]){const hi=historicalHouseIndex(data,details,number);if(hi>=0){const pool=nearHouse(hi);if(pool.length){home=pickStart(pool,used);break}}}const start=p.fictional&&bridgeNodes.length&&rng()<.035?pickStart(bridgeNodes,used):home||pickStart(p.fictional?town.filter(v=>!bridgeAt(v.x,v.z)):unassigned++<Math.round(people.filter(p=>!p.houses?.length).length*.4)&&bridgeNodes.length?bridgeNodes:town,used);return {p,home:!!home,waitUntil:home?performance.now()+8500+rng()*3500:0,node:start,to:null,previous:null,progress:0,x:start.x,z:start.z,angle:rng()*Math.PI*2,goalAngle:rng()*Math.PI*2,steps:0,speed:.83+rng()*.52,h:1.55+rng()*.20+(p.sex==='male'?.05:p.sex==='female'?-.025:0),phase:rng()*Math.PI*2}});
- const travelOrder=walkers.map((_,i)=>i).sort((a,b)=>((a*2654435761)>>>0)-((b*2654435761)>>>0));const horseMat=new THREE.MeshStandardMaterial({color:0x654332}),woodMat=new THREE.MeshStandardMaterial({color:0x59432e}),wheelMat=new THREE.MeshStandardMaterial({color:0x332a21});loadHistoricalMaterialMaps().then(maps=>{applyHistoricalMaps(woodMat,maps,'wood');woodMat.needsUpdate=true});const boxG=new THREE.BoxGeometry(1,1,1),wheelG=new THREE.TorusGeometry(.46,.065,6,16);function piece(g,x,y,z,sx,sy,sz,mat){const m=new THREE.Mesh(boxG,mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);g.add(m);return m}function horse(g,x,z){piece(g,x,1.05,z,.55,.65,1.45,horseMat);piece(g,x,1.47,z+.55,.32,.72,.36,horseMat);piece(g,x,1.76,z+.83,.34,.32,.55,horseMat);const legs=[];for(const dx of [-.2,.2])for(const dz of [-.48,.48])legs.push(piece(g,x+dx,.43,z+dz,.13,.86,.14,horseMat));return legs}for(let k=0;k<Math.round(walkers.length*.25);k++){const w=walkers[travelOrder[k]],g=new THREE.Group(),cart=k%2===1;w.vehicle=g;w.cart=cart;w.horseLegs=cart?[...horse(g,-.48,2.25),...horse(g,.48,2.25)]:horse(g,0,0);w.speed=cart?2.1:2.8;if(cart){piece(g,0,.78,0,1.45,.18,1.65,woodMat);piece(g,0,1.03,-.25,1.3,.22,.38,woodMat);for(const x of [-.82,.82])for(const z of [-.65,.65]){const wheel=new THREE.Mesh(wheelG,wheelMat);wheel.rotation.y=Math.PI/2;wheel.position.set(x,.48,z);g.add(wheel);}for(const x of [-.35,.35])piece(g,x,.78,1.25,.09,.09,1.9,woodMat);}group.add(g);}for(let k=Math.round(walkers.length*.25);k<Math.round(walkers.length*.25)+boatLimit&&k<walkers.length;k++)walkers[travelOrder[k]].boatEligible=true;const fishingMat=new THREE.MeshStandardMaterial({color:0x72583c}),rippleMat=new THREE.MeshBasicMaterial({color:0xc9e7e8,transparent:true,opacity:.55,depthWrite:false,side:THREE.DoubleSide});for(let k=0;k<fishingSpots.length;k++){const w=walkers[travelOrder[Math.round(walkers.length*.25)+boatLimit+k]];if(!w)break;const p=fishingSpots[k],g=new THREE.Group(),y=yAt(p.x,p.z),fy=terrainHeight(data,p.fx,p.fz)-data.minElevation+.12;w.fishing=p;w.x=p.x;w.z=p.z;w.angle=p.angle;w.to=null;w.waitUntil=Infinity;g.position.set(p.x,y,p.z);g.rotation.y=p.angle;piece(g,0,.45,0,.48,.1,.48,fishingMat);piece(g,0,.76,-.22,.48,.55,.09,fishingMat);for(const x of [-.19,.19])for(const z of [-.19,.19])piece(g,x,.22,z,.07,.44,.07,fishingMat);group.add(g);const start=new THREE.Vector3(p.x,y+.95,p.z),tip=new THREE.Vector3(p.x+Math.sin(p.angle)*2.5,y+1.6,p.z+Math.cos(p.angle)*2.5),end=new THREE.Vector3(p.fx,fy,p.fz);group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([start,tip]),new THREE.LineBasicMaterial({color:0x59432e})),new THREE.Line(new THREE.BufferGeometry().setFromPoints([tip,end]),new THREE.LineBasicMaterial({color:0xbab5a4})));p.rings=[];for(let j=0;j<3;j++){const ring=new THREE.Mesh(new THREE.RingGeometry(.85,1,24),rippleMat.clone());ring.rotation.x=-Math.PI/2;ring.position.copy(end);group.add(ring);p.rings.push(ring);}}function next(w){if(w.fishing)return;const dock=docks.get(w.node.id),slot=boatSlots.find(b=>!b.used);if(!reduced&&w.boatEligible&&dock&&slot&&rng()<.8&&(!w.lastBoat||w.lastBoat<previousTime-90000)){slot.used=true;w.boat={dock,slot,index:0,progress:0,from:{x:w.node.x,z:w.node.z}};return}// Plan a connected route toward a persistent destination, then simplify
+ const used=new Set();let unassigned=0;const walkers=people.map((p,i)=>{let home=null;if(Number.isInteger(p.homeIndex)){const pool=nearHouse(p.homeIndex);if(pool.length)home=pickStart(pool,used)}for(const number of p.houses||[]){const hi=historicalHouseIndex(data,details,number);if(hi>=0){const pool=nearHouse(hi);if(pool.length){home=pickStart(pool,used);break}}}const start=p.fictional&&bridgeNodes.length&&rng()<.035?pickStart(bridgeNodes,used):home||pickStart(p.fictional?town.filter(v=>!bridgeAt(v.x,v.z)):unassigned++<Math.round(people.filter(p=>!p.houses?.length).length*.4)&&bridgeNodes.length?bridgeNodes:town,used);return {p,home:!!home,waitUntil:home?performance.now()+8500+rng()*3500:0,node:start,to:null,previous:null,progress:0,x:start.x,z:start.z,angle:rng()*Math.PI*2,goalAngle:rng()*Math.PI*2,steps:0,speed:1.18+rng()*.56,h:1.55+rng()*.20+(p.sex==='male'?.05:p.sex==='female'?-.025:0),phase:rng()*Math.PI*2}});
+ const travelOrder=walkers.map((_,i)=>i).sort((a,b)=>((a*2654435761)>>>0)-((b*2654435761)>>>0));const horseMat=new THREE.MeshStandardMaterial({color:0x654332}),woodMat=new THREE.MeshStandardMaterial({color:0x59432e}),wheelMat=new THREE.MeshStandardMaterial({color:0x332a21});loadHistoricalMaterialMaps().then(maps=>{applyHistoricalMaps(woodMat,maps,'wood');woodMat.needsUpdate=true});const boxG=new THREE.BoxGeometry(1,1,1),wheelG=new THREE.TorusGeometry(.46,.065,6,16);function piece(g,x,y,z,sx,sy,sz,mat){const m=new THREE.Mesh(boxG,mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);g.add(m);return m}function horse(g,x,z){piece(g,x,1.05,z,.55,.65,1.45,horseMat);piece(g,x,1.47,z+.55,.32,.72,.36,horseMat);piece(g,x,1.76,z+.83,.34,.32,.55,horseMat);const legs=[];for(const dx of [-.2,.2])for(const dz of [-.48,.48])legs.push(piece(g,x+dx,.43,z+dz,.13,.86,.14,horseMat));return legs}for(let k=0;k<Math.round(walkers.length*.25);k++){const w=walkers[travelOrder[k]],g=new THREE.Group(),cart=k%2===1;w.vehicle=g;w.cart=cart;w.horseLegs=cart?[...horse(g,-.48,2.25),...horse(g,.48,2.25)]:horse(g,0,0);w.speed=cart?2.65:3.35;if(cart){piece(g,0,.78,0,1.45,.18,1.65,woodMat);piece(g,0,1.03,-.25,1.3,.22,.38,woodMat);for(const x of [-.82,.82])for(const z of [-.65,.65]){const wheel=new THREE.Mesh(wheelG,wheelMat);wheel.rotation.y=Math.PI/2;wheel.position.set(x,.48,z);g.add(wheel);}for(const x of [-.35,.35])piece(g,x,.78,1.25,.09,.09,1.9,woodMat);}group.add(g);}for(let k=Math.round(walkers.length*.25);k<Math.round(walkers.length*.25)+boatLimit&&k<walkers.length;k++)walkers[travelOrder[k]].boatEligible=true;const fishingMat=new THREE.MeshStandardMaterial({color:0x72583c}),rippleMat=new THREE.MeshBasicMaterial({color:0xc9e7e8,transparent:true,opacity:.55,depthWrite:false,side:THREE.DoubleSide});for(let k=0;k<fishingSpots.length;k++){const w=walkers[travelOrder[Math.round(walkers.length*.25)+boatLimit+k]];if(!w)break;const p=fishingSpots[k],g=new THREE.Group(),y=yAt(p.x,p.z),fy=terrainHeight(data,p.fx,p.fz)-data.minElevation+.12;w.fishing=p;w.x=p.x;w.z=p.z;w.angle=p.angle;w.to=null;w.waitUntil=Infinity;g.position.set(p.x,y,p.z);g.rotation.y=p.angle;piece(g,0,.45,0,.48,.1,.48,fishingMat);piece(g,0,.76,-.22,.48,.55,.09,fishingMat);for(const x of [-.19,.19])for(const z of [-.19,.19])piece(g,x,.22,z,.07,.44,.07,fishingMat);group.add(g);const start=new THREE.Vector3(p.x,y+.95,p.z),tip=new THREE.Vector3(p.x+Math.sin(p.angle)*2.5,y+1.6,p.z+Math.cos(p.angle)*2.5),end=new THREE.Vector3(p.fx,fy,p.fz);group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([start,tip]),new THREE.LineBasicMaterial({color:0x59432e})),new THREE.Line(new THREE.BufferGeometry().setFromPoints([tip,end]),new THREE.LineBasicMaterial({color:0xbab5a4})));p.rings=[];for(let j=0;j<3;j++){const ring=new THREE.Mesh(new THREE.RingGeometry(.85,1,24),rippleMat.clone());ring.rotation.x=-Math.PI/2;ring.position.copy(end);group.add(ring);p.rings.push(ring);}}function next(w){if(w.fishing)return;const dock=docks.get(w.node.id),slot=boatSlots.find(b=>!b.used);if(!reduced&&w.boatEligible&&dock&&slot&&rng()<.8&&(!w.lastBoat||w.lastBoat<previousTime-90000)){slot.used=true;w.boat={dock,slot,index:0,progress:0,from:{x:w.node.x,z:w.node.z}};return}// Plan a connected route toward a persistent destination, then simplify
   // grid stair-steps using unobstructed road-only line segments.
   const clearLine=(a,b)=>{const count=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/.45);for(let i=1;i<=count;i++){const t=i/count,x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;if(!walk(x,z)||occupied(x,z))return false}return true};
   if(!w.route?.length){
@@ -1895,48 +1926,71 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
  const faceGeo=new THREE.SphereGeometry(.151,12,8);faceGeo.scale(.88,1.10,.88);
  const hatGeo=new THREE.LatheGeometry([new THREE.Vector2(0,-.01),new THREE.Vector2(.18,-.01),new THREE.Vector2(.18,.018),new THREE.Vector2(.117,.022),new THREE.Vector2(.108,.105),new THREE.Vector2(0,.12)],12);
  const body=new THREE.InstancedMesh(torso,m,count),heads=new THREE.InstancedMesh(faceGeo,skin,count),legs=new THREE.InstancedMesh(new THREE.CylinderGeometry(.062,.078,.60,8),cloth,count*2),arms=new THREE.InstancedMesh(new THREE.CylinderGeometry(.055,.067,.49,8),m,count*2),hats=new THREE.InstancedMesh(hatGeo,cloth,count),feet=new THREE.InstancedMesh(new THREE.SphereGeometry(.1,8,5).scale(.68,.46,1.44),cloth,count*2),hands=new THREE.InstancedMesh(new THREE.SphereGeometry(.055,8,5).scale(.8,1.15,.85),skin,count*2);
- const instances=[body,heads,legs,arms,hats,feet,hands];
+ const instances=[body,heads,legs,arms,hats,feet,hands];const contact=new THREE.InstancedMesh(new THREE.CircleGeometry(.34,12).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x302a22,transparent:true,opacity:.19,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}),count);contact.count=0;contact.frustumCulled=false;group.add(contact);
  for(const a of instances){a.instanceMatrix.setUsage(THREE.DynamicDrawUsage);a.frustumCulled=false;group.add(a)}
  let previousTime=0;
  const palette=[0x675448,0x737968,0x726556,0x4f616a,0x947b68,0x8c8a75,0x76616c,0x535953],skinTones=[0xc9a389,0xb98d72,0xd4b39a,0x987861],dummy=new THREE.Object3D(),color=new THREE.Color();
  for(let i=0;i<count;i++){const c=color.setHex(palette[Math.floor(rng()*palette.length)]);body.setColorAt(i,c);arms.setColorAt(i*2,c);arms.setColorAt(i*2+1,c);const sk=color.setHex(skinTones[Math.floor(rng()*skinTones.length)]);heads.setColorAt(i,sk);hands.setColorAt(i*2,sk);hands.setColorAt(i*2+1,sk);color.setHex(0x514b44);legs.setColorAt(i*2,color);legs.setColorAt(i*2+1,color);hats.setColorAt(i,color.setHex([0x4a3c30,0x776047,0x584e45,0x87785e][i%4]));feet.setColorAt(i*2,color.setHex(0x352e27));feet.setColorAt(i*2+1,color);if(!walkers[i].home)next(walkers[i])}
  let loadedModels={},disposed=false;const slots=[],assignments=new Map();loadHistoricalPeople().then(models=>{if(!disposed)loadedModels=models});
- function slotFor(kind){let slot=slots.find(v=>v.kind===kind&&!v.used);if(slot)return slot;if(slots.length>=14){const i=slots.findIndex(s=>!s.used&&s.kind!==kind);if(i<0)return null;const old=slots.splice(i,1)[0];old.mixer.stopAllAction();old.holder.removeFromParent()}const model=loadedModels[kind];if(!model)return null;const holder=new THREE.Group(),character=model.clone(model.gltf.scene),inner=new THREE.Group();inner.scale.setScalar(model.scale);character.position.sub(model.center);inner.add(character);holder.add(inner);holder.visible=false;group.add(holder);
+ function slotFor(kind){let slot=slots.find(v=>v.kind===kind&&!v.used);if(slot)return slot;if(slots.length>=6){const i=slots.findIndex(s=>!s.used&&s.kind!==kind);if(i<0)return null;const old=slots.splice(i,1)[0];old.mixer.stopAllAction();old.holder.removeFromParent()}const model=loadedModels[kind];if(!model)return null;const holder=new THREE.Group(),character=model.clone(model.gltf.scene),inner=new THREE.Group();inner.scale.setScalar(model.scale);character.position.sub(model.center);inner.add(character);holder.add(inner);holder.visible=false;group.add(holder);
   character.traverse(v=>{if(v.isMesh){v.castShadow=false;v.receiveShadow=true;v.frustumCulled=false}});const mixer=new THREE.AnimationMixer(character),clips=model.gltf.animations;
   const walk=clips.find(c=>/walk/i.test(c.name)),idle=clips.find(c=>/idle|stand/i.test(c.name)),actions={walk:walk?mixer.clipAction(walk):null,idle:idle?mixer.clipAction(idle):null};
   slot={kind,holder,character,mixer,actions,used:false,mode:null,index:-1};slots.push(slot);return slot;
  }
  function assignNearby(camera,frustum){assignments.clear();for(const slot of slots){slot.used=false;slot.holder.visible=false}if(!camera||!Object.keys(loadedModels).length)return;
-  const p=new THREE.Vector3(),near=[];for(let i=0;i<count;i++){const w=walkers[i];if(w.vehicle||w.fishing||w.boat?.slot.model.visible)continue;const kind=w.p.sex==='female'?'female':'male';if(!loadedModels[kind])continue;p.set(w.x,yAt(w.x,w.z)+.75,w.z);const d=p.distanceTo(camera.position);if(d<43&&(!frustum||frustum.containsPoint(p)))near.push({i,d,kind})}
-  near.sort((a,b)=>a.d-b.d);for(const {i,kind} of near.slice(0,14)){const slot=slots.find(s=>!s.used&&s.index===i&&s.kind===kind)||slotFor(kind);if(!slot)continue;slot.used=true;slot.index=i;slot.holder.visible=true;assignments.set(i,slot)}
+  const p=new THREE.Vector3(),near=[];for(let i=0;i<count;i++){const w=walkers[i];if(w.vehicle||w.fishing||w.boat)continue;const kind=w.p.sex==='female'?'female':'male';if(!loadedModels[kind])continue;p.set(w.x,yAt(w.x,w.z)+.75,w.z);const d=p.distanceTo(camera.position);if(d<43&&(!frustum||frustum.containsPoint(p)))near.push({i,d,kind})}
+  near.sort((a,b)=>a.d-b.d);for(const {i,kind} of near.slice(0,6)){const slot=slots.find(s=>!s.used&&s.index===i&&s.kind===kind)||slotFor(kind);if(!slot)continue;slot.used=true;slot.index=i;slot.holder.visible=true;assignments.set(i,slot)}
  }
  const marker=new THREE.Mesh(new THREE.RingGeometry(.62,.85,24),new THREE.MeshBasicMaterial({color:0xffcc58,side:THREE.DoubleSide,depthWrite:false}));marker.rotation.x=-Math.PI/2;marker.visible=false;group.add(marker);
- let selected=-1,last=-Infinity,lastBounds=-Infinity;
+ let selected=-1,last=-Infinity;const renderedWalkers=[],originalColors=instances.map(m=>m.instanceColor.array.slice()),probeSphere=new THREE.Sphere(new THREE.Vector3(),3.6),viewFrustum=new THREE.Frustum(),viewProjection=new THREE.Matrix4();for(const m of instances){m.boundingSphere=new THREE.Sphere(new THREE.Vector3(),s*2);m.count=0;}
  function set(mesh,i,x,y,z,angle,scale=1,swing=0){dummy.position.set(x,y,z);dummy.rotation.set(swing,angle,0,'YXZ');dummy.scale.setScalar(scale);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix)}
- function update(now,distance=300,camera=null){const interval=distance>650?250:distance>300?120:65;if(now-last<interval)return false;const initial=last===-Infinity; const frustum=camera?new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;const probe=new THREE.Vector3();const dt=previousTime?Math.min(.5,(now-previousTime)/1000):0;last=previousTime=now;const visual=1;assignNearby(camera,frustum);
-  for(let i=0;i<count;i++){const w=walkers[i];if(!initial&&i!==selected&&frustum&&!frustum.containsPoint(probe.set(w.x,yAt(w.x,w.z)+1,w.z)))continue;if(!reduced&&!w.to&&!w.boat&&now>=w.waitUntil)next(w);if(w.boat&&!reduced){const b=w.boat,to=b.dock.route[b.index],len=Math.hypot(to.x-b.from.x,to.z-b.from.z);b.progress+=dt*.95/Math.max(.15,len);const t=Math.min(1,b.progress);w.x=b.from.x+(to.x-b.from.x)*t;w.z=b.from.z+(to.z-b.from.z)*t;w.angle=Math.atan2(to.x-b.from.x,to.z-b.from.z);
-    const afloat=b.index>0&&b.index<b.dock.route.length-1;b.slot.model.visible=afloat;b.slot.model.position.set(w.x,waterHeightAt(data,w.x,w.z)+.08,w.z);b.slot.model.rotation.y=w.angle;
+ function update(now,distance=300,camera=null){
+  const interval=distance>650?100:distance>300?65:32;if(now-last<interval)return false;
+  const dt=previousTime?Math.min(1.5,(now-previousTime)/1000):0;last=previousTime=now;
+  camera?.updateMatrixWorld();const frustum=camera?viewFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;
+  // Simulate everyone, including hidden people. Only visible walkers get GPU instances.
+  for(const w of walkers){
+   if(!w.to&&!w.boat&&now>=w.waitUntil)next(w);
+   if(w.boat&&!reduced){const b=w.boat,to=b.dock.route[b.index],len=Math.hypot(to.x-b.from.x,to.z-b.from.z);b.progress+=dt*1.13/Math.max(.15,len);const t=Math.min(1,b.progress);w.x=b.from.x+(to.x-b.from.x)*t;w.z=b.from.z+(to.z-b.from.z)*t;w.angle=Math.atan2(to.x-b.from.x,to.z-b.from.z);
+    const afloat=b.index>0&&b.index<b.dock.route.length-1;b.afloat=afloat;
     if(t>=1){b.from=to;b.index++;b.progress=0;if(b.index>=b.dock.route.length){b.slot.model.visible=false;b.slot.used=false;w.boat=null;w.lastBoat=now;next(w)}}
-   }else if(!reduced&&w.to){const len=Math.hypot(w.to.x-w.node.x,w.to.z-w.node.z);w.progress+=dt*w.speed/Math.max(.01,len);if(w.progress>=1){w.previous=w.node;w.node=w.to;next(w)}const t=Math.min(1,w.progress);w.x=w.node.x+(w.to.x-w.node.x)*t;w.z=w.node.z+(w.to.z-w.node.z)*t}
-   if(w.vehicle){w.vehicle.position.set(w.x,yAt(w.x,w.z),w.z);w.vehicle.rotation.y=w.angle;for(let j=0;j<w.horseLegs.length;j++)w.horseLegs[j].rotation.x=w.to?Math.sin(now*.008+j*Math.PI/2)*.24:0;}if(w.fishing){for(let j=0;j<w.fishing.rings.length;j++){const t=(now/2400+j/3)%1,ring=w.fishing.rings[j];ring.scale.setScalar(.06+t*.65);ring.material.opacity=(1-t)*.55;}}const x=w.x,z=w.z,y=w.boat?.slot.model.visible?terrainHeight(data,x,z)-data.minElevation+.08:yAt(x,z),seated=!!w.boat?.slot.model.visible||!!w.vehicle||!!w.fishing,scale=w.h/1.66*visual,angle=w.angle,rx=Math.cos(angle),rz=-Math.sin(angle),stride=reduced||seated?0:Math.sin(now*.006*w.speed+w.phase)*.43;
-   const seatLift=w.vehicle?(w.cart?.85:1.12):w.fishing?.25:0,slot=assignments.get(i),visibleScale=slot?0:scale;
-   if(slot){slot.holder.position.set(x,y,z);slot.holder.rotation.y=angle;slot.holder.scale.setScalar(w.h/1.66);const mode=w.to?'walk':'idle',action=slot.actions[mode]||slot.actions.idle||slot.actions.walk;if(slot.mode!==mode){slot.mixer.stopAllAction();action?.reset().play();slot.mode=mode}slot.mixer.update(dt)}
-   set(body,i,x,y+seatLift+(seated?.60:1.00)*scale,z,angle,visibleScale);set(heads,i,x,y+seatLift+(seated?1.08:1.48)*scale,z,angle,visibleScale);set(hats,i,x,y+seatLift+(seated?1.20:1.60)*scale,z,angle,visibleScale*(i%5===0?0:1));
-   for(let j=0;j<2;j++){const sign=j?1:-1,legSwing=seated?Math.PI/2:stride*sign,armSwing=-stride*sign;
-    set(legs,i*2+j,x+rx*sign*.092*scale,y+seatLift+(seated?.28:.32)*scale,z+rz*sign*.092*scale,angle,visibleScale,legSwing);
-    set(arms,i*2+j,x+rx*sign*.196*scale,y+seatLift+(seated?.61:1.01)*scale,z+rz*sign*.196*scale,angle,visibleScale,armSwing);
-    const fx=Math.sin(angle),fz=Math.cos(angle),f=.07+Math.sin(legSwing)*.24;
-    set(feet,i*2+j,x+(rx*sign*.092+fx*f)*scale,y+seatLift+(seated?.15:.055+Math.abs(Math.sin(legSwing))*.035)*scale,z+(rz*sign*.092+fz*f)*scale,angle,visibleScale);
-    set(hands,i*2+j,x+(rx*sign*.196+fx*Math.sin(armSwing)*.24)*scale,y+seatLift+(seated?.39:.75)*scale,z+(rz*sign*.196+fz*Math.sin(armSwing)*.24)*scale,angle,visibleScale);
+   }else if(!reduced&&w.to){let remaining=dt*w.speed;for(let k=0;k<8&&w.to&&remaining>0;k++){const len=Math.max(.01,Math.hypot(w.to.x-w.node.x,w.to.z-w.node.z)),left=(1-w.progress)*len;if(remaining<left){w.progress+=remaining/len;remaining=0;}else{remaining-=left;w.previous=w.node;w.node=w.to;w.progress=0;next(w);if(w.boat)break}}
+    const t=Math.min(1,w.progress);w.x=w.to?w.node.x+(w.to.x-w.node.x)*t:w.node.x;w.z=w.to?w.node.z+(w.to.z-w.node.z)*t:w.node.z;
    }
   }
-  for(const a of instances)a.instanceMatrix.needsUpdate=true;
-  if(now-lastBounds>10000){lastBounds=now;body.computeBoundingSphere();heads.computeBoundingSphere();}
-  if(selected>=0){const w=walkers[selected];marker.position.set(w.x,yAt(w.x,w.z)+(w.boat?.slot.model.visible?.36:.065),w.z);marker.scale.setScalar(visual)}
-  return true;
+  assignNearby(camera,frustum);renderedWalkers.length=0;let visibleCount=0,contactCount=0;const visual=1;
+  for(let i=0;i<count;i++){
+   const w=walkers[i],x=w.x,z=w.z,afloat=!!w.boat?.afloat,y=afloat?waterHeightAt(data,x,z)+.08:yAt(x,z);
+   const nearby=!camera||((x-camera.position.x)**2+(z-camera.position.z)**2+(y-camera.position.y)**2<550**2&&frustum.intersectsSphere(probeSphere.set(probeSphere.center.set(x,y+1,z),w.vehicle?5:3.6)));
+   if(w.vehicle)w.vehicle.visible=nearby;
+   if(w.boat)w.boat.slot.model.visible=nearby&&afloat;
+   if(w.fishing)for(const ring of w.fishing.rings)ring.visible=nearby;
+   if(!nearby&&i!==selected)continue;
+   if(w.vehicle){w.vehicle.position.set(x,y,z);w.vehicle.rotation.y=w.angle;for(let j=0;j<w.horseLegs.length;j++)w.horseLegs[j].rotation.x=w.to?Math.sin(now*.008+j*Math.PI/2)*.24:0;}
+   if(w.boat&&afloat){w.boat.slot.model.position.set(x,y,z);w.boat.slot.model.rotation.y=w.angle;}
+   if(w.fishing){for(let j=0;j<w.fishing.rings.length;j++){const t=(now/2400+j/3)%1,ring=w.fishing.rings[j];ring.scale.setScalar(.06+t*.65);ring.material.opacity=(1-t)*.55;}}
+   const seated=afloat||!!w.vehicle||!!w.fishing,scale=w.h/1.66,angle=w.angle,rx=Math.cos(angle),rz=-Math.sin(angle),stride=reduced||seated||!w.to?0:Math.sin(now*.006*w.speed+w.phase)*.43;
+   if(!seated)set(contact,contactCount++,x,y+.035,z,angle,scale);
+   const seatLift=w.vehicle?(w.cart?.85:1.12):w.fishing?.25:afloat?.15:0,slot=assignments.get(i);
+   if(slot){slot.holder.position.set(x,y,z);slot.holder.rotation.y=angle;slot.holder.scale.setScalar(w.h/1.66);const mode=w.to?'walk':'idle',action=slot.actions[mode]||slot.actions.idle||slot.actions.walk;if(slot.mode!==mode){slot.mixer.stopAllAction();action?.reset().play();slot.mode=mode}slot.mixer.update(dt);continue}
+   const k=visibleCount++;renderedWalkers.push(i);
+   for(let j=0;j<instances.length;j++){const m=instances[j],per=m.instanceColor.count===count?1:2;for(let q=0;q<per;q++){const src=(i*per+q)*3,dst=(k*per+q)*3;for(let c=0;c<3;c++)m.instanceColor.array[dst+c]=originalColors[j][src+c]}}
+   set(body,k,x,y+seatLift+(seated?.60:1.00)*scale,z,angle,scale);set(heads,k,x,y+seatLift+(seated?1.08:1.48)*scale,z,angle,scale);set(hats,k,x,y+seatLift+(seated?1.20:1.60)*scale,z,angle,scale*(i%5===0?0:1));
+   for(let j=0;j<2;j++){const sign=j?1:-1,legSwing=seated?Math.PI/2:stride*sign,armSwing=-stride*sign;
+    set(legs,k*2+j,x+rx*sign*.092*scale,y+seatLift+(seated?.28:.32)*scale,z+rz*sign*.092*scale,angle,scale,legSwing);
+    set(arms,k*2+j,x+rx*sign*.196*scale,y+seatLift+(seated?.61:1.01)*scale,z+rz*sign*.196*scale,angle,scale,armSwing);
+    const fx=Math.sin(angle),fz=Math.cos(angle),f=.07+Math.sin(legSwing)*.24;
+    set(feet,k*2+j,x+(rx*sign*.092+fx*f)*scale,y+seatLift+(seated?.15:.055+Math.abs(Math.sin(legSwing))*.035)*scale,z+(rz*sign*.092+fz*f)*scale,angle,scale);
+    set(hands,k*2+j,x+(rx*sign*.196+fx*Math.sin(armSwing)*.24)*scale,y+seatLift+(seated?.39:.75)*scale,z+(rz*sign*.196+fz*Math.sin(armSwing)*.24)*scale,angle,scale);
+   }
+  }
+  contact.count=contactCount;contact.instanceMatrix.needsUpdate=true;
+  for(const m of instances){m.count=visibleCount*(m.instanceColor.count===count?1:2);m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}
+  if(selected>=0){const w=walkers[selected];marker.position.set(w.x,yAt(w.x,w.z)+(w.boat?.afloat?.36:.065),w.z);marker.scale.setScalar(visual)}
+  return visibleCount>0||assignments.size>0||selected>=0;
  }
  function focus(id){const w=walkers.find(w=>String(w.p.id)===String(id));return w?new THREE.Vector3(w.x,yAt(w.x,w.z)+1,w.z):null}
  function select(id){selected=walkers.findIndex(w=>String(w.p.id)===String(id));marker.visible=selected>=0}
- group.traverse(o=>{if(o.isMesh&&!(Array.isArray(o.material)?o.material.some(m=>m.transparent):o.material?.transparent)){o.castShadow=true;o.receiveShadow=true;}});
- return {group,count,update,focus,select,pick(ray,maxDistance=Infinity){const hit=ray.intersectObjects([body,heads],false)[0];let best=hit?.distance??Infinity,index=hit?.instanceId;for(const slot of slots){if(!slot.used)continue;const h=ray.intersectObject(slot.holder,true)[0];if(h&&h.distance<best){best=h.distance;index=slot.index}}return best<=maxDistance+.10?walkers[index]?.p:null},dispose(){disposed=true;for(const slot of slots){slot.mixer.stopAllAction();slot.holder.removeFromParent()}group.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});group.removeFromParent()}};
+ group.traverse(o=>{if(o.isMesh&&!(Array.isArray(o.material)?o.material.some(m=>m.transparent):o.material?.transparent)){o.castShadow=false;o.receiveShadow=true;}});
+ return {group,count,update,focus,select,pick(ray,maxDistance=Infinity){const hit=ray.intersectObjects([body,heads],false)[0];let best=hit?.distance??Infinity,index=renderedWalkers[hit?.instanceId];for(const slot of slots){if(!slot.used)continue;const h=ray.intersectObject(slot.holder,true)[0];if(h&&h.distance<best){best=h.distance;index=slot.index}}return best<=maxDistance+.10?walkers[index]?.p:null},dispose(){disposed=true;for(const slot of slots){slot.mixer.stopAllAction();slot.holder.removeFromParent()}group.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});group.removeFromParent()}};
 }
