@@ -41,7 +41,7 @@ function roundedRing(input,tolerance=.55){
 }
 function sampleElevation(h,s,x,z){
  const n=h.length,u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j;
- const q=[h[j][i],h[j][i+1],h[j+1][i],h[j+1][i+1]];if(!q.every(Number.isFinite)){const valid=q.filter(Number.isFinite);return valid.length?valid.reduce((sum,v)=>sum+v,0)/valid.length:undefined}return a+b<=1?q[0]+a*(q[1]-q[0])+b*(q[2]-q[0]):q[3]+(1-a)*(q[2]-q[3])+(1-b)*(q[1]-q[3]);
+ const q0=h[j][i],q1=h[j][i+1],q2=h[j+1][i],q3=h[j+1][i+1];if(!Number.isFinite(q0+q1+q2+q3)){const valid=[q0,q1,q2,q3].filter(Number.isFinite);return valid.length?valid.reduce((sum,v)=>sum+v,0)/valid.length:undefined}return a+b<=1?q0+a*(q1-q0)+b*(q2-q0):q3+(1-a)*(q2-q3)+(1-b)*(q1-q3);
 }
 // Smooth the geodata once, not every frame. The original terrain stays unchanged.
 function smoothWaterDEM(h){
@@ -68,7 +68,7 @@ export function flattenHistoricalWater(data,regions){
  const h=smoothWaterDEM(data.originalElevation),s=data.size,source=(x,z)=>.78*waterDEM(h,s,x,z)+.22*waterDEM(data.originalElevation,s,x,z)-data.minElevation-1.25,bounds=all.map(regionBounds);
  const parent=all.map((p,i)=>i),root=i=>{while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i]}return i};
  // Join nearby mapped sections (including bridge infill) without changing remote ponds.
- const near=(a,b)=>{for(let i=0;i<a.ring.length;i+=Math.max(1,Math.floor(a.ring.length/60))){const [x,z]=a.ring[i];if(inRegion(b,x,z))return true;for(let j=0;j<b.ring.length;j++){const c=b.ring[j],d=b.ring[(j+1)%b.ring.length],dx=d[0]-c[0],dz=d[1]-c[1],t=THREE.MathUtils.clamp(((x-c[0])*dx+(z-c[1])*dz)/Math.max(1e-8,dx*dx+dz*dz),0,1);if(Math.hypot(x-c[0]-dx*t,z-c[1]-dz*t)<2.2)return true}}return false};
+ const nearIndexes=new WeakMap(),near=(a,b)=>{let distance=nearIndexes.get(b);if(!distance){distance=shorelineDistance([b.ring]);nearIndexes.set(b,distance)}for(let i=0;i<a.ring.length;i+=Math.max(1,Math.floor(a.ring.length/60))){const [x,z]=a.ring[i];if(inRegion(b,x,z)||distance(x,z,2.2)<2.2)return true}return false};
  for(let i=0;i<all.length;i++)for(let j=0;j<i;j++){const a=bounds[i],b=bounds[j];if(a[0]>b[2]+2.2||a[2]<b[0]-2.2||a[1]>b[3]+2.2||a[3]<b[1]-2.2)continue;if(near(all[i],all[j])||near(all[j],all[i]))parent[root(i)]=root(j)}
  const groups=new Map();
  for(let i=0;i<all.length;i++){const key=root(i);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(all[i])}
@@ -205,11 +205,13 @@ export function terrain(data,texture,details=null,custom={}){
   if(!Number.isFinite(p.waterLevel)||p.ring.length<3)continue;
   const shape={ring:roundedRing(p.ring,.5),holes:(p.holes||[]).map(r=>roundedRing(r,.5))};
   const [x0,z0,x1,z1]=regionBounds(shape),blend=Math.max(2.6,spacing*2.7),rings=[shape.ring,...shape.holes];
-  const distance=(x,z)=>{let best=Infinity;for(const ring of rings)for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],t=THREE.MathUtils.clamp(((x-a[0])*dx+(z-a[1])*dz)/Math.max(1e-9,dx*dx+dz*dz),0,1);best=Math.min(best,Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz));}return best};
+  const distance=shorelineDistance(rings);
   const i0=Math.max(0,Math.floor((x0+half-blend)/spacing)-1),i1=Math.min(subdivisions,Math.ceil((x1+half+blend)/spacing)+1),j0=Math.max(0,Math.floor((z0+half-blend)/spacing)-1),j1=Math.min(subdivisions,Math.ceil((z1+half+blend)/spacing)+1),w=i1-i0+1;
 
   for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
-   const k=j*stride+i,x=pos.getX(k),z=pos.getZ(k),inside=inRegion(shape,x,z),edgeDist=distance(x,z),d=inside?0:edgeDist,level=waterElevation(p,x,z),original=sample(x,z);
+   const k=j*stride+i,x=pos.getX(k),z=pos.getZ(k),inside=inRegion(shape,x,z),edgeDist=distance(x,z,inside?Infinity:blend),d=inside?0:edgeDist;
+   if(!inside&&d>=blend)continue;
+   const level=waterElevation(p,x,z),original=sample(x,z);
    if(!Number.isFinite(level)||!Number.isFinite(original))continue;
    const variation=.5+.3*Math.sin(x*.071+Math.sin(z*.047))+.2*Math.cos(z*.092-x*.031),localBlend=blend*(.59+.40*variation),m=inside?1+edgeDist:1-d/localBlend;
    if(m<=wetMask[k]||!inside&&d>=localBlend)continue;
@@ -1199,7 +1201,15 @@ export function legacyBuildingDetails(data,vectors){
 
 // Procedural detail geometry: deterministic, shared materials, bounded instance counts.
 const histRandom=(seed)=>{let n=seed>>>0;return ()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296}};
-function inRing(r,x,z){let inside=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])inside=!inside}return inside}
+const ringScanCache=new WeakMap();
+function inRing(r,x,z){let edges=r;if(r.length>32){let cache=ringScanCache.get(r);if(!cache){let lo=Infinity,hi=-Infinity;for(const p of r){lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1])}const step=Math.max(.5,(hi-lo)/128),bins=Array.from({length:129},()=>[]);for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if(a[1]===b[1])continue;for(let k=Math.floor((Math.min(a[1],b[1])-lo)/step);k<=Math.min(128,Math.floor((Math.max(a[1],b[1])-lo)/step));k++)bins[k].push(a,b)}cache={lo,hi,step,bins};ringScanCache.set(r,cache)}if(z<cache.lo||z>cache.hi)return false;edges=cache.bins[Math.min(128,Math.floor((z-cache.lo)/cache.step))];let hit=false;for(let i=0;i<edges.length;i+=2){const a=edges[i],b=edges[i+1];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])hit=!hit}return hit}let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])hit=!hit}return hit}
+function shorelineDistance(rings){
+ const edges=[];for(const r of rings)for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length],dx=b[0]-a[0],dz=b[1]-a[1];edges.push({x:a[0],z:a[1],dx,dz,inv:1/Math.max(1e-9,dx*dx+dz*dz),l:Math.min(a[0],b[0]),r:Math.max(a[0],b[0]),t:Math.min(a[1],b[1]),b:Math.max(a[1],b[1])})}
+ function build(es){let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;for(const e of es){l=Math.min(l,e.l);r=Math.max(r,e.r);t=Math.min(t,e.t);b=Math.max(b,e.b)}const node={l,r,t,b};if(es.length<=8){node.edges=es;return node}const byX=r-l>=b-t;es.sort(byX?(a,b)=>a.l+a.r-b.l-b.r:(a,b)=>a.t+a.b-b.t-b.b);const mid=es.length>>1;node.a=build(es.slice(0,mid));node.c=build(es.slice(mid));return node}
+ const root=build(edges),box=(n,x,z)=>{const a=Math.max(n.l-x,0,x-n.r),b=Math.max(n.t-z,0,z-n.b);return a*a+b*b};
+ function search(n,x,z,best){if(box(n,x,z)>=best)return best;if(n.edges){for(const e of n.edges){const u=Math.max(0,Math.min(1,((x-e.x)*e.dx+(z-e.z)*e.dz)*e.inv)),a=x-e.x-u*e.dx,b=z-e.z-u*e.dz;best=Math.min(best,a*a+b*b)}return best}const a=n.a,c=n.c;if(box(a,x,z)<box(c,x,z))return search(c,x,z,search(a,x,z,best));return search(a,x,z,search(c,x,z,best))}
+ return (x,z,limit=Infinity)=>Math.sqrt(search(root,x,z,limit*limit));
+}
 function inRegion(p,x,z){return inRing(p.ring,x,z)&&!(p.holes||[]).some(h=>inRing(h,x,z))}
 function regionBounds(p){let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;for(const [x,z] of p.ring){a=Math.min(a,x);b=Math.min(b,z);c=Math.max(c,x);d=Math.max(d,z)}return [a,b,c,d]}
 function buildFootprintIndex(data){
