@@ -840,7 +840,14 @@ export function makeBuildings(data,items,texture,custom={}){
   const extent=(points,fn,sign)=>points.reduce((m,p)=>Math.max(m,fn(p)*sign),0),wallPoints=(b.faces||[]).filter(f=>f.kind==='wall').flatMap(f=>f.rings?.[0]||[]),roofPoints=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)).flatMap(f=>f.rings?.[0]||[]);
   const ends=[-1,1,-1,1].map((sign,k)=>{const fn=k<2?u:v,roof=extent(roofPoints,fn,sign),wall=extent(wallPoints,fn,sign),hang=k<2?gableHang:eaveHang;return {roof,hang:canExtend?Math.max(hang,wall+.33-roof):0}});
   const shift=p=>{const a=u(p),b=v(p),eu=ends[a<0?0:1],ev=ends[b<0?2:3],du=a*eu.hang/Math.max(.5,eu.roof),dv=b*ev.hang/Math.max(.5,ev.roof);return [du,dv]};
-  const expand=p=>{if(!canExtend)return p;const [du,dv]=shift(p),a=roofClearance(i,p,du*rx,du*rz),b=roofClearance(i,p,-dv*rz,dv*rx),dx=du*a*rx-dv*b*rz,dz=du*a*rz+dv*b*rx,f=roofClearance(i,p,dx,dz);return [p[0]+dx*f,p[1],p[2]+dz*f]};
+  // Limit an actual shared edge, but never let a neighbour at one corner cancel the perpendicular overhang.
+  const limit=[1,1,1,1];
+  if(canExtend)for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;for(const ring of f.rings||[])for(let k=0;k<ring.length;k++){const a=ring[k],c=ring[(k+1)%ring.length],span=Math.hypot(c[0]-a[0],c[2]-a[2]);if(span<.7)continue;const au=u(a),cu=u(c),av=v(a),cv=v(c),axis=Math.abs(au-cu)<.12&&Math.abs(av-cv)>.5?0:Math.abs(av-cv)<.12&&Math.abs(au-cu)>.5?1:-1;if(axis<0)continue;const mid=axis?(av+cv)/2:(au+cu)/2,side=(axis?2:0)+(mid<0?0:1);if(Math.abs(mid)<ends[side].roof*.78)continue;const samples=Math.max(2,Math.ceil(span/.65));for(let j=1;j<samples;j++){const t=j/samples,p=a.map((v,k)=>v+(c[k]-v)*t),[du,dv]=shift(p);limit[side]=Math.min(limit[side],axis?roofClearance(i,p,-dv*rz,dv*rx):roofClearance(i,p,du*rx,du*rz))}}}
+  const expand=p=>{if(!canExtend)return p;let [du,dv]=shift(p);du*=limit[u(p)<0?0:1];dv*=limit[v(p)<0?2:3];
+   const a=roofClearance(i,p,du*rx,du*rz),b=roofClearance(i,p,-dv*rz,dv*rx),dx=du*a*rx-dv*b*rz,dz=du*a*rz+dv*b*rx,f=roofClearance(i,p,dx,dz);
+   // Correct pre-existing overlaps only if the original roof is genuinely inside the adjacent building.
+   if(nearbyRoof(i,p[0],p[2],p[1])){const ax=p[0]-center[0],az=p[2]-center[1],l=Math.hypot(ax,az)||1;if(nearbyRoof(i,p[0]-ax/l*.06,p[2]-az/l*.06,p[1]))for(let d=.10;d<=.85;d+=.05){const x=p[0]-ax/l*d,z=p[2]-az/l*d;if(!nearbyRoof(i,x,z,p[1]))return [x,p[1],z]}}
+   return [p[0]+dx*f,p[1],p[2]+dz*f]};
   for(const f of b.faces||[]){
    if(f.kind==='wall'){const key=(f.rings||[]).map(r=>[...new Set(r.map(p=>p.map(v=>Math.round(v*1000)).join(',')))].sort().join('|')).sort().join('/');if(seenFaces.has(key))continue;seenFaces.add(key)}
    const isRoof=!masonry&&['roof','estimated-roof'].includes(f.kind);
