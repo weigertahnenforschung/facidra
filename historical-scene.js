@@ -100,79 +100,6 @@ export function waterSurfaceAt(data,x,z){
  for(let l=0;l<3;l++){depth+=grid.depth[ids[l]]*weights[l];y+=grid.level[ids[l]]*weights[l]}return depth>0.015?y+.012:undefined;
 }
 export function waterHeightAt(data,x,z){return waterSurfaceAt(data,x,z)??terrainHeight(data,x,z)-data.minElevation;}
-// Low-resolution real-time wave/foam field. One texture for the entire water mesh,
- // not separate animated UVs for individual triangles. Dry cells reflect waves.
-let historicalWaveMap=null;
-// Tileable multi-directional wave normal field; mipmapped for stable distant water.
-function waterWaveMap(){
- if(historicalWaveMap)return historicalWaveMap;const n=256,rgba=new Uint8Array(n*n*4),rng=histRandom(241190),waves=[];
- for(let i=0;i<16;i++){const angle=rng()*Math.PI*2,k=2+i*.62,kx=Math.round(Math.cos(angle)*k),kz=Math.round(Math.sin(angle)*k);if(kx||kz)waves.push([kx,kz,rng()*Math.PI*2,.55/(1+i*.12)])}
- for(let z=0;z<n;z++)for(let x=0;x<n;x++){let dx=0,dz=0;for(const [a,b,p,w] of waves){const q=Math.cos((a*x+b*z)*Math.PI*2/n+p)*w/Math.hypot(a,b);dx+=a*q;dz+=b*q}const i=(z*n+x)*4;rgba[i]=128+Math.round(THREE.MathUtils.clamp(dx*.23,-1,1)*126);rgba[i+1]=128+Math.round(THREE.MathUtils.clamp(dz*.23,-1,1)*126);rgba[i+2]=255;rgba[i+3]=255}
- const tex=new THREE.DataTexture(rgba,n,n,THREE.RGBAFormat);tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;tex.generateMipmaps=true;tex.anisotropy=8;tex.needsUpdate=true;historicalWaveMap=tex;return tex;
-}
-function createRiverSimulation(data,depth,levels,flowX,flowZ,subdivisions){
- const size=data.size,n=Math.min(224,Math.max(64,Math.ceil(size/2.5))),count=n*n,stride=subdivisions+1,wet=new Uint8Array(count),vx=new Float32Array(count),vz=new Float32Array(count),impact=new Float32Array(count),phase=new Float32Array(count),pixels=new Uint8Array(count*4),flowPixels=new Uint8Array(count*4),active=[],sprayPositions=[],sprayVectors=[];
- let h=new Float32Array(count),previous=new Float32Array(count),next=new Float32Array(count),foam=new Float32Array(count),foamNext=new Float32Array(count),clock=0,stamp=0,acc=0;
- const index=(x,z)=>Math.max(0,Math.min(subdivisions,Math.round((z/size+.5)*subdivisions)))*stride+Math.max(0,Math.min(subdivisions,Math.round((x/size+.5)*subdivisions)));
- for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-  const k=j*n+i,x=(i+.5)*size/n-size/2,z=(j+.5)*size/n-size/2;let best=index(x,z);
-  for(const [dx,dz] of [[-.35,0],[.35,0],[0,-.35],[0,.35],[-.35,-.35],[.35,.35]]){const q=index(x+dx*size/n,z+dz*size/n);if(depth[q]>depth[best])best=q}
-  pixels[k*4]=128;flowPixels[k*4]=flowPixels[k*4+1]=128;if(!Number.isFinite(depth[best])||depth[best]<=.02)continue;
-  wet[k]=1;vx[k]=flowX[best];vz[k]=flowZ[best];phase[k]=(k*.61803398875%1)*Math.PI*2;pixels[k*4+2]=Math.round(255*Math.min(1,depth[best]/1.8));pixels[k*4+3]=Math.round(255*Math.min(1,Math.hypot(vx[k],vz[k])));flowPixels[k*4]=Math.round(128+127*THREE.MathUtils.clamp(vx[k],-1,1));flowPixels[k*4+1]=Math.round(128+127*THREE.MathUtils.clamp(vz[k],-1,1));flowPixels[k*4+2]=pixels[k*4+2];flowPixels[k*4+3]=255;active.push(k);
- }
- function neighbors(k){const i=k%n,j=Math.floor(k/n);return [i?k-1:-1,i<n-1?k+1:-1,j?k-n:-1,j<n-1?k+n:-1]}
- // Remove the normal velocity at solid banks; its energy becomes small reflected waves and spray.
- const neighborTable=new Int32Array(count*4).fill(-1);
- for(const k of active){
-  const adj=neighbors(k),fx=vx[k],fz=vz[k],l=adj[0]>=0&&wet[adj[0]],r=adj[1]>=0&&wet[adj[1]],u=adj[2]>=0&&wet[adj[2]],d=adj[3]>=0&&wet[adj[3]];
-  const hitX=(!l?Math.max(0,-fx):0)+(!r?Math.max(0,fx):0),hitZ=(!u?Math.max(0,-fz):0)+(!d?Math.max(0,fz):0);
-  impact[k]=Math.min(1,hitX+hitZ+((!l||!r||!u||!d)?.12*Math.hypot(fx,fz):0));flowPixels[k*4+3]=Math.round(impact[k]*255);
-  if(fx<0&&!l||fx>0&&!r)vx[k]=0;if(fz<0&&!u||fz>0&&!d)vz[k]=0;
-  for(let m=0;m<4;m++)if(adj[m]>=0&&wet[adj[m]])neighborTable[k*4+m]=adj[m];
-  if(impact[k]>.15&&sprayPositions.length<450){
-   const x=(k%n+.5)*size/n-size/2,z=(Math.floor(k/n)+.5)*size/n-size/2;let best=index(x,z);
-   for(const [dx,dz] of [[-.35,0],[.35,0],[0,-.35],[0,.35]]){const q=index(x+dx*size/n,z+dz*size/n);if(depth[q]>depth[best])best=q}
-   if(depth[best]>.05&&Number.isFinite(levels[best])){const xx=(best%stride/subdivisions-.5)*size,zz=(Math.floor(best/stride)/subdivisions-.5)*size;sprayPositions.push(xx,levels[best]+.025,zz);sprayVectors.push(-fx,-fz,phase[k]/(Math.PI*2),impact[k])}
-  }
- }
- const tex=new THREE.DataTexture(pixels,n,n,THREE.RGBAFormat,THREE.UnsignedByteType);tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.generateMipmaps=false;tex.needsUpdate=true;
- const flowTex=new THREE.DataTexture(flowPixels,n,n,THREE.RGBAFormat);flowTex.minFilter=flowTex.magFilter=THREE.LinearFilter;flowTex.needsUpdate=true;
- const blocks=new Map(),blockSize=12,cellSize=size/n;for(const k of active){const x=k%n,z=Math.floor(k/n),bx=Math.floor(x/blockSize),bz=Math.floor(z/blockSize),key=bx+':'+bz;let block=blocks.get(key);if(!block){block={cells:[],x:((bx+.5)*blockSize/n-.5)*size,z:((bz+.5)*blockSize/n-.5)*size,y:0};blocks.set(key,block)}block.cells.push(k);block.y+=levels[index((x+.5)*cellSize-size/2,(z+.5)*cellSize-size/2)]}
- for(const block of blocks.values())block.y/=block.cells.length;
- const frustum=new THREE.Frustum(),vp=new THREE.Matrix4(),sphere=new THREE.Sphere(),center=new THREE.Vector3();let visible=[];
- function tick(){
-  clock+=.05;
-  for(const k of visible){
-   const p=k*4,l=neighborTable[p],r=neighborTable[p+1],u=neighborTable[p+2],d=neighborTable[p+3],c=h[k],hl=l>=0?h[l]:c,hr=r>=0?h[r]:c,hu=u>=0?h[u]:c,hd=d>=0?h[d]:c;
-   const lap=hl+hr+hu+hd-4*c,adv=.12*(Math.abs(vx[k])*((vx[k]>0?hl:hr)-c)+Math.abs(vz[k])*((vz[k]>0?hu:hd)-c));
-   const drive=impact[k]*.045*Math.sin(clock*4.9+phase[k])+.0018*Math.sin(clock*2.7+phase[k]);
-   const wave=THREE.MathUtils.clamp((1.94*c-.94*previous[k]+lap*.18+adv+drive)*.975,-.65,.65);
-   next[k]=wave;
-   const upstreamX=vx[k]>0?l:r,upstreamZ=vz[k]>0?u:d,up=(upstreamX>=0?foam[upstreamX]:0)*Math.abs(vx[k])+(upstreamZ>=0?foam[upstreamZ]:0)*Math.abs(vz[k]);
-   const burst=Math.max(0,wave-c)*impact[k]*2.8+impact[k]*.045*Math.max(0,Math.sin(clock*4.9+phase[k]));
-   foamNext[k]=Math.min(1,foam[k]*.82+up*.095+burst);pixels[p]=Math.round(255*(wave*.70+.5));pixels[p+1]=Math.round(255*foamNext[k]);
-  }
-  for(const k of visible){previous[k]=h[k];h[k]=next[k];foam[k]=foamNext[k]}
- }
- function update(now,camera,worldMatrix){if(!stamp){stamp=now;return}if(now-stamp<45)return;acc+=Math.min(.10,(now-stamp)/1000);stamp=now;
-  frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));visible=[];
-  for(const block of blocks.values()){center.set(block.x,block.y,block.z).applyMatrix4(worldMatrix);sphere.set(center,blockSize*cellSize*1.1+8);if(center.distanceTo(camera.position)<550+sphere.radius&&frustum.intersectsSphere(sphere))for(const k of block.cells)visible.push(k)}
-  if(!visible.length){acc=0;return}let changed=false;while(acc>=.05){tick();acc-=.05;changed=true}if(changed)tex.needsUpdate=true;}
- return {tex,flowTex,n,update,sprayPositions,sprayVectors};
-}
-function riverSpray(sim,time){
- if(!sim.sprayPositions.length)return null;
- const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(sim.sprayPositions,3));geometry.setAttribute('splashInfo',new THREE.Float32BufferAttribute(sim.sprayVectors,4));
- const material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{time,pixelHeight:{value:800}},vertexShader:`
-  attribute vec4 splashInfo;uniform float time,pixelHeight;varying float alpha;
-  void main(){float age=fract(time*.85+splashInfo.z);vec3 p=position+vec3(splashInfo.x*age*.45,4.*age*(1.-age)*(.08+.27*splashInfo.w),splashInfo.y*age*.45);vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
-   gl_PointSize=clamp(pixelHeight*projectionMatrix[1][1]*.015/max(1.,-mv.z),1.,5.);alpha=(1.-age)*splashInfo.w*.25*(1.-smoothstep(80.,160.,-mv.z));}
- `,fragmentShader:`varying float alpha;void main(){float r=length(gl_PointCoord-.5);gl_FragColor=vec4(.86,.95,.97,alpha*(1.-smoothstep(.20,.5,r))); #include <colorspace_fragment>
- }`});
- // Shader includes must begin on their own line.
- material.fragmentShader=material.fragmentShader.replace('; #include',';\n #include');
- const points=new THREE.Points(geometry,material);points.frustumCulled=false;return points;
-}
 // Placement-only vegetation mask; the original ground material and field colours stay untouched.
 function vegetationMask(data,texture,details){
  const n=Math.min(1024,Math.max(256,Math.ceil(data.size*1.3))),scale=n/data.size,half=data.size/2,c=document.createElement('canvas');c.width=c.height=n;const ctx=c.getContext('2d',{willReadFrequently:true});
@@ -215,28 +142,35 @@ export function terrain(data,texture,details=null,custom={}){
  delete data.renderedGround;
  const subdivisions=regions.length?Math.min(1024,Math.max((n-1)*3,Math.ceil(s/1.1))):n-1;
  const geom=new THREE.PlaneGeometry(s,s,subdivisions,subdivisions);geom.rotateX(-Math.PI/2);
- const pos=geom.attributes.position,spacing=s/subdivisions,half=s/2,stride=subdivisions+1,wetMask=new Float32Array(pos.count).fill(-10),wetLevel=new Float32Array(pos.count),flowX=new Float32Array(pos.count),flowZ=new Float32Array(pos.count);
+ const pos=geom.attributes.position,spacing=s/subdivisions,half=s/2,stride=subdivisions+1,wetMask=new Float32Array(pos.count).fill(-10),wetLevel=new Float32Array(pos.count),shoreSigned=new Float32Array(pos.count).fill(-10);
  const sample=(x,z)=>sampleElevation(h,s,x,z)-data.minElevation;
  for(let i=0;i<pos.count;i++){const y=sample(pos.getX(i),pos.getZ(i));pos.setY(i,Number.isFinite(y)?y:0)}
  for(const p of regions){
   if(!Number.isFinite(p.waterLevel)||p.ring.length<3)continue;
   const shape={ring:roundedRing(p.ring,.5),holes:(p.holes||[]).map(r=>roundedRing(r,.5))};
-  const [x0,z0,x1,z1]=regionBounds(shape),blend=Math.max(.95,spacing*1.22),rings=[shape.ring,...shape.holes];
+  const [x0,z0,x1,z1]=regionBounds(shape),blend=Math.max(2.6,spacing*2.7),rings=[shape.ring,...shape.holes];
   const distance=(x,z)=>{let best=Infinity;for(const ring of rings)for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],t=THREE.MathUtils.clamp(((x-a[0])*dx+(z-a[1])*dz)/Math.max(1e-9,dx*dx+dz*dz),0,1);best=Math.min(best,Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz));}return best};
   const i0=Math.max(0,Math.floor((x0+half-blend)/spacing)-1),i1=Math.min(subdivisions,Math.ceil((x1+half+blend)/spacing)+1),j0=Math.max(0,Math.floor((z0+half-blend)/spacing)-1),j1=Math.min(subdivisions,Math.ceil((z1+half+blend)/spacing)+1),w=i1-i0+1;
 
   for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
-   const k=j*stride+i,x=pos.getX(k),z=pos.getZ(k),inside=inRegion(shape,x,z),edgeDist=distance(x,z),d=inside?0:edgeDist,level=waterElevation(p,x,z),original=pos.getY(k);
-   if(!Number.isFinite(level)||!Number.isFinite(original))continue;const m=inside?1:1-d/blend;if(m>wetMask[k]){wetMask[k]=m;wetLevel[k]=level;flowX[k]=p.waterFlow?.[0]||0;flowZ[k]=p.waterFlow?.[1]||0;if(p.waterProfile&&!p.bridgeFlow&&m>0){const gx=p.waterProfile(x-2,z)-p.waterProfile(x+2,z),gz=p.waterProfile(x,z-2)-p.waterProfile(x,z+2),g=Math.hypot(gx,gz);if(g>.04){const f=THREE.MathUtils.smoothstep(g,.04,.45)*.8;flowX[k]=THREE.MathUtils.lerp(flowX[k],gx/g,f);flowZ[k]=THREE.MathUtils.lerp(flowZ[k],gz/g,f)}}}
-   if(d>=blend)continue;
-   const bed=Math.min(original,level-1.15),edge=Math.min(original,level-.10),inner=Math.max(.75,spacing*1.25),t=inside?THREE.MathUtils.smoothstep(edgeDist,0,inner):THREE.MathUtils.smoothstep(d,0,blend);
-   pos.setY(k,Math.min(original,inside?THREE.MathUtils.lerp(edge,bed,t):THREE.MathUtils.lerp(edge,original,t)));
+   const k=j*stride+i,x=pos.getX(k),z=pos.getZ(k),inside=inRegion(shape,x,z),edgeDist=distance(x,z),d=inside?0:edgeDist,level=waterElevation(p,x,z),original=sample(x,z);
+   if(!Number.isFinite(level)||!Number.isFinite(original))continue;
+   const variation=.5+.3*Math.sin(x*.071+Math.sin(z*.047))+.2*Math.cos(z*.092-x*.031),localBlend=blend*(.59+.40*variation),m=inside?1+edgeDist:1-d/localBlend;
+   if(m<=wetMask[k]||!inside&&d>=localBlend)continue;
+   wetMask[k]=m;wetLevel[k]=level;shoreSigned[k]=inside?edgeDist:-edgeDist;
+   const inner=Math.max(.75,spacing*1.25)*(.85+.45*variation),bed=Math.min(original,level-(.85+.22*variation));
+   const t=THREE.MathUtils.smoothstep(edgeDist,0,inside?inner:localBlend);
+   const dry=THREE.MathUtils.lerp(level,original,t),lip=level+.08*t;
+   const target=inside?THREE.MathUtils.lerp(level,bed,t):THREE.MathUtils.lerp(Math.max(dry,lip),dry,THREE.MathUtils.smoothstep(t,.3,1));
+   // Meet precisely at the mapped shore; vary only the neighbouring profile.
+   pos.setY(k,target);
+
   }
 
  }
  // Protect just the two abutments and approach roads, not the flowing channel.
- for(const b of data.bridges||[]){if(!b.ring?.length)continue;const axis=b.axis||[1,0],dot=p=>p[0]*axis[0]+p[1]*axis[1],t0=Math.min(...b.ring.map(dot)),t1=Math.max(...b.ring.map(dot)),len=t1-t0;if(len<1)continue;const center=b.ring.reduce((a,p)=>[a[0]+p[0]/b.ring.length,a[1]+p[1]/b.ring.length],[0,0]),w=(b.width||3)/2,inner=Math.min(.85,len*.14),inFade=Math.min(1.6,len*.20),reach=w+5;
-  for(const sign of [-1,1]){const t=sign<0?t0:t1,x=center[0]+axis[0]*(t-dot(center)),z=center[1]+axis[1]*(t-dot(center));for(let j=Math.max(0,Math.floor((z+half-reach)/spacing));j<=Math.min(subdivisions,Math.ceil((z+half+reach)/spacing));j++)for(let i=Math.max(0,Math.floor((x+half-reach)/spacing));i<=Math.min(subdivisions,Math.ceil((x+half+reach)/spacing));i++){const k=j*(subdivisions+1)+i,xx=pos.getX(k),zz=pos.getZ(k),dx=xx-x,dz=zz-z,u=sign*(dx*axis[0]+dz*axis[1]),v=Math.abs(-dx*axis[1]+dz*axis[0]);if(u<-inner-inFade||u>4.5||v>w+1.8)continue;const original=sample(xx,zz);if(!Number.isFinite(original))continue;const f=THREE.MathUtils.smoothstep(u,-inner-inFade,-inner)*(1-THREE.MathUtils.smoothstep(u,.7,4.5))*(1-THREE.MathUtils.smoothstep(v,w+.1,w+1.8));const target=wetMask[k]>.05?Math.max(original,wetLevel[k]+.10):original;pos.setY(k,THREE.MathUtils.lerp(pos.getY(k),target,f));}}
+ for(const b of data.bridges||[]){if(!b.ring?.length)continue;const axis=b.axis||[1,0],dot=p=>p[0]*axis[0]+p[1]*axis[1],t0=Math.min(...b.ring.map(dot)),t1=Math.max(...b.ring.map(dot)),len=t1-t0;if(len<1)continue;const center=b.ring.reduce((a,p)=>[a[0]+p[0]/b.ring.length,a[1]+p[1]/b.ring.length],[0,0]),w=(b.width||3)/2,inner=Math.min(1.05,len*.15),inFade=Math.min(2.0,len*.23),reach=w+7.5;
+  for(const sign of [-1,1]){const t=sign<0?t0:t1,x=center[0]+axis[0]*(t-dot(center)),z=center[1]+axis[1]*(t-dot(center));for(let j=Math.max(0,Math.floor((z+half-reach)/spacing));j<=Math.min(subdivisions,Math.ceil((z+half+reach)/spacing));j++)for(let i=Math.max(0,Math.floor((x+half-reach)/spacing));i<=Math.min(subdivisions,Math.ceil((x+half+reach)/spacing));i++){const k=j*(subdivisions+1)+i,xx=pos.getX(k),zz=pos.getZ(k),dx=xx-x,dz=zz-z,u=sign*(dx*axis[0]+dz*axis[1]),v=Math.abs(-dx*axis[1]+dz*axis[0]);if(u<-inner-inFade||u>6.0||v>w+2.2)continue;const original=sample(xx,zz);if(!Number.isFinite(original))continue;const f=THREE.MathUtils.smoothstep(u,-inner-inFade,-inner)*(1-THREE.MathUtils.smoothstep(u,1.1,6.0))*(1-THREE.MathUtils.smoothstep(v,w+.2,w+2.2));const target=wetMask[k]>.05?Math.max(original,wetLevel[k]+.10):original;pos.setY(k,THREE.MathUtils.lerp(pos.getY(k),target,f));}}
  }
 
  // Exact rendered triangle heights are shared by all ground-mounted objects.
@@ -285,7 +219,7 @@ export function terrain(data,texture,details=null,custom={}){
  // terminates at the bank intersection, not the original raster outline.
  // Construct one continuous surface, even where map polygons overlap.
  const waterChunks=new Map(),depth=new Float32Array(pos.count);
- for(let k=0;k<pos.count;k++){if(wetMask[k]<=0)wetLevel[k]=Math.min(wetMask[k]<=-9?heights[k]-.12:wetLevel[k],heights[k]-.07);depth[k]=wetLevel[k]-heights[k]}
+ for(let k=0;k<pos.count;k++){if(wetMask[k]<=0){wetLevel[k]=Math.min(wetMask[k]<=-9?heights[k]-.12:wetLevel[k],heights[k]-.07);depth[k]=wetLevel[k]-heights[k]}else{const actual=wetLevel[k]-heights[k];depth[k]=shoreSigned[k]<0?Math.min(actual,-.001):actual}}
  data.renderedWater={subdivisions,level:wetLevel,depth};
  const node=k=>({x:pos.getX(k),z:pos.getZ(k),y:wetLevel[k],d:depth[k]});
  function emit(tri){
@@ -296,39 +230,20 @@ export function terrain(data,texture,details=null,custom={}){
  }
  for(let j=0;j<subdivisions;j++)for(let i=0;i<subdivisions;i++){const a=j*stride+i,b=a+1,c=a+stride,d=c+1;if(Math.max(depth[a],depth[b],depth[c],depth[d])<=0)continue;emit([node(a),node(c),node(b)]);emit([node(b),node(c),node(d)])}
  if(waterChunks.size){
-  const sim=createRiverSimulation(data,depth,wetLevel,flowX,flowZ,subdivisions),waterTime={value:0},wm=new THREE.MeshStandardMaterial({color:0x60654c,roughness:.69,metalness:0,side:THREE.DoubleSide});
-  wm.customProgramCacheKey=()=> 'historical-flow-water-matte-v7';wm.onBeforeCompile=shader=>{
-   shader.uniforms.waterTime=waterTime;shader.uniforms.riverField={value:sim.tex};shader.uniforms.riverFlow={value:sim.flowTex};shader.uniforms.riverWave={value:custom['water-normal']||waterWaveMap()};shader.uniforms.riverSize={value:s};shader.uniforms.riverTexel={value:1/sim.n};
-   shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec2 riverXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverXZ=position.xz;riverDepth=waterDepth;');
-   shader.fragmentShader=`uniform float waterTime,riverSize,riverTexel;uniform sampler2D riverField,riverFlow,riverWave;varying vec2 riverXZ;varying float riverDepth;
-    vec2 waveSample(vec2 p,vec2 velocity,float scale,float phase){vec2 uv=p/scale;float a=fract(phase),b=fract(phase+.5),w=1.-abs(a*2.-1.);vec2 n0=texture2D(riverWave,uv-velocity*a*3./scale).rg*2.-1.,n1=texture2D(riverWave,uv-velocity*b*3./scale+vec2(.31,.17)).rg*2.-1.;return mix(n1,n0,w);}
-   `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-    vec2 riverUV=riverXZ/riverSize+.5;vec4 riverState=texture2D(riverField,riverUV),flow=texture2D(riverFlow,riverUV);
-    vec2 velocity=(flow.rg*2.-1.);float running=smoothstep(.04,.40,length(velocity));velocity*=1.35;
-    vec2 normalA=waveSample(riverXZ,velocity,5.6,waterTime*.27),normalB=waveSample(riverXZ+vec2(8.7,3.8),velocity,1.35,waterTime*.31+.31);
-    // Standing water retains small wind ripples, not a directional current.
-    vec2 pond=texture2D(riverWave,riverXZ/3.2+vec2(waterTime*.018,-waterTime*.012)).rg*2.-1.;
-    float detail=1.-smoothstep(.45,2.1,length(fwidth(riverXZ)));
-    vec2 ripple=mix(pond,normalA,running)*.68+normalB*.28*detail;
-    float shore=(1.-smoothstep(.025,.25,riverDepth))*running;
-    float foamPattern=texture2D(riverWave,riverXZ/.55-velocity*waterTime*.35).r;
-    float riverFoam=shore*smoothstep(.15,.55,flow.a)*smoothstep(.20,.60,riverState.g+flow.a*.18)*smoothstep(.55,.78,foamPattern)*.32;
-    float sand=1.-smoothstep(.05,1.25,riverDepth);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.205,.182,.113),sand*.57)*(1.+ripple.x*.012+ripple.y*.009);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.65,.53),riverFoam);
-   `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-    roughnessFactor=mix(.66+shore*.10,.90,riverFoam);
-   `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-    float riverDx=texture2D(riverField,riverUV+vec2(riverTexel,0.)).r-texture2D(riverField,riverUV-vec2(riverTexel,0.)).r;
-    float riverDz=texture2D(riverField,riverUV+vec2(0.,riverTexel)).r-texture2D(riverField,riverUV-vec2(0.,riverTexel)).r;
-    normal=normalize(normal+mat3(viewMatrix)*vec3(-ripple.x*.14-riverDx*.055,0.,-ripple.y*.14-riverDz*.055));
-   `);
+  const wm=new THREE.MeshStandardMaterial({color:0x60654c,roughness:.32,metalness:0,side:THREE.DoubleSide});
+  wm.customProgramCacheKey=()=> 'historical-static-water-v1';
+  wm.onBeforeCompile=shader=>{
+   shader.vertexShader='attribute float waterDepth;varying float riverDepth;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;');
+   shader.fragmentShader='varying float riverDepth;\n'+shader.fragmentShader;
+   shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    float shallow=1.-smoothstep(.02,1.15,riverDepth);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.205,.182,.113),shallow*.38);
+   `).replace('#include <opaque_fragment>',`float grazing=pow(1.-clamp(abs(dot(normal,normalize(vViewPosition))),0.,1.),4.);
+    vec3 skyReflection=vec3(.42,.49,.50);
+    outgoingLight=mix(outgoingLight,skyReflection*(.24+.55*clamp(length(outgoingLight),0.,1.)),.035+.16*grazing);
+    #include <opaque_fragment>`);
   };
-  const reduceWater=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  for(const chunk of waterChunks.values()){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(chunk.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(chunk.n,3));g.setAttribute('waterDepth',new THREE.Float32BufferAttribute(chunk.d,1));g.computeBoundingSphere();const surface=new THREE.Mesh(g,wm);surface.receiveShadow=false;surface.onBeforeRender=(renderer,scene,camera)=>{if(!reduceWater){const now=performance.now();waterTime.value=now*.001;sim.update(now,camera,mesh.matrixWorld)}};mesh.add(surface)}
-  // Sparse bank splashes accompany the live reflected wave/foam field.
-  const spray=null; // Foam is restricted to actual bank impacts; no floating shimmer particles.
-  geom.addEventListener('dispose',()=>{sim.tex.dispose();sim.flowTex.dispose();spray?.geometry.dispose();spray?.material.dispose()});
+  for(const chunk of waterChunks.values()){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(chunk.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(chunk.n,3));g.setAttribute('waterDepth',new THREE.Float32BufferAttribute(chunk.d,1));g.computeBoundingSphere();const surface=new THREE.Mesh(g,wm);surface.receiveShadow=false;mesh.add(surface)}
  }
 
 
@@ -651,7 +566,7 @@ export function makeBuildings(data,items,texture,custom={}){
  }
  items.forEach((original,i)=>{const b=sharpenRasterCorners(original);buildingIndex=i;buildingStoreys=b.estimated_storeys??null;wallTriangles=new Set();const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}buildingCenter=center;frameMat=frameMats[wallIndex(b,center)%frameMats.length];const roofAccent=wallIndex(b,center)%roofTints.length;const roofEdges=new Map(),seenFaces=new Set();
   const radius=Math.max(1,...all.map(p=>Math.hypot(p[0]-center[0],p[2]-center[1])));
-  const overhang=b.type==='estimated'&&!b.preserve_historical_dimensions? .42:0;
+  const overhang=church ? .40 : (b.type==='estimated'&&!b.preserve_historical_dimensions ? .42 : 0);
   const expand=p=>[p[0]+(p[0]-center[0])*overhang/radius,p[1],p[2]+(p[2]-center[1])*overhang/radius];
   for(const f of b.faces||[]){
    if(f.kind==='wall'){const key=(f.rings||[]).map(r=>[...new Set(r.map(p=>p.map(v=>Math.round(v*1000)).join(',')))].sort().join('|')).sort().join('/');if(seenFaces.has(key))continue;seenFaces.add(key)}
@@ -1479,6 +1394,22 @@ function shapeEstimatedEaves(b){
  return {...b,faces,unflaredRoofFaces:roofs};
 }
 export function historicalTerrainData(data,details=null){
+ // Repair implausible legacy mass classifications without regenerating the map.
+ // New scenes carry independent church evidence from the reconstruction.
+ const buildings=data.historical||[],isChurch=v=>['church','chapel','cemetery_chapel'].includes(v?.special_kind)||v?.kind==='church';
+ const suspected=buildings.filter(isChurch).length;
+ if(suspected>=4&&suspected/buildings.length>.15){
+  const repaired=buildings.map((b,i)=>{
+   if(!isChurch(b)||b.church_evidence)return b;
+   const d=details?.buildings?.[i];
+   if(d?.modern_kind==='church'||d?.historical_object?.kind==='church')return b;
+   const r=b.outline||[],center=r.length?r.reduce((p,q)=>[p[0]+q[0]/r.length,p[1]+q[1]/r.length],[0,0]):null;
+   if(center&&(data.cemeteries||[]).some(c=>c.ring?.length&&inRegion(c,...center)))return b;
+   if(d){if(isChurch(d))delete d.special_kind;}
+   const copy={...b};delete copy.special_kind;delete copy.church_modern_match;if(copy.kind==='church')delete copy.kind;return copy;
+  });
+  data={...data,historical:repaired};
+ }
  let fitted=data;
  if(data.shore_relief?.length){const h=data.elevation.map(r=>r.slice()),n=h.length;for(const [i,d] of data.shore_relief)if(i>=0&&i<n*n)h[Math.floor(i/n)][i%n]+=d;fitted={...data,elevation:h}}
  const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,''),landByHouse=new Map();
@@ -1496,6 +1427,19 @@ export function terrainHeight(data,x,z){
  const p=h[k],q=h[k+1],r=h[k+n+1],t=h[k+n+2];
  return data.minElevation+(a+b<=1?p+a*(q-p)+b*(r-p):t+(1-a)*(r-t)+(1-b)*(q-t));
 }
+// The same smooth deck profile serves the mesh, walkers and player collision.
+const deckProfiles=new WeakMap();
+export function bridgeDeckHeight(data,b,x,z){
+ let cached=deckProfiles.get(b);
+ if(!cached||cached.data!==data||cached.grid!==data.renderedGround){
+  const axis=b.axis||[1,0],dot=p=>p[0]*axis[0]+p[1]*axis[1],t0=Math.min(...b.ring.map(dot)),t1=Math.max(...b.ring.map(dot)),len=t1-t0;
+  const c=b.ring.reduce((v,p)=>[v[0]+p[0]/b.ring.length,v[1]+p[1]/b.ring.length],[0,0]),end=t=>[c[0]+axis[0]*(t-dot(c)),c[1]+axis[1]*(t-dot(c))];
+  const y0=terrainHeight(data,...end(t0)),y1=terrainHeight(data,...end(t1)),fade=Math.min(3.2,len*.28);
+  const height=(x,z)=>{const ground=terrainHeight(data,x,z);if(len<1)return ground;const u=THREE.MathUtils.clamp((dot([x,z])-t0)/len,0,1),join=THREE.MathUtils.smoothstep(Math.min(u,1-u)*len,0,fade),rise=Math.sin(Math.PI*u)*Math.min(b.kind==='stone'?2.8:.42,len*(b.kind==='stone'?.075:.025)),deck=Math.max(ground+.12,THREE.MathUtils.lerp(y0,y1,u)+rise+.08);return THREE.MathUtils.lerp(ground+.015,deck,join)};
+  cached={data,grid:data.renderedGround,height};deckProfiles.set(b,cached);
+ }
+ return cached.height(x,z);
+}
 /** Illustrative masonry arches follow mapped bridge widths; burial details follow mapped enclosures. */
 export function historicalSpecials(data,groundTexture,originalTexture=groundTexture,custom={}){
  const group=new THREE.Group(),wood=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.96,side:THREE.DoubleSide}),woodSide=new THREE.MeshStandardMaterial({color:0x66513b,roughness:1,side:THREE.DoubleSide}),stone=new THREE.MeshStandardMaterial({color:0x9b9180,roughness:.96,side:THREE.DoubleSide}),oldStone=new THREE.MeshStandardMaterial({color:0xffffff,map:originalTexture,roughness:.97,side:THREE.DoubleSide}),rail=new THREE.MeshStandardMaterial({color:0x66513b,roughness:.96}),grave=new THREE.MeshStandardMaterial({color:0x8e8d80,roughness:1});
@@ -1512,12 +1456,11 @@ export function historicalSpecials(data,groundTexture,originalTexture=groundText
   const axis=b.axis||[1,0],dot=p=>p[0]*axis[0]+p[1]*axis[1],t0=Math.min(...b.ring.map(dot)),t1=Math.max(...b.ring.map(dot)),len=t1-t0;if(len<1)continue;
   const center=b.ring.reduce((a,p)=>[a[0]+p[0]/b.ring.length,a[1]+p[1]/b.ring.length],[0,0]);woodStyle=((Math.imul(Math.round(center[0]*10),73856093)^Math.imul(Math.round(center[1]*10),19349663))>>>0)%woodColors.length;
   const end=t=>[center[0]+axis[0]*(t-dot(center)),center[1]+axis[1]*(t-dot(center))];
-  const e0=end(t0),e1=end(t1),y0=terrainHeight(data,...e0)+.20,y1=terrainHeight(data,...e1)+.20;
-  const top=(x,z)=>{const u=THREE.MathUtils.clamp((dot([x,z])-t0)/len,0,1),rise=Math.sin(Math.PI*u)*Math.min(b.kind==='stone'?2.8:.42,len*(b.kind==='stone'?.075:.025));return Math.max(terrainHeight(data,x,z)+.12,y0+(y1-y0)*u+rise)};
+  const top=(x,z)=>bridgeDeckHeight(data,b,x,z);
   const rings=[b.ring,...(b.holes||[])].map(r=>r.map(([x,z])=>new THREE.Vector2(x,z))),pts=rings.flat(),tri=THREE.ShapeUtils.triangulateShape(rings[0],rings.slice(1)),positions=[],uv=[];
   function vertex(p){positions.push(p.x,top(p.x,p.y)-data.minElevation,p.y);if(b.kind==='wood')uv.push((dot([p.x,p.y])-t0)/(customWood?.85:.34),(-p.x*axis[1]+p.y*axis[0])/(customWood?.85:2.0));else uv.push(p.x/data.size+.5,.5-p.y/data.size)}
   // Split long triangles so a subtle raised deck follows the banks instead of being flat.
-  function split(a,c,d,depth=0){const lengths=[a.distanceTo(c),c.distanceTo(d),d.distanceTo(a)],mx=Math.max(...lengths);if(mx<=3||depth>=8){vertex(a);vertex(c);vertex(d);return}const k=lengths.indexOf(mx);if(k===0){const m=a.clone().lerp(c,.5);split(a,m,d,depth+1);split(m,c,d,depth+1)}else if(k===1){const m=c.clone().lerp(d,.5);split(a,c,m,depth+1);split(a,m,d,depth+1)}else{const m=d.clone().lerp(a,.5);split(a,c,m,depth+1);split(m,c,d,depth+1)}}
+  function split(a,c,d,depth=0){const lengths=[a.distanceTo(c),c.distanceTo(d),d.distanceTo(a)],mx=Math.max(...lengths);if(mx<=1.2||depth>=10){vertex(a);vertex(c);vertex(d);return}const k=lengths.indexOf(mx);if(k===0){const m=a.clone().lerp(c,.5);split(a,m,d,depth+1);split(m,c,d,depth+1)}else if(k===1){const m=c.clone().lerp(d,.5);split(a,c,m,depth+1);split(a,m,d,depth+1)}else{const m=d.clone().lerp(a,.5);split(a,c,m,depth+1);split(m,c,d,depth+1)}}
   for(const [a,c,d] of tri)split(pts[a],pts[c],pts[d]);
   if(!positions.length)continue;
   const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geom.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geom.computeVertexNormals();const deck=new THREE.Mesh(geom,b.kind==='wood'?deckMats[woodStyle]:b.preserved&&originalTexture?oldStone:stone);deck.castShadow=deck.receiveShadow=true;group.add(deck);
@@ -1627,7 +1570,7 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
  const bdata=bridges.map(b=>{const axis=b.axis||[1,0],dot=p=>p[0]*axis[0]+p[1]*axis[1],t0=Math.min(...b.ring.map(dot)),t1=Math.max(...b.ring.map(dot)),center=b.ring.reduce((a,p)=>[a[0]+p[0]/b.ring.length,a[1]+p[1]/b.ring.length],[0,0]),end=t=>[center[0]+axis[0]*(t-dot(center)),center[1]+axis[1]*(t-dot(center))];return {b,dot,t0,t1,len:t1-t0,y0:terrainHeight(data,...end(t0))+.20,y1:terrainHeight(data,...end(t1))+.20,box:regionBounds(b)}});
  const stones=bdata.filter(v=>v.b.kind==='stone').sort((a,b)=>b.len-a.len),mainBridge=stones[0]||null;
  function bridgeAt(x,z){return bdata.find(v=>x>=v.box[0]&&x<=v.box[2]&&z>=v.box[1]&&z<=v.box[3]&&inRegion(v.b,x,z))}
- function yAt(x,z){const g=terrainHeight(data,x,z),v=bridgeAt(x,z);if(!v||v.b.kind==='unknown'||v.len<1)return g-data.minElevation;const u=THREE.MathUtils.clamp((v.dot([x,z])-v.t0)/v.len,0,1),rise=Math.sin(Math.PI*u)*Math.min(v.b.kind==='stone'?2.8:.42,v.len*(v.b.kind==='stone'?.075:.025));return Math.max(g+.12,v.y0+(v.y1-v.y0)*u+rise)-data.minElevation}
+ function yAt(x,z){const v=bridgeAt(x,z);return (v&&v.b.kind!=='unknown'?bridgeDeckHeight(data,v.b,x,z):terrainHeight(data,x,z))-data.minElevation}
  for(let iz=0;iz<n;iz++)for(let ix=0;ix<n;ix++){const x=(ix+.5)*step-half,z=(iz+.5)*step-half;if(!walk(x,z)||occupied(x,z))continue;const id=iz*n+ix;nodes.set(id,{id,ix,iz,x,z,d:density(x,z),edges:[]})}
  for(const v of nodes.values()){for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){if((!dx&&!dz)||v.ix+dx<0||v.ix+dx>=n||v.iz+dz<0||v.iz+dz>=n)continue;const w=nodes.get((v.iz+dz)*n+v.ix+dx);if(w&&[.25,.5,.75].every(t=>walk(v.x+(w.x-v.x)*t,v.z+(w.z-v.z)*t)))v.edges.push(w)}}
  for(const v of nodes.values())if(v.edges.length){core.push(v);if(mainBridge&&bridgeAt(v.x,v.z)===mainBridge)bridgeNodes.push(v)}
