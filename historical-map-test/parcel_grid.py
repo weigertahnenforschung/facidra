@@ -13,8 +13,8 @@ from reconstruction import OUT, SOURCE, write_json
 from historical_details import read, build_details
 
 VERSION=2
-BOUNDARY_PROMPT="""Edit the supplied historical Bavarian cadastral map into a strictly pixel-aligned subdivision map. Return only one square 4K PNG. White interiors, thin continuous black boundary lines (about 2-3 pixels), except actual historical orange house-property enclosure lines: trace these in saturated orange #FF8000, not black. Never infer an orange enclosure from ordinary parcel boundaries or orange building fills. No other ink. Keep all four corners, orientation, exact shapes, dimensions, and every position; no crop, zoom, rotation, mirroring, padding, shifting, re-layout or invented geometry.
-Trace EVERY actual visible boundary of individual areas throughout the entire sheet, not merely large fields. Include each house footprint (even a tiny or irregular outbuilding), each separate garden, yard, meadow, arable plot, woodland parcel, path/road corridor, river, stream, pond, island, and any other clearly bounded area. Include house footprints inside larger yards as nested boundaries. Keep neighboring parcels sharing a single boundary. Preserve irregular curves and corners and separate adjacent tiny village plots. Continue genuine boundaries to the image edge. Close a boundary interrupted solely by its printed label or an obvious small ink interruption, but do not extrapolate new boundaries through an unmarked area. Do not divide a forest into separate trees, or fields into vegetation symbols or hatching. Remove ALL text, letters, numerals, dots representing symbols, survey points, decorative marks, tree symbols, terrain hachures, field texture, color fills, and shadows. A printed G/g or 9 is never a boundary. No filled black buildings: outline them with a white interior. No invented visual grid, no modern geography. Preserve all real subdivisions, including those without a number. This is a tracing operation, not a reconstruction or a stylized drawing. Output only black and genuine orange ownership boundary lines on pure white."""
+BOUNDARY_PROMPT="""Edit the supplied historical Bavarian cadastral map into a strictly pixel-aligned subdivision map. Return only one square 4K PNG. White interiors, thin continuous black boundary lines (about 2-3 pixels), except house-property enclosure lines. Trace visible historical orange ownership lines in saturated orange #FF8000; complete missing or faded portions in dark orange #C06000. Every identifiable house-property enclosure MUST be individually closed. Black lines remain all individual plot and building boundaries, including inside the ownership enclosure. No other ink. Keep all four corners, orientation, exact shapes, dimensions, and every position; no crop, zoom, rotation, mirroring, padding, shifting, re-layout or invented geometry.
+Trace EVERY actual visible boundary of individual areas throughout the entire sheet, not merely large fields. Include each house footprint (even a tiny or irregular outbuilding), each separate garden, yard, meadow, arable plot, woodland parcel, path/road corridor, river, stream, pond, island, and any other clearly bounded area. Include house footprints inside larger yards as nested boundaries. Keep neighboring parcels sharing a single boundary. Preserve irregular curves and corners and separate adjacent tiny village plots. Continue genuine boundaries to the image edge. Close ordinary parcel boundaries interrupted by their labels or small ink gaps; do not invent ordinary parcel divisions. For HOUSE-PROPERTY enclosures only, deliberately reconstruct missing stretches when the layout supports them, following existing parcel edges. Do not divide a forest into separate trees, or fields into vegetation symbols or hatching. Remove ALL text, letters, numerals, dots representing symbols, survey points, decorative marks, tree symbols, terrain hachures, field texture, color fills, and shadows. A printed G/g or 9 is never a boundary. No filled black buildings: outline them with a white interior. No invented visual grid, no modern geography. Preserve all real subdivisions, including those without a number. This is a tracing operation, not a reconstruction or a stylized drawing. Output black individual boundaries plus the two specified orange ownership colors on pure white. HOUSE-PROPERTY RECONSTRUCTION IS A PRIORITY: Examine every village street and each run of houses, yards, barns and rear gardens. Historic orange Hausgrenzen are frequently extremely faint, incomplete or absent in places. Follow visible orange fragments, aligned side boundaries, narrow long house plots, street frontage, adjoining courtyards, garden arrangements, access paths and the printed numbers to reconstruct the most plausible complete perimeter of each individual estate. A house number can be printed in the garden or yard rather than on the house itself; enclose that number and the associated houses, barns and connected domestic plots within the same closed orange perimeter. Reconstruct the perimeter even if large portions are faded, where the plot layout provides meaningful support. Never merely circle the ink of a number. Do not merge unrelated neighboring houses, separate estates with conflicting numbers, streets, rivers or disconnected farmland; do not invent an ownership perimeter where no plausible association is identifiable. Mark speculative segments dark orange, not as observed historical ink. Preserve the underlying subdivisions within every estate. Inspect that every reconstructed perimeter forms a closed loop; no decorative marks or labels in the output."""
 OCR_PROMPT="""Image 1 is the ORIGINAL historical Bavarian cadastral map. Image 2 is a thin-line subdivision guide of the SAME full extent. Read the actual ink on image 1, using image 2 to distinguish individual areas; do not generate or modify any boundaries. Return JSON readings only, including every legible house or parcel identifier, including tiny village plots, gardens, woodland and fields. Each reading: exact transcription 'number', 'kind' (house, parcel or other), and 'point' normalized [x,y] 0..1000 in the FULL image 1, x rightward, y downward, point strictly inside the specific region to which the printed identifier belongs (inside the actual building for a house). Do not combine adjoining regions or reuse a number unless it is actually printed again. Preserve suffixes, fractions, and multiple distinct labels as separate readings. The handwritten lowercase g or g. means Gemeinde, NOT numeral 9. Transcribe it as G, kind parcel if it identifies a region, never as a house number. Distinguish genuine 9 from g using lettering context. Do not infer unreadable numbers, ownership or house numbers from proximity; leave them absent. Map names, elevations, symbols and administrative markings are not house or parcel numbers. Return compact complete JSON. Do not use any generated grid line as evidence of a printed number."""
 SCHEMA={"type":"object","properties":{"readings":{"type":"array","items":{"type":"object","properties":{"number":{"type":"string"},"kind":{"type":"string","enum":["house","parcel","other"]},"point":{"type":"array","items":{"type":"number"}}},"required":["number","kind","point"]}}},"required":["readings"]}
 
@@ -43,7 +43,7 @@ def cached(path,signature):
     except (OSError,ValueError,TypeError):return False
 
 
-LABEL_PROMPT="""Input 1 is the historical cadastral survey and the sole source of identifiers. Input 2 is the aligned boundary and building-footprint reference, for geometry only. Create a square 4K annotation layer, preserving the exact full extent, all four corners, every boundary and building footprint in its original position, as very thin pale gray (#DDDDDD) outlines on white. PRIORITY: exhaustive, literal transcription of EVERY visible numeric label in input 1, including tiny, faint, rotated and densely packed numbers in the village, fields, outbuildings and narrow parcels. Systematically inspect the entire map in small sections, row by row, and check every footprint and every parcel before finalizing. Do not select only prominent numbers or omit repeated numbers; transcribe every occurrence at its original location inside its corresponding region. Copy the actual digits and any original suffix or fraction exactly, never renumber, classify, infer ownership or add H, P or any other prefix. Use only the original numeric labels in clear black sans-serif type; reduce font size as needed to fit without crossing boundaries or overlapping other labels. If a number cannot fit, use a unique colored dot at its exact location and a nearby matching colored number. Leave genuinely unreadable or unlabeled regions blank rather than guessing. No names, titles, axes, legend, margins, grid overlay, scale or decoration. No cropping, shifting, zooming or rearranging. Before returning, check the original again for missed labels, especially the smallest ones."""
+LABEL_PROMPT="""Input 1 is the historical cadastral survey and the sole source of identifiers. Input 2 is the aligned boundary and building-footprint reference, for geometry only. Create a square 4K annotation layer, preserving the exact full extent, all four corners, every boundary and building footprint in its original position, as very thin pale gray (#DDDDDD) outlines on white. PRIORITY: exhaustive, literal transcription of EVERY visible numeric label in input 1, including tiny, faint, rotated and densely packed numbers in the village, fields, outbuildings and narrow parcels. Systematically inspect the entire map in small sections, row by row, and check every footprint and every parcel before finalizing. Do not select only prominent numbers or omit repeated numbers; transcribe every occurrence at its original location inside its corresponding region. Copy the actual digits and any original suffix or fraction exactly, never renumber, classify, infer ownership or add H, P or any other prefix. A house-property identifier may be printed in its yard or garden rather than on a house footprint: keep the number where it actually appears, including inside the closed ownership perimeter; do not relocate it to the house or duplicate it. The software propagates it to all members of that estate. Use only the original numeric labels in clear black sans-serif type; reduce font size as needed to fit without crossing boundaries or overlapping other labels. If a number cannot fit, use a unique colored dot at its exact location and a nearby matching colored number. Leave genuinely unreadable or unlabeled regions blank rather than guessing. No names, titles, axes, legend, margins, grid overlay, scale or decoration. No cropping, shifting, zooming or rearranging. Before returning, check the original again for missed labels, especially the smallest ones."""
 def orange_pixels(im):
     rgb=np.asarray(im.convert("RGB"),dtype=np.int16)
     r,g,b=rgb[:,:,0],rgb[:,:,1],rgb[:,:,2]
@@ -153,31 +153,63 @@ def read_label_image(path,region):
 
     return readings,unassigned
 
-def propagate_ownership(grid,original,region,by_region):
+def propagate_ownership(grid,original,region,by_region,scene,meta):
     marked=orange_pixels(grid)
     if not marked.any():return
     original=original.resize(grid.size,Image.Resampling.BILINEAR)
-    # Keep orange traces only when supported by the historical ink nearby.
+    # Use both observed and reconstructed orange edges to close estates.
+    # Measure original ink locally for provenance, not as a global veto.
     support=cv2.dilate(orange_pixels(original).astype(np.uint8),np.ones((13,13),np.uint8))>0
-    if (marked&support).sum()<.55*marked.sum():return
-    ink=cv2.morphologyEx((marked&support).astype(np.uint8),cv2.MORPH_CLOSE,np.ones((7,7),np.uint8))
+    rgb=np.asarray(grid.convert("RGB"))
+    reconstructed=marked&(rgb[:,:,1]<112)
+    ink=cv2.morphologyEx(marked.astype(np.uint8),cv2.MORPH_CLOSE,np.ones((7,7),np.uint8))
     _,groups,stats,_=cv2.connectedComponentsWithStats(1-ink,connectivity=4)
     h,w=region.shape
     sizes=np.bincount(region.ravel())
-    for i in range(1,len(stats)):
+    from historical_details import footprint
+    size=scene["size"];dx,dy=meta.get("shift_m",[0,0])
+    buildings_by_group={}
+    for building in scene["historical"]:
+        fp=footprint(building)
+        if fp.is_empty:continue
+        q=fp.representative_point()
+        x=int((q.x+size/2-dx)*w/size);y=int((q.y+size/2+dy)*h/size)
+        if 0<=x<w and 0<=y<h:
+            group=int(groups[y,x])
+            if group:buildings_by_group.setdefault(group,[]).append(int(region[y,x]))
+    assigned=0;ambiguous=0;inferred=0
+    for i,building_regions in buildings_by_group.items():
         x,y,bw,bh,area=map(int,stats[i])
         if x==0 or y==0 or x+bw>=w or y+bh>=h or area<12:continue
         sub=region[y:y+bh,x:x+bw][groups[y:y+bh,x:x+bw]==i]
         ids,counts=np.unique(sub,return_counts=True)
         members=[p for ident,count in zip(ids,counts) if ident and count>=.65*sizes[ident] for p in by_region.get(int(ident),[])]
-        numbers={r["number"] for p in members for r in p.get("readings",[]) if (r.get("kind")=="house" or p.get("label_kind")=="house") and re.fullmatch(r"\d+[a-zA-Z]?",r["number"])}
-        if len(numbers)!=1:continue
+        if not members:continue
+        # The sole literal identifier can sit in any garden, yard or building
+        # within the closed estate. Never guess which of competing numbers wins.
+        numbers={str(r["number"]) for p in members for r in p.get("readings",[]) if re.fullmatch(r"\d+[a-zA-Z]?",str(r["number"]))}
+        if len(numbers)!=1 or any(p.get("number_conflict") for p in members):
+            if numbers:ambiguous+=1
+            continue
+        if not any(p.get("region_id") in building_regions for p in members):continue
         number=next(iter(numbers))
+        a,b,c,d=max(0,x-6),max(0,y-6),min(w,x+bw+6),min(h,y+bh+6)
+        boundary=cv2.dilate((groups[b:d,a:c]==i).astype(np.uint8),np.ones((9,9),np.uint8))>0
+        edge=boundary&marked[b:d,a:c]
+        ink_ratio=float((edge&support[b:d,a:c]).sum()/max(1,edge.sum()))
+        inferred_edge=bool((edge&reconstructed[b:d,a:c]).any()) or ink_ratio<.85
+        # Reject implausibly large weakly supported village-wide enclosures.
+        if len(building_regions)>16 and ink_ratio<.55:ambiguous+=1;continue
+        evidence="Erschlossenes Anwesen: rekonstruierte orange Hausgrenze; eindeutige Nummer innerhalb" if inferred_edge else "Gemeinsame orange Hausgrenze mit historischer Tintenstützung; eindeutige Nummer innerhalb"
         for p in members:
-            if p.get("number_conflict"):continue
             p["house_number"]=number
-            p["association_evidence"]="Gemeinsame geschlossene orange Hausgrenze der Uraufnahme"
-            if not p.get("number"):p["number"]=number;p["label_kind"]="ownership-inferred"
+            p["association_evidence"]=evidence
+            p["ownership_group"]=i
+            p["ownership_inferred"]=inferred_edge
+            p["ownership_ink_support"]=round(ink_ratio,3)
+            if not p.get("number"):p["label_kind"]="ownership-inferred"
+        assigned+=1;inferred+=int(inferred_edge)
+    print(f"{assigned} nummerierte Anwesen aus geschlossenen Hausgrenzen ({inferred} erschlossen); {ambiguous} mehrdeutige Gruppen nicht automatisch zugeordnet.",flush=True)
 
 def partition(im):
     gray=np.asarray(im.convert("L"))
@@ -403,7 +435,7 @@ def refine_buildings(meta,parcels,ownership=None):
         g=affine_transform(g,[size/1000,0,0,size/1000,-size/2+dx,-size/2-dy])
         if g.area>=7:regions.append((g,p))
     classify_numeric_labels(scene,parcels,meta)
-    if ownership:ownership()
+    if ownership:ownership(scene)
     with rasterio.open(SOURCE/"terrain.tif") as ds:terrain=ds.read(1)
     import math
     output=[];changed=0
@@ -678,11 +710,11 @@ def main():
         write_json(OUT/"vision-ocr-results.json",raw)
     houses,unassigned=apply_readings(raw,region,by_region)
     unassigned+=raw.get("unassigned",[])
-    def ownership():propagate_ownership(grid,high_scan(original),region,by_region)
+    def ownership(scene):propagate_ownership(grid,high_scan(original),region,by_region,scene,meta)
     print('OCR-Nummern (vor geometrischer Zuordnung):',len(raw.get('readings',[])),flush=True)
     if args.assign_only or args.vision_ocr or args.refresh_ocr or args.reread_local:
         scene=read(OUT/"scene.json");classify_numeric_labels(scene,parcels,meta)
-        ownership()
+        ownership(scene)
         assign_house_points(scene,parcels,meta);write_json(OUT/"scene.json",scene)
     else:refine_buildings(meta,parcels,ownership)
     houses=[{"number":r["number"],"point":r["point"],"region_id":ident} for ident,options in by_region.items() for p in options for r in p.get("readings",[]) if r["kind"]=="house"]
