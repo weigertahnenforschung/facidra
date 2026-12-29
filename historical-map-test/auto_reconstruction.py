@@ -141,17 +141,18 @@ class Dashboard:
                 for line in proc.stdout:self.log(line)
                 if proc.wait():raise RuntimeError(label+" fehlgeschlagen. Details im Live-Protokoll.")
         try:
-            step("1/5 · Uraufnahme, Satellitenbild und Gelände","pipeline.py","--private-test")
-            step("2/5 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
+            step("1/6 · Uraufnahme, Satellitenbild und Gelände","pipeline.py","--private-test")
+            step("2/6 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
             if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig. Upload gestoppt.")
             source=BASE/slug/source_version(slug)/"historic.png"
             digest=hashlib.sha256(source.read_bytes()).hexdigest()
             def valid_annotation(filename):
                 try:return json.loads((out/filename).read_text()).get("source_sha256")==digest
                 except (OSError,ValueError):return False
-            step("3/5 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
-            step("4/5 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
-            step("5/5 · Historische Karte auf Facidra veröffentlichen","auto_publish.py",slug)
+            step("3/6 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
+            step("4/6 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
+            step("5/6 · HD-Boden automatisch erzeugen","reconstruction.py","--hd-ground")
+            step("6/6 · Historische Karte auf Facidra veröffentlichen","auto_publish.py",slug)
             with self.lock:self.stage="Fertig · veröffentlicht"
         except Exception as exc:
             with self.lock:self.error=str(exc);self.stage="Gestoppt"
