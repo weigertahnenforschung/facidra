@@ -77,10 +77,10 @@ class Handler(BaseHTTPRequestHandler):
                 action=body.get("action")
                 if action not in actions:raise ValueError("Unbekannte Aktion.")
                 if not body.get("consent"):raise ValueError("Bitte Berechnung bestätigen.")
-                if action not in ('objects','surfaces','assign','vision','resume-ocr','upscale','restore-ground') and not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
+                if action not in ('objects','surfaces','assign','vision','upscale','restore-ground') and not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
                 key=(DASHBOARD.gemini if DASHBOARD else "") or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or str(body.get("key") or "").strip()
                 if action=="parcels" and (out/"parcel-grid-raw.png").exists():actions["parcels"].append("--local-only")
-                if not key and (action=="semantic" or (action not in ("objects","model","surfaces","assign","vision","resume-ocr","upscale","restore-ground") and (action!="parcels" or not (out/"parcel-grid-raw.png").exists())) or (action=="model" and not (out/"gemini-raw.png").exists())):self.json_response({"needsKey":True});return
+                if not key and (action=="semantic" or (action not in ("objects","model","surfaces","assign","vision","upscale","restore-ground") and (action!="parcels" or not (out/"parcel-grid-raw.png").exists())) or (action=="model" and not (out/"gemini-raw.png").exists())):self.json_response({"needsKey":True});return
                 if not JOB_LOCK.acquire(blocking=False):raise ValueError("Berechnung läuft bereits.")
                 JOB.update(running=True,error="",logs=[])
                 if DASHBOARD:DASHBOARD.running=True
