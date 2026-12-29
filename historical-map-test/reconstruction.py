@@ -625,28 +625,31 @@ def prepare(refresh_mask=False):
     economy_polys=polygons(special==ECONOMY,p.GRID,4)
     economy_tree=STRtree(economy_polys)
     economy_types={i for i,(_,g) in enumerate(hist) if any(g.intersection(economy_polys[int(j)]).area/g.area>=.50 for j in economy_tree.query(g))}
-    church_types={i:kind for i,(_,g) in enumerate(hist) if (kind:=church_kind(g,churches,cemeteries))}
     ruin_polys=polygons(special==RUIN,p.GRID,4)
     tower_polys=polygons(special==TOWER,p.GRID,4)
     explicit_castle={i for i,(_,g) in enumerate(hist) if any(g.intersection(q).area>=g.area*.43 for q in ruin_polys+tower_polys)}
-    if GEMINI:
-        # Legacy masks and occasional black church output: check the scan only
-        # inside an already detected architectural footprint, never free ink blobs.
-        gray=cv2.cvtColor(historic_img,cv2.COLOR_RGB2GRAY)
-        chroma=historic_img.max(axis=2).astype(np.int16)-historic_img.min(axis=2).astype(np.int16)
-        ink=(gray<100)&(chroma<55)
-        from affine import Affine
-        for i,(_,g) in enumerate(hist):
-            if i in church_types or i in economy_types or i in explicit_castle or g.area<12 or 4*math.pi*g.area/max(g.length*g.length,.01)<.24:continue
-            w,south,e,north=g.bounds;col,row=~p.GRID*(w,north);col2,row2=~p.GRID*(e,south)
-            x0,y0=max(0,int(col)),max(0,int(row));x1,y1=min(N,int(math.ceil(col2))+1),min(N,int(math.ceil(row2))+1)
-            if x1<=x0 or y1<=y0:continue
-            m=rasterize([(g,1)],out_shape=(y1-y0,x1-x0),transform=p.GRID*Affine.translation(x0,y0),dtype="uint8")>0
-            if m.any() and ink[y0:y1,x0:x1][m].mean()>=.62:
-                church_types[i]="cemetery_chapel" if any(g.distance(q)<=5 for q in cemeteries) else "church"
-                special[y0:y1,x0:x1][m]=CHURCH
-    # Allow a modestly changed footprint only with independent modern church evidence.
+    # Dark ink alone is not proof of a church (monochrome surveys also
+    # contain black secular buildings). Require independent spatial evidence.
     known_churches=[b["poly"] for b in ob if b["tags"].get("building") in ("church","chapel","cathedral") or b["tags"].get("amenity")=="place_of_worship"]
+    church_index=STRtree(known_churches)
+    church_types={};church_evidence={}
+    for i,(_,g) in enumerate(hist):
+        if i in explicit_castle or i in economy_types:continue
+        proposed=church_kind(g,churches,cemeteries)
+        modern_match=any(g.intersection(known_churches[int(j)]).area>=.45*g.area and g.intersection(known_churches[int(j)]).area>=.35*known_churches[int(j)].area for j in church_index.query(g))
+        if modern_match:
+            church_types[i]=proposed or "church";church_evidence[i]="modern-footprint"
+        elif proposed:
+            near_cemetery=any(g.distance(q)<=3 for q in cemeteries)
+            # A distinctive cross-shaped or multi-wing footprint can support
+            # an otherwise undocumented historic church, but not a rectangle.
+            rect=g.minimum_rotated_rectangle
+            distinctive=g.area>=90 and rect.area>0 and g.area/rect.area<.76 and len(g.simplify(1,preserve_topology=True).exterior.coords)>=7 if g.geom_type=="Polygon" else False
+            if near_cemetery or distinctive:
+                church_types[i]="cemetery_chapel" if near_cemetery else "church"
+                church_evidence[i]="cemetery" if near_cemetery else "distinctive-footprint"
+
+    # Allow a modestly changed footprint only with independent modern church evidence.
     if known_churches:
         known=unary_union(known_churches)
         for i in church_types:
@@ -788,7 +791,7 @@ def prepare(refresh_mask=False):
                 record=model_building(part,terrain,ident,{"height":4.5 if kind=="cemetery_chapel" else 7.0} if kind else {"height":4.0} if i in economy_types else None)
             if i in split_remainders and i not in pairs:record["split_remainder"]=True
             if i in economy_types and i not in church_types:record["building_use"]="economy"
-            if i in church_types:record["special_kind"]=church_types[i];record["church_modern_match"]=i in pairs
+            if i in church_types:record["special_kind"]=church_types[i];record["church_modern_match"]=i in pairs;record["church_evidence"]=church_evidence[i]
             if i in castle_types or i not in pairs or part==max(parts(g),key=lambda q:q.area):reconstructed.append(record)
             features.append(feature(part,{"class":"building","id":ident,"area_m2":round(part.area,2),"confidence_score":None if GEMINI else round(score,3),"matched":i in pairs and i not in castle_types,"modern_id":modern[pairs[i]]["id"] if i in pairs and i not in castle_types else None,"status":"candidate","special_kind":record.get("special_kind"),"building_use":record.get("building_use")}))
     # Keep only explicitly documented, unmixed modern castle geometry; preserve
