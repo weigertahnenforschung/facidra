@@ -457,8 +457,8 @@ def record_modern(b,terrain):
     if b["faces"]:return {"id":b["id"],"type":"lod2","faces":b["faces"]}
     return model_building(max(parts(b["poly"]),key=lambda g:g.area),terrain,b["id"],b["tags"])
 
-def fit_building_outline(g):
-    coarse = g.simplify(max(.30, S * 1.65), preserve_topology=True)
+def fit_building_outline(g, pixel_size=S):
+    coarse = g.simplify(max(.20, pixel_size * 1.65), preserve_topology=True)
     if g.interiors or coarse.geom_type != "Polygon" or round_footprint(g):
         return coarse
     # Fit dominant facade directions, then recover sharp corners from wall intersections.
@@ -535,15 +535,18 @@ def prepare(refresh_mask=False):
         from rasterio.features import shapes
         # The model's pixel mask is the sole source of historical building outlines.
         hist=[]
-        building_ids=np.where(np.isin(ids,[0,CHURCH,ECONOMY,RUIN,TOWER]),ids+1,0).astype(np.uint8)
-        for gm,value in shapes(building_ids,mask=building_ids>0,transform=p.GRID):
+        native=np.asarray(Image.open(OUT/"gemini-native-ids.png"))
+        from rasterio.transform import from_bounds
+        native_grid=from_bounds(*p.BBOX,native.shape[1],native.shape[0])
+        building_ids=np.where(np.isin(native,[0,CHURCH,ECONOMY,RUIN,TOWER]),native+1,0).astype(np.uint8)
+        for gm,value in shapes(building_ids,mask=building_ids>0,transform=native_grid):
             min_area=4 if value in (ECONOMY+1,RUIN+1,TOWER+1) else 7
             for g in parts(make_valid(shape(gm))):
                 if g.area>=min_area:
                     # Remove raster stair steps with a tolerance tied to pixel size.
                     # Preserve diagonal walls, real corners and irregular footprints.
                     # Simplify the vector boundary, not the semantic raster.
-                    for part in parts(fit_building_outline(g)):
+                    for part in parts(fit_building_outline(g, S*N/native.shape[1])):
                         if part.area>=min_area:hist.append((.7,part))
         semantic=np.take(np.array([6,1,2,3,4,2,5,5,7,6,6,2,5,5,6,6,6],np.uint8),ids)
         route=(ids==6)|historic_bridge
@@ -820,7 +823,7 @@ def prepare(refresh_mask=False):
         names={RUIN:"Burgruine",TOWER:"Burgturm",ECONOMY:"Ökonomiegebäude",CHURCH:"Kirchliches Gebäude",CEMETERY:"Friedhof",WOOD:"Holzbrücke",STONE:"Steinbrücke",7:"Brücke (Material unbekannt)"}
         info["classes"].extend({"label":names[code],"color":"#"+bytes(color).hex(),"pixels":int((special==code).sum())} for code,color in SPECIAL_COLORS.items())
     info["special_features"]={"economy_buildings":len(economy_types-set(church_types)),"churches":len(church_types),"cemeteries":len(cemetery_data),"bridges":len(bridge_data),"shore_relief":len(relief)}
-    if GEMINI:info["segmentation"]=gemini_meta;info["model"]="Nano Banana 3 · 2K (gesamte Uraufnahme); PatchMatch lokal"
+    if GEMINI:info["segmentation"]=gemini_meta;info["model"]="Nano Banana 3 · 4K (gesamte Uraufnahme); PatchMatch lokal"
     write_json(OUT/"manifest.json",info)
     return info,photo,target,change
 
@@ -844,6 +847,8 @@ def refresh_field_water(path=OUT,source=SOURCE/"dop.png",details=None):
     info=json.loads(manifest.read_text())
     if info.get("status")!="complete":raise ValueError("Zuerst die Bodenberechnung abschließen.")
     ground=np.asarray(Image.open(path/"ground.png").convert("RGB"))
+    if info.get("ground_hd_version") and (path/"ground-before-hd.png").exists():
+        ground=np.asarray(Image.open(path/"ground-before-hd.png").convert("RGB"))
     original=np.asarray(Image.open(source).convert("RGB"))
     target=np.asarray(Image.open(path/"target.png").convert("RGB"))
     if ground.shape!=original.shape or ground.shape!=target.shape:raise ValueError("Boden und DOP haben unterschiedliche Abmessungen.")
@@ -890,7 +895,7 @@ def refresh_field_water(path=OUT,source=SOURCE/"dop.png",details=None):
     backup=path/"ground-before-field-water.png"
     if not backup.exists():shutil.copy2(path/"ground.png",backup)
     tmp=path/"ground-field-water-tmp.png";Image.fromarray(result).save(tmp);tmp.replace(path/"ground.png")
-    info["field_water_version"]=FIELD_WATER_VERSION;info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
+    info.pop("ground_hd_version",None);info["field_water_version"]=FIELD_WATER_VERSION;info["preview_revision"]=str(time.time_ns());write_json(manifest,info)
     log("Ackerfarben und rekonstruiertes Wasser aktualisiert. Andere Bodenflächen, Geometrie und Kataster unverändert.")
 
 def ai_ground(photo,labels,change,info):
@@ -992,7 +997,10 @@ def high_definition_ground():
     ground=OUT/"ground.png";backup=OUT/"ground-before-hd.png"
     target=np.asarray(Image.open(OUT/"target.png").convert("RGB"))
     h,w=target.shape[:2]
-    if not backup.exists():shutil.copy2(ground,backup)
+    with Image.open(ground) as current:
+        if current.size==(w,h):shutil.copy2(ground,backup)
+        elif current.size==(w*2,h*2) and info.get("ground_hd_version")=="2x-detail-v1":
+            log("HD-Boden bereits vorhanden.");return
     base=np.asarray(Image.open(backup).convert("RGB"))
     if base.shape[:2]!=(h,w):raise ValueError("Zuerst Boden in Originalauflösung wiederherstellen.")
     labels=np.full((h,w),255,np.uint8)
@@ -1072,10 +1080,13 @@ def main():
         info=None
         if manifest.exists() and not args.rebuild:
             info=json.loads(manifest.read_text())
-            if info.get("status")=="complete" and all((OUT/n).exists() for n in ("ground.png","scene.json","vectors.geojson")):
+            if GEMINI and (info.get("segmentation") or {}).get("requested_size")!="4K":
+                info=None
+            if info is not None and info.get("status")=="complete" and all((OUT/n).exists() for n in ("ground.png","scene.json","vectors.geojson")):
                 log("Gespeicherte vollständige Rekonstruktion wird verwendet.");return
             if not all((OUT/n).exists() for n in ("scene.json","mask.png","difference.png","ground.png","vectors.geojson","modern-buildings.png","modern-roads.png","modern-water.png","target.png","modern-land.png")):info=None
         if info is None:
+            for name in ("ground-before-hd.png","scene-before-grid.json","ground-untinted-v4.png"):(OUT/name).unlink(missing_ok=True)
             info,photo,labels,change=prepare(refresh_mask=args.refresh_mask)
         else:
             if args.geometry_only:return
@@ -1095,7 +1106,7 @@ def main():
             info["semantic_surface_version"]=SEMANTIC_SURFACE_VERSION
             (OUT/"ground-before-semantic-splat.png").unlink(missing_ok=True)
             (OUT/"ground-before-road-surface.png").unlink(missing_ok=True)
-            info["status"]="complete";info["model"]="Nano Banana 3 (2K, ganze Karte) + lokale PatchMatch-Bodenbearbeitung" if GEMINI else "Qwen3-VL 8B Q4 (local semantic grounding) + area-based historical land-use and PatchMatch-style completion v7"
+            info["status"]="complete";info["model"]="Nano Banana 3 (4K, ganze Karte) + lokale PatchMatch-Bodenbearbeitung" if GEMINI else "Qwen3-VL 8B Q4 (local semantic grounding) + area-based historical land-use and PatchMatch-style completion v7"
             log("4/4 – Rekonstruktion gespeichert")
         except Exception as exc:
             info["status"]="ai_error";info["error"]=str(exc)
