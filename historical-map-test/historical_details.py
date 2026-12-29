@@ -111,7 +111,7 @@ def build_details(path, scene=None, meta=None):
         if b.get("special_kind"):
             details[-1]["special_kind"]=b["special_kind"];details[-1]["modern_match"]=b.get("church_modern_match",details[-1]["modern_match"])
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":15,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":16,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -234,7 +234,7 @@ def build_details(path, scene=None, meta=None):
             evidence=str(p.get("association_evidence") or "").strip()[:300]
             for clipped in polygon_parts(clipped):
                 if clipped.area<(0.01 if grid_valid else 3):continue
-                result["parcels"].append({"number":number,"historical_names":p.get("historical_names",[]),"label_kind":p.get("label_kind"),"region_id":p.get("region_id"),"number_conflict":bool(p.get("number_conflict")),"readings":p.get("readings",[]),"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"holes":[[[round(x,3),round(z,3)] for x,z in ring.coords] for ring in clipped.interiors],"label_point":[round(clipped.representative_point().x,3),round(clipped.representative_point().y,3)],"boundary_source":p.get("boundary_source","gemini-estimate"),"ink_support":p.get("ink_support"),"seam_uncertain":bool(p.get("seam_uncertain")),"boundary_uncertain":bool(p.get("boundary_uncertain")),"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
+                result["parcels"].append({"number":number,"historical_names":p.get("historical_names",[]),"label_kind":p.get("label_kind"),"region_id":p.get("region_id"),"number_conflict":bool(p.get("number_conflict")),"readings":p.get("readings",[]),"ring":[[round(x,3),round(z,3)] for x,z in clipped.exterior.coords],"holes":[[[round(x,3),round(z,3)] for x,z in ring.coords] for ring in clipped.interiors],"label_point":[round(clipped.representative_point().x,3),round(clipped.representative_point().y,3)],"boundary_source":p.get("boundary_source","gemini-estimate"),"ink_support":p.get("ink_support"),"seam_uncertain":bool(p.get("seam_uncertain")),"boundary_uncertain":bool(p.get("boundary_uncertain")),"area_m2":round(clipped.area,1),"house_number":owner if evidence else None,"evidence":evidence,"ownership_group":p.get("ownership_group"),"ownership_inferred":bool(p.get("ownership_inferred")),"ownership_ink_support":p.get("ownership_ink_support"),"clipped":bool(p.get("open_at_edge")) or not bounds.contains(g) or g.boundary.intersects(bounds.boundary)})
         except (ValueError,TypeError,KeyError):continue
     for p in result["parcels"]:
         g=Polygon(p["ring"],p["holes"])
@@ -251,7 +251,7 @@ def build_details(path, scene=None, meta=None):
             hits=[i for i,f in enumerate(outlines) if not f.is_empty and f.intersection(g).area>=.55*g.area and f.intersection(g).area>=.5*f.area]
             if len(hits)==1:details[hits[0]]["historical_name"]=p["historical_name"]
         if p["land_use"] in ("road","water","cemetery"):
-            p.update(number="",house_number=None,evidence="",label_kind="",readings=[],number_conflict=False,ownership_excluded=True,adjacent_buildings=[])
+            p.update(number="",house_number=None,evidence="",ownership_group=None,ownership_inferred=False,label_kind="",readings=[],number_conflict=False,ownership_excluded=True,adjacent_buildings=[])
             continue
         p["adjacent_buildings"]=[i for i,f in enumerate(outlines) if not f.is_empty and f.distance(g)<=2.0] if p["number"] or p["house_number"] else []
     result["annotated"]=True
@@ -274,7 +274,7 @@ def load_details(path):
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==15 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==16 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
