@@ -41,7 +41,13 @@ function meshFor(b,uniforms,opacity,order){
  material.customProgramCacheKey=()=> 'historical-current-state-v1';
  const mesh=new THREE.Mesh(geometry,material);mesh.renderOrder=order;return mesh;
 }
-function roadWidth(t){return clamp(num(t.width)||({motorway:12,trunk:9,primary:7,secondary:6,tertiary:5.5,residential:4.7,unclassified:4.2,service:3,path:1.2,footway:1.6,cycleway:2.2,track:2.5,pedestrian:4,steps:1.5}[t.highway]||3.2),.8,20)}
+function roadWidth(t){
+ const raw=String(t.width||t['width:carriageway']||'').trim().replace(',','.'),m=raw.match(/^(\d+(?:\.\d+)?)\s*(m|metres?|meters?|ft|feet|')?$/i);
+ if(m&&+m[1]>0)return clamp(+m[1]*(/^(ft|feet|')$/i.test(m[2]||'')?.3048:1),.6,40);
+ const fallback={motorway:12,trunk:10,primary:8.5,secondary:7.5,tertiary:6.5,residential:5.5,unclassified:5,service:3.5,living_street:4.5,path:1.2,footway:1.6,cycleway:2.5,track:3,pedestrian:6,steps:1.5};
+ const kind=t.highway.replace(/_link$/,''),oneway=['yes','1','-1'].includes(t.oneway),lanes=num(t.lanes)||num(t['lanes:forward'])+num(t['lanes:backward']);
+ return clamp(lanes>0?lanes*(['motorway','trunk','primary'].includes(kind)?3.5:3.05)+.75:oneway&&kind!== 'motorway'&&['trunk','primary','secondary','tertiary','residential','unclassified'].includes(kind)?3.8:fallback[kind]||3.2,.8,40)
+}
 function joinRings(segments){const rings=[];while(segments.length){let r=segments.pop();while(r.length>1&&!same(r[0],r.at(-1))){const i=segments.findIndex(s=>same(r.at(-1),s[0])||same(r.at(-1),s.at(-1)));if(i<0)break;const s=segments.splice(i,1)[0];if(!same(r.at(-1),s[0]))s.reverse();r=r.concat(s.slice(1))}if(same(r[0],r.at(-1)))rings.push(clean(r))}return rings}
 
 export function installCurrentState({row,data,scene,camera,container,toolbar,terrainY,origin,roads,onChange}){
@@ -75,10 +81,11 @@ export function installCurrentState({row,data,scene,camera,container,toolbar,ter
    const width=t.highway?roadWidth(t):t.railway?2.4:clamp(num(t.width)||2.8,1,16),bridge=t.bridge&&t.bridge!=='no',bridgeY=bridge&&r.length>1?[terrainY(...r[0]),terrainY(...r.at(-1))]:null;
    const distance=[0];for(let i=1;i<r.length;i++)distance.push(distance.at(-1)+Math.hypot(r[i][0]-r[i-1][0],r[i][1]-r[i-1][1]));
    if(!distance.at(-1))return;let labelPoint=null,longest=0;
-   for(let i=1;i<r.length;i++){const seg=clipLine(r[i-1],r[i],half-width/2);if(!seg)continue;const [a,b]=seg,dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);if(len<.05)continue;const nx=-dz/len*width/2,nz=dx/len*width/2,n=Math.ceil(len/3),mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+   for(let i=1;i<r.length;i++){const seg=clipLine(r[i-1],r[i],half-width/2);if(!seg)continue;const [a,b]=seg,dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);if(len<.05)continue;const nx=-dz/len*width/2,nz=dx/len*width/2,n=Math.ceil(len/1.6),mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];
     if(len>longest){longest=len;labelPoint=mid}
-    function section(s){const x=a[0]+dx*s,z=a[1]+dz*s,local=distance[i-1]+Math.hypot(x-r[i-1][0],z-r[i-1][1]);const y=bridgeY?Math.max(terrainY(x,z),THREE.MathUtils.lerp(...bridgeY,local/distance.at(-1)))+.35:null;return [[x+nx,y??terrainY(x+nx,z+nz)+.18,z+nz],[x-nx,y??terrainY(x-nx,z-nz)+.18,z-nz]]}
-    let prev=section(0);for(let j=1;j<=n;j++){const next=section(j/n),s=(j-.5)/n,color=t.railway?col.rail:t.waterway?col.water:oldRoad(a[0]+dx*s,a[1]+dz*s)?col.oldRoad:col.newRoad;surface.quad(prev[0],prev[1],next[1],next[0],color);prev=next}
+    const across=Math.max(2,Math.ceil(width/1.6));
+    function section(s){const x=a[0]+dx*s,z=a[1]+dz*s,local=distance[i-1]+Math.hypot(x-r[i-1][0],z-r[i-1][1]);const y=bridgeY?Math.max(terrainY(x,z),THREE.MathUtils.lerp(...bridgeY,local/distance.at(-1)))+.35:null;return Array.from({length:across+1},(_,k)=>{const u=1-2*k/across,px=x+nx*u,pz=z+nz*u;return [px,y??terrainY(px,pz)+.27,pz]})}
+    let prev=section(0);for(let j=1;j<=n;j++){const next=section(j/n),s=(j-.5)/n,color=t.railway?col.rail:t.waterway?col.water:oldRoad(a[0]+dx*s,a[1]+dz*s)?col.oldRoad:col.newRoad;for(let k=0;k<across;k++)surface.quad(prev[k],prev[k+1],next[k+1],next[k],color);prev=next}
    }
    if(t.name&&t.highway)label(t.name,labelPoint,'road');
   }
