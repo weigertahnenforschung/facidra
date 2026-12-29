@@ -64,6 +64,7 @@ class Dashboard:
             return dict(place=self.active,title=title,running=self.running,stage=self.stage,error=self.error,logs=list(self.logs),
                 ready=bool(self.active and self.complete(self.active)),preview=(out/"scene.json").exists() and (out/"manifest.json").exists(),
                 original=(old/"historic.png").exists(),mask=(out/"gemini-raw.png").exists(),linegrid=(out/"parcel-grid-raw.png").exists(),published=bool(self.active and self.published(self.active)),
+                canResumeOCR=bool(self.active and self.complete(self.active) and (out/"parcel-grid-raw.png").is_file() and (out/"parcel-grid-meta.json").is_file()),
                 hasGemini=bool(self.gemini),hasSupabase=bool(self.supabase))
 
     def search(self,q):
@@ -108,6 +109,15 @@ class Dashboard:
                 self.active=None;self.error="";self.stage="Bereit";self.logs.clear();return
             known=places().get(slug)
             if not known and slug not in self.suggestions:raise ValueError("Bitte einen Ort aus der Vorschlagsliste auswählen.")
+            if body.get("resumeOCR"):
+                if not known or not self.complete(slug) or not all((reconstruction_dir(slug)/name).is_file() for name in ("parcel-grid-raw.png","parcel-grid-meta.json")):
+                    raise ValueError("Vollständiger Boden und gespeichertes Grenzbild erforderlich.")
+                if not body.get("consent"):raise ValueError("Veröffentlichung bitte bestätigen.")
+                supabase=str(body.get("supabase") or self.supabase).strip()
+                if not supabase:raise ValueError("Supabase-Schlüssel für Veröffentlichung fehlt.")
+                self.supabase=supabase;self.active=slug;self.logs.clear();self.error="";self.stage="Nummernerkennung fortsetzen";self.running=True
+                threading.Thread(target=self.run,args=(slug,self.gemini,supabase,True),daemon=True).start()
+                return
             if body.get("viewOnly"):
                 if not known or not any(x["id"]==slug for x in self.saved()):raise ValueError("Keine gespeicherten Daten vorhanden.")
                 self.active=slug;self.error="";self.stage="Gespeicherte Karte";self.logs.clear();return
@@ -128,7 +138,7 @@ class Dashboard:
             self.active=slug;self.logs.clear();self.error="";self.stage="Vorbereitung";self.running=True
             threading.Thread(target=self.run,args=(slug,gemini,supabase),daemon=True).start()
 
-    def run(self,slug,gemini,supabase):
+    def run(self,slug,gemini,supabase,resume_ocr=False):
         env={**os.environ,"FACIDRA_PLACE":slug,"FACIDRA_EXTENT":"castle","FACIDRA_RECONSTRUCTION":"gemini","GEMINI_API_KEY":gemini,"SUPABASE_SECRET_KEY":supabase,"PYTHONUNBUFFERED":"1"}
         out=reconstruction_dir(slug)
         def step(label,*args,approve=False):
@@ -141,17 +151,21 @@ class Dashboard:
                 for line in proc.stdout:self.log(line)
                 if proc.wait():raise RuntimeError(label+" fehlgeschlagen. Details im Live-Protokoll.")
         try:
-            step("1/6 · Uraufnahme, Satellitenbild und Gelände","pipeline.py","--private-test")
-            step("2/6 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
-            if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig. Upload gestoppt.")
-            source=BASE/slug/source_version(slug)/"historic.png"
-            digest=hashlib.sha256(source.read_bytes()).hexdigest()
-            def valid_annotation(filename):
-                try:return json.loads((out/filename).read_text()).get("source_sha256")==digest
-                except (OSError,ValueError):return False
-            step("3/6 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
-            step("4/6 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
-            step("5/6 · HD-Boden automatisch erzeugen","reconstruction.py","--hd-ground")
+            if resume_ocr:
+                if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig.")
+                step("4/6 · Nummernerkennung lokal fortsetzen (keine Bildgenerierung)","parcel_grid.py","--resume-ocr")
+            else:
+                step("1/6 · Uraufnahme, Satellitenbild und Gelände","pipeline.py","--private-test")
+                step("2/6 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
+                if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig. Upload gestoppt.")
+                source=BASE/slug/source_version(slug)/"historic.png"
+                digest=hashlib.sha256(source.read_bytes()).hexdigest()
+                def valid_annotation(filename):
+                    try:return json.loads((out/filename).read_text()).get("source_sha256")==digest
+                    except (OSError,ValueError):return False
+                step("3/6 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
+                step("4/6 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
+                step("5/6 · HD-Boden automatisch erzeugen","reconstruction.py","--hd-ground")
             step("6/6 · Historische Karte auf Facidra veröffentlichen","auto_publish.py",slug)
             with self.lock:self.stage="Fertig · veröffentlicht"
         except Exception as exc:
