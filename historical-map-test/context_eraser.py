@@ -17,7 +17,7 @@ def nearest(mask):
     lookup_y[idx[yy,xx]]=yy;lookup_x[idx[yy,xx]]=xx
     return d,idx,lookup_y,lookup_x
 
-def fill_patches(photo,target,donors,log,name,propagate=False):
+def fill_patches(photo,target,donors,log,name,propagate=False,patch_scale=1):
     """Large, irregularly placed photographic patches, with varied donors and
     context matching. Work in a small set of patch scales and blend only inside
     the mask. No independently repeated 24px texture tiles.
@@ -30,9 +30,10 @@ def fill_patches(photo,target,donors,log,name,propagate=False):
     # Smooth the low-frequency colour by interpolating actual valid surroundings
     # at increasing scales. Do not copy the same nearest pixel over long rays.
     # A half-resolution pyramid keeps the temporary arrays small.
-    sw,sh=max(1,w//4),max(1,h//4)
+    scale=max(1,int(patch_scale))
+    sw,sh=max(1,w//(4*scale)),max(1,h//(4*scale))
     valid=cv2.resize(donors.astype(np.float32),(sw,sh),interpolation=cv2.INTER_AREA)
-    weighted=cv2.resize(photo.astype(np.float32)*donors[:,:,None],(sw,sh),interpolation=cv2.INTER_AREA)
+    weighted=np.stack([cv2.resize(photo[:,:,i].astype(np.float32)*donors,(sw,sh),interpolation=cv2.INTER_AREA) for i in range(3)],axis=2)
     small=np.zeros((sh,sw,3),np.float32);unfilled=np.ones((sh,sw),bool)
     for sigma in (2,5,12,25,55,110):
         weight=cv2.GaussianBlur(valid,(0,0),sigma)
@@ -43,19 +44,24 @@ def fill_patches(photo,target,donors,log,name,propagate=False):
     base=cv2.resize(small,(w,h),interpolation=cv2.INTER_LINEAR)
     # Build maps of fully valid donor centres at three sizes. A 40m wide
     # continuous piece of field is preferred over many tiny square stamps.
-    maps={}
-    for pw in (112,72,40,20,10):
-        eligible=cv2.erode(donors.astype(np.uint8),np.ones((pw+1,pw+1),np.uint8),borderType=cv2.BORDER_CONSTANT,borderValue=0)>0
-        if eligible.any():maps[pw]=nearest(eligible)
+    widths=[pw*scale for pw in (112,72,40,20,10)]
+    donor_u8=donors.astype(np.uint8)
+    def eligible_at(pw):return cv2.erode(donor_u8,np.ones((pw+1,pw+1),np.uint8),borderType=cv2.BORDER_CONSTANT,borderValue=0)>0
+    smallest=widths[-1]
+    has_donors=eligible_at(smallest).any()
     result=photo.copy()
-    if not maps:
+    if not has_donors:
         result[target]=np.clip(base[target],0,255).astype(np.uint8);return result
     accum=np.zeros_like(photo,dtype=np.float32);weights=np.zeros((h,w),np.float32)
     # Penalize repeated source neighbourhoods, not just identical coordinates.
     reuse=np.zeros(((h+15)//16,(w+15)//16),np.float32)
     rng=np.random.default_rng(2027)
     remaining=target.copy()
-    for pw,(distance,ids,ey,ex) in maps.items():
+    for pw in widths:
+        eligible=eligible_at(pw)
+        if not eligible.any():continue
+        distance,ids,ey,ex=nearest(eligible)
+        del eligible
         half=pw//2;step=max(5,int(pw*.59))
         ramp=np.maximum(.035,np.hanning(pw).astype(np.float32));win=ramp[:,None]*ramp[None,:]
         field={}
@@ -69,7 +75,7 @@ def fill_patches(photo,target,donors,log,name,propagate=False):
                 sl=np.s_[y:y1,x:x1];m=target[sl]
                 if not (remaining[sl]&m).any():continue
                 # Never borrow large pieces from the opposite end of the village.
-                if distance[cy,cx]>max(65,pw*1.6) and pw!=min(maps):continue
+                if distance[cy,cx]>max(65*scale,pw*1.6) and pw!=smallest:continue
                 oy,ox=y-(cy-half),x-(cx-half)
                 crop=np.s_[oy:oy+y1-y,ox:ox+x1-x]
                 local=base[sl];tone=np.mean(local[m],axis=0)
@@ -117,6 +123,7 @@ def fill_patches(photo,target,donors,log,name,propagate=False):
                 wt=win[crop]*m
                 accum[sl]+=patch*wt[:,:,None];weights[sl]+=wt
                 remaining[sl]&=weights[sl]<.20
+        del distance,ids,ey,ex
         if not remaining.any():break
     good=target&(weights>0)
     result[target]=np.clip(base[target],0,255).astype(np.uint8)
