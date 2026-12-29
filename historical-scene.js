@@ -101,6 +101,56 @@ export function waterSurfaceAt(data,x,z){
 }
 export function waterHeightAt(data,x,z){return waterSurfaceAt(data,x,z)??terrainHeight(data,x,z)-data.minElevation;}
 // Placement-only vegetation mask; the original ground material and field colours stay untouched.
+// Sample the actual reconstructed ground palette; never use one universal green/brown.
+function historicalGroundPalette(data,texture){
+ const c=document.createElement('canvas');c.width=c.height=160;const ctx=c.getContext('2d',{willReadFrequently:true});
+ const grass=[0,0,0,0],soil=[0,0,0,0];
+ if(texture?.image){ctx.drawImage(texture.image,0,0,160,160);const a=ctx.getImageData(0,0,160,160).data;
+  for(let i=0;i<a.length;i+=4){const r=a[i],g=a[i+1],b=a[i+2];const out=g>r*1.025&&g>b*1.09&&g>62&&g<185?grass:r>g*1.055&&g>b*1.10&&r>74&&r<205?soil:null;if(out){out[0]+=r;out[1]+=g;out[2]+=b;out[3]++}}
+ }
+ const color=(p,fallback)=>p[3]>15?new THREE.Color().setRGB(p[0]/p[3]/255,p[1]/p[3]/255,p[2]/p[3]/255,THREE.SRGBColorSpace):new THREE.Color(fallback);
+ data.localGrassColor=color(grass,0x77865a);data.localEarthColor=color(soil,0x947b5c);
+}
+// One-time yard traffic/grass atlas. Red=yard coverage, green=ruts, blue=regrowth.
+function historicalYardSurface(data,details){
+ const v=data.vegetationRegions||{},parcels=details?.parcels||[],yards=[...(v.yards||[]),...parcels.filter(p=>/^(yard|courtyard|farmyard|hof|hofraum|hofplatz|platz|square)$/i.test(p.land_use||''))].filter(p=>p.ring?.length>=3);
+ if(!yards.length)return null;
+ const n=Math.min(2048,Math.max(256,Math.ceil(data.size*2.3))),scale=n/data.size,half=data.size/2,sz=n*n;
+ const canvas=()=>{const c=document.createElement('canvas');c.width=c.height=n;return c},shape=canvas(),ctx=shape.getContext('2d',{willReadFrequently:true}),roadCanvas=canvas(),rc=roadCanvas.getContext('2d',{willReadFrequently:true}),track=canvas(),tc=track.getContext('2d',{willReadFrequently:true});
+ function draw(c,p,color){if(!p.ring?.length)return;c.beginPath();for(const r of [p.ring,...(p.holes||[])]){if(r.length<3)continue;r.forEach(([x,z],i)=>c[i?'lineTo':'moveTo']((x+half)*scale,(z+half)*scale));c.closePath()}c.fillStyle=color;c.fill('evenodd')}
+ for(const p of yards)draw(ctx,p,'#fff');
+ for(const p of v.roads||data.walkways||[]){draw(rc,p,'#fff');draw(ctx,p,'#000')}
+ for(const p of [...(data.flatWaterRegions||[]),...(v.forest||[]),...(v.fields||[]),...(data.bridges||[]),...(v.exclude||[])])draw(ctx,p,'#000');
+ for(const b of data.historical||[]){const r=b.outline?.length>=3?b.outline:(b.faces||[]).find(f=>/roof/.test(f.kind))?.rings?.[0]?.map(p=>[p[0],p[2]]);if(r?.length)draw(ctx,{ring:r},'#000')}
+ const im=ctx.getImageData(0,0,n,n),a=im.data,road=rc.getImageData(0,0,n,n).data,dist=new Float32Array(sz);
+ for(let k=0;k<sz;k++)if(a[k*4]>127)dist[k]=n;
+ const diag=1.4142;
+ for(let z=0;z<n;z++)for(let x=0;x<n;x++){const k=z*n+x;if(!dist[k])continue;dist[k]=Math.min(dist[k],x?dist[k-1]+1:1,z?dist[k-n]+1:1,x&&z?dist[k-n-1]+diag:n,x<n-1&&z?dist[k-n+1]+diag:n)}
+ for(let z=n-1;z>=0;z--)for(let x=n-1;x>=0;x--){const k=z*n+x;if(!dist[k])continue;dist[k]=Math.min(dist[k],x<n-1?dist[k+1]+1:1,z<n-1?dist[k+n]+1:1,x<n-1&&z<n-1?dist[k+n+1]+diag:n,x&&z<n-1?dist[k+n-1]+diag:n)}
+ const idx=(x,z)=>{const i=Math.floor((x+half)*scale),j=Math.floor((z+half)*scale);return i>=0&&j>=0&&i<n&&j<n?j*n+i:-1},clear=(x,z)=>{const k=idx(x,z);return k<0?0:dist[k]/scale};
+ const nearRoad=(x,z)=>{for(const r of [0,1.5,3])for(let i=0;i<8;i++){const k=idx(x+Math.cos(i*Math.PI/4)*r,z+Math.sin(i*Math.PI/4)*r);if(k>=0&&road[k*4]>127)return true}return false};
+ tc.scale(scale,scale);tc.translate(half,half);tc.lineCap='round';tc.lineJoin='round';
+ function stroke(path,off,w,alpha){tc.beginPath();let last=null;for(let i=0;i<path.length;i++){const p=path[i],a=path[Math.max(0,i-1)],b=path[Math.min(path.length-1,i+1)],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz)||1,x=p[0]-dz/l*off,z=p[1]+dx/l*off;if(clear(x,z)<.08){last=null;continue}if(last)tc.quadraticCurveTo(last[0],last[1],(last[0]+x)/2,(last[1]+z)/2);else tc.moveTo(x,z);last=[x,z]}if(last)tc.lineTo(...last);tc.strokeStyle='rgba(255,255,255,'+alpha+')';tc.lineWidth=w;tc.stroke()}
+ function wheels(path,strength=1){if(path.length<3)return;stroke(path,0,1.65,.13*strength);for(const side of [-1,1]){stroke(path,side*.62,.36,.25*strength);stroke(path,side*.62,.19,.56*strength)}}
+ function curve(a,b,c){const p=[];for(let i=0;i<=40;i++){const t=i/40,u=1-t;p.push([u*u*a[0]+2*u*t*b[0]+t*t*c[0],u*u*a[1]+2*u*t*b[1]+t*t*c[1]])}return p}
+ const handled=[];
+ for(const p of yards){const [x0,z0,x1,z1]=regionBounds(p);if((x1-x0)*(z1-z0)<9)continue;
+  const mid=[(x0+x1)/2,(z0+z1)/2],step=Math.max(.65,Math.max(x1-x0,z1-z0)/48);let center=null,best=0;
+  for(let z=z0+step/2;z<z1;z+=step)for(let x=x0+step/2;x<x1;x+=step){const q=clear(x,z);if(q>best&&inRegion(p,x,z)){best=q;center=[x,z]}}
+  if(!center||best<.9||handled.some(q=>Math.hypot(q[0]-center[0],q[1]-center[1])<Math.max(1.5,best*.60)))continue;handled.push(center);
+  const rng=histRandom((Math.round(center[0]*1931)^Math.round(center[1]*7237))>>>0),ports=[];
+  for(let i=0;i<p.ring.length;i++){const a=p.ring[i],b=p.ring[(i+1)%p.ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]),m=Math.max(1,Math.ceil(len/3));for(let j=0;j<m;j++){const t=(j+.5)/m,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t,l=Math.hypot(center[0]-x,center[1]-z)||1;let q=null;for(const d of [.8,1.4,2.1,3.2]){const xx=x+(center[0]-x)/l*d,zz=z+(center[1]-z)/l*d;if(clear(xx,zz)>.65){q=[xx,zz];break}}if(q)ports.push({p:q,road:nearRoad(x,z),d:l})}}
+  ports.sort((a,b)=>Number(b.road)-Number(a.road)||a.d-b.d);const first=ports[0]?.p;if(!first)continue;
+  const other=ports.find(q=>Math.hypot(q.p[0]-first[0],q.p[1]-first[1])>Math.max(4,best*1.3)&&Math.hypot(q.p[0]-center[0],q.p[1]-center[1])>best*.45);
+  const end=other?.p||center;
+  for(let j=0;j<(best>2.1?2:1);j++){const bend=[center[0]+(rng()-.5)*best*.65,center[1]+(rng()-.5)*best*.65],path=curve(first,bend,end);if(path.filter(q=>clear(...q)>.35).length>path.length*.83)wheels(path,j?.65:1)}
+  if(best>3.1&&rng()<.66){const radius=Math.min(best-.95,best*(.54+rng()*.16)),angle=Math.atan2(first[1]-center[1],first[0]-center[0]),dir=rng()<.5?-1:1,loop=[];for(let i=0;i<=50;i++){const t=angle+dir*i/50*Math.PI*(1.55+rng()*.002),r=radius*(.90+.10*Math.sin(t*2+angle));loop.push([center[0]+Math.cos(t)*r,center[1]+Math.sin(t)*r])}if(loop.every(q=>clear(...q)>.82)){wheels(curve(first,[(first[0]+loop[0][0])/2,(first[1]+loop[0][1])/2],loop[0]),.78);wheels(loop,.84)}}
+ }
+ const tr=tc.getImageData(0,0,n,n).data;
+ for(let k=0;k<sz;k++){const i=k*4,d=dist[k]/scale,x=k%n/scale,z=Math.floor(k/n)/scale;if(!d){a[i]=a[i+1]=a[i+2]=0;a[i+3]=255;continue}const rut=tr[i+3]/255,noise=.5+.24*Math.sin(x*1.9+Math.sin(z*.73)*1.8)+.20*Math.cos(z*1.71+x*.39),edge=1-THREE.MathUtils.smoothstep(d,.45,2.5+noise*.65),regrowth=Math.max(0,edge*(.66+.34*noise)+noise*.20-.10)*(1-rut*.95);a[i]=Math.round(255*THREE.MathUtils.smoothstep(d,0,.42));a[i+1]=Math.round(255*rut);a[i+2]=Math.round(255*Math.min(1,regrowth));a[i+3]=255}
+ const tex=new THREE.DataTexture(new Uint8Array(a),n,n,THREE.RGBAFormat);tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;
+ return {tex,pixels:a,n,sample(x,z){const k=idx(x,z);return k<0?-1:k*4}};
+}
 function vegetationMask(data,texture,details){
  const n=Math.min(1024,Math.max(256,Math.ceil(data.size*1.3))),scale=n/data.size,half=data.size/2,c=document.createElement('canvas');c.width=c.height=n;const ctx=c.getContext('2d',{willReadFrequently:true});
  if(texture?.image){ctx.drawImage(texture.image,0,0,n,n);const im=ctx.getImageData(0,0,n,n),a=im.data;for(let i=0;i<a.length;i+=4){const r=a[i],g=a[i+1],b=a[i+2],green=g>r*1.025&&g>b*1.08&&g>42;a[i]=0;a[i+1]=green?Math.min(255,Math.round((g-r+8)*15)):0;a[i+2]=0;a[i+3]=255}ctx.putImageData(im,0,0)}else{ctx.fillStyle='#000';ctx.fillRect(0,0,n,n)}
@@ -108,6 +158,8 @@ function vegetationMask(data,texture,details){
  const parcels=details?.parcels||[],v=data.vegetationRegions||{};
  for(const p of [...(v.grass||[]),...parcels.filter(p=>['garden','vegetation','meadow','grass'].includes(p.land_use))])draw(p,'#00ff00');
  for(const p of [...(data.fields||[]),...(v.fields||[]),...parcels.filter(p=>p.land_use==='field')])draw(p,'#ff0000');
+ // Recover taller grass along yard margins and leave the actual wheel paths clear.
+ if(data.yardSurface){const yard=data.yardSurface,im=ctx.getImageData(0,0,n,n),a=im.data;for(let j=0;j<n;j++)for(let i=0;i<n;i++){const k=(j*n+i)*4,q=yard.sample((i+.5)/scale-half,(j+.5)/scale-half);if(q<0||yard.pixels[q]<80)continue;const regrow=yard.pixels[q+2],rut=yard.pixels[q+1];a[k]=0;a[k+1]=rut<95&&regrow>65?Math.min(255,regrow*2.35):0;a[k+2]=a[k+1]>100?220:0;a[k+3]=255}ctx.putImageData(im,0,0)}
  // Riparian growth band; buildings, roads and water are excluded below.
  for(const p of data.flatWaterRegions||[]){if(!p.waterConnector)draw(p,'#00ff80',4.8);}
  for(const b of data.historical||[]){const r=b.outline?.length>=3?b.outline:(b.faces||[]).find(f=>['roof','estimated-roof'].includes(f.kind))?.rings?.[0]?.map(p=>[p[0],p[2]]);if(!r?.length)continue;draw({ring:r},'#00ffff',1.45);draw({ring:r},'#000000')}
@@ -141,7 +193,7 @@ const historicalPlantLight={value:new THREE.Color(1,1,1)};
 const waterAir={waterSun:{value:new THREE.Vector3(0,1,0)},waterAirState:{value:new THREE.Vector4(0,1,0,0)}};
 export function setHistoricalWaterAtmosphere(direction,warmth,daylight,sunset,twilight){waterAir.waterSun.value.copy(direction).normalize();waterAir.waterAirState.value.set(warmth,daylight,sunset,twilight)}
 export function terrain(data,texture,details=null,custom={}){
- const vegetation=vegetationMask(data,texture,details);data.vegetationMask=vegetation;data.vegetationGroundTexture=texture;const mud=mudSurfaceMask(data);data.mudSurface=mud;
+ historicalGroundPalette(data,texture);data.yardSurface=historicalYardSurface(data,details);const vegetation=vegetationMask(data,texture,details);data.vegetationMask=vegetation;data.vegetationGroundTexture=texture;const mud=mudSurfaceMask(data);data.mudSurface=mud;
  const h=data.originalElevation||data.elevation,n=h.length,s=data.size,regions=data.flatWaterRegions||[];
  delete data.renderedGround;
  const subdivisions=regions.length?Math.min(1024,Math.max((n-1)*3,Math.ceil(s/1.1))):n-1;
@@ -183,10 +235,10 @@ export function terrain(data,texture,details=null,custom={}){
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
  const cloudTime={value:0};mat.onBeforeCompile=shader=>{
- shader.uniforms.cloudTime=cloudTime;shader.uniforms.mudMask={value:mud.tex};shader.uniforms.mudSize={value:s};shader.uniforms.mudColor={value:custom['mud-color']||texture};shader.uniforms.mudNormal={value:custom['mud-normal']||mud.tex};shader.uniforms.mudRoughness={value:custom['mud-roughness']||mud.tex};shader.uniforms.mudHeight={value:custom['mud-height']||mud.tex};
+ shader.uniforms.cloudTime=cloudTime;shader.uniforms.mudMask={value:mud.tex};shader.uniforms.yardMask={value:data.yardSurface?.tex||mud.tex};shader.uniforms.yardEnabled={value:data.yardSurface?1:0};shader.uniforms.localGrass={value:data.localGrassColor};shader.uniforms.localEarth={value:data.localEarthColor};shader.uniforms.mudTexel={value:1/mud.tex.image.width};shader.uniforms.yardTexel={value:1/(data.yardSurface?.n||1)};shader.uniforms.mudSize={value:s};shader.uniforms.mudColor={value:custom['mud-color']||texture};shader.uniforms.mudNormal={value:custom['mud-normal']||mud.tex};shader.uniforms.mudRoughness={value:custom['mud-roughness']||mud.tex};shader.uniforms.mudHeight={value:custom['mud-height']||mud.tex};
  shader.vertexShader='varying vec3 cloudWorld;varying vec2 mudLocal;\n'+shader.vertexShader;
  shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;mudLocal=position.xz;');
- shader.fragmentShader=`varying vec3 cloudWorld;varying vec2 mudLocal;uniform float cloudTime,mudSize;uniform sampler2D mudMask,mudColor,mudNormal,mudRoughness,mudHeight;
+ shader.fragmentShader=`varying vec3 cloudWorld;varying vec2 mudLocal;uniform float cloudTime,mudSize,yardEnabled,mudTexel,yardTexel;uniform vec3 localGrass,localEarth;uniform sampler2D mudMask,mudColor,mudNormal,mudRoughness,mudHeight,yardMask;
  float groundHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  float groundNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(groundHash(i),groundHash(i+vec2(1,0)),f.x),mix(groundHash(i+vec2(0,1)),groundHash(i+vec2(1,1)),f.x),f.y);}
  `+shader.fragmentShader;
@@ -198,27 +250,34 @@ export function terrain(data,texture,details=null,custom={}){
  float broad=groundNoise(gp*.22)*.65+groundNoise(gp*.72)*.35-.5;
  float fine=(groundNoise(gp*5.5)-.5)*(1.-smoothstep(.15,.65,length(fwidth(gp))));
  diffuseColor.rgb*=1.+land*(broad*.32+fine*.19);
- vec2 roadSample=texture2D(mudMask,mudLocal/mudSize+.5).rg;
- float road=roadSample.r,wet=roadSample.g*road;
+ vec2 maskUV=mudLocal/mudSize+.5,roadSample=texture2D(mudMask,maskUV).rg;
+  vec3 yardSample=texture2D(yardMask,maskUV).rgb*yardEnabled;
+  float grow=yardSample.r*yardSample.b,soil=yardSample.r*(1.-yardSample.b*.90);
+  diffuseColor.rgb=mix(diffuseColor.rgb,localEarth,soil*.17);diffuseColor.rgb=mix(diffuseColor.rgb,localGrass*(1.+broad*.35+fine*.23),grow*.87);diffuseColor.rgb*=1.-yardSample.r*yardSample.g*.29;
+ float road=max(roadSample.r,soil),wet=max(roadSample.g*roadSample.r,yardSample.r*yardSample.g);
  vec2 mudUV=gp/1.6;
- float mudDetail=1.-smoothstep(.15,.80,length(fwidth(gp)));
+ float mudDetail=1.-smoothstep(.10,.70,length(fwidth(gp)));
+  float microMud=(groundNoise(gp*22.)-.5)*(1.-smoothstep(.035,.18,length(fwidth(gp))));
  ${custom['mud-color']?'diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(mudColor,mudUV).rgb,road*.30*mudDetail);':''}
  `);
  shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
  float mudRough=${custom['mud-roughness']?'texture2D(mudRoughness,mudUV).r':'.91'};
- roughnessFactor=mix(roughnessFactor,clamp(mudRough-wet*.59,.25,.98),road);
+ roughnessFactor=mix(roughnessFactor,clamp(mudRough-wet*.68+microMud*.27,.21,.98),road);
  `);
  shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
  if(road>.05&&mudDetail>.01){
  vec2 relief;
  ${custom['mud-normal']?'relief=texture2D(mudNormal,mudUV).rg*2.-1.;':custom['mud-height']?'relief=vec2(texture2D(mudHeight,mudUV+vec2(.004,0.)).r-texture2D(mudHeight,mudUV-vec2(.004,0.)).r,texture2D(mudHeight,mudUV+vec2(0.,.004)).r-texture2D(mudHeight,mudUV-vec2(0.,.004)).r)*5.;':'relief=vec2(groundNoise(gp*13.+vec2(.12,0.))-groundNoise(gp*13.-vec2(.12,0.)),groundNoise(gp*13.+vec2(0.,.12))-groundNoise(gp*13.-vec2(0.,.12)));'}
- normal=normalize(normal+mat3(viewMatrix)*vec3(relief.x*.26,0.,relief.y*.26)*mudDetail*road*(1.-wet*.45));
+ vec2 rdx=vec2(mudTexel,0.),ydx=vec2(yardTexel,0.);
+  vec2 rutSlope=vec2(texture2D(mudMask,maskUV+rdx).g-texture2D(mudMask,maskUV-rdx).g,texture2D(mudMask,maskUV+rdx.yx).g-texture2D(mudMask,maskUV-rdx.yx).g);
+  if(yardSample.r>.01)rutSlope+=yardEnabled*vec2(texture2D(yardMask,maskUV+ydx).g-texture2D(yardMask,maskUV-ydx).g,texture2D(yardMask,maskUV+ydx.yx).g-texture2D(yardMask,maskUV-ydx.yx).g);
+  normal=normalize(normal+mat3(viewMatrix)*vec3(relief.x*.26+rutSlope.x*.33,0.,relief.y*.26+rutSlope.y*.33)*mudDetail*road);
  }
  `);
  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.38*smoothstep(.35,.68,cl);
  #include <opaque_fragment>`);
- };mat.customProgramCacheKey=()=> 'historical-ground-mud-v3-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
- const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose()});
+ };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v4-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
+ const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose()});
  // Clip water against the actual carved terrain triangles. Its perimeter
  // terminates at the bank intersection, not the original raster outline.
  // Construct one continuous surface, even where map polygons overlap.
@@ -449,6 +508,33 @@ export function makeBuildings(data,items,texture,custom={}){
  const woodCustom=hasHistoricalMaps(custom,'wood'),frameMats=(woodCustom?[0xe0c7a6,0xc0a482,0xa48a70,0xd4b89c,0x92745a,0xe7d2b5]:[0x9a8d7a,0x69513b,0x815e42,0xb49b77,0x554433,0xa68a66]).map(c=>material(c));
  for(const m of [...frameMats,barnDoor,barnTrim]){applyHistoricalMaps(m,custom,'wood',{normal:1.0,bump:.045,ao:.5});if(woodCustom&&m===barnDoor)m.color.setHex(0x9c8065);if(woodCustom&&m===barnTrim)m.color.setHex(0xc9ae8c);}
  const woodFacadeMats=new Set([...frameMats,barnDoor,barnTrim]);
+ // Ground-relative weathering, on the same batched wall materials (no overlay meshes).
+ const wallDirtMats=new Set([...walls,...barnWalls,...paintedTrim]);
+ for(const m of wallDirtMats){
+  const prior=m.onBeforeCompile,priorKey=m.customProgramCacheKey.bind(m),groundColor=data.vegetationGroundTexture,earth=data.localEarthColor||new THREE.Color(0x947b5c),grass=data.localGrassColor||new THREE.Color(0x77865a);
+  m.customProgramCacheKey=()=> 'historical-wall-weathering-v1-'+Number(!!groundColor)+Number(!!custom['mud-color'])+'-'+priorKey();
+  m.onBeforeCompile=shader=>{
+   prior?.call(m,shader);
+   shader.uniforms.wallEarth={value:earth};shader.uniforms.wallGrass={value:grass};shader.uniforms.wallGroundSize={value:data.size};shader.uniforms.wallGroundTex={value:groundColor||custom['mud-color']||null};shader.uniforms.wallMudTex={value:custom['mud-color']||groundColor||null};
+   shader.vertexShader='attribute float groundDatum;varying vec3 dirtPos;varying float dirtHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ndirtPos=position;dirtHeight=position.y-groundDatum;');
+   shader.fragmentShader=`varying vec3 dirtPos;varying float dirtHeight;uniform vec3 wallEarth,wallGrass;uniform float wallGroundSize;uniform sampler2D wallGroundTex,wallMudTex;
+   float wallHash(vec2 p){return fract(sin(dot(p,vec2(123.4,345.6)))*43758.5453);}
+   float wallNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wallHash(i),wallHash(i+vec2(1,0)),f.x),mix(wallHash(i+vec2(0,1)),wallHash(i+vec2(1,1)),f.x),f.y);}
+   `+shader.fragmentShader;
+   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    if(dirtHeight<.80){
+     vec2 p=dirtPos.xz;float broad=wallNoise(p*.72),fine=wallNoise(vec2(p.x+p.y*.83,dirtPos.y)*17.);
+     float top=.09+.26*broad+.21*wallNoise(p*2.7),dirt=(1.-smoothstep(.025,top,max(0.,dirtHeight)))*(.40+.31*fine);
+     vec3 dirtColor=wallEarth;
+     ${groundColor?'vec3 local=texture2D(wallGroundTex,vec2(p.x/wallGroundSize+.5,.5-p.y/wallGroundSize)).rgb;dirtColor=mix(dirtColor,local,.26);':''}
+     ${custom['mud-color']?'vec3 dust=texture2D(wallMudTex,vec2(p.x+p.y,dirtPos.y)*1.6).rgb;dirtColor*=clamp(.65+dot(dust,vec3(.2126,.7152,.0722)),.73,1.12);':''}
+     float moss=smoothstep(.70,.91,wallNoise(p*1.35))* (1.-smoothstep(.025,.20,max(0.,dirtHeight)));
+     dirtColor=mix(dirtColor,wallGrass*.66,moss*.65);
+     diffuseColor.rgb=mix(diffuseColor.rgb,dirtColor,dirt*(.88+.12*broad));
+    }
+   `);
+  }
+ }
  let frameMat=frameMats[0],buildingCenter=[0,0],facadeAccent=null;const glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0,buildingStoreys=null,wallTriangles=new Set();group.userData.items=items;
  // Batched window interiors: one shared texture per pattern. Optional user images override the defaults.
  const interiorMats=[0,1,2].map(i=>{
@@ -502,11 +588,11 @@ export function makeBuildings(data,items,texture,custom={}){
     else u.setXY(i,(a.getX(i)*vz-a.getZ(i)*vx)/scale,a.getY(i)/scale);
    }
   }else if(k){for(let i=0;i<a.count;i++){const nx=Math.abs(n.getX(i)),ny=Math.abs(n.getY(i)),nz=Math.abs(n.getZ(i));if(ny>.35){const vx=n.getX(i),vz=n.getZ(i),len=Math.hypot(vx,vz);if(len>.001)u.setXY(i,(a.getX(i)*vz-a.getZ(i)*vx)/len/k,(a.getX(i)*vx+a.getZ(i)*vz)/len/Math.max(.35,ny)/k);else u.setXY(i,a.getX(i)/k,a.getZ(i)/k)}else u.setXY(i,(nx>nz?a.getZ(i):a.getX(i))/k,a.getY(i)/k)}}
-  let bucket=buckets.get(mat);if(!bucket){bucket={p:[],uv:[],uv1:[],n:[],ranges:[]};buckets.set(mat,bucket)}const start=bucket.p.length/9,u1=g.attributes.uv1||u;
+  let bucket=buckets.get(mat);if(!bucket){bucket={p:[],uv:[],uv1:[],n:[],ground:[],ranges:[]};buckets.set(mat,bucket)}const start=bucket.p.length/9,u1=g.attributes.uv1||u;
   for(let i=0;i<a.count;i+=3){
    // Coincident input triangles (including reversed duplicates) must not compete for depth.
    if(facade){const key=[i,i+1,i+2].map(j=>[a.getX(j),a.getY(j),a.getZ(j)].map(v=>Math.round(v*1000)).join(',')).sort().join('|');if(wallTriangles.has(key))continue;wallTriangles.add(key)}
-   for(const j of flip?[i,i+2,i+1]:[i,i+1,i+2]){bucket.p.push(a.getX(j),a.getY(j),a.getZ(j));bucket.n.push(facade?facadeX:n.getX(j),facade?0:n.getY(j),facade?facadeZ:n.getZ(j));bucket.uv.push(u.getX(j),u.getY(j));bucket.uv1.push(u1.getX(j),u1.getY(j))}
+   for(const j of flip?[i,i+2,i+1]:[i,i+1,i+2]){bucket.p.push(a.getX(j),a.getY(j),a.getZ(j));bucket.n.push(facade?facadeX:n.getX(j),facade?0:n.getY(j),facade?facadeZ:n.getZ(j));bucket.uv.push(u.getX(j),u.getY(j));bucket.uv1.push(u1.getX(j),u1.getY(j));if(wallDirtMats.has(mat)){const y=terrainHeight(data,a.getX(j),a.getZ(j))-data.minElevation;bucket.ground.push(Number.isFinite(y)?y:0)}}
   }
   if(bucket.p.length/9>start){const last=bucket.ranges.at(-1);if(last?.index===buildingIndex)last.end=bucket.p.length/9;else bucket.ranges.push({start,end:bucket.p.length/9,index:buildingIndex})}g.dispose();
  }
@@ -735,7 +821,7 @@ export function makeBuildings(data,items,texture,custom={}){
    }
   }closeMissingWalls(b,wall,renderedWalls,center,economy,church);paintBuildingFacades(renderedWalls,center,facadeAccent)});
 
- for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('uv1',new THREE.Float32BufferAttribute(b.uv1,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=mat!==paneMat&&!paintedTrim.includes(mat);mesh.receiveShadow=mat!==paneMat;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
+ for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('uv1',new THREE.Float32BufferAttribute(b.uv1,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));if(wallDirtMats.has(mat))g.setAttribute('groundDatum',new THREE.Float32BufferAttribute(b.ground,1));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=mat!==paneMat&&!paintedTrim.includes(mat);mesh.receiveShadow=mat!==paneMat;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
  return group;
 }
 
@@ -1283,7 +1369,7 @@ export function makeCrops(data,details){
   geom[key]=blades(kind,lod);const mat=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,fog:true});mats[key]=mat;
   mat.customProgramCacheKey=()=> 'historic-plant-fixed-'+key;
   mat.onBeforeCompile=shader=>{
-   shader.uniforms.cropTime=wind;shader.uniforms.plantLighting=historicalPlantLight;shader.uniforms.plantGroundColor={value:data.vegetationGroundTexture||mask.tex};shader.uniforms.cropGround={value:heightTex};shader.uniforms.cropMask={value:mask.tex};shader.uniforms.cropGrid={value:gridN};shader.uniforms.cropSize={value:data.size};
+   shader.uniforms.cropTime=wind;shader.uniforms.plantLighting=historicalPlantLight;shader.uniforms.plantGroundColor={value:data.vegetationGroundTexture||mask.tex};shader.uniforms.plantLocalGrass={value:data.localGrassColor||new THREE.Color(0x77865a)};shader.uniforms.cropGround={value:heightTex};shader.uniforms.cropMask={value:mask.tex};shader.uniforms.cropGrid={value:gridN};shader.uniforms.cropSize={value:data.size};
    shader.vertexShader=`attribute vec2 rootOffset;uniform float cropTime,cropGrid,cropSize;uniform sampler2D cropGround,cropMask;varying float plantDistance,plantValid;varying vec2 plantXZ,plantWorld;
    float sampleH(vec2 g){return texture2D(cropGround,(g+.5)/cropGrid).r;}
    float plantH(vec2 p){vec2 uv=clamp(p/cropSize+.5,0.,1.)*(cropGrid-1.),g=min(floor(uv),vec2(cropGrid-2.)),f=uv-g;float a=sampleH(g),b=sampleH(g+vec2(1.,0.)),c=sampleH(g+vec2(0.,1.)),d=sampleH(g+vec2(1.,1.));return f.x+f.y<=1.?a+f.x*(b-a)+f.y*(c-a):d+(1.-f.x)*(c-d)+(1.-f.y)*(b-d);}\n`+shader.vertexShader.replace('#include <project_vertex>',`
@@ -1295,7 +1381,7 @@ export function makeCrops(data,details){
    plantDistance=length((modelViewMatrix*root).xyz);plantXZ=root.xz;plantWorld=(modelMatrix*root).xz;
    plantValid=texture2D(cropMask,root.xz/cropSize+.5).${grain?'r':'g'};
    gl_Position=projectionMatrix*(mvPosition=modelViewMatrix*mvPosition);`);
-   shader.fragmentShader='varying float plantDistance,plantValid;varying vec2 plantXZ,plantWorld;uniform vec3 plantLighting;uniform sampler2D plantGroundColor;uniform float cropSize,cropTime;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+   shader.fragmentShader='varying float plantDistance,plantValid;varying vec2 plantXZ,plantWorld;uniform vec3 plantLighting,plantLocalGrass;uniform sampler2D plantGroundColor;uniform float cropSize,cropTime;\n'+shader.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
    if(plantValid<.42)discard;
    float blend=smoothstep(${near0}.0,${near1}.0,plantDistance);
    float noise=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
@@ -1303,7 +1389,7 @@ export function makeCrops(data,details){
    vec3 under=texture2D(plantGroundColor,vec2(plantXZ.x/cropSize+.5,.5-plantXZ.y/cropSize)).rgb;
    float luma=dot(under,vec3(.2126,.7152,.0722));
    float cloud=.86+.12*sin(plantWorld.x*.012+plantWorld.y*.009+cropTime*.035);
-   diffuseColor.rgb*=plantLighting*clamp(.65+luma*1.2,.65,1.12)*cloud;
+   ${grain?'diffuseColor.rgb*=plantLighting*clamp(.65+luma*1.2,.65,1.12)*cloud;':'float hueMatch=smoothstep(-.012,.025,under.g-under.r)*smoothstep(.005,.04,under.g-under.b);vec3 groundGreen=mix(plantLocalGrass,under,hueMatch*.84);float blade=clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))/.105,.74,1.23);diffuseColor.rgb=groundGreen*blade*plantLighting*cloud;'}
    `);
   };
  }
@@ -1312,7 +1398,7 @@ export function makeCrops(data,details){
   for(let ix=Math.ceil(x0/step);ix*step<x0+chunkSize;ix++)for(let iz=Math.ceil(z0/step);iz*step<z0+chunkSize;iz++){
    const rand=histRandom((Math.imul(ix,1597334677)^Math.imul(iz,3812015801)^739)>>>0),x=(ix+(rand()-.5)*.88)*step,z=(iz+(rand()-.5)*.88)*step;if(Math.abs(x)>half||Math.abs(z)>half)continue;
    const i=mask.sample(x,z);if(i<0)continue;if(data.mudSurface?.sample(x,z)>127){for(let j=0;j<3;j++){const xx=x+(rand()-.5)*step,zz=z+(rand()-.5)*step;if(data.mudSurface.sample(xx,zz)<128)continue;const y=terrainHeight(data,xx,zz)-data.minElevation;if(!Number.isFinite(y))continue;const r=.025+Math.pow(rand(),2)*.095;o.position.set(xx,y+r*.24,zz);o.rotation.set(rand()*.7,rand()*Math.PI*2,rand()*.65);o.scale.set(r*(.8+rand()*.7),r*(.36+rand()*.28),r*(.75+rand()*.65));o.updateMatrix();buckets.stone.push({matrix:o.matrix.clone(),color:tint.setHex([0x6a665b,0x857a66,0x9b8e79,0x686b66][Math.floor(rand()*4)]).clone()})}continue;}const a=mask.pixels,kind=a[i]>110?'grain':a[i+1]>100?'grass':null;if(!kind)continue;
-   const grain=kind==='grain',k=rand(),shore=!grain&&a[i+2]>=70&&a[i+2]<195,h=grain?.78+k*.30:shore?.88+k*.82:a[i+2]>100?.40+k*.24:.17+k*.17;
+   const grain=kind==='grain',k=rand(),shore=!grain&&a[i+2]>=70&&a[i+2]<195,h=grain?.78+k*.30:shore?.88+k*.82:a[i+2]>=195&&a[i+2]<245?.54+k*.48:a[i+2]>100?.40+k*.24:.17+k*.17;
    const y=terrainHeight(data,x,z)-data.minElevation;if(!Number.isFinite(y)||shore&&waterSurfaceAt(data,x,z)!==undefined)continue;o.position.set(x,y,z);o.rotation.set(0,rand()*Math.PI*2,0);o.scale.set(step*(.92+rand()*.16),h,step*(.92+rand()*.16));o.updateMatrix();buckets[kind].push({matrix:o.matrix.clone(),color:tint.setScalar(.87+rand()*.19).clone()});
     if(shore)for(let j=0;j<2;j++){const xx=x+(rand()-.5)*step,zz=z+(rand()-.5)*step,k=mask.sample(xx,zz);if(k<0||a[k+1]<110||a[k+2]<70||a[k+2]>=195||waterSurfaceAt(data,xx,zz)!==undefined)continue;const yy=terrainHeight(data,xx,zz)-data.minElevation;if(!Number.isFinite(yy))continue;o.position.set(xx,yy,zz);o.rotation.set(0,rand()*Math.PI*2,0);o.scale.set(step*.72,.83+Math.pow(rand(),.7)*1.02,step*.72);o.updateMatrix();buckets.grass.push({matrix:o.matrix.clone(),color:tint.setScalar(.83+rand()*.22).clone()})}
   }
@@ -1660,7 +1746,7 @@ export function historicalWalkways(data,vectors,kind='road'){
  function local([lon,lat]){let dx=lon-nw[0],dy=lat-nw[1],u=(dx*by-dy*bx)/det,v=(ax*dy-ay*dx)/det;
   for(let i=0;i<3;i++){const ex=ax*u+bx*v+cx*u*v-dx,ey=ay*u+by*v+cy*u*v-dy,a=ax+cx*v,b=bx+cx*u,d=ay+cy*v,e=by+cy*u,k=a*e-b*d;if(Math.abs(k)<1e-14)break;u-=(ex*e-ey*b)/k;v-=(a*ey-d*ex)/k}
   return [(u-.5)*data.size,(v-.5)*data.size]}
- const out=[];for(const f of vectors?.features||[]){if(!(kind==='forest'?/^(wald|forest|wood|waldfläche)$/i:kind==='water'?/^(wasser|water)$/i:kind==='field'?/^(acker|field|farmland|ackerfläche)$/i:kind==='grass'?/^(vegetation|wiese|meadow|grass|grünfläche|garten|garden)$/i:/^(weg|road|path|straße|strasse)$/i).test(String(f.properties?.class||'')))continue;
+ const out=[];for(const f of vectors?.features||[]){if(!(kind==='forest'?/^(wald|forest|wood|waldfläche)$/i:kind==='water'?/^(wasser|water)$/i:kind==='field'?/^(acker|field|farmland|ackerfläche)$/i:kind==='grass'?/^(vegetation|wiese|meadow|grass|grünfläche|garten|garden)$/i:kind==='yard'?/^(hof|hofraum|hofplatz|hof ?\/ ?platz|hof ?\/ ?fläche|yard|courtyard|farmyard|court|platz|square)$/i:/^(weg|road|path|straße|strasse)$/i).test(String(f.properties?.class||'')))continue;
   const g=f.geometry,polys=g?.type==='Polygon'?[g.coordinates]:g?.type==='MultiPolygon'?g.coordinates:[];
   for(const p of polys)if(p[0]?.length>=4)out.push({ring:p[0].map(local),holes:p.slice(1).map(r=>r.map(local))})}
  return out;
