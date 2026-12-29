@@ -37,9 +37,9 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <button id="photoCapture" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h4l2-3h6l2 3h4v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button><section id="photoStudio" hidden><button id="photoClose" style="float:right">×</button><h2>Photo Studio</h2><img id="photoPreview" alt="Aktuelle Ansicht"><select id="photoEffect"><option value="realistic">Make it realistic · 1830</option><option value="depth">Depth Map</option><option value="two">Two Colors</option><option value="painting">Oil Painting</option><option value="engraving">Copper Engraving</option></select><button id="photoGenerate">Generate with Gemini</button><button id="photoCompare" hidden>Original / Ergebnis</button><button id="photoDownload">Download</button><div id="photoProgress" hidden style="display:flex;align-items:center;gap:10px;margin:12px 0"><span class="photoSpinner"></span><span id="photoElapsed"></span></div><p id="photoStatus" role="status" aria-live="polite"></p><small>KI-Rekonstruktion, kein historisches Original. Bildgenerierung kann Kosten verursachen.</small></section><script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,repairHistoricalGeometry,terrain,terrainHeight,loadHistoricalMaterialMaps,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents,setHistoricalWaterAtmosphere} from './historical-scene.js?v=facade-continuity-27';
+import {configureHistoricalShadows,repairHistoricalGeometry,terrain,terrainHeight,loadHistoricalMaterialMaps,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents,setHistoricalWaterAtmosphere} from './historical-scene.js?v=courtyards-weathering-28';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
-import {installHistoricalGame,placeStatus} from './historical-game.js?v=facade-continuity-27';
+import {installHistoricalGame,placeStatus} from './historical-game.js?v=courtyards-weathering-28';
 import {updateBridges} from './historical-bridges.js?v=2';
 import {installCurrentState} from './historical-current.js?v=1';
 
@@ -269,14 +269,14 @@ try{
   // Restrict both the color and relief to the mapped road polygon, including holes.
   const mask=canvasAt(n),ctx=mask.getContext('2d');ctx.drawImage(mud,0,0);ctx.drawImage(tracks,0,0);ctx.globalCompositeOperation='destination-in';ctx.drawImage(shape,0,0);
   const surface=document.createElement('canvas');surface.width=texture.image.width;surface.height=texture.image.height;
-  const paint=surface.getContext('2d');paint.drawImage(texture.image,0,0);paint.save();paint.filter='blur('+Math.max(.35,surface.width/n*.43)+'px)';paint.drawImage(mask,0,0,surface.width,surface.height);paint.restore();texture.image=surface;texture.needsUpdate=true;
+  const paint=surface.getContext('2d');paint.drawImage(texture.image,0,0);paint.save();paint.filter='blur('+Math.max(.22,surface.width/n*.26)+'px)';paint.drawImage(mask,0,0,surface.width,surface.height);paint.restore();texture.image=surface;texture.needsUpdate=true;
   // Match the existing roughness shader to the baked wheel tracks as well.
-  if(data.mudSurface){const m=data.mudSurface,wet=canvasAt(m.n),wc=wet.getContext('2d',{willReadFrequently:true});wc.drawImage(tracks,0,0,m.n,m.n);const a=wc.getImageData(0,0,m.n,m.n).data,p=m.tex.image.data;for(let i=0;i<p.length;i+=4)p[i+1]=p[i]>127?Math.min(255,Math.round(a[i+3]*1.18)):0;m.tex.needsUpdate=true;}
-  const relief=canvasAt(n),rc=relief.getContext('2d');rc.fillStyle='#bcbcbc';rc.fillRect(0,0,n,n);rc.drawImage(mask,0,0);const bump=new THREE.CanvasTexture(relief);bump.anisotropy=4;groundMesh.material.bumpMap=bump;groundMesh.material.bumpScale=.085;groundMesh.material.needsUpdate=true
+  if(data.mudSurface){const m=data.mudSurface,p=sc.getImageData(0,0,n,n).data,a=tc.getImageData(0,0,n,n).data;for(let i=0;i<p.length;i+=4){const road=p[i+3];p[i]=road;p[i+1]=Math.round(Math.min(255,a[i+3]*1.24)*road/255);p[i+2]=0;p[i+3]=255}m.tex.image={data:new Uint8Array(p.buffer),width:n,height:n};m.tex.needsUpdate=true;}
+  const relief=canvasAt(n),rc=relief.getContext('2d');rc.fillStyle='#bcbcbc';rc.fillRect(0,0,n,n);rc.globalAlpha=.30;rc.drawImage(mud,0,0);rc.globalAlpha=1;rc.drawImage(tracks,0,0);const bump=new THREE.CanvasTexture(relief);bump.anisotropy=8;groundMesh.material.bumpMap=bump;groundMesh.material.bumpScale=.095;groundMesh.material.needsUpdate=true
  }
  
  await loadingStep(75,'Flüsse und Brücken werden aufgebaut …');const originalBridges=(data.bridges||[]).map(b=>({...b}));data.bridges=updateBridges(data,roads,water);flattenHistoricalWater(data,water);
- data.vegetationRegions={fields:historicalWalkways(data,vectors,'field'),grass:historicalWalkways(data,vectors,'grass'),roads,forest:historicalWalkways(data,vectors,'forest')};const groundMesh=terrain(data,ground,loadedDetails,materialMaps);await loadingStep(80,'Häuser werden aufgebaut …');const houses=makeBuildings(data,data.historical,roofs,materialMaps);
+ data.vegetationRegions={fields:historicalWalkways(data,vectors,'field'),grass:historicalWalkways(data,vectors,'grass'),yards:historicalWalkways(data,vectors,'yard'),roads,forest:historicalWalkways(data,vectors,'forest')};const groundMesh=terrain(data,ground,loadedDetails,materialMaps);await loadingStep(80,'Häuser werden aufgebaut …');const houses=makeBuildings(data,data.historical,roofs,materialMaps);
  // Anchor each new orbit to the visible surface under the initial pointer.
  const orbitPickRay=new THREE.Raycaster(),orbitPickNdc=new THREE.Vector2();
  canvas.addEventListener('pointerdown',e=>{
