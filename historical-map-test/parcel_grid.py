@@ -119,14 +119,14 @@ def read_label_image(path,region):
                     tint=np.median(colors,axis=0)
                     matches=[(i,p) for i,p,c in dots if np.linalg.norm(c-tint)<75 and not (x<=p[0]<=x+bw and y<=p[1]<=y+bh)]
                     if len(matches)!=1:
-                        unassigned.append({"number":number,"kind":kind,"reason":"ambiguous colored callout"});continue
+                        unassigned.append({"number":number,"kind":kind,"point":[(cx+.5)/w*1000,(cy+.5)/h*1000],"reason":"ambiguous colored callout"});continue
                     _,(cx,cy)=matches[0];cx,cy=int(cx),int(cy)
                 else:
                     ident=region[cy,cx]
                     # Require the text box itself to lie almost entirely within its region.
                     sample=region[y:y+bh,x:x+bw]
                     if not ident or not sample.size or (sample==ident).mean()<.90:
-                        unassigned.append({"number":number,"kind":kind,"reason":"label overlaps boundary"});continue
+                        unassigned.append({"number":number,"kind":kind,"point":[(cx+.5)/w*1000,(cy+.5)/h*1000],"region_id":int(ident),"reason":"label overlaps boundary"});continue
                 ident=int(region[cy,cx]);key=(kind,number,ident)
                 if not ident or key in seen:continue
                 seen.add(key);readings.append({"number":number,"kind":kind,"point":[(cx+.5)/w*1000,(cy+.5)/h*1000],"region_id":ident})
