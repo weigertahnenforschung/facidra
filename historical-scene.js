@@ -831,22 +831,23 @@ export function makeBuildings(data,items,texture,custom={}){
  const roofNeighbours=new Map(),roofCell=12;
  for(const [index,b] of items.entries()){const pts=(b.faces||[]).flatMap(f=>(f.rings||[]).flat()),rings=b.outline?.length>=3?[b.outline]:(b.faces||[]).filter(f=>['roof','estimated-roof','masonry-top'].includes(f.kind)).map(f=>(f.rings?.[0]||[]).map(p=>[p[0],p[2]]));let low=Infinity,high=-Infinity;for(const p of pts){low=Math.min(low,p[1]);high=Math.max(high,p[1])}if(!Number.isFinite(low+high))continue;for(const ring of rings){if(ring.length<3)continue;const [x0,z0,x1,z1]=regionBounds({ring}),entry={index,ring,low,high,x0,z0,x1,z1};for(let x=Math.floor(x0/roofCell);x<=Math.floor(x1/roofCell);x++)for(let z=Math.floor(z0/roofCell);z<=Math.floor(z1/roofCell);z++){const key=x+':'+z;if(!roofNeighbours.has(key))roofNeighbours.set(key,[]);roofNeighbours.get(key).push(entry)}}}
  function nearbyRoof(index,x,z,y){return (roofNeighbours.get(Math.floor(x/roofCell)+':'+Math.floor(z/roofCell))||[]).some(e=>e.index!==index&&y>=e.low-.2&&y<=e.high+.12&&x>=e.x0-.01&&x<=e.x1+.01&&z>=e.z0-.01&&z<=e.z1+.01&&inRing(e.ring,x,z))}
- function roofClearance(index,p,dx,dz){const length=Math.hypot(dx,dz);if(length<.0001)return 1;if(nearbyRoof(index,p[0],p[2],p[1]))return 0;let last=0;const steps=Math.max(1,Math.ceil(length/.10));for(let j=1;j<=steps;j++){const t=j/steps;if(nearbyRoof(index,p[0]+dx*t,p[2]+dz*t,p[1])){let a=last,b=t;for(let k=0;k<8;k++){const m=(a+b)/2;if(nearbyRoof(index,p[0]+dx*m,p[2]+dz*m,p[1]))b=m;else a=m}return Math.max(0,a-.045/length)}last=t}return 1}
+ function roofClearance(index,p,dx,dz){const length=Math.hypot(dx,dz);if(length<.0001)return 1;if(nearbyRoof(index,p[0],p[2],p[1])&&nearbyRoof(index,p[0]+dx*Math.min(1,.035/length),p[2]+dz*Math.min(1,.035/length),p[1]))return 0;let last=0;const steps=Math.max(1,Math.ceil(length/.10));for(let j=1;j<=steps;j++){const t=j/steps;if(nearbyRoof(index,p[0]+dx*t,p[2]+dz*t,p[1])){let a=last,b=t;for(let k=0;k<8;k++){const m=(a+b)/2;if(nearbyRoof(index,p[0]+dx*m,p[2]+dz*m,p[1]))b=m;else a=m}return Math.max(0,a-.045/length)}last=t}return 1}
  items.forEach((original,i)=>{const b=sharpenRasterCorners(original);buildingIndex=i;buildingStoreys=b.estimated_storeys??null;wallTriangles=new Set();const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}buildingCenter=center;const colorIndex=wallIndex(b,center),ornate=[4,5,7,9,10,12,14,16,20,23,26,28].includes(colorIndex);facadeAccent=!masonry&&!economy&&!church&&ornate?paintedTrim[colorIndex%2]:null;frameMat=frameMats[colorIndex%frameMats.length];activeBarnDoor=barnDoorMats[colorIndex%barnDoorMats.length];activeBarnFrame=barnFrameMats[colorIndex%barnFrameMats.length];const roofAccent=wallIndex(b,center)%roofTints.length;const roofEdges=new Map(),seenFaces=new Set();
   const roofRandom=histRandom((Math.imul(i+1,17431)^Math.round(center[0]*79)^Math.round(center[1]*113))>>>0);tileScale=1.18+roofRandom()*.26;
   const [rx,rz]=roofRidgeAxis(b.faces||[]),u=p=>(p[0]-center[0])*rx+(p[2]-center[1])*rz,v=p=>-(p[0]-center[0])*rz+(p[2]-center[1])*rx,ru=Math.max(1,...all.map(p=>Math.abs(u(p)))),rv=Math.max(1,...all.map(p=>Math.abs(v(p))));
-  const canExtend=church||b.type==='estimated'&&!b.preserve_historical_dimensions,gableHang=canExtend?.18+roofRandom()*.32:0,eaveHang=canExtend?.29+roofRandom()*.38:0;
-  const extension=[1,1,1,1],shift=(p)=>{const a=u(p),b=v(p),du=a*gableHang/ru*extension[a<0?0:1],dv=b*eaveHang/rv*extension[b<0?2:3];return [du*rx-dv*rz,du*rz+dv*rx]};
-  // Sample whole edges, not just corner vertices: an adjoining facade can intersect a long eave in its middle.
-  if(canExtend)for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;for(const ring of f.rings||[])for(let k=0;k<ring.length;k++){const a=ring[k],c=ring[(k+1)%ring.length],n=Math.max(1,Math.ceil(Math.hypot(c[0]-a[0],c[2]-a[2])/.55));for(let j=0;j<=n;j++){const t=j/n,p=a.map((v,k)=>v+(c[k]-v)*t),uu=u(p),vv=v(p),ui=uu<0?0:1,vi=vv<0?2:3,du=uu*gableHang/ru,dv=vv*eaveHang/rv;extension[ui]=Math.min(extension[ui],roofClearance(i,p,du*rx,du*rz));extension[vi]=Math.min(extension[vi],roofClearance(i,p,-dv*rz,dv*rx));const [dx,dz]=shift(p),ratio=roofClearance(i,p,dx,dz);if(ratio<1){extension[ui]*=ratio;extension[vi]*=ratio}}}}
-  const expand=p=>{const [dx,dz]=shift(p),f=roofClearance(i,p,dx,dz);if(canExtend&&nearbyRoof(i,p[0],p[2],p[1])){const ax=p[0]-center[0],az=p[2]-center[1],l=Math.hypot(ax,az)||1;for(let d=.05;d<=.85;d+=.05){const x=p[0]-ax/l*d,z=p[2]-az/l*d;if(!nearbyRoof(i,x,z,p[1]))return [x,p[1],z]}}return [p[0]+dx*f,p[1],p[2]+dz*f]};
+  const canExtend=church||b.type==='estimated'&&!b.preserve_historical_dimensions,gableHang=canExtend?.36+roofRandom()*.26:0,eaveHang=canExtend?.39+roofRandom()*.30:0;
+  // Do not let a single adjoining corner repeatedly multiply away the entire facade overhang.
+  const extent=(points,fn,sign)=>points.reduce((m,p)=>Math.max(m,fn(p)*sign),0),wallPoints=(b.faces||[]).filter(f=>f.kind==='wall').flatMap(f=>f.rings?.[0]||[]),roofPoints=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)).flatMap(f=>f.rings?.[0]||[]);
+  const ends=[-1,1,-1,1].map((sign,k)=>{const fn=k<2?u:v,roof=extent(roofPoints,fn,sign),wall=extent(wallPoints,fn,sign),hang=k<2?gableHang:eaveHang;return {roof,hang:canExtend?Math.max(hang,wall+.33-roof):0}});
+  const shift=p=>{const a=u(p),b=v(p),eu=ends[a<0?0:1],ev=ends[b<0?2:3],du=a*eu.hang/Math.max(.5,eu.roof),dv=b*ev.hang/Math.max(.5,ev.roof);return [du,dv]};
+  const expand=p=>{if(!canExtend)return p;const [du,dv]=shift(p),a=roofClearance(i,p,du*rx,du*rz),b=roofClearance(i,p,-dv*rz,dv*rx),dx=du*a*rx-dv*b*rz,dz=du*a*rz+dv*b*rx,f=roofClearance(i,p,dx,dz);return [p[0]+dx*f,p[1],p[2]+dz*f]};
   for(const f of b.faces||[]){
    if(f.kind==='wall'){const key=(f.rings||[]).map(r=>[...new Set(r.map(p=>p.map(v=>Math.round(v*1000)).join(',')))].sort().join('|')).sort().join('/');if(seenFaces.has(key))continue;seenFaces.add(key)}
    const isRoof=!masonry&&['roof','estimated-roof'].includes(f.kind);
    let g=faceGeometry(f,data.minElevation,data.size);
    if(isRoof&&g){
     const pos=g.attributes.position;
-    for(let n=0;n<pos.count;n++){const [x,y,z]=expand([pos.getX(n),pos.getY(n),pos.getZ(n)]);pos.setXYZ(n,x,y,z)}
+    for(let n=0;n<pos.count;n++){const [x,y,z]=expand([pos.getX(n),pos.getY(n)+data.minElevation,pos.getZ(n)]);pos.setXYZ(n,x,y-data.minElevation,z)}
     g.computeVertexNormals();g.userData.roofRelief=true;roofUV(g,f);
     for(const ring of f.rings)for(let n=0;n<ring.length;n++){
      const a=ring[n],b=ring[(n+1)%ring.length],key=[a,b].map(p=>p.map(v=>v.toFixed(2)).join(',')).sort().join('|');
@@ -1602,6 +1603,33 @@ function makeVillageAnimals(data,details,ground,treeMode=false){
  return {group,setPeople(people){const boats=actors.filter(a=>a.kind==='boat');boats.forEach((a,i)=>{a.g.visible=!treeMode||i===0&&people.length>0;a.person=treeMode&&i===0?people[0]:null})},update(t,distance,camera){if(distance>350)return false;const frustum=camera?new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;for(const a of actors){if(!a.g.visible||frustum&&!frustum.containsPoint(a.g.position))continue;const radius=a.kind==='boat'?2:a.kind==='hen'?.7:1.5,theta=t*(a.kind==='boat'?.12:.22)+a.phase,x=a.home[0]+Math.cos(theta)*radius,z=a.home[1]+Math.sin(theta)*radius;const ok=a.kind==='boat'?[[0,0],[4,0],[-4,0],[0,4],[0,-4]].every(([dx,dz])=>inside(a.p,x+dx,z+dz)):safe(a.p,x,z,a.r,a.kind);if(ok){a.g.position.set(x,a.kind==='boat'?waterHeightAt(data,x,z)+.12:ground(x,z),z);a.g.rotation.y=-theta}}return actors.length>0}};
 }
 
+// Tiny animated silhouettes below the existing transparent water surface. All fish share one draw call.
+function makeRiverFish(data){
+ const grid=data.renderedWater;if(!grid)return null;
+ const rng=histRandom(183043),n=grid.subdivisions,stride=n+1,half=data.size/2,step=Math.max(1,Math.floor(n/data.size*2.1)),schools=[],cells=new Set();
+ const wet=(x,z)=>{if(Math.abs(x)>half-.4||Math.abs(z)>half-.4)return false;const y=waterSurfaceAt(data,x,z);return Number.isFinite(y)&&y-terrainHeight(data,x,z)+data.minElevation>.22};
+ // Elliptical tracks, narrowed where a stream cannot accommodate a wider school.
+ for(let j=0;j<=n&&schools.length<48;j+=step)for(let i=(j/step%2)*Math.floor(step/2);i<=n&&schools.length<48;i+=step){
+  if(grid.depth[j*stride+i]<.28)continue;const x=(i/n-.5)*data.size,z=(j/n-.5)*data.size,k=Math.floor(x/19)+':'+Math.floor(z/19);if(cells.has(k)||rng()>.38)continue;
+  let path=null;for(let attempt=0;attempt<10&&!path;attempt++){const angle=rng()*Math.PI,rx=Math.cos(angle),rz=Math.sin(angle),a=attempt<4?2.2:attempt<7?1.25:.65,b=attempt<4?.65:attempt<7?.35:.18;let ok=true;
+   for(let q=0;q<16&&ok;q++){const t=q*Math.PI/8,px=x+rx*a*Math.cos(t)-rz*b*Math.sin(t),pz=z+rz*a*Math.cos(t)+rx*b*Math.sin(t);ok=wet(px,pz)&&wet(px+rx*.23,pz+rz*.23)&&wet(px-rx*.23,pz-rz*.23)}
+   if(ok)path={x,z,rx,rz,a,b,phase:rng()*Math.PI*2,speed:.30+rng()*.16,count:3+Math.floor(rng()*2)}
+  }if(path){cells.add(k);schools.push(path)}
+ }
+ if(!schools.length)return null;
+ const p=[],tri=(a,b,c)=>p.push(...a,...b,...c),nose=[0,.014,.19],left=[-.047,0,.055],right=[.047,0,.055],root=[0,0,-.13],top=[0,.035,.01],bottom=[0,-.025,.01];
+ for(const a of [top,bottom]){tri(nose,left,a);tri(nose,a,right);tri(left,root,a);tri(right,a,root)}
+ tri(root,[-.052,.008,-.25],[0,0,-.205]);tri(root,[0,0,-.205],[.052,.008,-.25]);
+ const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.computeVertexNormals();
+ const time={value:0},mat=new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide});
+ mat.onBeforeCompile=shader=>{shader.uniforms.fishTime=time;shader.vertexShader='uniform float fishTime;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nfloat tailWeight=smoothstep(.03,.25,-position.z);transformed.x+=sin(fishTime*8.0+instanceMatrix[3].x*1.7+instanceMatrix[3].z*.9)*tailWeight*.048;')};mat.customProgramCacheKey=()=> 'historical-fish-tail-v1';
+ const mesh=new THREE.InstancedMesh(geo,mat,schools.length*4),o=new THREE.Object3D(),color=new THREE.Color();mesh.count=0;mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+ return {mesh,update(t,camera){if(!camera)return false;const old=mesh.count;let k=0;time.value=t;for(const s of schools){if((camera.position.x-s.x)**2+(camera.position.z-s.z)**2>55**2)continue;
+  for(let i=0;i<s.count;i++){const a=s.phase+t*s.speed-i*.29,cs=Math.cos(a),sn=Math.sin(a),x=s.x+s.rx*s.a*cs-s.rz*s.b*sn,z=s.z+s.rz*s.a*cs+s.rx*s.b*sn,y=waterSurfaceAt(data,x,z);if(!Number.isFinite(y)||y-terrainHeight(data,x,z)+data.minElevation<.22||Math.abs(camera.position.y-y)>32)continue;
+   const dx=-s.rx*s.a*sn-s.rz*s.b*cs,dz=-s.rz*s.a*sn+s.rx*s.b*cs;o.position.set(x,y-.10-i*.025,z);o.rotation.set(0,Math.atan2(dx,dz),0);o.scale.setScalar(.78+i*.11);o.updateMatrix();mesh.setMatrixAt(k,o.matrix);mesh.setColorAt(k,color.setHex([0x525b47,0x69705a,0x5c6351,0x777866][i]));k++}
+ }mesh.count=k;if(k){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}return k>0||old!==k}};
+}
+
 export function historicalLife(data,details={},treeMode=false){
  const explicitCastle=(data.historical||[]).some(b=>['castle_ruin','castle_tower'].includes(b.special_kind));
  const group=new THREE.Group(),smokePoints=[],wheels=[],labels=[],chimneys=[];
@@ -1634,6 +1662,7 @@ export function historicalLife(data,details={},treeMode=false){
  if(chimneys.length){const body=new THREE.InstancedMesh(cube,brick,chimneys.length),top=new THREE.InstancedMesh(cube,cap,chimneys.length),mouth=new THREE.InstancedMesh(cube,new THREE.MeshStandardMaterial({color:0x39322a,roughness:1}),chimneys.length),shade=new THREE.Color();chimneys.forEach((v,i)=>{dummy.position.set(v.x,v.y,v.z);dummy.rotation.set(0,v.rot,0);dummy.scale.set(v.w,v.h,v.depth);dummy.updateMatrix();body.setMatrixAt(i,dummy.matrix);body.setColorAt(i,shade.setScalar(v.accent));dummy.position.y=v.y+v.h/2;dummy.scale.set(v.w*1.20,v.lip,v.depth*1.20);dummy.updateMatrix();top.setMatrixAt(i,dummy.matrix);dummy.position.y+=v.lip*.5+.006;dummy.scale.set(v.w*.53,.012,v.depth*.52);dummy.updateMatrix();mouth.setMatrixAt(i,dummy.matrix)});dummy.rotation.set(0,0,0);body.castShadow=top.castShadow=true;group.add(body,top,mouth)}
  const smoke=!reduced?makeSmoke(smokePoints):null;if(smoke)group.add(smoke);
  const birds=!reduced?makeBirds(data):null;if(birds)group.add(birds.group);
+ const fish=!reduced?makeRiverFish(data):null;if(fish)group.add(fish.mesh);
  group.add(farmProps(data,details,ground));
  const crops=makeCrops(data,details);if(crops)group.add(crops.group);
  const animals=makeVillageAnimals(data,details,ground,treeMode);group.add(animals.group);
@@ -1649,17 +1678,18 @@ export function historicalLife(data,details={},treeMode=false){
  }
  let last=-Infinity;
  group.traverse(o=>{if(o.isMesh&&o.userData.cropLod===undefined&&!(Array.isArray(o.material)?o.material.some(m=>m.transparent):o.material?.transparent)){o.castShadow=true;o.receiveShadow=true;}});
- animals.group.traverse(o=>{if(o.isMesh)o.castShadow=false});birds?.group.traverse(o=>{if(o.isMesh)o.castShadow=false});for(const w of wheels)w.traverse(o=>{if(o.isMesh)o.castShadow=false});
+ if(fish){fish.mesh.castShadow=false;fish.mesh.receiveShadow=false}animals.group.traverse(o=>{if(o.isMesh)o.castShadow=false});birds?.group.traverse(o=>{if(o.isMesh)o.castShadow=false});for(const w of wheels)w.traverse(o=>{if(o.isMesh)o.castShadow=false});
  let shadowChanged=false,lastShadow=-Infinity;
  return {group,get shadowChanged(){return shadowChanged},setCropLight(value,color){crops?.setLight(value,color)},setPeople:people=>animals.setPeople(people),update(now,distance=500,target=null,camera=null){shadowChanged=false;if(now-last<50)return false;last=now;const t=now/1000;for(const w of wheels)w.rotation.z=reduced?0:-t*.75;
   if(smoke){smoke.visible=distance<2200;if(smoke.visible){smoke.material.uniforms.time.value=t;smoke.material.uniforms.pixelHeight.value=Math.min(1800,window.innerHeight*(window.devicePixelRatio||1))}}
   if(birds)birds.update(t,distance);
+  const fishChanged=fish?.update(t,camera);
   const animalsChanged=!reduced&&animals.update(t,distance,camera);
   const cropsChanged=crops?.update(distance,reduced?0:t,camera);
 
 
   for(const l of labels){l.material.opacity=THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
-  return !!(cropsChanged||animalsChanged||wheels.length||smoke?.visible||birds?.group.visible||labels.length);
+  return !!(fishChanged||cropsChanged||animalsChanged||wheels.length||smoke?.visible||birds?.group.visible||labels.length);
  },dispose(){crops?.dispose();group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.removeFromParent()}};
 }
 
@@ -1970,7 +2000,7 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
  const hatGeo=new THREE.LatheGeometry([new THREE.Vector2(0,-.01),new THREE.Vector2(.18,-.01),new THREE.Vector2(.18,.018),new THREE.Vector2(.117,.022),new THREE.Vector2(.108,.105),new THREE.Vector2(0,.12)],12);
  const body=new THREE.InstancedMesh(torso,m,count),heads=new THREE.InstancedMesh(faceGeo,skin,count),legs=new THREE.InstancedMesh(new THREE.CylinderGeometry(.062,.078,.60,8),cloth,count*4),arms=new THREE.InstancedMesh(new THREE.CylinderGeometry(.055,.067,.49,8),m,count*4),hats=new THREE.InstancedMesh(hatGeo,cloth,count),feet=new THREE.InstancedMesh(new THREE.SphereGeometry(.1,8,5).scale(.68,.46,1.44),cloth,count*2),hands=new THREE.InstancedMesh(new THREE.SphereGeometry(.055,8,5).scale(.8,1.15,.85),skin,count*2);
  const instances=[body,heads,legs,arms,hats,feet,hands];const contact=new THREE.InstancedMesh(new THREE.CircleGeometry(.34,12).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x302a22,transparent:true,opacity:.19,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1}),count);contact.count=0;contact.frustumCulled=false;group.add(contact);
- for(const a of instances){a.instanceMatrix.setUsage(THREE.DynamicDrawUsage);a.frustumCulled=false;group.add(a)}
+ for(const a of instances){a.count=0;a.instanceMatrix.setUsage(THREE.DynamicDrawUsage);a.frustumCulled=false;group.add(a)}
  let previousTime=0;
  const palette=[0x675448,0x737968,0x726556,0x4f616a,0x947b68,0x8c8a75,0x76616c,0x535953],skinTones=[0xc9a389,0xb98d72,0xd4b39a,0x987861],dummy=new THREE.Object3D(),color=new THREE.Color();
  for(let i=0;i<count;i++){const c=color.setHex(palette[Math.floor(rng()*palette.length)]);body.setColorAt(i,c);for(let j=0;j<4;j++)arms.setColorAt(i*4+j,c);const sk=color.setHex(skinTones[Math.floor(rng()*skinTones.length)]);heads.setColorAt(i,sk);hands.setColorAt(i*2,sk);hands.setColorAt(i*2+1,sk);color.setHex(0x514b44);for(let j=0;j<4;j++)legs.setColorAt(i*4+j,color);hats.setColorAt(i,color.setHex([0x4a3c30,0x776047,0x584e45,0x87785e][i%4]));feet.setColorAt(i*2,color.setHex(0x352e27));feet.setColorAt(i*2+1,color);if(!walkers[i].home)next(walkers[i])}
@@ -2073,7 +2103,7 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
    const pose=w.ragdoll?w.ragdoll.p:poseFor(w,y,now,poseScratch,seated);skeleton(w,k,pose,scale,i);
   }
   contact.count=contactCount;contact.instanceMatrix.needsUpdate=true;
-  for(const m of instances){m.count=visibleCount*(m.instanceColor.count===count?1:2);m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}
+  for(const m of instances){m.count=visibleCount*(m.instanceColor.count/count);m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}
   if(selected>=0){const w=walkers[selected];marker.position.set(w.x,yAt(w.x,w.z)+(w.boat?.afloat?.36:.065),w.z);marker.scale.setScalar(visual)}
   return visibleCount>0||assignments.size>0||selected>=0;
  }
