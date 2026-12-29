@@ -37,9 +37,9 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <button id="photoCapture" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h4l2-3h6l2 3h4v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button><section id="photoStudio" hidden><button id="photoClose" style="float:right">×</button><h2>Photo Studio</h2><img id="photoPreview" alt="Aktuelle Ansicht"><select id="photoEffect"><option value="realistic">Make it realistic · 1830</option><option value="depth">Depth Map</option><option value="two">Two Colors</option><option value="painting">Oil Painting</option><option value="engraving">Copper Engraving</option></select><button id="photoGenerate">Generate with Gemini</button><button id="photoCompare" hidden>Original / Ergebnis</button><button id="photoDownload">Download</button><div id="photoProgress" hidden style="display:flex;align-items:center;gap:10px;margin:12px 0"><span class="photoSpinner"></span><span id="photoElapsed"></span></div><p id="photoStatus" role="status" aria-live="polite"></p><small>KI-Rekonstruktion, kein historisches Original. Bildgenerierung kann Kosten verursachen.</small></section><script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,repairHistoricalGeometry,terrain,terrainHeight,loadHistoricalMaterialMaps,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents,setHistoricalWaterAtmosphere} from './historical-scene.js?v=baroque-plaza-26';
+import {configureHistoricalShadows,repairHistoricalGeometry,terrain,terrainHeight,loadHistoricalMaterialMaps,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents,setHistoricalWaterAtmosphere} from './historical-scene.js?v=facade-continuity-27';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
-import {installHistoricalGame,placeStatus} from './historical-game.js?v=baroque-plaza-26';
+import {installHistoricalGame,placeStatus} from './historical-game.js?v=facade-continuity-27';
 import {updateBridges} from './historical-bridges.js?v=2';
 import {installCurrentState} from './historical-current.js?v=1';
 
@@ -242,15 +242,15 @@ try{
     const seed=middle[0]*.137+middle[1]*.213,random=i=>.5+.5*Math.sin(seed+i*2.399963),count=Math.min(12,Math.max(3,Math.floor(width*(.86+.44*traffic))));
     const shifted=(q,i,offset)=>{const a=route[Math.max(0,i-3)],b=route[Math.min(route.length-1,i+3)],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz)||1,cap=Math.max(0,q[2]-.95);let o=offset*cap,x=q[0]-dz/l*o,z=q[1]+dx/l*o;for(let j=0;j<4&&groundDist(x,z)<.80;j++){o*=.66;x=q[0]-dz/l*o;z=q[1]+dx/l*o}return [x,z,groundDist(x,z)]};
     for(let k=0;k<count;k++){const lane=.87*(2*(k+.5)/count-1),phase=seed+k*2.41,period=12+random(k)*35;
-     const variant=route.map((q,i)=>shifted(q,i,THREE.MathUtils.clamp(lane+.25*Math.sin(meters[i]/period*6.28+phase)+.10*Math.sin(meters[i]/(period*.55)+phase*.7),-.92,.92)));
+     const variant=route.map((q,i)=>shifted(q,i,THREE.MathUtils.clamp(lane+.16*Math.sin(meters[i]/period*6.28+phase)+.065*Math.sin(meters[i]/(period*.55)+phase*.7),-.92,.92)));
      wearRoute(variant,true);
     }
     // Irregular diagonal trips between both sides of a square; all must stay on the road.
-    for(let j=0,from=0;from<length-5&&j<14;j++){
+    for(let j=0,from=0;width>4.1&&traffic>.15&&from<length-5&&j<9;j++){
      const span=Math.min(length-from,9+random(j+18)*23),to=from+span,side=random(j+55)>.5?1:-1,startOffset=side*(.35+random(j+31)*.53),endOffset=-side*(.3+random(j+43)*.53),curve=[];
      for(let i=0;i<route.length;i++){if(meters[i]<from||meters[i]>to)continue;const t=(meters[i]-from)/span,blend=j%3===0?t:THREE.MathUtils.smoothstep(t,0,1),offset=THREE.MathUtils.lerp(startOffset,endOffset,blend)+Math.sin(t*Math.PI)*(random(j+17)-.5)*.49;curve.push(shifted(route[i],i,offset))}
      if(curve.length>4&&curve.every(q=>q[2]>.5))wearRoute(curve,true);
-     from+=6+random(j+72)*13;
+     from+=12+random(j+72)*17;
     }
    }
    for(const q of p){if(q[2]>2.8)run.push(q);else if(run.length)flush()}flush();
