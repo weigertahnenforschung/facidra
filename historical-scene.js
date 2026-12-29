@@ -41,7 +41,7 @@ function roundedRing(input,tolerance=.55){
 }
 function sampleElevation(h,s,x,z){
  const n=h.length,u=THREE.MathUtils.clamp((x/s+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/s+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j;
- return a+b<=1?h[j][i]+a*(h[j][i+1]-h[j][i])+b*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-a)*(h[j+1][i]-h[j+1][i+1])+(1-b)*(h[j][i+1]-h[j+1][i+1]);
+ const q=[h[j][i],h[j][i+1],h[j+1][i],h[j+1][i+1]];if(!q.every(Number.isFinite)){const valid=q.filter(Number.isFinite);return valid.length?valid.reduce((sum,v)=>sum+v,0)/valid.length:undefined}return a+b<=1?q[0]+a*(q[1]-q[0])+b*(q[2]-q[0]):q[3]+(1-a)*(q[2]-q[3])+(1-b)*(q[1]-q[3]);
 }
 // Smooth the geodata once, not every frame. The original terrain stays unchanged.
 function smoothWaterDEM(h){
@@ -117,7 +117,7 @@ function createRiverSimulation(data,depth,levels,flowX,flowZ,subdivisions){
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
   const k=j*n+i,x=(i+.5)*size/n-size/2,z=(j+.5)*size/n-size/2;let best=index(x,z);
   for(const [dx,dz] of [[-.35,0],[.35,0],[0,-.35],[0,.35],[-.35,-.35],[.35,.35]]){const q=index(x+dx*size/n,z+dz*size/n);if(depth[q]>depth[best])best=q}
-  pixels[k*4]=128;flowPixels[k*4]=flowPixels[k*4+1]=128;if(depth[best]<=.02)continue;
+  pixels[k*4]=128;flowPixels[k*4]=flowPixels[k*4+1]=128;if(!Number.isFinite(depth[best])||depth[best]<=.02)continue;
   wet[k]=1;vx[k]=flowX[best];vz[k]=flowZ[best];phase[k]=(k*.61803398875%1)*Math.PI*2;pixels[k*4+2]=Math.round(255*Math.min(1,depth[best]/1.8));pixels[k*4+3]=Math.round(255*Math.min(1,Math.hypot(vx[k],vz[k])));flowPixels[k*4]=Math.round(128+127*THREE.MathUtils.clamp(vx[k],-1,1));flowPixels[k*4+1]=Math.round(128+127*THREE.MathUtils.clamp(vz[k],-1,1));flowPixels[k*4+2]=pixels[k*4+2];flowPixels[k*4+3]=255;active.push(k);
  }
  function neighbors(k){const i=k%n,j=Math.floor(k/n);return [i?k-1:-1,i<n-1?k+1:-1,j?k-n:-1,j<n-1?k+n:-1]}
@@ -132,7 +132,7 @@ function createRiverSimulation(data,depth,levels,flowX,flowZ,subdivisions){
   if(impact[k]>.15&&sprayPositions.length<450){
    const x=(k%n+.5)*size/n-size/2,z=(Math.floor(k/n)+.5)*size/n-size/2;let best=index(x,z);
    for(const [dx,dz] of [[-.35,0],[.35,0],[0,-.35],[0,.35]]){const q=index(x+dx*size/n,z+dz*size/n);if(depth[q]>depth[best])best=q}
-   if(depth[best]>.05){const xx=(best%stride/subdivisions-.5)*size,zz=(Math.floor(best/stride)/subdivisions-.5)*size;sprayPositions.push(xx,levels[best]+.025,zz);sprayVectors.push(-fx,-fz,phase[k]/(Math.PI*2),impact[k])}
+   if(depth[best]>.05&&Number.isFinite(levels[best])){const xx=(best%stride/subdivisions-.5)*size,zz=(Math.floor(best/stride)/subdivisions-.5)*size;sprayPositions.push(xx,levels[best]+.025,zz);sprayVectors.push(-fx,-fz,phase[k]/(Math.PI*2),impact[k])}
   }
  }
  const tex=new THREE.DataTexture(pixels,n,n,THREE.RGBAFormat,THREE.UnsignedByteType);tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.generateMipmaps=false;tex.needsUpdate=true;
@@ -173,7 +173,7 @@ function riverSpray(sim,time){
  material.fragmentShader=material.fragmentShader.replace('; #include',';\n #include');
  const points=new THREE.Points(geometry,material);points.frustumCulled=false;return points;
 }
-// A single parcel-aligned mask serves both distant land shading and nearby plants.
+// Placement-only vegetation mask; the original ground material and field colours stay untouched.
 function vegetationMask(data,texture,details){
  const n=Math.min(1024,Math.max(256,Math.ceil(data.size*1.3))),scale=n/data.size,half=data.size/2,c=document.createElement('canvas');c.width=c.height=n;const ctx=c.getContext('2d',{willReadFrequently:true});
  if(texture?.image){ctx.drawImage(texture.image,0,0,n,n);const im=ctx.getImageData(0,0,n,n),a=im.data;for(let i=0;i<a.length;i+=4){const r=a[i],g=a[i+1],b=a[i+2],green=g>r*1.025&&g>b*1.08&&g>42;a[i]=0;a[i+1]=green?Math.min(255,Math.round((g-r+8)*15)):0;a[i+2]=0;a[i+3]=255}ctx.putImageData(im,0,0)}else{ctx.fillStyle='#000';ctx.fillRect(0,0,n,n)}
@@ -186,6 +186,17 @@ function vegetationMask(data,texture,details){
  const pixels=ctx.getImageData(0,0,n,n).data,tex=new THREE.DataTexture(new Uint8Array(pixels),n,n,THREE.RGBAFormat);tex.minFilter=tex.magFilter=THREE.LinearFilter;tex.needsUpdate=true;
  return {tex,pixels,n,sample(x,z){const i=Math.floor((x+half)*scale),j=Math.floor((z+half)*scale);return i>=0&&j>=0&&i<n&&j<n?(j*n+i)*4:-1}};
 }
+// One-time validation at scene assembly, preserving triangle/selection indices.
+export function repairHistoricalGeometry(root){
+ const seen=new Set();root.traverse(o=>{const g=o.geometry,p=g?.attributes?.position;if(!p||seen.has(g)||g.userData.historicalFinite)return;seen.add(g);g.userData.historicalFinite=true;
+  const bad=[];let first=-1;for(let i=0;i<p.count;i++){if(Number.isFinite(p.getX(i))&&Number.isFinite(p.getY(i))&&Number.isFinite(p.getZ(i))){if(first<0)first=i}else bad.push(i)}
+  if(!bad.length)return;console.warn('Skipped invalid historical vertices:',o.name||o.type,bad.length);
+  if(first<0){g.setDrawRange(0,0);for(const i of bad)p.setXYZ(i,0,0,0)}else{
+   const invalid=new Set(bad),neighbors=new Map();if(g.index){for(let i=0;i<g.index.count;i+=3){const ids=[g.index.getX(i),g.index.getX(i+1),g.index.getX(i+2)],ok=ids.find(j=>!invalid.has(j));if(ok!==undefined)for(const j of ids)if(invalid.has(j)&&!neighbors.has(j))neighbors.set(j,ok)}}
+   for(const i of bad){const start=Math.floor(i/3)*3;let j=g.index?neighbors.get(i):[start,start+1,start+2].find(k=>k<p.count&&!invalid.has(k));if(j===undefined)j=first;p.setXYZ(i,p.getX(j),p.getY(j),p.getZ(j))}
+  }p.needsUpdate=true;g.boundingSphere=null;g.boundingBox=null;if(o.isMesh&&g.attributes.normal)g.computeVertexNormals();
+ });
+}
 export function terrain(data,texture,details=null,custom={}){
  const vegetation=vegetationMask(data,texture,details);data.vegetationMask=vegetation;
  const h=data.originalElevation||data.elevation,n=h.length,s=data.size,regions=data.flatWaterRegions||[];
@@ -194,7 +205,7 @@ export function terrain(data,texture,details=null,custom={}){
  const geom=new THREE.PlaneGeometry(s,s,subdivisions,subdivisions);geom.rotateX(-Math.PI/2);
  const pos=geom.attributes.position,spacing=s/subdivisions,half=s/2,stride=subdivisions+1,wetMask=new Float32Array(pos.count).fill(-10),wetLevel=new Float32Array(pos.count),flowX=new Float32Array(pos.count),flowZ=new Float32Array(pos.count);
  const sample=(x,z)=>sampleElevation(h,s,x,z)-data.minElevation;
- for(let i=0;i<pos.count;i++)pos.setY(i,sample(pos.getX(i),pos.getZ(i)));
+ for(let i=0;i<pos.count;i++){const y=sample(pos.getX(i),pos.getZ(i));pos.setY(i,Number.isFinite(y)?y:0)}
  for(const p of regions){
   if(!Number.isFinite(p.waterLevel)||p.ring.length<3)continue;
   const shape={ring:roundedRing(p.ring,.5),holes:(p.holes||[]).map(r=>roundedRing(r,.5))};
@@ -204,7 +215,7 @@ export function terrain(data,texture,details=null,custom={}){
 
   for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
    const k=j*stride+i,x=pos.getX(k),z=pos.getZ(k),inside=inRegion(shape,x,z),d=inside?0:distance(x,z),level=waterElevation(p,x,z),original=pos.getY(k);
-   const m=inside?1:1-d/blend;if(m>wetMask[k]){wetMask[k]=m;wetLevel[k]=level;flowX[k]=p.waterFlow?.[0]||0;flowZ[k]=p.waterFlow?.[1]||0;if(p.waterProfile&&!p.bridgeFlow&&m>0){const gx=p.waterProfile(x-2,z)-p.waterProfile(x+2,z),gz=p.waterProfile(x,z-2)-p.waterProfile(x,z+2),g=Math.hypot(gx,gz);if(g>.04){const f=THREE.MathUtils.smoothstep(g,.04,.45)*.8;flowX[k]=THREE.MathUtils.lerp(flowX[k],gx/g,f);flowZ[k]=THREE.MathUtils.lerp(flowZ[k],gz/g,f)}}}
+   if(!Number.isFinite(level)||!Number.isFinite(original))continue;const m=inside?1:1-d/blend;if(m>wetMask[k]){wetMask[k]=m;wetLevel[k]=level;flowX[k]=p.waterFlow?.[0]||0;flowZ[k]=p.waterFlow?.[1]||0;if(p.waterProfile&&!p.bridgeFlow&&m>0){const gx=p.waterProfile(x-2,z)-p.waterProfile(x+2,z),gz=p.waterProfile(x,z-2)-p.waterProfile(x,z+2),g=Math.hypot(gx,gz);if(g>.04){const f=THREE.MathUtils.smoothstep(g,.04,.45)*.8;flowX[k]=THREE.MathUtils.lerp(flowX[k],gx/g,f);flowZ[k]=THREE.MathUtils.lerp(flowZ[k],gz/g,f)}}}
    if(d>=blend)continue;
    const bed=Math.min(original,level-1.15),t=THREE.MathUtils.smoothstep(d,0,blend);
    pos.setY(k,Math.min(original,THREE.MathUtils.lerp(bed,original,t)));
@@ -218,10 +229,10 @@ export function terrain(data,texture,details=null,custom={}){
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
  const cloudTime={value:0};mat.onBeforeCompile=shader=>{
- shader.uniforms.cloudTime=cloudTime;shader.uniforms.vegetationMask={value:vegetation.tex};shader.uniforms.vegetationSize={value:s};
- shader.vertexShader='varying vec3 cloudWorld; varying vec2 groundLocal;\n'+shader.vertexShader;
- shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;groundLocal=position.xz;');
- shader.fragmentShader=`varying vec3 cloudWorld; varying vec2 groundLocal; uniform float cloudTime,vegetationSize;uniform sampler2D vegetationMask;
+ shader.uniforms.cloudTime=cloudTime;
+ shader.vertexShader='varying vec3 cloudWorld;\n'+shader.vertexShader;
+ shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;');
+ shader.fragmentShader=`varying vec3 cloudWorld; uniform float cloudTime;
  float groundHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  float groundNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(groundHash(i),groundHash(i+vec2(1,0)),f.x),mix(groundHash(i+vec2(0,1)),groundHash(i+vec2(1,1)),f.x),f.y);}
  `+shader.fragmentShader;
@@ -233,18 +244,11 @@ export function terrain(data,texture,details=null,custom={}){
  float broad=groundNoise(gp*.22)*.65+groundNoise(gp*.72)*.35-.5;
  float fine=(groundNoise(gp*5.5)-.5)*(1.-smoothstep(.15,.65,length(fwidth(gp))));
  diffuseColor.rgb*=1.+land*(broad*.32+fine*.19);
- vec3 cover=texture2D(vegetationMask,groundLocal/vegetationSize+.5).rgb;
- float micron=1.-smoothstep(.10,.9,length(fwidth(gp)));
- float tufts=groundNoise(gp*2.7)*.55+groundNoise(gp*12.)*.45;
- float rows=groundNoise(vec2(gp.x*.95+gp.y*.38,gp.y*3.5-gp.x*1.4));
- vec3 cereal=mix(vec3(.20,.155,.069),vec3(.39,.30,.15),clamp(.38+tufts*.42+rows*.20,0.,1.))*(1.+(tufts-.5)*micron*.28);
- vec3 meadow=mix(vec3(.065,.105,.032),vec3(.155,.205,.083),clamp(.30+tufts*.55+broad*.28,0.,1.))*(1.+(tufts-.5)*micron*.28);
- diffuseColor.rgb=mix(diffuseColor.rgb,cereal,cover.r*.82);
- diffuseColor.rgb=mix(diffuseColor.rgb,meadow,cover.g*.68);
+
  `);
  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.38*smoothstep(.35,.68,cl);
  #include <opaque_fragment>`);
- };mat.customProgramCacheKey=()=> 'historical-natural-ground-vegetation-v4';
+ };mat.customProgramCacheKey=()=> 'historical-natural-ground-v2';
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;geom.addEventListener('dispose',()=>vegetation.tex.dispose());
  // Clip water against the actual carved terrain triangles. Its perimeter
  // terminates at the bank intersection, not the original raster outline.
@@ -254,7 +258,7 @@ export function terrain(data,texture,details=null,custom={}){
  data.renderedWater={subdivisions,level:wetLevel,depth};
  const node=k=>({x:pos.getX(k),z:pos.getZ(k),y:wetLevel[k],d:depth[k]});
  function emit(tri){
-  if(tri.every(v=>v.d<=0))return;const poly=[];
+  if(tri.some(v=>![v.x,v.y,v.z,v.d].every(Number.isFinite))||tri.every(v=>v.d<=0))return;const poly=[];
   for(let i=0;i<3;i++){const a=tri[i],b=tri[(i+1)%3];if(a.d>0)poly.push(a);if((a.d>0)!==(b.d>0)){const t=a.d/(a.d-b.d);poly.push({x:THREE.MathUtils.lerp(a.x,b.x,t),z:THREE.MathUtils.lerp(a.z,b.z,t),y:THREE.MathUtils.lerp(a.y,b.y,t),d:0})}}
   // Stable smooth normals: geometric slope remains, triangle boundaries do not shade individually.
   const key=Math.floor(tri[0].x/72)+':'+Math.floor(tri[0].z/72);let chunk=waterChunks.get(key);if(!chunk){chunk={p:[],n:[],d:[]};waterChunks.set(key,chunk)}for(let i=1;i+1<poly.length;i++)for(const v of [poly[0],poly[i],poly[i+1]]){chunk.p.push(v.x,v.y+.012,v.z);chunk.n.push(0,1,0);chunk.d.push(Math.max(0,v.d))}
@@ -305,6 +309,7 @@ export function terrain(data,texture,details=null,custom={}){
  return mesh;
 }
 function faceGeometry(face,datum,size){
+ if(!Number.isFinite(datum)||!face.rings?.[0]?.every(p=>p.length>=3&&p.slice(0,3).every(Number.isFinite)))return null;
  const rings=face.rings.map(r=>r.map(v=>new THREE.Vector3(v[0],v[1]-datum,v[2])).filter((v,i,a)=>i===0||v.distanceToSquared(a[i-1])>1e-10)).map(r=>r.length>1&&r[0].distanceToSquared(r.at(-1))<1e-10?r.slice(0,-1):r).filter(r=>r.length>=3);let r=rings[0];if(!r||r.length<3)return null;
  let origin=r[0],axis=null,normal=null;
  for(let i=1;i<r.length;i++){let d=r[i].clone().sub(origin);if(d.length()>.001){axis=d.normalize();break}}
@@ -1189,12 +1194,12 @@ export function makeCrops(data,details){
  for(const kind of types)for(let lod=0;lod<2;lod++){
   const key=kind+lod,grain=kind==='grain',near0=grain?35:25,near1=grain?62:46,far0=grain?95:58,far1=grain?150:100;
   geom[key]=blades(kind,lod);const mat=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,side:THREE.DoubleSide,fog:true});mats[key]=mat;
-  mat.customProgramCacheKey=()=> 'historic-plant-'+key;
+  mat.customProgramCacheKey=()=> 'historic-plant-fixed-'+key;
   mat.onBeforeCompile=shader=>{
    shader.uniforms.cropTime=wind;shader.uniforms.cropGround={value:heightTex};shader.uniforms.cropMask={value:mask.tex};shader.uniforms.cropGrid={value:gridN};shader.uniforms.cropSize={value:data.size};
    shader.vertexShader=`attribute vec2 rootOffset;uniform float cropTime,cropGrid,cropSize;uniform sampler2D cropGround,cropMask;varying float plantDistance,plantValid;
    float sampleH(vec2 g){return texture2D(cropGround,(g+.5)/cropGrid).r;}
-   float plantH(vec2 p){vec2 uv=clamp(p/cropSize+.5,0.,1.)*(cropGrid-1.),g=min(floor(uv),vec2(cropGrid-2.)),f=uv-g;float a=sampleH(g),b=sampleH(g+vec2(1.,0.)),c=sampleH(g+vec2(0.,1.)),d=sampleH(g+vec2(1.,1.));return f.x+f.y<=1.?a+f.x*(b-a)+f.y*(c-a):d+(1.-f.x)*(c-d)+(1.-f.y)*(b-d);}`+shader.vertexShader.replace('#include <project_vertex>',`
+   float plantH(vec2 p){vec2 uv=clamp(p/cropSize+.5,0.,1.)*(cropGrid-1.),g=min(floor(uv),vec2(cropGrid-2.)),f=uv-g;float a=sampleH(g),b=sampleH(g+vec2(1.,0.)),c=sampleH(g+vec2(0.,1.)),d=sampleH(g+vec2(1.,1.));return f.x+f.y<=1.?a+f.x*(b-a)+f.y*(c-a):d+(1.-f.x)*(c-d)+(1.-f.y)*(b-d);}\n`+shader.vertexShader.replace('#include <project_vertex>',`
    vec4 root=instanceMatrix*vec4(rootOffset.x,0.,rootOffset.y,1.);
    vec4 mvPosition=instanceMatrix*vec4(transformed,1.);
    mvPosition.y+=plantH(root.xz)-root.y-.025;
@@ -1216,7 +1221,7 @@ export function makeCrops(data,details){
    const rand=histRandom((Math.imul(ix,1597334677)^Math.imul(iz,3812015801)^739)>>>0),x=(ix+(rand()-.5)*.88)*step,z=(iz+(rand()-.5)*.88)*step;if(Math.abs(x)>half||Math.abs(z)>half)continue;
    const i=mask.sample(x,z);if(i<0)continue;const a=mask.pixels,kind=a[i]>110?'grain':a[i+1]>100?'grass':null;if(!kind)continue;
    const grain=kind==='grain',k=rand(),h=grain?.78+k*.30:a[i+2]>100?.40+k*.24:.17+k*.17;
-   o.position.set(x,terrainHeight(data,x,z)-data.minElevation,z);o.rotation.set(0,rand()*Math.PI*2,0);o.scale.set(step*(.92+rand()*.16),h,step*(.92+rand()*.16));o.updateMatrix();buckets[kind].push({matrix:o.matrix.clone(),color:tint.setScalar(.87+rand()*.19).clone()});
+   const y=terrainHeight(data,x,z)-data.minElevation;if(!Number.isFinite(y))continue;o.position.set(x,y,z);o.rotation.set(0,rand()*Math.PI*2,0);o.scale.set(step*(.92+rand()*.16),h,step*(.92+rand()*.16));o.updateMatrix();buckets[kind].push({matrix:o.matrix.clone(),color:tint.setScalar(.87+rand()*.19).clone()});
   }
   const meshes=[];for(const kind of types){const list=buckets[kind];if(!list.length)continue;for(let lod=0;lod<2;lod++){const k=kind+lod,m=new THREE.InstancedMesh(geom[k],mats[k],list.length);list.forEach((v,i)=>{m.setMatrixAt(i,v.matrix);m.setColorAt(i,v.color)});m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();m.boundingSphere.radius+=2;m.userData.cropLod=lod;m.userData.plantKind=kind;m.castShadow=m.receiveShadow=false;m.visible=false;group.add(m);meshes.push(m)}}
   const out={meshes,last:0};cache.set(key,out);return out;
