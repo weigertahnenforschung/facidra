@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {regionsIndex,inRegion,updateBridges} from './historical-bridges.js?v=2';
-import {historicalWalkways,historicalTerrainData,flattenHistoricalWater,terrain,terrainHeight,bridgeDeckHeight,waterSurfaceAt,loadHistoricalMaterialMaps,makeBuildings,historicalSpecials,makeCrops,repairHistoricalGeometry} from './historical-scene.js?v=static-water-bridge-24';
+import {historicalWalkways,historicalTerrainData,flattenHistoricalWater,terrain,terrainHeight,bridgeDeckHeight,waterSurfaceAt,loadHistoricalMaterialMaps,makeBuildings,historicalSpecials,makeCrops,repairHistoricalGeometry} from './historical-scene.js?v=water-fresnel-25';
 import {placeAsset} from './historical-catalog.js';
 
 const clamp=THREE.MathUtils.clamp;
