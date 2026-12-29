@@ -42,7 +42,7 @@ def cached(path,signature):
     except (OSError,ValueError,TypeError):return False
 
 
-LABEL_PROMPT="""Analyze the historical cadastral survey for numerical land-register metadata. Visualize your findings as a new sparse spatial annotation chart on a white square background. Use black upright sans-serif labels: H for house identifiers, P for parcel identifiers, PG for Gemeinde. Place each finding at its corresponding normalized map position. Avoid overlapping labels; for cramped locations use a small colored dot at the location and a nearby label in the same unique color. Omit uncertain readings and all nonnumeric map content. Output a 4K chart."""
+LABEL_PROMPT="""Input 1 is the historical cadastral survey. Input 2 is its aligned boundary and building-footprint reference. Create a square 4K cadastral annotation layer using the exact full extent of both inputs, edge to edge. Trace the reference boundaries and building footprints as thin pale gray (#DDDDDD) outlines on white. Keep every outline in its original position and shape. Read every legible numerical identifier from input 1 and place it inside its corresponding footprint or parcel at its actual position. Use clear black sans-serif text with H prefix for house numbers, P for parcel numbers, PG for Gemeinde. Use small text where necessary; only if impossible, use a unique colored dot inside the correct region and a nearby matching colored label. Do not invent identifiers or positions. No title, axes, legend, margins, grid overlay, scale, or decorative elements. Do not crop, shift, rescale or rearrange the map. Preserve all four corners."""
 def orange_pixels(im):
     rgb=np.asarray(im.convert("RGB"),dtype=np.int16)
     r,g,b=rgb[:,:,0],rgb[:,:,1],rgb[:,:,2]
@@ -90,6 +90,7 @@ def read_label_image(path,region):
         dots.append((i,centers[i],np.median(sample,axis=0)))
     # OCR sees dark uniform text regardless of its original callout color.
     gray=np.min(rgb,axis=2).copy()
+    gray[(rgb.min(axis=2)>175)&(rgb.max(axis=2)-rgb.min(axis=2)<18)]=255
     readings=[];unassigned=[];seen=set()
     for y0 in (0,max(0,h//2-100)):
         for x0 in (0,max(0,w//2-100)):
@@ -563,7 +564,7 @@ def main():
     need_image=args.refresh or not raw_path.exists() or not cached(raw_meta,sig)
     if (args.resume_ocr or (args.refresh_ocr and not args.refresh)) and need_image:
         raise SystemExit("Passendes Grenzbild fehlt. Bitte zuerst Grenzbild erstellen; keine API-Kosten.")
-    def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":image_model,"method":"image-ocr-v1"}
+    def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":image_model,"method":"image-ocr-v1","label_revision":2}
     need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or not cached(ocr_path,ocr_signature()) or read(ocr_path).get("method")!="image-ocr-v1")
     if args.vision_ocr:
         if need_image:raise SystemExit("Passendes Grenzbild fehlt. Keine API-Anfrage.")
@@ -603,7 +604,7 @@ def main():
     osig=ocr_signature()
     if need_ocr:
         if need_label:
-            data,usage=image_result(key,image_model,[high_scan(original)],LABEL_PROMPT,"parcel-grid-labels")
+            data,usage=image_result(key,image_model,[high_scan(original),grid],LABEL_PROMPT,"parcel-grid-labels")
             atomic_bytes(label_path,data);write_json(label_meta,{"signature":osig,"usage":usage})
             (OUT/"parcel-grid-labels-error.txt").unlink(missing_ok=True)
         if not label_path.exists() or not cached(label_meta,osig):raise RuntimeError("Gemini-Nummernkarte fehlt.")
