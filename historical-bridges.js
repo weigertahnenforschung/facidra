@@ -7,16 +7,32 @@ export function regionsIndex(regions=[],cell=24){
  return (x,z)=>(bins.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
 }
 function rect(x,z,ax,az,l,w){return [[-l/2,-w/2],[l/2,-w/2],[l/2,w/2],[-l/2,w/2]].map(([u,v])=>[x+ax*u-az*v,z+az*u+ax*v])}
-function refine(b){
+function refine(b,roadAt,wetAt){
  const r=b.ring;if(!r||r.length<3)return b;
- let ax=b.axis?.[0],az=b.axis?.[1];if(!Number.isFinite(ax)||!Number.isFinite(az)||Math.hypot(ax,az)<.1){let longest=0;for(let i=0;i<r.length;i++)for(let j=i+1;j<r.length;j++){const dx=r[j][0]-r[i][0],dz=r[j][1]-r[i][1],l=Math.hypot(dx,dz);if(l>longest){longest=l;ax=dx/l;az=dz/l}}}const norm=Math.hypot(ax,az);if(!norm)return b;ax/=norm;az/=norm;
- const u=r.map(p=>p[0]*ax+p[1]*az),v=r.map(p=>-p[0]*az+p[1]*ax),l=Math.max(...u)-Math.min(...u),w=Math.max(...v)-Math.min(...v),a=(Math.max(...u)+Math.min(...u))/2,c=(Math.max(...v)+Math.min(...v))/2;
+ let ax=b.axis?.[0],az=b.axis?.[1];if(!Number.isFinite(ax)||!Number.isFinite(az)||Math.hypot(ax,az)<.1){let longest=0;for(let i=0;i<r.length;i++){const a=r[i],q=r[(i+1)%r.length],dx=q[0]-a[0],dz=q[1]-a[1],l=Math.hypot(dx,dz);if(l>longest){longest=l;ax=dx/l;az=dz/l}}}const norm=Math.hypot(ax,az);if(!norm)return b;ax/=norm;az/=norm;
+ function bounds(x,z){const u=r.map(p=>p[0]*x+p[1]*z),v=r.map(p=>-p[0]*z+p[1]*x),ulo=Math.min(...u),uhi=Math.max(...u),vlo=Math.min(...v),vhi=Math.max(...v);return {u,v,ulo,uhi,vlo,vhi,l:uhi-ulo,w:vhi-vlo,a:(ulo+uhi)/2,c:(vlo+vhi)/2}}
+ let shape=bounds(ax,az),bankAligned=false;
+ if(b.kind!=='wood'&&shape.l>.5&&shape.w>.5){
+  const angles=[Math.atan2(az,ax)];for(let i=0;i<r.length;i++){const p=r[i],q=r[(i+1)%r.length],l=Math.hypot(q[0]-p[0],q[1]-p[1]);if(l>.5){const t=Math.atan2(q[1]-p[1],q[0]-p[0]);angles.push(t,t+Math.PI/2)}}for(let i=0;i<36;i++)angles.push(i*Math.PI/36);
+  const seen=new Set();let best=null;
+  for(let t of angles){t=(t%Math.PI+Math.PI)%Math.PI;const key=Math.round(t*180/Math.PI);if(seen.has(key))continue;seen.add(key);const x=Math.cos(t),z=Math.sin(t),s=bounds(x,z);if(s.l<1||s.w<.5)continue;
+   const at=(u,v)=>[u*x-v*z,u*z+v*x],end=(sign)=>{let dry=0,road=0,total=0;for(const d of [1,2.7,5.5])for(const q of [-.23,0,.23]){const p=at(s.a+sign*(s.l/2+d),s.c+s.w*q),wet=!!wetAt(...p);dry+=Number(!wet);road+=Number(!wet&&!!roadAt(...p));total++}return {dry:dry/total,road:road/total}},
+   side=(sign)=>{let wet=0,total=0;for(const q of [-.28,0,.28])for(const d of [.8,2.4,4.8]){wet+=Number(!!wetAt(...at(s.a+s.l*q,s.c+sign*(s.w/2+d))));total++}return wet/total},
+   opening=(u)=>{const hits=[];for(let i=0;i<r.length;i++){const j=(i+1)%r.length,a=s.u[i],b=s.u[j];if((a<=u&&b>u)||(b<=u&&a>u))hits.push(s.v[i]+(s.v[j]-s.v[i])*(u-a)/(b-a))}hits.sort((a,b)=>a-b);let width=0;for(let i=0;i+1<hits.length;i+=2)width=Math.max(width,hits[i+1]-hits[i]);return Math.min(1,width/s.w)};
+   const e0=end(-1),e1=end(1),w0=side(-1),w1=side(1),entry=Math.min(opening(s.ulo+s.l*.09),opening(s.uhi-s.l*.09)),wetBoth=Math.min(w0,w1),roadBoth=Math.min(e0.road,e1.road),dryBoth=Math.min(e0.dry,e1.dry);
+   if(dryBoth<.44||wetBoth<.22&&roadBoth<.34)continue;
+   const score=6.2*wetBoth+2*(w0+w1)+4.8*roadBoth+1.6*(e0.road+e1.road)+3.3*dryBoth+2.6*entry+.20*Math.abs(x*ax+z*az);
+   if(!best||score>best.score)best={score,x,z,s};
+  }
+  if(best){ax=best.x;az=best.z;shape=best.s;bankAligned=true}
+ }
+ const {l,w,a,c}=shape;
  const area=Math.abs(r.reduce((s,p,i)=>{const q=r[(i+1)%r.length];return s+p[0]*q[1]-q[0]*p[1]},0))/2;
- const inferred=!['wood','stone'].includes(b.kind),kind=inferred?(w>=4.5?'stone':'wood'):b.kind;
- return {...b,kind,axis:[ax,az],length:l,width:w,estimated_material:inferred||b.estimated_material,holes:kind==='wood'?[]:b.holes,ring:kind==='wood'||area/(l*w)>.64&&!(b.holes||[]).length?rect(a*ax-c*az,a*az+c*ax,ax,az,l,w):r};
+ const inferred=!['wood','stone'].includes(b.kind),kind=inferred?(w>=4.5?'stone':'wood'):b.kind,landConnections=[a-l/2,a+l/2].map(u=>[u*ax-c*az,u*az+c*ax]);
+ return {...b,kind,axis:[ax,az],length:l,width:w,bankAligned,landConnections,estimated_material:inferred||b.estimated_material,holes:kind==='wood'?[]:b.holes,ring:kind==='wood'?rect(a*ax-c*az,a*az+c*ax,ax,az,l,w):r};
 }
 export function updateBridges(data,roads=[],water=[]){
- const bridges=(data.bridges||[]).filter(b=>b.ring?.length>=3).map(refine),roadAt=regionsIndex(roads),wetAt=regionsIndex(water);
+ const roadAt=regionsIndex(roads),wetAt=regionsIndex(water),bridges=(data.bridges||[]).filter(b=>b.ring?.length>=3).map(b=>refine(b,roadAt,wetAt));
  // Search only water-adjacent road points: require water on BOTH sides of a
  // continuous road, so a road merely following a river bank isn't a bridge.
  const seen=new Set(),candidates=[];
