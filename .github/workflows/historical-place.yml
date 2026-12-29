@@ -54,7 +54,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Python-Abhängigkeiten installieren
-        run: python -m pip install -r requirements.txt
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y tesseract-ocr
+          python -m pip install -r requirements.txt
       - name: Ort und Kartenausschnitt vorbereiten
         env:
           REQUESTED_PLACE: ${{ inputs.ort }}
@@ -92,17 +95,19 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as env:
               print("FACIDRA_PLACE=" + slug, file=env)
           PY
-      - name: 1/5 · Uraufnahme, Satellitenbild und Gelände laden
+      - name: 1/6 · Uraufnahme, Satellitenbild und Gelände laden
         run: python pipeline.py --private-test
-      - name: 2/5 · Boden und 3D-Häuser rekonstruieren
+      - name: 2/6 · Boden und 3D-Häuser rekonstruieren
         run: |
           python reconstruction.py
           python -c 'import os,sys; from auto_reconstruction import Dashboard; sys.exit(0 if Dashboard().complete(os.environ["FACIDRA_PLACE"]) else "Rekonstruktion unvollständig")'
-      - name: 3/5 · Flurstücksgrenzen ermitteln
+      - name: 3/6 · Flurstücksgrenzen ermitteln
         if: ${{ !inputs.nur_generiert }}
         run: python parcel_grid.py --boundaries-only <<< j
-      - name: 4/5 · Haus- und Flurnummern zuordnen
+      - name: 4/6 · Haus- und Flurnummern zuordnen
         if: ${{ !inputs.nur_generiert }}
         run: python parcel_grid.py <<< j
-      - name: 5/5 · Ort auf Facidra veröffentlichen
+      - name: 5/6 · HD-Boden automatisch erzeugen
+        run: python reconstruction.py --hd-ground
+      - name: 6/6 · Ort auf Facidra veröffentlichen
         run: python auto_publish.py "$FACIDRA_PLACE"
