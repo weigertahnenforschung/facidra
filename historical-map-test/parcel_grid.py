@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from rasterio.features import shapes
 from shapely.geometry import shape, Point, Polygon
+from shapely.strtree import STRtree
 from shapely import make_valid
 from reconstruction import OUT, SOURCE, write_json
 from historical_details import read, build_details
