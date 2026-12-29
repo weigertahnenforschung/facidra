@@ -112,11 +112,13 @@ class Dashboard:
             if body.get("resumeOCR"):
                 if not known or not self.complete(slug) or not all((reconstruction_dir(slug)/name).is_file() for name in ("parcel-grid-raw.png","parcel-grid-meta.json")):
                     raise ValueError("Vollständiger Boden und gespeichertes Grenzbild erforderlich.")
-                if not body.get("consent"):raise ValueError("Veröffentlichung bitte bestätigen.")
+                if not body.get("consent"):raise ValueError("Gemini-Anfrage und Veröffentlichung bitte bestätigen.")
+                gemini=str(body.get("gemini") or self.gemini).strip()
+                if not gemini:raise ValueError("Gemini API-Key fehlt.")
                 supabase=str(body.get("supabase") or self.supabase).strip()
                 if not supabase:raise ValueError("Supabase-Schlüssel für Veröffentlichung fehlt.")
-                self.supabase=supabase;self.active=slug;self.logs.clear();self.error="";self.stage="Nummernerkennung fortsetzen";self.running=True
-                threading.Thread(target=self.run,args=(slug,self.gemini,supabase,True),daemon=True).start()
+                self.gemini,self.supabase=gemini,supabase;self.active=slug;self.logs.clear();self.error="";self.stage="Nummernerkennung fortsetzen";self.running=True
+                threading.Thread(target=self.run,args=(slug,gemini,supabase,True),daemon=True).start()
                 return
             if body.get("viewOnly"):
                 if not known or not any(x["id"]==slug for x in self.saved()):raise ValueError("Keine gespeicherten Daten vorhanden.")
@@ -153,7 +155,7 @@ class Dashboard:
         try:
             if resume_ocr:
                 if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig.")
-                step("4/6 · Nummernerkennung lokal fortsetzen (keine Bildgenerierung)","parcel_grid.py","--resume-ocr")
+                step("4/6 · Gemini-Nummernkarte fortsetzen (Boden und Grenzen bleiben erhalten)","parcel_grid.py","--resume-ocr",approve=True)
             else:
                 step("1/6 · Uraufnahme, Satellitenbild und Gelände","pipeline.py","--private-test")
                 step("2/6 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
