@@ -42,7 +42,7 @@ def cached(path,signature):
     except (OSError,ValueError,TypeError):return False
 
 
-LABEL_PROMPT="""Extract only the legible cadastral identifiers as a sparse OCR annotation image on a plain white square canvas. Black upright sans-serif text: prefix house numbers H (H35), parcel numbers P (P123/2), Gemeinde PG. Keep each label centered at the original ink location, with the same normalized x/y coordinates. Make text small enough not to overlap. If space is insufficient, put a small saturated dot exactly at the original identifier position and put the corresponding readable label nearby in the same unique color. Never reuse a callout color. Do not copy any map imagery, outlines, linework, colours, names or decorative marks. Never guess uncertain numbers. Return only the numeric annotation canvas, 4K."""
+LABEL_PROMPT="""Analyze the historical cadastral survey for numerical land-register metadata. Visualize your findings as a new sparse spatial annotation chart on a white square background. Use black upright sans-serif labels: H for house identifiers, P for parcel identifiers, PG for Gemeinde. Place each finding at its corresponding normalized map position. Avoid overlapping labels; for cramped locations use a small colored dot at the location and a nearby label in the same unique color. Omit uncertain readings and all nonnumeric map content. Output a 4K chart."""
 def orange_pixels(im):
     rgb=np.asarray(im.convert("RGB"),dtype=np.int16)
     r,g,b=rgb[:,:,0],rgb[:,:,1],rgb[:,:,2]
