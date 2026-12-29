@@ -182,11 +182,12 @@ class Handler(BaseHTTPRequestHandler):
                     candidates=regions.get(ident,[]);shown=visible.get(ident,[])
                     if final is not None and str(final)==number:status="house"
                     elif final is not None or any(p.get("number_conflict") for p in candidates):status="conflict"
-                    elif any(p.get("label_kind")=="house" and str(p.get("number"))==number for p in candidates):status="house-region"
+                    elif any((p.get("label_kind")=="house" and str(p.get("number"))==number) or str(p.get("house_number"))==number for p in candidates):status="house-region"
                     elif any(str(p.get("number"))==number for p in shown):status="parcel"
                     elif shown and all(p.get("ownership_excluded") for p in shown):status="excluded"
                     else:status="unassigned"
-                    rows.append({**r,"status":status,"building_index":idx,"building_number":final,"world_point":d.get("point")})
+                    owner=next((p for p in candidates if str(p.get("house_number"))==number),None)
+                    rows.append({**r,"status":status,"building_index":idx,"building_number":final,"world_point":d.get("point"),"ownership_group":owner.get("ownership_group") if owner else None,"reason":owner.get("association_evidence") if owner else r.get("reason")})
                 for r in raw.get("unassigned",[]):rows.append({**r,"status":"rejected"})
                 self.json_response({"rows":rows,"grid_version":grid.get("version"),"raw_count":len(raw.get("readings",[])),"house_count":sum(bool(b.get("number")) for b in details.get("buildings",[])),"parcel_count":len(details.get("parcels",[])),"numbered_count":sum(bool(p.get("number")) for p in details.get("parcels",[])),"label_image":"/reconstruction/parcel-grid-labels.png"});return
             except FileNotFoundError:self.json_response({"error":"Noch keine gespeicherte Nummernerkennung."},404);return
