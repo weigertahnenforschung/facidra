@@ -37,9 +37,9 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <button id="photoCapture" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h4l2-3h6l2 3h4v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button><section id="photoStudio" hidden><button id="photoClose" style="float:right">×</button><h2>Photo Studio</h2><img id="photoPreview" alt="Aktuelle Ansicht"><select id="photoEffect"><option value="realistic">Make it realistic · 1830</option><option value="depth">Depth Map</option><option value="two">Two Colors</option><option value="painting">Oil Painting</option><option value="engraving">Copper Engraving</option></select><button id="photoGenerate">Generate with Gemini</button><button id="photoCompare" hidden>Original / Ergebnis</button><button id="photoDownload">Download</button><div id="photoProgress" hidden style="display:flex;align-items:center;gap:10px;margin:12px 0"><span class="photoSpinner"></span><span id="photoElapsed"></span></div><p id="photoStatus" role="status" aria-live="polite"></p><small>KI-Rekonstruktion, kein historisches Original. Bildgenerierung kann Kosten verursachen.</small></section><script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents} from './historical-scene.js?v=river-canopy-12';
+import {configureHistoricalShadows,terrain,terrainHeight,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents} from './historical-scene.js?v=terrain-water-13';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
-import {installHistoricalGame,placeStatus} from './historical-game.js?v=vegetation-fast-10';
+import {installHistoricalGame,placeStatus} from './historical-game.js?v=terrain-water-13';
 import {updateBridges} from './historical-bridges.js?v=2';
 
 // Gradient sky, a soft solar disc and atmospheric forward scattering; no full-screen blur pass.
@@ -117,7 +117,7 @@ try{
  controls.enableZoom=false;
  const canvas=renderer.domElement,zoomRay=new THREE.Raycaster(),aim=new THREE.Vector2();
  canvas.style.filter='saturate(0.94)';
- const terrainY=(x,z)=>{const n=data.elevation.length,u=THREE.MathUtils.clamp((x/size+.5)*(n-1),0,n-1),v=THREE.MathUtils.clamp((z/size+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j,h=data.elevation;return (a+b<=1?h[j][i]+a*(h[j][i+1]-h[j][i])+b*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-a)*(h[j+1][i]-h[j][i+1])+(1-b)*(h[j+1][i]-h[j+1][i+1]))-data.minElevation};
+ const terrainY=(x,z)=>terrainHeight(data,x,z)-data.minElevation;
  function limitTerrainTravel(origin,shift){
   const clearance=p=>p.y-terrainY(p.x,p.z)-.65;
   const length=shift.length();if(length<1e-8)return shift;
