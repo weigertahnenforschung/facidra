@@ -37,9 +37,9 @@ document.addEventListener('keydown',e=>{if(hovered&&(e.ctrlKey||e.metaKey)&&['+'
 <button id="photoCapture" hidden aria-label="Foto aufnehmen" title="Foto aufnehmen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h4l2-3h6l2 3h4v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button><section id="photoStudio" hidden><button id="photoClose" style="float:right">×</button><h2>Photo Studio</h2><img id="photoPreview" alt="Aktuelle Ansicht"><select id="photoEffect"><option value="realistic">Make it realistic · 1830</option><option value="depth">Depth Map</option><option value="two">Two Colors</option><option value="painting">Oil Painting</option><option value="engraving">Copper Engraving</option></select><button id="photoGenerate">Generate with Gemini</button><button id="photoCompare" hidden>Original / Ergebnis</button><button id="photoDownload">Download</button><div id="photoProgress" hidden style="display:flex;align-items:center;gap:10px;margin:12px 0"><span class="photoSpinner"></span><span id="photoElapsed"></span></div><p id="photoStatus" role="status" aria-live="polite"></p><small>KI-Rekonstruktion, kein historisches Original. Bildgenerierung kann Kosten verursachen.</small></section><script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {configureHistoricalShadows,repairHistoricalGeometry,terrain,terrainHeight,loadHistoricalMaterialMaps,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents} from './historical-scene.js?v=static-water-bridge-24';
+import {configureHistoricalShadows,repairHistoricalGeometry,terrain,terrainHeight,loadHistoricalMaterialMaps,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents,setHistoricalWaterAtmosphere} from './historical-scene.js?v=water-fresnel-25';
 import {getHistoricalPlaces,placeAsset} from './historical-catalog.js';
-import {installHistoricalGame,placeStatus} from './historical-game.js?v=static-water-bridge-24';
+import {installHistoricalGame,placeStatus} from './historical-game.js?v=water-fresnel-25';
 import {updateBridges} from './historical-bridges.js?v=2';
 import {installCurrentState} from './historical-current.js?v=1';
 
@@ -71,7 +71,7 @@ function atmosphere(scene,size){
  const base=new THREE.Color(0xc8d7dc),dawn=new THREE.Color(0xe4cdb0);
  return {sky,update(sun,ambient,enabled=true,light=1,style='default'){
   const e=Math.max(0,sun.position.y/sun.position.length()),warm=1-THREE.MathUtils.smoothstep(e,.06,.65);
-  sky.material.uniforms.sunDirection.value.copy(sun.position).normalize();sky.material.uniforms.warmth.value=warm;sky.material.uniforms.sunlight.value=enabled?1:0;sky.material.uniforms.daylight.value=light;const sunset=style==='sunset'?1:0,twilight=style==='twilight'?1:0;sky.material.uniforms.sunset.value=sunset;sky.material.uniforms.twilight.value=twilight;if(twilight)sky.material.uniforms.sunlight.value=0;
+  sky.material.uniforms.sunDirection.value.copy(sun.position).normalize();sky.material.uniforms.warmth.value=warm;sky.material.uniforms.sunlight.value=enabled?1:0;sky.material.uniforms.daylight.value=light;const sunset=style==='sunset'?1:0,twilight=style==='twilight'?1:0;sky.material.uniforms.sunset.value=sunset;sky.material.uniforms.twilight.value=twilight;if(twilight)sky.material.uniforms.sunlight.value=0;setHistoricalWaterAtmosphere(sun.position,warm,light,sunset,twilight);
   scene.fog.color.copy(base).lerp(dawn,warm*.28).multiplyScalar(light);
   sun.color.set(0xffeed9).lerp(new THREE.Color(0xffaf70),warm*.82);
   ambient.color.set(0xe4efff).lerp(new THREE.Color(0xb9c9e8),warm*.30);ambient.groundColor.set(0xa19a88);
@@ -366,7 +366,7 @@ $('status').hidden=true;setOrbit(rotating);signal('ready',{rotating});
   safeCamera.copy(camera.position)
  }
  if(currentState.update(now))dirty=true;
- if(life.update(now,camera.position.distanceTo(controls.target),controls.target,camera)){dirty=true;if(life.shadowChanged)renderer.shadowMap.needsUpdate=true;}if(!reduced&&data.flatWaterRegions?.length&&now-lastWaterFrame>33){dirty=true;lastWaterFrame=now;}if(dirty){air.draw(camera);renderer.render(scene,camera);dirty=false}});
+ if(life.update(now,camera.position.distanceTo(controls.target),controls.target,camera)){dirty=true;if(life.shadowChanged)renderer.shadowMap.needsUpdate=true;}if(!reduced&&now-lastWaterFrame>33&&data.waterFoamSites?.some(p=>Math.hypot(p[0]-camera.position.x,p[1]-camera.position.y,p[2]-camera.position.z)<78)){dirty=true;lastWaterFrame=now;}if(dirty){air.draw(camera);renderer.render(scene,camera);dirty=false}});
  window.addEventListener('pagehide',()=>{renderer.setAnimationLoop(null);currentState.dispose();game?.dispose();life.dispose();crowd?.dispose();controls.dispose();renderer.dispose()},{once:true});
 }catch(e){$('status').hidden=false;$('status').style.opacity='1';$('status').classList.remove('reveal');$('loading-stage').textContent=e.message;$('loading-progress').hidden=true;$('loading-percent').hidden=true;signal('error',{message:e.message})}
 </script></body></html>
