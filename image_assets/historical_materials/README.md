@@ -1,16 +1,18 @@
 # Historical PBR textures
 
-Optional seamless PNG images, preferably 512×512 or 1024×1024, placed in this folder:
+Upload seamless PNG images here (512×512 or 1024×1024 recommended). All maps are optional.
 
-| Filename | Material |
+| Prefix | Surface |
 |---|---|
-| roof-normal.png | Clay roof tile tangent-space normal map (OpenGL +Y) |
-| roof-roughness.png | Clay roof tile roughness (grayscale) |
-| roof-ao.png | Clay roof tile ambient occlusion (grayscale) |
-| roof-color.png | Clay roof tile base color (estimated roofs only; aerial imagery is preserved) |
-| plaster-normal.png | Lime plaster tangent-space normal map (OpenGL +Y) |
-| plaster-roughness.png | Lime plaster roughness (grayscale) |
-| plaster-ao.png | Lime plaster ambient occlusion (grayscale) |
-| plaster-color.png | Lime plaster base color |
+| plaster | Residential plaster walls, tinted with the existing building colours |
+| economy-wall | Barn and other agricultural building exterior walls |
+| historical-roof | Residential/historical roof surfaces, including measured roof geometry |
+| economy-roof | Agricultural building roofs |
+| roof | Legacy/general roof fallback when no dedicated roof material is provided |
+| wood | Window frames, doors, roof trim, wooden bridge decks, sides and rails |
 
-Only add maps you have. All maps are optional; missing maps use the existing procedural materials. Use the same alignment for maps of the same material; roof texture rows should run horizontally in the image. No baked directional shadows. The reconstruction viewer and streamed game tiles automatically use these filenames. Reload after uploading. 
+For each prefix use these suffixes: `-color.png` (base colour), `-normal.png` (OpenGL +Y), `-roughness.png` (grayscale), `-ao.png` (grayscale), `-height.png` (grayscale, bump fallback when no normal map is supplied).
+
+Example: `economy-wall-color.png`, `historical-roof-normal.png`, `wood-ao.png`.
+
+Use matching tile alignment across maps, with no baked directional lighting; roof tile rows should run horizontally in the image. When any custom map for a material family is present, the previous procedural maps for that family are removed; absent channels use neutral values. With no custom maps, the existing materials remain. Wall/wood colour maps are multiplied by stable individual tints. Reload after uploading.
