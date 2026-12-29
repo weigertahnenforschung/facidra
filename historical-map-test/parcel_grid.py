@@ -1,5 +1,5 @@
 """Full-sheet boundary image, local partition and point-only historical OCR."""
-import argparse, base64, getpass, hashlib, io, json, os, re
+import argparse, base64, getpass, hashlib, io, json, os, re, csv, shutil, subprocess
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import cv2
@@ -11,9 +11,9 @@ from shapely import make_valid
 from reconstruction import OUT, SOURCE, write_json
 from historical_details import read, build_details
 
-VERSION=1
-BOUNDARY_PROMPT="""Edit the supplied historical Bavarian cadastral map into a strictly pixel-aligned black-and-white subdivision map. Return only one square 2K PNG. White interiors, thin continuous black boundary lines (about 1-2 pixels), no other ink. Keep all four corners, orientation, exact shapes, dimensions, and every position; no crop, zoom, rotation, mirroring, padding, shifting, re-layout or invented geometry.
-Trace EVERY actual visible boundary of individual areas throughout the entire sheet, not merely large fields. Include each house footprint (even a tiny or irregular outbuilding), each separate garden, yard, meadow, arable plot, woodland parcel, path/road corridor, river, stream, pond, island, and any other clearly bounded area. Include house footprints inside larger yards as nested boundaries. Keep neighboring parcels sharing a single boundary. Preserve irregular curves and corners and separate adjacent tiny village plots. Continue genuine boundaries to the image edge. Close a boundary interrupted solely by its printed label or an obvious small ink interruption, but do not extrapolate new boundaries through an unmarked area. Do not divide a forest into separate trees, or fields into vegetation symbols or hatching. Remove ALL text, letters, numerals, dots representing symbols, survey points, decorative marks, tree symbols, terrain hachures, field texture, color fills, and shadows. A printed G/g or 9 is never a boundary. No filled black buildings: outline them with a white interior. No invented visual grid, no modern geography. Preserve all real subdivisions, including those without a number. This is a tracing operation, not a reconstruction or a stylized drawing. Output only the black lines on pure white."""
+VERSION=2
+BOUNDARY_PROMPT="""Edit the supplied historical Bavarian cadastral map into a strictly pixel-aligned subdivision map. Return only one square 4K PNG. White interiors, thin continuous black boundary lines (about 2-3 pixels), except actual historical orange house-property enclosure lines: trace these in saturated orange #FF8000, not black. Never infer an orange enclosure from ordinary parcel boundaries or orange building fills. No other ink. Keep all four corners, orientation, exact shapes, dimensions, and every position; no crop, zoom, rotation, mirroring, padding, shifting, re-layout or invented geometry.
+Trace EVERY actual visible boundary of individual areas throughout the entire sheet, not merely large fields. Include each house footprint (even a tiny or irregular outbuilding), each separate garden, yard, meadow, arable plot, woodland parcel, path/road corridor, river, stream, pond, island, and any other clearly bounded area. Include house footprints inside larger yards as nested boundaries. Keep neighboring parcels sharing a single boundary. Preserve irregular curves and corners and separate adjacent tiny village plots. Continue genuine boundaries to the image edge. Close a boundary interrupted solely by its printed label or an obvious small ink interruption, but do not extrapolate new boundaries through an unmarked area. Do not divide a forest into separate trees, or fields into vegetation symbols or hatching. Remove ALL text, letters, numerals, dots representing symbols, survey points, decorative marks, tree symbols, terrain hachures, field texture, color fills, and shadows. A printed G/g or 9 is never a boundary. No filled black buildings: outline them with a white interior. No invented visual grid, no modern geography. Preserve all real subdivisions, including those without a number. This is a tracing operation, not a reconstruction or a stylized drawing. Output only black and genuine orange ownership boundary lines on pure white."""
 OCR_PROMPT="""Image 1 is the ORIGINAL historical Bavarian cadastral map. Image 2 is a thin-line subdivision guide of the SAME full extent. Read the actual ink on image 1, using image 2 to distinguish individual areas; do not generate or modify any boundaries. Return JSON readings only, including every legible house or parcel identifier, including tiny village plots, gardens, woodland and fields. Each reading: exact transcription 'number', 'kind' (house, parcel or other), and 'point' normalized [x,y] 0..1000 in the FULL image 1, x rightward, y downward, point strictly inside the specific region to which the printed identifier belongs (inside the actual building for a house). Do not combine adjoining regions or reuse a number unless it is actually printed again. Preserve suffixes, fractions, and multiple distinct labels as separate readings. The handwritten lowercase g or g. means Gemeinde, NOT numeral 9. Transcribe it as G, kind parcel if it identifies a region, never as a house number. Distinguish genuine 9 from g using lettering context. Do not infer unreadable numbers, ownership or house numbers from proximity; leave them absent. Map names, elevations, symbols and administrative markings are not house or parcel numbers. Return compact complete JSON. Do not use any generated grid line as evidence of a printed number."""
 SCHEMA={"type":"object","properties":{"readings":{"type":"array","items":{"type":"object","properties":{"number":{"type":"string"},"kind":{"type":"string","enum":["house","parcel","other"]},"point":{"type":"array","items":{"type":"number"}}},"required":["number","kind","point"]}}},"required":["readings"]}
 
@@ -41,13 +41,129 @@ def cached(path,signature):
     try:return read(path).get("signature")==signature
     except (OSError,ValueError,TypeError):return False
 
+
+LABEL_PROMPT="""Image 1 is the ORIGINAL high-resolution historical Bavarian cadastral map. Image 2 is the aligned 4K boundary reference (orange means a genuine historical house-property enclosure). Return a single 4K PNG with pure white background, only clean upright typed sans-serif identifiers. Preserve the exact full extent, all four corners, position, orientation and scale; no crop or shift. Read every genuine printed house and parcel number in image 1, using image 2 to identify its correct region, including small outbuildings and plots. Prefix actual house numbers H (H35), parcel numbers P (P123/2), Gemeinde PG, never confuse handwritten g with 9. Preserve real suffixes and fractions. Place the CENTER of each label strictly inside the correct region, and keep the ENTIRE label within that region, never over another region's label. Black labels normally. If the region is too small for readable text, place a small solid circular dot inside it and put the label in a blank nearby area in exactly the same unique saturated color; use a different saturated color for every dot-label pair, no connecting line, no reuse of colors, no black callouts. Use legible bold type, no text overlap. Do not copy boundary lines or source texture. Do not invent, duplicate or guess unreadable identifiers. Do not write unnumbered outbuildings' inferred numbers: the software propagates ownership independently. No names, legend or decorative marks."""
+def orange_pixels(im):
+    rgb=np.asarray(im.convert("RGB"),dtype=np.int16)
+    r,g,b=rgb[:,:,0],rgb[:,:,1],rgb[:,:,2]
+    return (r>125)&(g>45)&(r>g+18)&(g>b+18)&(r>b+65)
+
+def high_scan(original):
+    from pipeline import historical,Z
+    hd=SOURCE/"historic-ocr-z19.png"
+    if not hd.exists():
+        pixels,_=historical(zoom=Z+1,pixels=4096)
+        buf=io.BytesIO();Image.fromarray(pixels).save(buf,format="PNG");atomic_bytes(hd,buf.getvalue())
+    return Image.open(hd).convert("RGB")
+
+def image_result(key,model,inputs,prompt,name):
+    from gemini_reconstruction import upload_image
+    items=[]
+    for im in inputs:
+        item=image_input(im)
+        data=base64.b64decode(item.pop("data"))
+        item["uri"]=upload_image(data,item["mime_type"],key);items.append(item)
+    content,usage=request(key,{"model":model,"input":items+[{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"4K","aspect_ratio":"1:1"}},name)
+    images=[c for c in content if c.get("type")=="image" and c.get("data")]
+    if len(images)!=1:raise RuntimeError("Gemini lieferte nicht genau ein Bild.")
+    data=base64.b64decode(images[0]["data"],validate=True)
+    with Image.open(io.BytesIO(data)) as im:
+        if im.format not in ("PNG","JPEG","WEBP") or im.width!=im.height or not 3600<=im.width<=4608:raise ValueError("Keine native quadratische 4K-Bildantwort.")
+        buf=io.BytesIO();im.convert("RGB").save(buf,format="PNG");data=buf.getvalue()
+    return data,usage
+
+def read_label_image(path,region):
+    with Image.open(path) as im:rgb=np.asarray(im.convert("RGB").resize((region.shape[1],region.shape[0]),Image.Resampling.NEAREST))
+    h,w=region.shape
+    hsv=cv2.cvtColor(rgb,cv2.COLOR_RGB2HSV)
+    color=(hsv[:,:,1]>90)&(hsv[:,:,2]>45)
+    # Detect isolated round callout marks, not the glyphs themselves.
+    n,cc,stats,centers=cv2.connectedComponentsWithStats(color.astype(np.uint8),connectivity=8)
+    dots=[]
+    for i in range(1,n):
+        x,y,bw,bh,area=map(int,stats[i])
+        if not (4<=bw<=55 and 4<=bh<=55 and .75<=bw/bh<=1.33 and area/(bw*bh)>.60):continue
+        contour,_=cv2.findContours((cc[y:y+bh,x:x+bw]==i).astype(np.uint8),cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+        perimeter=cv2.arcLength(contour[0],True) if contour else 0
+        if not perimeter or 4*np.pi*cv2.contourArea(contour[0])/perimeter**2<.70:continue
+        sample=rgb[y:y+bh,x:x+bw][cc[y:y+bh,x:x+bw]==i]
+        dots.append((i,centers[i],np.median(sample,axis=0)))
+    # OCR sees dark uniform text regardless of its original callout color.
+    gray=np.min(rgb,axis=2).copy()
+    readings=[];unassigned=[];seen=set()
+    for y0 in (0,max(0,h//2-100)):
+        for x0 in (0,max(0,w//2-100)):
+            tile=gray[y0:min(h,y0+h//2+100),x0:min(w,x0+w//2+100)]
+            ok,buf=cv2.imencode(".png",tile)
+            proc=subprocess.run(["tesseract","stdin","stdout","-l","eng","--psm","11","--dpi","300","-c","tessedit_char_whitelist=HPG0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ/.-","tsv"],input=buf.tobytes(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True)
+            rows=list(csv.DictReader(io.StringIO(proc.stdout.decode(errors="replace")),delimiter="\t"))
+            for j,row in enumerate(rows):
+                token=row.get("text","").strip()
+                if not token:continue
+                try:
+                    if float(row["conf"])<50:continue
+                    x,y,bw,bh=[int(row[k]) for k in ("left","top","width","height")]
+                except (ValueError,KeyError):continue
+                if token in ("H","P") and j+1<len(rows):
+                    nxt=rows[j+1];tail=nxt.get("text","").strip()
+                    if nxt.get("line_num")==row.get("line_num") and nxt.get("block_num")==row.get("block_num") and re.fullmatch(r"[0-9]+[a-zA-Z]?(?:[/.-][0-9]+[a-zA-Z]?)?|G",tail) and int(nxt["left"])-x-bw<=bh:
+                        token+=tail;bw=int(nxt["left"])+int(nxt["width"])-x
+                match=re.fullmatch(r"([HP])([0-9]+[a-zA-Z]?(?:[/.-][0-9]+[a-zA-Z]?)?|G)",token)
+                if not match:continue
+                x+=x0;y+=y0;cx=x+bw//2;cy=y+bh//2
+                if not (0<=cx<w and 0<=cy<h):continue
+                kind="house" if match[1]=="H" else "parcel";number=match[2]
+                colors=rgb[y:y+bh,x:x+bw][color[y:y+bh,x:x+bw]]
+                if len(colors)>3:
+                    tint=np.median(colors,axis=0)
+                    matches=[(i,p) for i,p,c in dots if np.linalg.norm(c-tint)<75 and not (x<=p[0]<=x+bw and y<=p[1]<=y+bh)]
+                    if len(matches)!=1:
+                        unassigned.append({"number":number,"kind":kind,"reason":"ambiguous colored callout"});continue
+                    _,(cx,cy)=matches[0];cx,cy=int(cx),int(cy)
+                else:
+                    ident=region[cy,cx]
+                    # Require the text box itself to lie almost entirely within its region.
+                    sample=region[y:y+bh,x:x+bw]
+                    if not ident or not sample.size or (sample==ident).mean()<.90:
+                        unassigned.append({"number":number,"kind":kind,"reason":"label overlaps boundary"});continue
+                ident=int(region[cy,cx]);key=(kind,number,ident)
+                if not ident or key in seen:continue
+                seen.add(key);readings.append({"number":number,"kind":kind,"point":[(cx+.5)/w*1000,(cy+.5)/h*1000],"region_id":ident})
+    return readings,unassigned
+
+def propagate_ownership(grid,original,region,by_region):
+    marked=orange_pixels(grid)
+    if not marked.any():return
+    original=original.resize(grid.size,Image.Resampling.BILINEAR)
+    # Keep orange traces only when supported by the historical ink nearby.
+    support=cv2.dilate(orange_pixels(original).astype(np.uint8),np.ones((13,13),np.uint8))>0
+    if (marked&support).sum()<.55*marked.sum():return
+    ink=cv2.morphologyEx((marked&support).astype(np.uint8),cv2.MORPH_CLOSE,np.ones((7,7),np.uint8))
+    _,groups,stats,_=cv2.connectedComponentsWithStats(1-ink,connectivity=4)
+    h,w=region.shape
+    sizes=np.bincount(region.ravel())
+    for i in range(1,len(stats)):
+        x,y,bw,bh,area=map(int,stats[i])
+        if x==0 or y==0 or x+bw>=w or y+bh>=h or area<12:continue
+        sub=region[y:y+bh,x:x+bw][groups[y:y+bh,x:x+bw]==i]
+        ids,counts=np.unique(sub,return_counts=True)
+        members=[p for ident,count in zip(ids,counts) if ident and count>=.65*sizes[ident] for p in by_region.get(int(ident),[])]
+        numbers={r["number"] for p in members for r in p.get("readings",[]) if (r.get("kind")=="house" or p.get("label_kind")=="house") and re.fullmatch(r"\d+[a-zA-Z]?",r["number"])}
+        if len(numbers)!=1:continue
+        number=next(iter(numbers))
+        for p in members:
+            if p.get("number_conflict"):continue
+            p["house_number"]=number
+            p["association_evidence"]="Gemeinsame geschlossene orange Hausgrenze der Uraufnahme"
+            if not p.get("number"):p["number"]=number;p["label_kind"]="ownership-inferred"
+
 def partition(im):
     gray=np.asarray(im.convert("L"))
-    ink=(gray<145).astype(np.uint8)
+    ink=((gray<145)|orange_pixels(im)).astype(np.uint8)
     # Only bridge very small breaks; never use the original's texture as borders.
     ink=cv2.morphologyEx(ink,cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
     count,labels,stats,_=cv2.connectedComponentsWithStats(1-ink,connectivity=4)
-    keep=stats[:,cv2.CC_STAT_AREA]>=8;keep[0]=False
+    keep=stats[:,cv2.CC_STAT_AREA]>=12;keep[0]=False
     if keep.sum()<2 or ink.mean()>.35:raise ValueError("Grenzbild enthält keine plausible Unterteilung. Rohbild bleibt zur Kontrolle gespeichert.")
     seeds=keep[labels]
     # Allocate the boundary pixels and tiny residue to their nearest real interior,
@@ -200,23 +316,23 @@ def assign_house_points(scene,parcels,meta):
     assignments={}
     from shapely.affinity import affine_transform
     for p in parcels:
-        number=p.get("number")
-        if not number or p.get("number_conflict") or not re.fullmatch(r"\d+[a-zA-Z]?",str(number)):continue
+        number=p.get("house_number") or (p.get("number") if p.get("label_kind")=="house" else None)
+        if not number or (p.get("number_conflict") and not p.get("house_number")) or not re.fullmatch(r"\d+[a-zA-Z]?",str(number)):continue
         g=affine_transform(Polygon(p["boundary"],p.get("holes",[])),[size/1000,0,0,size/1000,-size/2+dx,-size/2-dy])
         if not g.is_valid:g=make_valid(g)
         for i in index.query(g):
             i=int(i);fp=fps[i]
             if fp.is_empty or not g.covers(fp.representative_point()):continue
             assignments.setdefault(i,set()).add(str(number))
-            p["label_kind"]="house"
-            for r in p.get("readings",[]):r["kind"]="house"
+            if not p.get("house_number"):
+                p["label_kind"]="house"
     for i,b in enumerate(buildings):
         b.pop("grid_house_number",None)
         ns=assignments.get(i,set())
         if len(ns)==1:b["grid_house_number"]=next(iter(ns))
     print(f"{sum(bool(b.get('grid_house_number')) for b in buildings)} Hausnummern über nummerierte Grenzflächen zugeordnet.",flush=True)
 
-def refine_buildings(meta,parcels):
+def refine_buildings(meta,parcels,ownership=None):
     import rasterio
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
@@ -253,6 +369,7 @@ def refine_buildings(meta,parcels):
             p["label_kind"]="house"
             p["house_number_inferred"]=True
             recovered+=1
+    if ownership:ownership()
     print(f"{recovered} numerische Flächenbeschriftungen geometrisch als Hausnummern zugeordnet (nicht separat OCR-bestätigt).",flush=True)
     with rasterio.open(SOURCE/"terrain.tif") as ds:terrain=ds.read(1)
     import math
@@ -270,11 +387,13 @@ def refine_buildings(meta,parcels):
         rect=fp.minimum_rotated_rectangle
         dims=[math.dist(a,c) for a,c in zip(list(rect.exterior.coords),list(rect.exterior.coords)[1:])] if rect.geom_type=='Polygon' else [0]
         rejected.append({'id':b['id'],'width':round(min(dims),2),'length':round(max(dims),2),'area':round(fp.area,2),'reason':reason})
+    region_tree=STRtree([g for g,p in regions])
     for b in scene["historical"]:
         fp=footprint(b)
         if fp.is_empty or fp.area<7:output.append(b);continue
         candidates=[]
-        for g,p in regions:
+        for ri in region_tree.query(fp):
+            g,p=regions[int(ri)]
             overlap=g.intersection(fp).area
             if overlap/g.area>=.75 and overlap>=7:
                 candidates.append((g,p))
@@ -303,7 +422,7 @@ def refine_buildings(meta,parcels):
             output.append(b);continue
         pieces=[]
         for j,(g,p) in enumerate(candidates):
-            smooth=g.simplify(max(.30,size/2048*1.5),preserve_topology=True)
+            smooth=g.simplify(max(.30,size/4096*1.5),preserve_topology=True)
             owners=[retained_fps[int(i)] for i in retained_tree.query(smooth) if smooth.intersection(retained_fps[int(i)]).area>.4]
             # Do not trim authoritative LoD2 models themselves. Only a
             # regenerated estimated region is constrained/subtracted.
@@ -435,7 +554,7 @@ def main():
     if not (OUT/"scene.json").exists():raise SystemExit("Zuerst die Rekonstruktion dieses Ortes abschließen.")
     source=SOURCE/"historic.png";sd=digest(source.read_bytes());meta=read(OUT/"manifest.json")
     original=Image.open(source).convert("RGB")
-    if original.width!=original.height:raise SystemExit("Für die deckungsgleiche 2K-Grenzkarte wird ein quadratischer Originalscan benötigt.")
+    if original.width!=original.height:raise SystemExit("Für die deckungsgleiche 4K-Grenzkarte wird ein quadratischer Originalscan benötigt.")
     image_model=os.getenv("FACIDRA_BOUNDARY_MODEL","gemini-nano-banana-3")
     text_model=os.getenv("FACIDRA_PARCEL_MODEL","gemini-helium")
     raw_path=OUT/"parcel-grid-raw.png";raw_meta=OUT/"parcel-grid-meta.json";ocr_path=OUT/"parcel-grid-ocr.json"
@@ -443,7 +562,7 @@ def main():
     need_image=args.refresh or not raw_path.exists() or not cached(raw_meta,sig)
     if args.refresh_ocr and not args.refresh and need_image:
         raise SystemExit("Passendes Grenzbild fehlt. Bitte zuerst Grenzbild erstellen; keine API-Kosten.")
-    def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":text_model}
+    def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":image_model,"method":"image-ocr-v1"}
     need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or not cached(ocr_path,ocr_signature()))
     if args.vision_ocr:
         if need_image:raise SystemExit("Passendes Grenzbild fehlt. Keine API-Anfrage.")
@@ -462,43 +581,32 @@ def main():
         return
     if (args.local_only or args.assign_only) and (need_image or need_ocr):
         raise SystemExit("Gespeicherte Grenz- oder OCR-Daten fehlen bzw. passen nicht. Für neue Daten bitte die separate Gemini-Aktion verwenden. Keine API-Kosten.")
+    if need_ocr and not shutil.which("tesseract"):raise SystemExit("Tesseract fehlt: macOS brew install tesseract; Linux apt install tesseract-ocr.")
     key=None
     if need_image or need_ocr:
-        print(f"Kostenpflichtig: {int(need_image)} Nano-Banana-2K-Bildanfrage + {4*int(need_ocr)} Gemini-Leseanfragen (Abschnitte). Keine automatischen Wiederholungen.",flush=True)
+        print(f"Kostenpflichtig: {int(need_image)} 4K-Grenzbild + {int(need_ocr)} 4K-Nummernkarte. OCR lokal. Keine automatischen Wiederholungen.",flush=True)
         if input("Fortfahren? [j/N] ").strip().lower() not in ("j","y"):return
         key=os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or getpass.getpass("Gemini API-Key: ")
     if need_image:
-        print("Gemini zeichnet alle Grenzlinien (ganzer Ausschnitt, 2K) …",flush=True)
-        content,usage=request(key,{"model":image_model,"input":[image_input(original),{"type":"text","text":BOUNDARY_PROMPT}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"2K","aspect_ratio":"1:1"}},"parcel-grid-image")
-        images=[c for c in content if c.get("type")=="image" and c.get("data")]
-        if len(images)!=1:raise RuntimeError("Gemini lieferte nicht genau ein Grenzbild.")
-        data=base64.b64decode(images[0]["data"],validate=True)
-        with Image.open(io.BytesIO(data)) as im:
-            if im.format!="PNG" or im.width!=im.height or not 1800<=im.width<=2304:raise ValueError("Grenzbild hat nicht das erwartete quadratische 2K-PNG-Format.")
-            im.verify()
+        print("Gemini zeichnet alle Grenzlinien (ganzer Ausschnitt, 4K) …",flush=True)
+        data,usage=image_result(key,image_model,[high_scan(original)],BOUNDARY_PROMPT,"parcel-grid-image")
         atomic_bytes(raw_path,data);write_json(raw_meta,{"signature":sig,"usage":usage})
         print("Gemini-Grenzbild gespeichert; im Browser sichtbar. Verbrauch:",json.dumps(usage),flush=True)
     else:print("Gespeichertes Grenzbild verwendet (kostenlos).",flush=True)
+    if args.boundaries_only:return
     grid=Image.open(raw_path).convert("RGB")
     region,parcels,by_region=partition(grid)
     print(f"{len(parcels)} Flächen aus zusammenhängenden Bildregionen — einschließlich kleiner und unnummerierter Flächen.",flush=True)
     osig=ocr_signature()
     if need_ocr:
-        if args.refresh:
-            for f in (OUT/"parcel-grid-ocr-tiles").glob("*.json"):f.unlink()
-        from pipeline import historical, Z
-        hd=SOURCE/"historic-ocr-z19.png"
-        if not hd.exists():
-            print("Lade Uraufnahme eine Zoomstufe höher (keine Gemini-Anfrage).",flush=True)
-            pixels, _ = historical(zoom=Z+1,pixels=original.width*2)
-            buf=io.BytesIO()
-            Image.fromarray(pixels).save(buf,format="PNG")
-            atomic_bytes(hd,buf.getvalue())
-        ocr_original=Image.open(hd).convert("RGB")
-        raw=read_tiled(key,text_model,ocr_original,grid,region,{**osig,"ocr_source":digest(hd.read_bytes())})
-        raw["signature"]=osig
+        label_path=OUT/"parcel-grid-labels.png";label_meta=OUT/"parcel-grid-labels-meta.json"
+        if args.refresh_ocr or args.refresh or not label_path.exists() or not cached(label_meta,osig):
+            data,usage=image_result(key,image_model,[high_scan(original),grid],LABEL_PROMPT,"parcel-grid-labels")
+            atomic_bytes(label_path,data);write_json(label_meta,{"signature":osig,"usage":usage})
+        readings,rejected=read_label_image(label_path,region)
+        if not readings:raise RuntimeError("Keine gültigen OCR-Nummern. Nummernbild gespeichert; keine Veröffentlichung.")
+        raw={"signature":osig,"method":"image-ocr-v1","readings":readings,"unassigned":rejected,"usage":read(label_meta).get("usage",{})}
         write_json(ocr_path,raw)
-        print("Gemini-Verbrauch je Abschnitt:",json.dumps(raw.get("usage",[])),flush=True)
     raw=read(ocr_path) if cached(ocr_path,osig) else {}
     if raw.get("method")=="apple-vision-regions" and not args.vision_ocr:
         backup=OUT/"parcel-grid-ocr-before-vision.json"
@@ -519,11 +627,14 @@ def main():
         if ocr_path.exists():atomic_bytes(OUT/"parcel-grid-ocr-before-vision.json",ocr_path.read_bytes())
         write_json(OUT/"vision-ocr-results.json",raw)
     houses,unassigned=apply_readings(raw,region,by_region)
+    unassigned+=raw.get("unassigned",[])
+    def ownership():propagate_ownership(grid,high_scan(original),region,by_region)
     from collections import Counter
     print('OCR-Kategorien:',dict(Counter(r.get('kind') for r in raw.get('readings',[]))),flush=True)
     if args.assign_only or args.vision_ocr or args.refresh_ocr:
+        ownership()
         scene=read(OUT/"scene.json");assign_house_points(scene,parcels,meta);write_json(OUT/"scene.json",scene)
-    else:refine_buildings(meta,parcels)
+    else:refine_buildings(meta,parcels,ownership)
     houses=[{"number":r["number"],"point":r["point"],"region_id":ident} for ident,options in by_region.items() for p in options for r in p.get("readings",[]) if r["kind"]=="house"]
     write_json(OUT/"parcel-grid.json",{"version":VERSION,"bbox":meta["bbox"],"source_sha256":sd,"grid_sha256":osig["grid"],"ocr_complete":bool(raw),"parcels":parcels,"house_numbers":houses,"unassigned":unassigned})
     from historical_details import fetch_modern_names
