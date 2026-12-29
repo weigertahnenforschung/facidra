@@ -1,5 +1,5 @@
 """One local, sequential reconstruction job. Keys live only in process memory."""
-import hashlib, json, os, subprocess, sys, threading
+import hashlib, json, os, subprocess, sys, threading, time
 from collections import deque
 from pathlib import Path
 from urllib.parse import urlencode
@@ -64,6 +64,7 @@ class Dashboard:
             return dict(place=self.active,title=title,running=self.running,stage=self.stage,error=self.error,logs=list(self.logs),
                 ready=bool(self.active and self.complete(self.active)),preview=(out/"scene.json").exists() and (out/"manifest.json").exists(),
                 original=(old/"historic.png").exists(),mask=(out/"gemini-raw.png").exists(),linegrid=(out/"parcel-grid-raw.png").exists(),published=bool(self.active and self.published(self.active)),
+                canReset=bool(self.active and (old.exists() or out.exists())),
                 canResumeOCR=bool(self.active and self.complete(self.active) and (out/"parcel-grid-raw.png").is_file() and (out/"parcel-grid-meta.json").is_file()),
                 hasGemini=bool(self.gemini),hasSupabase=bool(self.supabase))
 
@@ -109,6 +110,18 @@ class Dashboard:
                 self.active=None;self.error="";self.stage="Bereit";self.logs.clear();return
             known=places().get(slug)
             if not known and slug not in self.suggestions:raise ValueError("Bitte einen Ort aus der Vorschlagsliste auswählen.")
+            if body.get("reset"):
+                if not known or slug!=self.active:raise ValueError("Bitte den gespeicherten Ort zuerst öffnen.")
+                if body.get("resetConfirmation")!=slug or body.get("consent") is not True:raise ValueError("Vollständigen Neustart ausdrücklich bestätigen.")
+                gemini=str(body.get("gemini") or self.gemini).strip()
+                supabase=str(body.get("supabase") or self.supabase).strip()
+                if not gemini or not supabase:raise ValueError("Bitte beide API-Schlüssel eingeben.")
+                old,out,_=self.folders()
+                if not (old.exists() or out.exists()):raise ValueError("Keine gespeicherten Daten vorhanden.")
+                self.gemini,self.supabase=gemini,supabase
+                self.logs.clear();self.error="";self.stage="Vollständiger Neustart";self.running=True
+                threading.Thread(target=self.run,args=(slug,gemini,supabase,False,True),daemon=True).start()
+                return
             if body.get("resumeOCR"):
                 if not known or not self.complete(slug) or not all((reconstruction_dir(slug)/name).is_file() for name in ("parcel-grid-raw.png","parcel-grid-meta.json")):
                     raise ValueError("Vollständiger Boden und gespeichertes Grenzbild erforderlich.")
@@ -140,7 +153,7 @@ class Dashboard:
             self.active=slug;self.logs.clear();self.error="";self.stage="Vorbereitung";self.running=True
             threading.Thread(target=self.run,args=(slug,gemini,supabase),daemon=True).start()
 
-    def run(self,slug,gemini,supabase,resume_ocr=False):
+    def run(self,slug,gemini,supabase,resume_ocr=False,reset=False):
         env={**os.environ,"FACIDRA_PLACE":slug,"FACIDRA_EXTENT":"castle","FACIDRA_RECONSTRUCTION":"gemini","GEMINI_API_KEY":gemini,"SUPABASE_SECRET_KEY":supabase,"PYTHONUNBUFFERED":"1"}
         out=reconstruction_dir(slug)
         def step(label,*args,approve=False):
@@ -153,6 +166,21 @@ class Dashboard:
                 for line in proc.stdout:self.log(line)
                 if proc.wait():raise RuntimeError(label+" fehlgeschlagen. Details im Live-Protokoll.")
         try:
+            if reset:
+                source=BASE/slug/source_version(slug)
+                backup=BASE/".reset-backups"/slug/str(time.time_ns())
+                backup.mkdir(parents=True,exist_ok=False)
+                moved=[]
+                try:
+                    for folder in (source,out):
+                        if folder.exists():
+                            target=backup/folder.name
+                            folder.rename(target);moved.append((folder,target))
+                except OSError:
+                    for folder,target in reversed(moved):target.rename(folder)
+                    raise
+                self.log("Bisherige lokale Daten gesichert: "+str(backup))
+                self.log("Alle Generierungsschritte starten neu; bisherige Veröffentlichung bleibt bis zum Upload bestehen.")
             if resume_ocr:
                 if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig.")
                 step("4/6 · Gemini-Nummernkarte fortsetzen (Boden und Grenzen bleiben erhalten)","parcel_grid.py","--resume-ocr",approve=True)
