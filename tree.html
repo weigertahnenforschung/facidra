@@ -2117,8 +2117,17 @@ const Facidra = (() => {
                     return;
                 }
                 if (requestedTree) {
+                    let cachedVersion=null;
                     try {
-                        window.facidraStartupStage?.('Checking saved tree…');await loadRemoteTreeRecords(requestedTree);
+                        window.facidraStartupStage?.('Checking saved tree…');
+                        const cached=await getTreeRecord(requestedTree).catch(()=>null);
+                        if(cached?.ownerId===supabaseUser.id&&cached.data?.rootId&&cached.data.people?.[cached.data.rootId]){
+                            rememberTreeRecord(cached);
+                            if(!cached.pendingSync){
+                                cachedVersion={ownerId:cached.ownerId,updatedAt:cached.updatedAt,cloudUpdatedAt:cached.cloudUpdatedAt};
+                                unconfirmedTreeCache.add(requestedTree);
+                            }
+                        }else await loadRemoteTreeRecords(requestedTree);
                     } catch (error) {
                         unconfirmedTreeCache.add(requestedTree);
                         console.warn('Using the locally cached tree because cloud refresh failed:', error);
@@ -2129,6 +2138,7 @@ const Facidra = (() => {
                         window.location.replace('main.html');
                         return;
                     }
+                    if(cachedVersion)afterEditorPaint(()=>refreshOpenCachedTree(requestedTree,cachedVersion).catch(error=>console.warn('Background tree refresh:',error)));
                 }
                 $('facidra-auth-gate').hidden = true;
                 // Recovery of pending writes starts after the editor's first paint.
@@ -7237,6 +7247,46 @@ function personRecordEvents(person){
             // Compare sub-millisecond digits as well, so distinct SQL versions stay distinct.
             const fraction=value=>(String(value).match(/\.(\d+)(?:Z|[+-]\d\d(?::?\d\d)?)$/i)?.[1]||'').padEnd(6,'0').slice(0,6);
             return fraction(a)===fraction(b);
+        }
+        async function refreshOpenCachedTree(id,baseline){
+            const owner=baseline.ownerId;
+            const same=entry=>entry?.ownerId===owner&&!entry.pendingSync&&entry.updatedAt===baseline.updatedAt&&entry.cloudUpdatedAt===baseline.cloudUpdatedAt;
+            const unchanged=()=>supabaseUser?.id===owner&&activeTreeId===id&&!leavingTree&&heldTreeLocks.has(id)&&same(treeCatalog.find(e=>e.id===id));
+            if(!unchanged())return;
+            const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+            const filter='&id=eq.'+encodeURIComponent(id)+'&limit=1';
+            async function fetchRow(columns){
+                const response=await supabaseRest('family_trees?select='+columns+filter,{signal:controller.signal});
+                if(!response.ok)throw Error('Cloud tree refresh failed ('+response.status+').');
+                return (await response.json())[0]||null;
+            }
+            try{
+                const meta=await fetchRow('id,title,people_count,updated_at');
+                if(!unchanged())return;
+                if(!meta){showTreeSyncStatus('Cached copy — not found in cloud');return;}
+                if(equalCloudVersion(baseline.cloudUpdatedAt,meta.updated_at)&&equalCloudVersion(baseline.updatedAt,meta.updated_at)){
+                    unconfirmedTreeCache.delete(id);showTreeSyncStatus('Cloud saved');return;
+                }
+                const row=await fetchRow('id,title,people_count,updated_at,data');
+                if(!unchanged()||!row?.data?.people?.[row.data.rootId])return;
+                const record={id:row.id,ownerId:owner,pendingSync:false,cloudUpdatedAt:row.updated_at,title:row.title,peopleCount:row.people_count||0,updatedAt:row.updated_at,data:row.data};
+                // Never swap the snapshot underneath an open edit dialog.
+                for(let i=0;i<60&&unchanged()&&document.querySelector('.modal.open');i++)await new Promise(r=>setTimeout(r,500));
+                if(!unchanged()||document.querySelector('.modal.open'))return;
+                const db=await openTreeDatabase();
+                const applied=await new Promise((resolve,reject)=>{
+                    const tx=db.transaction('trees','readwrite'),store=tx.objectStore('trees'),request=store.get(id);let written=false;
+                    request.onsuccess=()=>{if(unchanged()&&same(request.result)&&!document.querySelector('.modal.open')){store.put(record);written=true;}};
+                    tx.oncomplete=()=>resolve(written);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+                });
+                if(!applied||!unchanged())return;
+                if(document.querySelector('.modal.open')){showTreeSyncStatus('Cloud changed — reload to refresh');return;}
+                const previousFocus=focusId,previousSelection=selectedId;
+                rememberTreeRecord(record);treeCloudVersions.set(id,row.updated_at);unconfirmedTreeCache.delete(id);
+                activeTreeTitle=record.title||record.data.docTitle||'Family tree';$('active-tree-title').textContent=activeTreeTitle;
+                load(record.data);if(people[previousFocus])focusId=previousFocus;if(people[previousSelection])selectedId=previousSelection;
+                syncViewControls();draw(false,false);showTreeSyncStatus('Cloud saved');
+            }finally{clearTimeout(timer);}
         }
         async function refreshRequestedTree(requestedId){
             const owner=supabaseUser.id;
