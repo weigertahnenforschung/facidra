@@ -154,32 +154,48 @@ export function terrain(data,texture){
  // Clip water against the actual carved terrain triangles. Its perimeter
  // terminates at the bank intersection, not the original raster outline.
  // Construct one continuous surface, even where map polygons overlap.
- const waterPositions=[],waterNormals=[],waterFlows=[],depth=new Float32Array(pos.count);
+ const waterPositions=[],waterNormals=[],waterFlows=[],waterDepths=[],depth=new Float32Array(pos.count);
  for(let k=0;k<pos.count;k++){if(wetMask[k]<=0)wetLevel[k]=Math.min(wetMask[k]<=-9?heights[k]-.12:wetLevel[k],heights[k]-.07);depth[k]=wetLevel[k]-heights[k]}
  data.renderedWater={subdivisions,level:wetLevel,depth};
  const node=k=>({x:pos.getX(k),z:pos.getZ(k),y:wetLevel[k],d:depth[k],fx:flowX[k],fz:flowZ[k]});
  function emit(tri){
   if(tri.every(v=>v.d<=0))return;const poly=[];
-  for(let i=0;i<3;i++){const a=tri[i],b=tri[(i+1)%3];if(a.d>0)poly.push(a);if((a.d>0)!==(b.d>0)){const t=a.d/(a.d-b.d);poly.push({x:THREE.MathUtils.lerp(a.x,b.x,t),z:THREE.MathUtils.lerp(a.z,b.z,t),y:THREE.MathUtils.lerp(a.y,b.y,t),fx:THREE.MathUtils.lerp(a.fx,b.fx,t),fz:THREE.MathUtils.lerp(a.fz,b.fz,t)})}}
+  for(let i=0;i<3;i++){const a=tri[i],b=tri[(i+1)%3];if(a.d>0)poly.push(a);if((a.d>0)!==(b.d>0)){const t=a.d/(a.d-b.d);poly.push({x:THREE.MathUtils.lerp(a.x,b.x,t),z:THREE.MathUtils.lerp(a.z,b.z,t),y:THREE.MathUtils.lerp(a.y,b.y,t),fx:THREE.MathUtils.lerp(a.fx,b.fx,t),fz:THREE.MathUtils.lerp(a.fz,b.fz,t),d:0})}}
   // Stable smooth normals: geometric slope remains, triangle boundaries do not shade individually.
-  for(let i=1;i+1<poly.length;i++)for(const v of [poly[0],poly[i],poly[i+1]]){waterPositions.push(v.x,v.y+.012,v.z);waterNormals.push(0,1,0);waterFlows.push(v.fx,v.fz)}
+  for(let i=1;i+1<poly.length;i++)for(const v of [poly[0],poly[i],poly[i+1]]){waterPositions.push(v.x,v.y+.012,v.z);waterNormals.push(0,1,0);waterFlows.push(v.fx,v.fz);waterDepths.push(Math.max(0,v.d||0))}
  }
  for(let j=0;j<subdivisions;j++)for(let i=0;i<subdivisions;i++){const a=j*stride+i,b=a+1,c=a+stride,d=c+1;if(Math.max(depth[a],depth[b],depth[c],depth[d])<=0)continue;emit([node(a),node(c),node(b)]);emit([node(b),node(c),node(d)])}
  if(waterPositions.length){
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(waterPositions,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(waterNormals,3));g.setAttribute('waterFlow',new THREE.Float32BufferAttribute(waterFlows,2));
-  const waterTime={value:0},wm=new THREE.MeshStandardMaterial({color:0x526763,roughness:.27,metalness:.08,side:THREE.DoubleSide});
-  wm.customProgramCacheKey=()=> 'historical-water-flow-v1';wm.onBeforeCompile=shader=>{
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(waterPositions,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(waterNormals,3));g.setAttribute('waterFlow',new THREE.Float32BufferAttribute(waterFlows,2));g.setAttribute('waterDepth',new THREE.Float32BufferAttribute(waterDepths,1));
+  const waterTime={value:0},wm=new THREE.MeshStandardMaterial({color:0x426b70,roughness:.25,metalness:.08,side:THREE.DoubleSide});
+  wm.customProgramCacheKey=()=> 'historical-water-flow-foam-v2';wm.onBeforeCompile=shader=>{
    shader.uniforms.waterTime=waterTime;
-   shader.vertexShader='attribute vec2 waterFlow; varying vec2 riverFlow,riverXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverFlow=waterFlow;riverXZ=position.xz;');
-   shader.fragmentShader='uniform float waterTime; varying vec2 riverFlow,riverXZ;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+   shader.vertexShader='attribute vec2 waterFlow; attribute float waterDepth; varying vec2 riverFlow,riverXZ; varying float riverDepth;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverFlow=waterFlow;riverXZ=position.xz;riverDepth=waterDepth;');
+   shader.fragmentShader=`uniform float waterTime; varying vec2 riverFlow,riverXZ; varying float riverDepth;
+    float riverHash(vec2 q){q=fract(q*vec2(.1031,.11369));q+=dot(q,q.yx+19.19);return fract((q.x+q.y)*q.x);}
+    float riverNoise(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);return mix(mix(riverHash(i),riverHash(i+vec2(1.,0.)),f.x),mix(riverHash(i+vec2(0.,1.)),riverHash(i+vec2(1.)),f.x),f.y);}
+   `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     float riverSpeed=length(riverFlow);vec2 riverDir=riverSpeed>.05?normalize(riverFlow):vec2(.8,.6),riverSide=vec2(-riverDir.y,riverDir.x);
-    vec2 riverP=riverXZ-riverDir*waterTime*riverSpeed*.72;
-    float riverWave=sin(dot(riverP,riverDir)*3.2+sin(dot(riverP,riverSide)*1.5)*.8)*.55+sin(dot(riverP,riverSide)*5.1+dot(riverP,riverDir)*.91-waterTime*.65)*.45;
-    riverWave*=1.-smoothstep(.18,.65,length(fwidth(riverXZ)));diffuseColor.rgb*=1.+riverWave*.11;
+    vec2 riverP=riverXZ-riverDir*waterTime*riverSpeed*.95;
+    float riverAtten=1.-smoothstep(.15,.80,length(fwidth(riverXZ)));
+    float riverWave=(sin(dot(riverP,riverDir)*3.2+sin(dot(riverP,riverSide)*1.5)*.8)*.55+sin(dot(riverP,riverSide)*5.1+dot(riverP,riverDir)*.91-waterTime*.65)*.45)*riverAtten;
+    // Depth is interpolated from the actual bank intersection, so foam cannot float onto dry land.
+    float riverBank=(1.-smoothstep(.06,.48,riverDepth))*smoothstep(0.,.03,riverDepth);
+    vec2 riverFoamP=vec2(dot(riverP,riverDir)*3.0,dot(riverP,riverSide)*6.5);
+    float riverFoam=0.;if(riverBank>.015){float riverFoamNoise=riverNoise(riverFoamP+vec2(0.,sin(waterTime*.75)*.35))*.65+riverNoise(riverFoamP*2.7)*.35;riverFoam=riverBank*smoothstep(.38,.66,riverFoamNoise)*mix(.34,1.,smoothstep(.02,.35,riverSpeed));}
+    riverFoam=max(riverFoam,riverBank*.12*(1.-riverAtten));
+    float riverShallow=1.-smoothstep(.1,1.05,riverDepth);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.28,.22),riverShallow*.38)*(1.+riverWave*.15);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.91,.86),riverFoam*.88);
+   `).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    roughnessFactor=mix(roughnessFactor,.85,riverFoam);
    `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-    normal=normalize(normal+vec3(riverWave*.075,0.,cos(dot(riverP,riverDir)*3.2)*.045));
-   `);
+    normal=normalize(normal+vec3(riverWave*.11,0.,cos(dot(riverP,riverDir)*3.2)*.075*riverAtten));
+   `).replace('#include <opaque_fragment>',`float riverFresnel=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
+    outgoingLight=mix(outgoingLight,vec3(.28,.39,.44),riverFresnel*.48*(1.-riverFoam));
+    #include <opaque_fragment>`);
   };
+
   const surface=new THREE.Mesh(g,wm);surface.receiveShadow=false;surface.onBeforeRender=()=>{waterTime.value=matchMedia('(prefers-reduced-motion: reduce)').matches?0:performance.now()*.001};mesh.add(surface);
  }
 
@@ -212,7 +228,17 @@ function roofRelief(){
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const dx=(h[y*n+(x+1)%n]-h[y*n+(x+n-1)%n])*3,dy=(h[((y+1)%n)*n+x]-h[((y+n-1)%n)*n+x])*3,l=Math.hypot(dx,dy,1),i=(y*n+x)*4;im.data[i]=128-127*dx/l;im.data[i+1]=128+127*dy/l;im.data[i+2]=128+127/l;im.data[i+3]=255}
  ctx.putImageData(im,0,0);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.minFilter=THREE.LinearMipmapLinearFilter;t.anisotropy=8;return t;
 }
-export function makeBuildings(data,items,texture){
+let historicalMaterialPromise;
+export function loadHistoricalMaterialMaps(){
+ if(!historicalMaterialPromise){
+  const files=['roof-normal','roof-roughness','roof-ao','roof-color','plaster-normal','plaster-roughness','plaster-ao','plaster-color'];
+  const loader=new THREE.TextureLoader(),base=new URL('./image_assets/historical_materials/',import.meta.url);
+  historicalMaterialPromise=Promise.all(files.map(name=>new Promise(resolve=>loader.load(new URL(name+'.png',base).href,t=>{
+   t.wrapS=t.wrapT=THREE.RepeatWrapping;t.minFilter=THREE.LinearMipmapLinearFilter;t.anisotropy=8;t.colorSpace=name.endsWith('-color')?THREE.SRGBColorSpace:THREE.NoColorSpace;t.channel=name.startsWith('roof-')?1:0;resolve([name,t]);
+  },undefined,()=>resolve([name,null]))))).then(entries=>Object.fromEntries(entries));
+ }return historicalMaterialPromise;
+}
+export function makeBuildings(data,items,texture,custom={}){
  const explicitCastle=(data.historical||[]).some(b=>['castle_ruin','castle_tower'].includes(b.special_kind));
  const group=new THREE.Group(),walls=Array.from({length:32},(_,i)=>{const hues=[.10,.115,.085,.12,.08,.105,.095,.13];return material(new THREE.Color().setHSL(hues[i%8],.10+(i%4)*.045,.56+Math.floor(i/8)*.075,THREE.SRGBColorSpace))}),roof=material(0xffffff,texture),estimated=[0x865241,0x70483b,0x97644c,0x674c44].map(c=>material(c));
  // One small repeatable plank texture, not one texture per barn.
@@ -227,6 +253,19 @@ export function makeBuildings(data,items,texture){
  walls.forEach(m=>{finish(m,plaster,.72,.035);m.roughness=.98});[castleStone,castleTop].forEach(m=>{m.map=stone;finish(m,stone,2,.055)});
  const oldRoofs=[...estimated, ...barnRoof];oldRoofs.forEach((m,i)=>{const t=i===3||i===5?shingles:i===7?thatch:tiles;m.map=t;finish(m,t,1.65,.075)});const tileNormal=roofRelief();tileNormal.channel=1;
  for(const m of [roof,...oldRoofs]){if(m===roof||m.map===tiles){m.bumpMap=null;m.normalMap=tileNormal;m.normalScale.set(.78,.78);m.roughness=.88}}
+ // Physical maps use the same roof-aligned UV channel, never rotate the aerial colour image.
+ for(const m of [roof,...oldRoofs.filter(m=>m.map===tiles)]){
+  if(custom['roof-normal']){m.normalMap=custom['roof-normal'];m.normalScale.set(.85,.85)}
+  if(custom['roof-roughness']){m.roughnessMap=custom['roof-roughness'];m.roughness=1}
+  if(custom['roof-ao']){m.aoMap=custom['roof-ao'];m.aoMapIntensity=.55}
+  if(m!==roof&&custom['roof-color']){m.map=custom['roof-color'];m.color.setHex(0xffffff)}
+ }
+ for(const m of walls){
+  if(custom['plaster-normal']){m.bumpMap=null;m.normalMap=custom['plaster-normal'];m.normalScale.set(.55,.55)}
+  if(custom['plaster-roughness']){m.roughnessMap=custom['plaster-roughness'];m.roughness=1}
+  if(custom['plaster-ao']){m.aoMap=custom['plaster-ao'];m.aoMapIntensity=.45}
+  if(custom['plaster-color'])m.map=custom['plaster-color'];
+ }
  barnRoof[3].color.setHex(0x9b865d);estimated[3].color.setHex(0x71665a);
  const frameMat=material(0x9a8d7a),glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0;group.userData.items=items;
  // Separate physical relief UVs from the original aerial colour texture.
@@ -408,7 +447,7 @@ export function makeBuildings(data,items,texture){
 
 
 // Selection keeps batched building meshes and their shadow performance intact.
-export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true,rayForNDC=null,pickPerson=null,onNonPersonPick=()=>{},housePeople=()=>[],onPersonSelect=()=>{}}){
+export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true,rayForNDC=null,pickPerson=null,onNonPersonPick=()=>{},housePeople=()=>[],onPersonSelect=()=>{},onSpawn=null}){
  let fences=null;const overlay=new THREE.Group(), cadastral=new THREE.Group();scene.add(overlay,cadastral);
  const ray=new THREE.Raycaster(),mouse=new THREE.Vector2(),canvas=renderer.domElement,events=new AbortController();
  const panel=document.createElement('section');panel.hidden=true;
@@ -435,6 +474,9 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  function clear(){selected=null;housesList.value='';plotsList.value='';for(const o of [...overlay.children]){overlay.remove(o);o.geometry.dispose();o.material.dispose()}panel.hidden=true;onChange()}
  function row(label,value){const r=document.createElement('div');r.style.marginTop='5px';const b=document.createElement('b');b.textContent=label+': ';r.append(b,document.createTextNode(value));panel.append(r)}
  function title(value){panel.replaceChildren();const h=document.createElement('strong');h.style.fontSize='16px';h.textContent=value;const btn=document.createElement('button');btn.textContent='×';btn.setAttribute('aria-label','Auswahl schließen');Object.assign(btn.style,{float:'right',padding:'0 7px',fontSize:'20px',cursor:'pointer',lineHeight:'1.2'});btn.onclick=clear;panel.append(btn,h);panel.hidden=false}
+ function spawnAction(x,z,road=false){if(!onSpawn||!Number.isFinite(x)||!Number.isFinite(z))return;const btn=document.createElement('button');btn.type='button';btn.textContent='Hier hinstellen';btn.style.cssText='display:block;width:100%;margin:12px 0 7px;padding:8px 10px;background:#315a46;color:white;border:0;border-radius:6px;cursor:pointer;font:600 13px system-ui';btn.onclick=()=>{if(onSpawn({x,z,road})===false)btn.textContent='Kein sicherer Standort gefunden'};panel.append(btn)}
+ function ringCenter(r){if(!r?.length)return null;return r.reduce((a,p)=>[a[0]+p[0]/r.length,a[1]+p[1]/r.length],[0,0])}
+
  function line(points,color,loop=false){
   const coords=[];for(let i=1;i<points.length;i++)coords.push(...points[i-1],...points[i]);if(loop&&points.length>2)coords.push(...points.at(-1),...points[0]);if(!coords.length)return;
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));const l=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color,depthTest:false,transparent:true,opacity:.95}));l.renderOrder=10;overlay.add(l);
@@ -713,13 +755,14 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  }
  function area(b){let a=0;for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;const r=f.rings?.[0]||[];let sum=0;for(let i=0;i<r.length;i++){let p=r[i],q=r[(i+1)%r.length];sum+=p[0]*q[2]-q[0]*p[2]}a+=Math.abs(sum)/2}return a||null}
  function normNumber(v){return String(v??"").trim().toLowerCase().replace(/\s+/g,"")}
- function selectHouse(i){
+ function selectHouse(i,point=null){
   clear();const b=getGroup()?.userData.items[i];if(!b)return;selected={kind:'house',i};
   const d=isHistorical()?details?.buildings?.[i]:null;if(d?.number!=null)housesList.value=String(i);
   for(const f of b.faces||[]){const g=faceGeometry(f,data.minElevation,data.size);if(!g)continue;
    const edges=new THREE.EdgesGeometry(g,20);g.dispose();const l=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xffe254,depthTest:false}));l.renderOrder=11;overlay.add(l)}
   const buildingKind=b.special_kind==='castle_tower'?'Burgturm':b.special_kind==='castle_ruin'||b.type==='ruin'?'Burgruine':(d?.special_kind||b.special_kind)==='cemetery_chapel'?'Friedhofskapelle':(d?.special_kind||b.special_kind)==='church'?'Kirche': ['watermill','mill'].includes(d?.historical_object?.kind)?'Mühle':d?.historical_object?.kind==='church'||d?.modern_kind==='church'?'Kirche / Kapelle':d?.modern_kind==='castle'?'Burg / Schloss':(d?.building_use||b.building_use)==='economy'?'Ökonomiegebäude':isHistorical()?'Historisches Gebäude':'Heutiges Gebäude';
   title((d?.special_kind||b.special_kind)==='cemetery_chapel'?'Friedhofskapelle':d?.historical_name||d?.modern_name|| ((d?.special_kind||b.special_kind)==='church'?buildingKind:d?.number?'Haus '+d.number:buildingKind));
+  const footprint=b.outline?.length?b.outline:(b.faces||[]).find(f=>['roof','estimated-roof'].includes(f.kind))?.rings?.[0]?.map(v=>[v[0],v[2]])||((b.faces||[]).flatMap(f=>f.rings?.[0]||[]).map(v=>[v[0],v[2]])),center=point?[point.x,point.z]:ringCenter(footprint);if(center)spawnAction(center[0],center[1],true);
   if(d?.historical_name||d?.modern_name){row('Art',buildingKind);if(d.historical_name)row('Historischer Kartenname',d.historical_name);if(d.modern_name)row('Heutiger Name (OSM)',d.modern_name);if(d.number)row('Hausnummer',String(d.number));}
   if((d?.building_use||b.building_use)==='economy'){if(!d?.historical_name&&!d?.modern_name)row('Art','Ökonomiegebäude');row('Bauweise','Holzfassade modelliert; Nutzung aus der Kartenfarbe abgeleitet')}
   if(['castle_ruin','castle_tower'].includes(b.special_kind))row('Bauform','Mauerwerk und Höhen rekonstruiert');
@@ -749,7 +792,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   }
   onChange();
  }
- function selectParcel(i){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title(p.historical_name||p.modern_name||landLabel(p));if(p.historical_name||p.modern_name)row('Art',landLabel(p));if(p.historical_name)row('Historischer Kartenname',p.historical_name);if(p.modern_name)row('Heutiger Name (OSM)',p.modern_name);if(p.number&&!p.ownership_excluded)row('Flurnummer',String(p.number));if(p.land_use==='garden')row('Gartenbepflanzung & Grenze','Veranschaulichung, historisch nicht belegt');row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));if(p.boundary_uncertain)row('Grenze','Unsicher / teilweise rekonstruiert');if(p.ownership_excluded||['road','water','cemetery'].includes(p.land_use)){onChange();return}const matches=(details?.buildings||[]).map((b,j)=>[b,j]).filter(([b])=>b.number&&normNumber(b.number)===normNumber(p.number));row('Hausbezug',matches.length?'Haus '+p.number+' (Nummernübereinstimmung)':p.house_number?'Gelesener Verweis auf Haus '+p.house_number:'Nicht belegt');if(matches.length===1){const btn=document.createElement('button');btn.textContent='Zu Haus '+matches[0][0].number;btn.onclick=()=>selectHouse(matches[0][1]);btn.style.marginTop='8px';panel.append(btn)}if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
+ function selectParcel(i,point=null){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title(p.historical_name||p.modern_name||landLabel(p));const center=point?[point.x,point.z]:ringCenter(p.ring);if(center)spawnAction(center[0],center[1],p.land_use==='building');if(p.historical_name||p.modern_name)row('Art',landLabel(p));if(p.historical_name)row('Historischer Kartenname',p.historical_name);if(p.modern_name)row('Heutiger Name (OSM)',p.modern_name);if(p.number&&!p.ownership_excluded)row('Flurnummer',String(p.number));if(p.land_use==='garden')row('Gartenbepflanzung & Grenze','Veranschaulichung, historisch nicht belegt');row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));if(p.boundary_uncertain)row('Grenze','Unsicher / teilweise rekonstruiert');if(p.ownership_excluded||['road','water','cemetery'].includes(p.land_use)){onChange();return}const matches=(details?.buildings||[]).map((b,j)=>[b,j]).filter(([b])=>b.number&&normNumber(b.number)===normNumber(p.number));row('Hausbezug',matches.length?'Haus '+p.number+' (Nummernübereinstimmung)':p.house_number?'Gelesener Verweis auf Haus '+p.house_number:'Nicht belegt');if(matches.length===1){const btn=document.createElement('button');btn.textContent='Zu Haus '+matches[0][0].number;btn.onclick=()=>selectHouse(matches[0][1]);btn.style.marginTop='8px';panel.append(btn)}if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
  function contains(r,x,z){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
  canvas.addEventListener('pointerdown',e=>{pointers.add(e.pointerId);if(pointers.size===1&&e.button===0){down=[e.clientX,e.clientY,e.pointerId];moved=false}else moved=true},{signal:events.signal});
  canvas.addEventListener('pointermove',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>7)moved=true},{signal:events.signal});
@@ -761,9 +804,9 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   if(pickPerson&&isHistorical()&&pickPerson(ray,Math.min(personObstacle?.distance??Infinity,personGround?.distance??Infinity))){clear();return}onNonPersonPick();
   if(cadastral.visible&&isHistorical()){const label=ray.intersectObjects(cadastral.children.filter(o=>o.isSprite),false)[0];if(label){selectHouse(label.object.userData.houseIndex);return}}
   const hit=personObstacle,land=personGround;
-  if(hit&&(!land||hit.distance<=land.distance+.05)){const ranges=hit.object.userData.pickRanges||[];let lo=0,hi=ranges.length-1;while(lo<=hi){const m=(lo+hi)>>1,r=ranges[m];if(hit.faceIndex<r.start)hi=m-1;else if(hit.faceIndex>=r.end)lo=m+1;else{selectHouse(r.index);return}}}
-  if(land&&isHistorical()){const {x,z}=land.point;const overBridge=(data.bridges||[]).find(b=>contains(b.ring,x,z)&&!(b.holes||[]).some(r=>contains(r,x,z)));if(overBridge){clear();title(overBridge.kind==='wood'?'Holzbrücke':overBridge.kind==='stone'?'Steinbrücke':'Historische Brücke');row('Grundriss',overBridge.inferred_crossing?'Aus Straßen- und Wasserflächen abgeleitet':'Aus der Uraufnahme erkannt');row('Material',overBridge.kind==='unknown'?'Nicht eindeutig':(overBridge.kind==='wood'?'Holz':'Stein')+(overBridge.estimated_material?' (geschätzt)':' (KI-Zuordnung)'));if(overBridge.kind!=='unknown')row('Aufbau',overBridge.preserved?'Heutige passende Decktextur erhalten; Höhe und Bögen illustrativ modelliert':'Prozedural rekonstruiert');onChange();return}let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)&&!(p.holes||[]).some(r=>contains(r,x,z))){best=i;min=p.area_m2}});if(best>=0){selectParcel(best);return}const burial=(data.cemeteries||[]).find(c=>contains(c.ring,x,z)&&!(c.holes||[]).some(r=>contains(r,x,z)));if(burial){clear();title('Friedhof');row('Nachweis','Gräberzeichen auf der historischen Karte (KI-Erkennung)');row('Darstellung','Mauer und Gräber illustrativ rekonstruiert');onChange();return}}
-  clear();
+  if(hit&&(!land||hit.distance<=land.distance+.05)){const ranges=hit.object.userData.pickRanges||[];let lo=0,hi=ranges.length-1;while(lo<=hi){const m=(lo+hi)>>1,r=ranges[m];if(hit.faceIndex<r.start)hi=m-1;else if(hit.faceIndex>=r.end)lo=m+1;else{selectHouse(r.index,hit.point);return}}}
+  if(land&&isHistorical()){const {x,z}=land.point;const overBridge=(data.bridges||[]).find(b=>contains(b.ring,x,z)&&!(b.holes||[]).some(r=>contains(r,x,z)));if(overBridge){clear();title(overBridge.kind==='wood'?'Holzbrücke':overBridge.kind==='stone'?'Steinbrücke':'Historische Brücke');spawnAction(x,z);row('Grundriss',overBridge.inferred_crossing?'Aus Straßen- und Wasserflächen abgeleitet':'Aus der Uraufnahme erkannt');row('Material',overBridge.kind==='unknown'?'Nicht eindeutig':(overBridge.kind==='wood'?'Holz':'Stein')+(overBridge.estimated_material?' (geschätzt)':' (KI-Zuordnung)'));if(overBridge.kind!=='unknown')row('Aufbau',overBridge.preserved?'Heutige passende Decktextur erhalten; Höhe und Bögen illustrativ modelliert':'Prozedural rekonstruiert');onChange();return}let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)&&!(p.holes||[]).some(r=>contains(r,x,z))){best=i;min=p.area_m2}});if(best>=0){selectParcel(best,land.point);return}const burial=(data.cemeteries||[]).find(c=>contains(c.ring,x,z)&&!(c.holes||[]).some(r=>contains(r,x,z)));if(burial){clear();title('Friedhof');spawnAction(x,z);row('Nachweis','Gräberzeichen auf der historischen Karte (KI-Erkennung)');row('Darstellung','Mauer und Gräber illustrativ rekonstruiert');onChange();return}}
+  if(land&&isHistorical()){clear();title('Gelände');spawnAction(land.point.x,land.point.z);onChange();return}clear();
  },{signal:events.signal});
  return {clear,selectHouse,selectParcel,updateMode,dispose(){events.abort();clear();panel.remove();toolbar.remove();overlay.removeFromParent();cadastral.removeFromParent();clearFences()},setDetails(value){details=value;rebuildFences();refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
 
