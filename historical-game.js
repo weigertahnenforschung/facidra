@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import {regionsIndex,inRegion,updateBridges} from './historical-bridges.js?v=2';
-import {historicalWalkways,historicalTerrainData,flattenHistoricalWater,terrain,makeBuildings,historicalSpecials} from './historical-scene.js?v=vegetation-fast-10';
+import {historicalWalkways,historicalTerrainData,flattenHistoricalWater,terrain,terrainHeight,waterElevation,makeBuildings,historicalSpecials} from './historical-scene.js?v=terrain-water-13';
 import {placeAsset} from './historical-catalog.js';
 
 const clamp=THREE.MathUtils.clamp;
 const icons={foot:'<circle cx="13" cy="4" r="2"/><path d="m8 21 3-7-2-4 4-3 3 5 4 1M9 10l-4 4m7 0 4 3 2 4"/>',horse:'<path d="m5 21 1-10 5-6 2-3 2 3 5 2-1 5-5-1-2 4 3 6M6 17h7"/>',carriage:'<path d="M3 16h18l-2-7-6-4-7 4-3 7Zm3 0V9m7-4v11"/><circle cx="7" cy="18" r="3"/><circle cx="18" cy="18" r="3"/>',boat:'<path d="M3 16h18l-4 5H7l-4-5Zm9-14v14M12 3 4 13h8m0-8 7 8h-7"/>'};
 const labels={foot:'Zu Fuß',horse:'Pferd',carriage:'Kutsche',boat:'Boot'};
 const speeds={foot:4.2,horse:8,carriage:5.5,boat:4.5},eyes={foot:1.75,horse:2.55,carriage:2.85,boat:1.35},radii={foot:.31,horse:.7,carriage:1.05,boat:.75};
-function yTerrain(d,x,z){const h=d.elevation,n=h.length,u=clamp((x/d.size+.5)*(n-1),0,n-1),v=clamp((z/d.size+.5)*(n-1),0,n-1),i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),a=u-i,b=v-j;return (a+b<=1?h[j][i]+a*(h[j][i+1]-h[j][i])+b*(h[j+1][i]-h[j][i]):h[j+1][i+1]+(1-a)*(h[j+1][i]-h[j+1][i+1])+(1-b)*(h[j+1][i]-h[j+1][i+1]))-d.minElevation}
+function yTerrain(d,x,z){return terrainHeight(d,x,z)-d.minElevation}
 function colliders(d,details){
  const out=[];for(const b of d.historical||[]){const r=b.outline?.length>=3?[b.outline]:(b.faces||[]).filter(f=>['roof','estimated-roof','masonry-top'].includes(f.kind)).map(f=>(f.rings?.[0]||[]).map(v=>[v[0],v[2]]));for(const ring of r)if(ring.length>=3)out.push({ring});if(!r.some(q=>q.length>=3)){const p=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);if(p.length){const xs=p.map(v=>v[0]),zs=p.map(v=>v[2]),a=Math.min(...xs),right=Math.max(...xs),c=Math.min(...zs),e=Math.max(...zs);out.push({ring:[[a,c],[right,c],[right,e],[a,e]]})}}}
  return regionsIndex(out);
@@ -39,7 +39,7 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
  for(const m of Object.keys(icons)){const el=document.createElement('button');el.title=labels[m];el.setAttribute('aria-label',labels[m]);el.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+icons[m]+'</svg>';el.onclick=()=>switchMode(m);bar.append(el);buttons[m]=el}
  const tileAt=(x,z)=>tiles.find(t=>Math.abs(x-t.x)<=t.data.size/2&&Math.abs(z-t.z)<=t.data.size/2);
  function fallback(x,z){let y=0,weight=0;for(const t of tiles){const h=t.data.size/2,xx=clamp(x-t.x,-h,h),zz=clamp(z-t.z,-h,h),d=Math.hypot(x-t.x-xx,z-t.z-zz),w=1/Math.max(1,d*d);y+=(yTerrain(t.data,xx,zz)+t.y)*w;weight+=w}return weight?y/weight:0}
- function surface(x,z){const t=tileAt(x,z);if(!t)return {y:fallback(x,z),water:false,bridge:false,t:null};const a=x-t.x,b=z-t.z,bridge=t.bridge(a,b),wet=t.wet(a,b);return {y:(mode==='boat'&&wet?wet.waterLevel??yTerrain(t.data,a,b):bridge?bridgeHeight(t.data,bridge,a,b):yTerrain(t.data,a,b))+t.y,water:!!wet,bridge:!!bridge,t}}
+ function surface(x,z){const t=tileAt(x,z);if(!t)return {y:fallback(x,z),water:false,bridge:false,t:null};const a=x-t.x,b=z-t.z,bridge=t.bridge(a,b),wet=t.wet(a,b);return {y:(mode==='boat'&&wet?waterElevation(wet,a,b)??yTerrain(t.data,a,b):bridge?bridgeHeight(t.data,bridge,a,b):yTerrain(t.data,a,b))+t.y,water:!!wet,bridge:!!bridge,t}}
  function clear(x,z,r=radii[mode]){if(parked&&mode==='foot'&&Math.hypot(x-parked.position.x,z-parked.position.z)<r+1.05)return false;if(!world&&(Math.abs(x)>data.size/2-r||Math.abs(z)>data.size/2-r))return false;for(let i=-1;i<12;i++){const a=i*Math.PI/6,xx=x+(i<0?0:Math.cos(a)*r),zz=z+(i<0?0:Math.sin(a)*r),t=tileAt(xx,zz);if(t?.building(xx-t.x,zz-t.z)||t?.wall(xx-t.x,zz-t.z))return false}return true}
  function allowed(x,z,m=mode){if(!clear(x,z,radii[m]))return false;const s=surface(x,z);return m==='boat'?s.water:!s.water||s.bridge}
  function nearest(x,z,m,max=9){if(allowed(x,z,m))return [x,z];for(let r=.5;r<=max;r+=.5)for(let k=0;k<24;k++){const a=k*Math.PI/12,xx=x+Math.cos(a)*r,zz=z+Math.sin(a)*r;if(allowed(xx,zz,m))return [xx,zz]}return null}
