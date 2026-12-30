@@ -16,7 +16,7 @@ export function configureHistoricalShadows(renderer,sun,data){
  return function fit(){
   cam.position.copy(sun.position);cam.lookAt(sun.target.position);cam.updateMatrixWorld(true);extent.makeEmpty();
   for(const p of corners)extent.expandByPoint(v.copy(p).applyMatrix4(cam.matrixWorldInverse));
-  const pad=Math.max(3,size*.008),width=Math.max(extent.max.x-extent.min.x,extent.max.y-extent.min.y)+pad*2,texel=width/resolution;
+  const pad=Math.max(3,size*.008),width=Math.max(extent.max.x-extent.min.x,extent.max.y-extent.min.y)+pad*2,texel=width/Math.max(1,sun.shadow.mapSize.x);
   const cx=Math.round((extent.min.x+extent.max.x)*.5/texel)*texel,cy=Math.round((extent.min.y+extent.max.y)*.5/texel)*texel;
   Object.assign(cam,{left:cx-width/2,right:cx+width/2,bottom:cy-width/2,top:cy+width/2,near:Math.max(.5,-extent.max.z-pad),far:Math.max(1,-extent.min.z+pad)});
   cam.updateProjectionMatrix();const e=Math.max(0,sun.position.y/sun.position.length());
