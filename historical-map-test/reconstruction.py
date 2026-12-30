@@ -80,7 +80,7 @@ def lod2():
                                     if kind=="GroundSurface":ground.extend(parts(q))
                                     else:roofs.extend(parts(q))
                                 except Exception:pass
-                            faces.append({"kind":"roof" if kind=="RoofSurface" else "wall","rings":[[local_xyz(*v) for v in r] for r in rings]})
+                            faces.append({"kind":"roof" if kind=="RoofSurface" else "ground" if kind=="GroundSurface" else "wall","rings":[[local_xyz(*v) for v in r] for r in rings]})
                     base=unary_union(ground or roofs)
                     if not base.is_empty and base.intersects(BOUNDS) and base.area>4:
                         bld=next((v for v in elem.iter() if v.tag.split("}")[-1]=="Building"),None)
@@ -457,7 +457,14 @@ def round_footprint(g):
     return len(g.exterior.coords)>=7 and min(dims)/max(dims)>.72 and 4*math.pi*g.area/max(g.length*g.length,.01)>.72 and .60<g.area/r.area<.91
 
 def record_modern(b,terrain):
-    if b["faces"]:return {"id":b["id"],"type":"lod2","faces":b["faces"]}
+    if b["faces"]:
+        item={"id":b["id"],"type":"lod2","faces":b["faces"]}
+        g=b["poly"]
+        if g.geom_type=="Polygon":
+            item["outline"]=ring_local(g)
+            item["holes"]=[[[round(x-p.X,3),round(p.Y-y,3)] for x,y in list(h.coords)[:-1]] for h in g.interiors]
+        if b.get("church_overlap"):item["special_kind"]="church";item["church_evidence"]="modern-footprint"
+        return item
     return model_building(max(parts(b["poly"]),key=lambda g:g.area),terrain,b["id"],b["tags"])
 
 def fit_building_outline(g, pixel_size=S):
@@ -634,6 +641,11 @@ def prepare(refresh_mask=False):
     # Dark ink alone is not proof of a church (monochrome surveys also
     # contain black secular buildings). Require independent spatial evidence.
     known_churches=[b["poly"] for b in ob if b["tags"].get("building") in ("church","chapel","cathedral") or b["tags"].get("amenity")=="place_of_worship"]
+    for v in osm:
+        tags=v.get("tags",{})
+        if tags.get("amenity")!="place_of_worship" and tags.get("building") not in ("church","chapel","cathedral"):continue
+        pts=[p.XY.transform(q["lon"],q["lat"]) for q in v.get("geometry",[]) if q]
+        if len(pts)>=4 and pts[0]==pts[-1]:known_churches.append(make_valid(Polygon(pts)))
     church_index=STRtree(known_churches)
     church_types={};church_evidence={}
     proposed_churches={i:kind for i,(_,g) in enumerate(hist) if (kind:=church_kind(g,churches,cemeteries))}
@@ -641,12 +653,13 @@ def prepare(refresh_mask=False):
     # by its cross or label, even when modern geometry is unavailable.
     sparse_church_mask=len(proposed_churches)<=max(2,round(len(hist)*.035))
     for i,(_,g) in enumerate(hist):
-        if i in explicit_castle or i in economy_types:continue
+        if i in explicit_castle:continue
         proposed=proposed_churches.get(i)
         modern_match=any(g.intersection(known_churches[int(j)]).area>=.45*g.area and g.intersection(known_churches[int(j)]).area>=.35*known_churches[int(j)].area for j in church_index.query(g))
         if modern_match:
             church_types[i]=proposed or "church";church_evidence[i]="modern-footprint"
-        elif proposed:
+            economy_types.discard(i)
+        elif proposed and i not in economy_types:
             near_cemetery=any(g.distance(q)<=3 for q in cemeteries)
             # A distinctive cross-shaped or multi-wing footprint can support
             # an otherwise undocumented historic church, but not a rectangle.
@@ -658,6 +671,9 @@ def prepare(refresh_mask=False):
             elif sparse_church_mask:
                 church_types[i]=proposed;church_evidence[i]="semantic-symbol-unverified"
 
+    for b in modern:
+        g=b['poly']
+        b['church_overlap']=any(g.intersection(known_churches[int(j)]).area>=.55*g.area for j in church_index.query(g))
     # Allow a modestly changed footprint only with independent modern church evidence.
     if known_churches:
         known=unary_union(known_churches)
@@ -795,6 +811,7 @@ def prepare(refresh_mask=False):
                 record=model_castle(part,terrain,ident,castle_types[i]=="castle_tower")
             elif i in pairs:
                 b=modern[pairs[i]]; record=record_modern(b,terrain)
+                if i not in church_types:record.pop("special_kind",None);record.pop("church_evidence",None)
             else:
                 kind=church_types.get(i)
                 record=model_building(part,terrain,ident,{"height":4.5 if kind=="cemetery_chapel" else 7.0} if kind else {"height":4.0} if i in economy_types else None)
