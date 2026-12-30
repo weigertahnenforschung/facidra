@@ -470,51 +470,110 @@ def record_modern(b,terrain):
     return model_building(max(parts(b["poly"]),key=lambda g:g.area),terrain,b["id"],b["tags"])
 
 def fit_building_outline(g, pixel_size=S):
-    coarse = g.simplify(max(.20, pixel_size * 1.65), preserve_topology=True)
-    if g.interiors or coarse.geom_type != "Polygon" or round_footprint(g):
+    """Fit actual facade lines at the source raster resolution, not the map axes."""
+    pixel_size = max(.001, float(pixel_size))
+    tolerance = max(.18, pixel_size * 1.65)
+    limit = max(.55, pixel_size * 3.2)
+    if g.geom_type != "Polygon" or g.is_empty:
+        return g
+    coarse = g.simplify(tolerance, preserve_topology=True)
+    if coarse.geom_type != "Polygon" or g.interiors or round_footprint(g):
         return coarse
-    # Fit dominant facade directions, then recover sharp corners from wall intersections.
-    points = np.asarray(coarse.exterior.coords)
+
+    def acceptable(poly, overlap=.88):
+        return (poly.geom_type == "Polygon" and poly.is_valid and poly.area > 0
+                and poly.intersection(g).area / poly.union(g).area >= overlap
+                and poly.hausdorff_distance(g) <= limit)
+
+    # Fit each run of the original staircase with a length-weighted line.
+    # This also handles trapezoids and wings with genuinely different angles.
+    # Adjacent fitted walls meet at their intersection, rather than at a bevel.
+    raw = np.asarray(g.exterior.coords[:-1], dtype=float)
+    points = np.asarray(coarse.exterior.coords[:-1], dtype=float)
+    lookup = {tuple(v): i for i,v in enumerate(raw)}
+    lines = []
+    for a,b in zip(points, np.roll(points,-1,axis=0)):
+        d = b-a
+        length = np.linalg.norm(d)
+        if length < 1e-8:
+            break
+        axis = d/length
+        origin = (a+b)/2
+        i,j = lookup.get(tuple(a)),lookup.get(tuple(b))
+        if i is not None and j is not None and i != j and length >= 2.5*pixel_size:
+            run = raw[i:j+1] if i<j else np.concatenate((raw[i:],raw[:j+1]))
+            delta = np.diff(run,axis=0)
+            weights = np.linalg.norm(delta,axis=1)
+            mids = (run[1:]+run[:-1])/2
+            if len(mids)>=2 and weights.sum()>0:
+                center = np.average(mids,axis=0,weights=weights)
+                centered = mids-center
+                cov = (centered*weights[:,None]).T @ centered
+                _,vectors = np.linalg.eigh(cov)
+                direction = vectors[:,-1]
+                if abs(np.dot(direction,axis)) >= .95:
+                    axis,origin = direction,center
+        lines.append((origin,axis))
+    general = coarse
+    if len(lines)==len(points) and len(lines)>=3:
+        corners=[]
+        for i,corner in enumerate(points):
+            a,u=lines[i-1];b,v=lines[i]
+            mat=np.column_stack((u,-v))
+            if abs(np.linalg.det(mat))<.20:
+                corners.append(corner);continue
+            hit=a+u*np.linalg.solve(mat,b-a)[0]
+            corners.append(hit if np.linalg.norm(hit-corner)<=limit else corner)
+        candidate=Polygon(corners).simplify(max(.015,pixel_size*.12),preserve_topology=True)
+        if acceptable(candidate):
+            general=candidate
+
+    # Only use a common pair of perpendicular axes when supported by the
+    # actual walls. A real diagonal facade or kink must not be forced square.
+    points = np.asarray(general.exterior.coords)
     edges = np.diff(points, axis=0)
     lengths = np.linalg.norm(edges, axis=1)
     angles = np.arctan2(edges[:, 1], edges[:, 0])
     vote = np.sum(lengths ** 2 * np.exp(4j * angles))
-    if abs(vote) < .60 * np.sum(lengths ** 2):
-        return coarse
+    if abs(vote) < .68 * np.sum(lengths ** 2):
+        return general
     theta = np.angle(vote) / 4
     axes = np.array([[math.cos(theta), -math.sin(theta)], [math.sin(theta), math.cos(theta)]])
     outline = np.asarray(g.exterior.coords) @ axes
     lo, hi = np.percentile(outline, [1, 99], axis=0)
     candidate = Polygon(np.array([[lo[0],lo[1]], [hi[0],lo[1]], [hi[0],hi[1]], [lo[0],hi[1]]]) @ axes.T)
-    if candidate.area and candidate.intersection(g).area / candidate.union(g).area >= .86 and candidate.hausdorff_distance(g) <= max(.75, 3.2*S):
-        return candidate
-    # Preserve real recesses and extensions: fit each substantial wall separately.
     q = points @ axes
+    # Do not discard substantial non-perpendicular runs just to get a rectangle.
+    for a,b in zip(q[:-1],q[1:]):
+        d=np.abs(b-a)
+        if np.linalg.norm(d)>=max(.65,3*pixel_size) and min(d)>.25*max(d):
+            return general
+    if acceptable(candidate,.91) and candidate.hausdorff_distance(g)<=max(.50,2.4*pixel_size):
+        return candidate
+    # Retain separate runs for recesses and extensions in L/U-shaped houses.
     runs = []
     for a, b in zip(q[:-1], q[1:]):
         d = b-a
         length = np.linalg.norm(d)
         axis = int(np.argmax(np.abs(d)))
-        if length < max(.45, 2*S) or abs(d[1-axis]) > .45*abs(d[axis]):
+        if length < max(.30, 2*pixel_size) or abs(d[1-axis]) > .45*abs(d[axis]):
             continue
         offset = (a[1-axis]+b[1-axis])/2
-        if runs and runs[-1][0] == axis and abs(runs[-1][1]-offset) <= max(.35, 1.5*S):
+        if runs and runs[-1][0] == axis and abs(runs[-1][1]-offset) <= max(.20, 1.4*pixel_size):
             _, old, weight = runs[-1]
             runs[-1] = (axis, (old*weight+offset*length)/(weight+length), weight+length)
         else:
             runs.append((axis, offset, length))
-    if len(runs)>1 and runs[0][0]==runs[-1][0] and abs(runs[0][1]-runs[-1][1])<=max(.35,1.5*S):
+    if len(runs)>1 and runs[0][0]==runs[-1][0] and abs(runs[0][1]-runs[-1][1])<=max(.20,1.4*pixel_size):
         a,b=runs[0],runs.pop()
         runs[0]=(a[0],(a[1]*a[2]+b[1]*b[2])/(a[2]+b[2]),a[2]+b[2])
     if len(runs)<4 or any(a[0]==b[0] for a,b in zip(runs,runs[1:]+runs[:1])):
-        return coarse
+        return general
     corners=[]
     for a,b in zip(runs,runs[1:]+runs[:1]):
         corners.append([a[1] if a[0]==1 else b[1], a[1] if a[0]==0 else b[1]])
     fitted=Polygon(np.asarray(corners) @ axes.T)
-    if fitted.is_valid and fitted.area>0 and fitted.intersection(g).area/fitted.union(g).area>=.88 and fitted.hausdorff_distance(g)<=max(.75,3.2*S):
-        return fitted
-    return coarse
+    return fitted if acceptable(fitted,.90) else general
 
 
 def prepare(refresh_mask=False):
