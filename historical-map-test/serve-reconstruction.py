@@ -79,6 +79,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not body.get("consent"):raise ValueError("Bitte Berechnung bestätigen.")
                 if action not in ('objects','surfaces','assign','vision','upscale','restore-ground','relief','restore-relief') and not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
                 key=(DASHBOARD.gemini if DASHBOARD else "") or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or str(body.get("key") or "").strip()
+                from place_registry import number_ocr
+                if action in ("parcels","boundaries") and not number_ocr(slug):actions[action].append("--skip-ocr")
                 if action=="parcels" and (out/"parcel-grid-raw.png").exists():actions["parcels"].append("--local-only")
                 if not key and (action=="semantic" or (action not in ("objects","model","surfaces","assign","local-ocr","vision","upscale","restore-ground","relief","restore-relief") and (action!="parcels" or not (out/"parcel-grid-raw.png").exists())) or (action=="model" and not (out/"gemini-raw.png").exists())):self.json_response({"needsKey":True});return
                 if not JOB_LOCK.acquire(blocking=False):raise ValueError("Berechnung läuft bereits.")
