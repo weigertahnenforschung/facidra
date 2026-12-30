@@ -127,13 +127,108 @@ def read_label_image(path,region):
                     x,y=x0+x/scale,y0+y/scale;bw,bh=bw/scale,bh/scale
                     candidates.append((conf,token,x,y,bw,bh))
         print(f"Lokale OCR · {divisions} × {divisions} Ausschnitte · {len(candidates)} Lesekandidaten",flush=True)
+    # Sparse page OCR sometimes joins consecutive house numbers into one word.
+    # Split the actual glyphs, not the numeric value: separate cadastral cells,
+    # different baselines, different digit heights, and large inter-word gaps
+    # are independent labels. Re-read each isolated group as a single word.
+    rh,rw=region.shape
+    def cell(x,y):
+        return int(region[min(rh-1,max(0,int(y*rh/h))),min(rw-1,max(0,int(x*rw/w)))])
+    reread_cache={}
+    split_count=0;rejected=[]
+    def isolate(conf,token,x,y,bw,bh):
+        nonlocal split_count
+        if not token.isdigit() or len(token)<2:return [(conf,token,x,y,bw,bh)]
+        x0,y0=max(0,int(np.floor(x))),max(0,int(np.floor(y)))
+        x1,y1=min(w,int(np.ceil(x+bw))),min(h,int(np.ceil(y+bh)))
+        if x1<=x0 or y1<=y0:return [(conf,token,x,y,bw,bh)]
+        # Work with native glyph components after long boundary lines were removed.
+        binary=(clean[y0:y1,x0:x1]<155).astype(np.uint8)
+        _,glyphs,stats,_=cv2.connectedComponentsWithStats(binary,connectivity=8)
+        chars=[]
+        for k,(gx,gy,gw,gh,area) in enumerate(stats[1:],1):
+            if gh<max(4,bh*.25) or gw>gh*1.35 or gw<1 or area<max(4,gh*.6):continue
+            chars.append((int(gx),int(gy),int(gw),int(gh),k))
+        if len(chars)<2:return [(conf,token,x,y,bw,bh)]
+        median=float(np.median([q[3] for q in chars]))
+        chars=[q for q in chars if q[3]>=median*.55]
+        chars.sort(key=lambda q:q[0]+q[2]*.5)
+        if len(chars)<2:return [(conf,token,x,y,bw,bh)]
+        groups=[[chars[0]]]
+        for c in chars[1:]:
+            prev=groups[-1][-1];ax,ay,aw,ah,_=prev;bx,by,bw2,bh2,_=c
+            ca=cell(x0+ax+aw/2,y0+ay+ah/2);cb=cell(x0+bx+bw2/2,y0+by+bh2/2)
+            offset=abs((ay+ah*.5)-(by+bh2*.5))
+            baseline=abs((ay+ah)-(by+bh2));height_delta=abs(ah-bh2)
+            gap=bx-(ax+aw);ref=max(ah,bh2,1)
+            separate=(ca>0 and cb>0 and ca!=cb) or offset>ref*.35 or baseline>ref*.37 or height_delta>ref*.38 or gap>ref*.48
+            if separate:groups.append([c])
+            else:groups[-1].append(c)
+        if len(groups)==1:return [(conf,token,x,y,bw,bh)]
+        split_count+=1
+        output=[]
+        for group in groups:
+            l=min(q[0] for q in group);t=min(q[1] for q in group)
+            r=max(q[0]+q[2] for q in group);b=max(q[1]+q[3] for q in group)
+            key=(x0+l,y0+t,x0+r,y0+b)
+            if key not in reread_cache:
+                component_ids=[q[4] for q in group]
+                # Other labels and grid strokes are absent from this crop.
+                tile=np.where(np.isin(glyphs[t:b,l:r],component_ids),0,255).astype(np.uint8)
+                scale=max(2,min(5,round(46/max(1,b-t))))
+                tile=cv2.resize(tile,None,fx=scale,fy=scale,interpolation=cv2.INTER_CUBIC)
+                tile=cv2.copyMakeBorder(tile,12,12,12,12,cv2.BORDER_CONSTANT,value=255)
+                _,buf=cv2.imencode(".png",tile)
+                proc=subprocess.run(["tesseract","stdin","stdout","-l","eng","--psm","10" if len(group)==1 else "7","--dpi","300","-c","tessedit_char_whitelist="+whitelist,"tsv"],input=buf.tobytes(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,env=env)
+                words=[]
+                for row in csv.DictReader(io.StringIO(proc.stdout.decode(errors="replace")),delimiter="\t"):
+                    try:
+                        value=row.get("text","").strip();score=float(row["conf"])
+                        if re.fullmatch(r"[0-9]+[a-zA-Z]?(?:[/.-][0-9]+[a-zA-Z]?)*[½¼¾]?",value) and score>=15:words.append((score,value))
+                    except (ValueError,KeyError):continue
+                reread_cache[key]=max(words,default=None)
+            result=reread_cache[key]
+            if result:
+                score,value=result
+                output.append((score,value,key[0],key[1],key[2]-key[0],key[3]-key[1]))
+            elif len(chars)==len(token) and conf>=50:
+                # If every original digit has a physical box, retain that
+                # literal OCR character rather than inventing a concatenation.
+                value="".join(token[chars.index(q)] for q in group)
+                output.append((min(conf,45),value,key[0],key[1],key[2]-key[0],key[3]-key[1]))
+        if not output:
+            rejected.append({"number":token,"point":[(x+bw/2)/w*1000,(y+bh/2)/h*1000],"bbox":[x/w*1000,y/h*1000,(x+bw)/w*1000,(y+bh)/h*1000],"reason":"Mehrere getrennte Textgruppen; Einzel-OCR unsicher"})
+        return output
+    separated=[]
+    for candidate in candidates:separated.extend(isolate(*candidate))
+    print(f"Lokale OCR · {split_count} verbundene Lesungen in einzelne Beschriftungen aufgeteilt.",flush=True)
+    # Another tile may still have reported the original merged word even
+    # though isolated labels were recovered by a different tile. Reject it
+    # before confidence sorting, otherwise a higher-confidence "1234" could
+    # survive alongside its four component numbers.
+    def overlap(a,b):
+        _,_,x,y,w0,h0=a;_,_,u,v,w1,h1=b
+        return max(0,min(x+w0,u+w1)-max(x,u))*max(0,min(y+h0,v+h1)-max(y,v))
+    def independent(a,b):
+        _,_,x,y,w0,h0=a;_,_,u,v,w1,h1=b
+        if overlap(a,b)>.25*min(w0*h0,w1*h1):return False
+        ca=cell(x+w0/2,y+h0/2);cb=cell(u+w1/2,v+h1/2)
+        return (ca>0 and cb>0 and ca!=cb) or abs(y+h0/2-v-h1/2)>.35*max(h0,h1) or abs(h0-h1)>.38*max(h0,h1) or max(u-x-w0,x-u-w1)>.48*max(h0,h1)
+    candidates=[]
+    for a in separated:
+        _,token,x,y,bw,bh=a
+        if token.isdigit() and len(token)>1:
+            inside=[b for b in separated if len(b[1])<len(token) and b[4]<bw*.88 and overlap(a,b)>=.72*b[4]*b[5]]
+            # Distinct text boxes, not repeat reads of one label.
+            if any(independent(b,c) for i,b in enumerate(inside) for c in inside[i+1:]):continue
+        candidates.append(a)
     # Only deduplicate re-reads of the same physical glyph box, not equal
     # numbers on other plots. Preserve exact OCR bounding box and midpoint.
     accepted=[]
     for conf,number,x,y,bw,bh in sorted(candidates,reverse=True):
         cx,cy=x+bw/2,y+bh/2
         if not (0<=cx<w and 0<=cy<h):continue
-        if any(abs(cx-u)<=max(2,min(bw,b)*.5) and abs(cy-v)<=max(2,min(bh,a)*.55) for u,v,b,a in accepted):continue
+        if any((abs(cx-u)<=max(2,min(bw,b)*.5) and abs(cy-v)<=max(2,min(bh,a)*.55)) or (cell(cx,cy)==cell(u,v) and max(0,min(x+bw,u+b/2)-max(x,u-b/2))*max(0,min(y+bh,v+a/2)-max(y,v-a/2))>=.68*min(bw*bh,b*a)) for u,v,b,a in accepted):continue
         accepted.append((cx,cy,bw,bh))
         bbox=[x/w*1000,y/h*1000,(x+bw)/w*1000,(y+bh)/h*1000]
         record={"number":number,"kind":"parcel","bbox":bbox,"point":[(bbox[0]+bbox[2])/2,(bbox[1]+bbox[3])/2],"confidence":round(conf,1)}
@@ -145,7 +240,7 @@ def read_label_image(path,region):
             if len(matches)==1:
                 pt=matches[0];record["target_point"]=[pt[0]/w*1000,pt[1]/h*1000]
         readings.append(record)
-    return readings,[]
+    return readings,rejected
 
 def propagate_ownership(grid,original,region,by_region,scene,meta):
     marked=orange_pixels(grid)
@@ -739,7 +834,7 @@ def main():
     if (args.resume_ocr or (args.refresh_ocr and not args.refresh)) and need_image:
         raise SystemExit("Passendes Grenzbild fehlt. Bitte zuerst Grenzbild erstellen; keine API-Kosten.")
     def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":image_model,"method":"image-ocr-v1","label_revision":3}
-    need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or args.reread_local or not cached(ocr_path,ocr_signature()) or read(ocr_path).get("method")!="image-ocr-v1" or (not args.assign_only and read(ocr_path).get("local_ocr_revision")!=3))
+    need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or args.reread_local or not cached(ocr_path,ocr_signature()) or read(ocr_path).get("method")!="image-ocr-v1" or (not args.assign_only and read(ocr_path).get("local_ocr_revision")!=4))
     if args.vision_ocr:
         if need_image:raise SystemExit("Passendes Grenzbild fehlt. Keine API-Anfrage.")
         need_ocr=False
@@ -787,7 +882,7 @@ def main():
         if not readings:raise RuntimeError("Keine sicheren OCR-Nummern auf der Gemini-Nummernkarte. Vorhandene Bilder bleiben erhalten.")
         if not need_label and cached(ocr_path,osig):
             atomic_bytes(OUT/"parcel-grid-ocr-before-local-upgrade.json",ocr_path.read_bytes())
-        raw={"signature":osig,"method":"image-ocr-v1","local_ocr_revision":3,"readings":readings,"unassigned":rejected,"usage":read(label_meta).get("usage",{})}
+        raw={"signature":osig,"method":"image-ocr-v1","local_ocr_revision":4,"readings":readings,"unassigned":rejected,"usage":read(label_meta).get("usage",{})}
         write_json(ocr_path,raw)
     raw=read(ocr_path) if cached(ocr_path,osig) else {}
     if raw.get("method")=="apple-vision-regions" and not args.vision_ocr:
