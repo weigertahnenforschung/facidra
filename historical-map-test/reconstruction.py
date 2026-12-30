@@ -48,48 +48,67 @@ def local_xyz(x,y,z):
 def rgb(name):return np.array(Image.open(SOURCE/name).convert("RGB"))
 
 def lod2():
-    """Official 2-km CityGML. Roof/wall coordinates remain in original UTM meters."""
-    if p.REGION=="bw":
-        return [],[],["Baden-Württemberg: heutige Gebäude aus OSM (kein bayerisches LoD2)."]
-    out=[]; errors=[]; sources=[]
-    for east in range(int(A[0]//2000)*2,int(A[2]//2000)*2+1,2):
-        for north in range(int(A[1]//2000)*2,int(A[3]//2000)*2+1,2):
-            name=f"{east}_{north}.gml"; url=f"{LOD}/{name}"
+    """Official 2-km CityGML (BY GML / BW ZIP), in ETRS89 UTM32 meters."""
+    import zipfile
+    out=[];errors=[];sources=[];seen=set()
+    bw=p.REGION=="bw"
+    # BW's 2-km ZIPs have odd east and even north kilometre origins.
+    xoffset=1 if bw else 0
+    x0=int(math.floor((A[0]/1000-xoffset)/2))*2+xoffset
+    x1=int(math.floor((A[2]/1000-xoffset)/2))*2+xoffset
+    y0=int(math.floor(A[1]/2000))*2
+    y1=int(math.floor(A[3]/2000))*2
+    def parse(stream):
+        for event,elem in ET.iterparse(stream,events=("end",)):
+            if elem.tag.split("}")[-1]!="cityObjectMember":continue
+            faces=[];ground=[];roofs=[]
+            for surf in elem.iter():
+                kind=surf.tag.split("}")[-1]
+                if kind not in ("RoofSurface","WallSurface","GroundSurface","ClosureSurface"):continue
+                for pg in (v for v in surf.iter() if v.tag.split("}")[-1]=="Polygon"):
+                    rings=[]
+                    for ring in (v for v in pg.iter() if v.tag.split("}")[-1]=="LinearRing"):
+                        pos=next((v for v in ring.iter() if v.tag.split("}")[-1]=="posList"),None)
+                        if pos is not None and pos.text:
+                            v=np.fromstring(pos.text,sep=" ")
+                        else:
+                            v=np.fromstring(" ".join(v.text or "" for v in ring.iter() if v.tag.split("}")[-1]=="pos"),sep=" ")
+                        if len(v)<9 or len(v)%3:continue
+                        rr=v.reshape(-1,3)
+                        if np.linalg.norm(rr[0]-rr[-1])<.001:rr=rr[:-1]
+                        if len(rr)>=3:rings.append(rr)
+                    if not rings:continue
+                    outer=rings[0]
+                    if kind in ("RoofSurface","GroundSurface"):
+                        try:
+                            q=make_valid(Polygon(outer[:,:2],[r[:,:2] for r in rings[1:]]))
+                            if kind=="GroundSurface":ground.extend(parts(q))
+                            else:roofs.extend(parts(q))
+                        except Exception:pass
+                    faces.append({"kind":"roof" if kind=="RoofSurface" else "ground" if kind=="GroundSurface" else "wall","rings":[[local_xyz(*v) for v in r] for r in rings]})
+            base=unary_union(ground or roofs)
+            if not base.is_empty and base.intersects(BOUNDS) and base.area>4:
+                bld=next((v for v in elem.iter() if v.tag.split("}")[-1]=="Building"),None)
+                ident=next((v for k,v in bld.attrib.items() if k.split("}")[-1]=="id"),"lod-"+str(len(out))) if bld is not None else "lod-"+str(len(out))
+                if ident not in seen:
+                    seen.add(ident);out.append({"id":ident,"poly":base,"faces":faces,"source":"LoD2","tags":{}})
+            elem.clear()
+    for east in range(x0,x1+1,2):
+        for north in range(y0,y1+1,2):
+            name=f"LoD2_32_{east}_{north}_2_bw.zip" if bw else f"{east}_{north}.gml"
+            url=f"https://opengeodata.lgl-bw.de/data/lod2/{name}" if bw else f"{LOD}/{name}"
             try:
-                raw=p.fetch(url,"lod2/"+name)
+                raw=p.fetch(url,("lod2-bw/" if bw else "lod2/")+name)
+                if bw:
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        members=[v for v in archive.infolist() if v.filename.lower().endswith((".gml",".xml")) and not v.is_dir()]
+                        if not members:raise ValueError("Keine CityGML-Dateien im ZIP")
+                        for member in members:
+                            with archive.open(member) as stream:parse(stream)
+                else:parse(io.BytesIO(raw))
                 sources.append(url)
-                for event,elem in ET.iterparse(io.BytesIO(raw),events=("end",)):
-                    if elem.tag.split("}")[-1]!="cityObjectMember":continue
-                    faces=[]; ground=[]; roofs=[]
-                    for surf in elem.iter():
-                        kind=surf.tag.split("}")[-1]
-                        if kind not in ("RoofSurface","WallSurface","GroundSurface","ClosureSurface"):continue
-                        for pg in surf.iter(GML+"Polygon"):
-                            rings=[]
-                            for ring in pg.iter(GML+"LinearRing"):
-                                pos=ring.find(GML+"posList")
-                                if pos is None or not pos.text:continue
-                                v=np.fromstring(pos.text,sep=" ")
-                                if len(v)<9 or len(v)%3:continue
-                                rr=v.reshape(-1,3)
-                                if np.linalg.norm(rr[0]-rr[-1])<.001:rr=rr[:-1]
-                                if len(rr)>=3:rings.append(rr)
-                            if not rings:continue
-                            outer=rings[0]
-                            if kind in ("RoofSurface","GroundSurface"):
-                                try:
-                                    q=make_valid(Polygon(outer[:,:2],[r[:,:2] for r in rings[1:]]))
-                                    if kind=="GroundSurface":ground.extend(parts(q))
-                                    else:roofs.extend(parts(q))
-                                except Exception:pass
-                            faces.append({"kind":"roof" if kind=="RoofSurface" else "ground" if kind=="GroundSurface" else "wall","rings":[[local_xyz(*v) for v in r] for r in rings]})
-                    base=unary_union(ground or roofs)
-                    if not base.is_empty and base.intersects(BOUNDS) and base.area>4:
-                        bld=next((v for v in elem.iter() if v.tag.split("}")[-1]=="Building"),None)
-                        ident=bld.get(GML+"id","lod-"+str(len(out))) if bld is not None else "lod-"+str(len(out))
-                        out.append({"id":ident,"poly":base,"faces":faces,"source":"LoD2","tags":{}})
-                    elem.clear()
-            except Exception as e: errors.append(f"{name}: {e}")
+            except Exception as e:errors.append(f"{name}: {e}")
+    if bw:log(f"LGL-BW LoD2: {len(out)} Gebäude aus {len(sources)} Kacheln; {len(errors)} Kachelfehler.")
     return out,sources,errors
 
 def osm_data():
@@ -477,13 +496,19 @@ def fit_building_outline(g, pixel_size=S):
     if g.geom_type != "Polygon" or g.is_empty:
         return g
     coarse = g.simplify(tolerance, preserve_topology=True)
-    if coarse.geom_type != "Polygon" or g.interiors or round_footprint(g):
+    if coarse.geom_type != "Polygon" or g.interiors or round_footprint(g) or round_footprint(coarse):
         return coarse
 
     def acceptable(poly, overlap=.88):
         return (poly.geom_type == "Polygon" and poly.is_valid and poly.area > 0
                 and poly.intersection(g).area / poly.union(g).area >= overlap
                 and poly.hausdorff_distance(g) <= limit)
+
+    # A second, resolution-limited simplification removes multi-pixel jitter
+    # without replacing irregular plans by rectangles.
+    cleaner=g.simplify(max(.30,pixel_size*2.35),preserve_topology=True)
+    if acceptable(cleaner,.92) and len(cleaner.exterior.coords)<len(coarse.exterior.coords):
+        coarse=cleaner
 
     # Fit each run of the original staircase with a length-weighted line.
     # This also handles trapezoids and wings with genuinely different angles.
@@ -527,6 +552,30 @@ def fit_building_outline(g, pixel_size=S):
         candidate=Polygon(corners).simplify(max(.015,pixel_size*.12),preserve_topology=True)
         if acceptable(candidate):
             general=candidate
+
+    # Remove tiny raster bevels between substantial walls by intersecting
+    # the two wall trends. Leave longer bevels and real recesses untouched.
+    ring=list(np.asarray(general.exterior.coords[:-1],dtype=float))
+    for _ in range(min(32,len(ring))):
+        if len(ring)<=4:break
+        merged=False
+        for i in range(len(ring)):
+            a,u,v,b=(ring[(i+j)%len(ring)] for j in (-1,0,1,2))
+            left,right=np.linalg.norm(u-a),np.linalg.norm(b-v)
+            middle=np.linalg.norm(v-u)
+            if not .015<middle<=max(.60,pixel_size*3.4) or min(left,right)<max(1.0,middle*2.5):continue
+            du,dv=(u-a)/left,(b-v)/right
+            mat=np.column_stack((du,-dv))
+            if abs(np.linalg.det(mat))<.55 or abs(np.dot(du,dv))>.70:continue
+            t,w=np.linalg.solve(mat,v-u)
+            hit=u+t*du
+            if t<-.05 or w>.05 or max(np.linalg.norm(hit-u),np.linalg.norm(hit-v))>max(.55,pixel_size*3.2):continue
+            ordered=ring[i:]+ring[:i]
+            trial=[hit]+ordered[2:]
+            candidate=Polygon(trial)
+            if acceptable(candidate,.91):
+                ring=trial;general=candidate;merged=True;break
+        if not merged:break
 
     # Only use a common pair of perpendicular axes when supported by the
     # actual walls. A real diagonal facade or kink must not be forced square.
