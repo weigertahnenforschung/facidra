@@ -1,8 +1,47 @@
 import * as THREE from 'three';
 
+// Receiver-plane shadow filtering: each shadow-map texel is compared to the
+// depth of the SAME receiving plane at that texel, not its centre pixel depth.
+// This eliminates the repeating self-shadow bands on slopes and thin roofs
+// without moving the receiver away from the caster or switching off shadows.
+let historicalShadowFilterInstalled=false;
+function installHistoricalShadowFilter(){
+ if(historicalShadowFilterInstalled)return;
+ const source=THREE.ShaderChunk.shadowmap_pars_fragment,start=source.indexOf('float getShadow('),end=source.indexOf('// cubeToUV()',start);
+ if(start<0||end<0)return;
+ const filter=`
+#if defined( SHADOWMAP_TYPE_PCF )
+ float historicalDepthTap(sampler2D depths, vec2 cell, vec2 size, vec2 pixel, float z, vec2 slope) {
+  vec2 uv=(cell+vec2(.5))/size;
+  if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return 1.;
+  return texture2DCompare(depths,uv,z+dot(cell-pixel,slope));
+ }
+ float getShadow(sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, float shadowRadius, vec4 shadowCoord) {
+  vec3 coord=shadowCoord.xyz/shadowCoord.w;
+  vec2 pixel=coord.xy*shadowMapSize-vec2(.5);
+  vec2 dx=dFdx(pixel),dy=dFdy(pixel);
+  float zx=dFdx(coord.z),zy=dFdy(coord.z),det=dx.x*dy.y-dx.y*dy.x;
+  vec2 slope=vec2(0.);
+  if(abs(det)>1.e-6)slope=clamp(vec2(zx*dy.y-zy*dx.y,dx.x*zy-dy.x*zx)/det,vec2(-.025),vec2(.025));
+  if(any(lessThan(coord,vec3(0.)))||any(greaterThan(coord,vec3(1.))))return 1.;
+  vec2 base=floor(pixel),f=fract(pixel);
+  float z=coord.z+shadowBias;
+  float a=historicalDepthTap(shadowMap,base,shadowMapSize,pixel,z,slope);
+  float b=historicalDepthTap(shadowMap,base+vec2(1.,0.),shadowMapSize,pixel,z,slope);
+  float c=historicalDepthTap(shadowMap,base+vec2(0.,1.),shadowMapSize,pixel,z,slope);
+  float d=historicalDepthTap(shadowMap,base+vec2(1.),shadowMapSize,pixel,z,slope);
+  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+ }
+#else
+`;
+ THREE.ShaderChunk.shadowmap_pars_fragment=source.slice(0,start)+filter+source.slice(start,end)+'\n#endif\n'+source.slice(end);
+ historicalShadowFilterInstalled=true;
+}
+
 // Shadow maps are world-space and cached until the sun or scene actually changes.
 // Fit the orthographic light frustum to the terrain instead of wasting texels on empty space.
 export function configureHistoricalShadows(renderer,sun,data){
+ installHistoricalShadowFilter();
  const size=data.size, mobile=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
  const resolution=Math.min(mobile?2048:4096,renderer.capabilities.maxTextureSize);
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
@@ -20,8 +59,9 @@ export function configureHistoricalShadows(renderer,sun,data){
   const cx=Math.round((extent.min.x+extent.max.x)*.5/texel)*texel,cy=Math.round((extent.min.y+extent.max.y)*.5/texel)*texel;
   Object.assign(cam,{left:cx-width/2,right:cx+width/2,bottom:cy-width/2,top:cy+width/2,near:Math.max(.5,-extent.max.z-pad),far:Math.max(1,-extent.min.z+pad)});
   cam.updateProjectionMatrix();const e=Math.max(0,sun.position.y/sun.position.length());
-  sun.shadow.bias=-THREE.MathUtils.lerp(.00044,.00025,THREE.MathUtils.smoothstep(e,.08,.55));
-  sun.shadow.normalBias=THREE.MathUtils.clamp(texel*1.1+(1-e)*.045,.065,.30);
+  // Only centimetres of depth bias, no displaced surface normals: eaves can shadow the wall directly below.
+  sun.shadow.bias=-Math.max(.035,texel*.06)/Math.max(1,cam.far-cam.near);
+  sun.shadow.normalBias=0;
   renderer.shadowMap.needsUpdate=true;
  };
 }
@@ -432,7 +472,12 @@ function faceGeometry(face,datum,size){
  if(!normal)return null;let second=normal.clone().cross(axis).normalize();
  const flat=rings.map(r=>r.map(v=>{let d=v.clone().sub(origin);return new THREE.Vector2(d.dot(axis),d.dot(second))}));
  const tris=THREE.ShapeUtils.triangulateShape(flat[0],flat.slice(1));let vs=rings.flat(),pts=[],uv=[];
- for(let tri of tris)for(let k of tri){let v=vs[k];pts.push(v.x,v.y,v.z);uv.push(v.x/size+.5,.5-v.z/size)}
+ for(let tri of tris){
+  if(face.kind==='roof'||face.kind==='estimated-roof'){
+   const [a,b,c]=tri.map(i=>vs[i]);if(b.clone().sub(a).cross(c.clone().sub(a)).y<0)tri=[tri[0],tri[2],tri[1]];
+  }
+  for(let k of tri){let v=vs[k];pts.push(v.x,v.y,v.z);uv.push(v.x/size+.5,.5-v.z/size)}
+ }
  if(!pts.length)return null;let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();return g;
 }
 function historicSurface(kind){
@@ -810,7 +855,7 @@ export function makeBuildings(data,items,texture,custom={}){
  // Repair short raster chamfers only when two much longer wall directions
  // meet close to a right angle. Preserve deliberate curves and irregular plans.
  function sharpenRasterCorners(b){
-  if(b.type!=='estimated'||b.preserve_historical_dimensions||/tower|church|chapel|castle/i.test(String(b.special_kind||'')))return b;
+  if(b.type!=='estimated'||b.preserve_historical_dimensions||b.unflaredRoofFaces||/tower|church|chapel|castle/i.test(String(b.special_kind||'')))return b;
   const ring=b.outline;if(!Array.isArray(ring)||ring.length<5)return b;
   const p=ring.slice();if(Math.hypot(p[0][0]-p.at(-1)[0],p[0][1]-p.at(-1)[1])<.001)p.pop();
   const n=p.length,changes=[],len=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
@@ -846,8 +891,9 @@ export function makeBuildings(data,items,texture,custom={}){
   if(canExtend)for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;for(const ring of f.rings||[])for(let k=0;k<ring.length;k++){const a=ring[k],c=ring[(k+1)%ring.length],span=Math.hypot(c[0]-a[0],c[2]-a[2]);if(span<.7)continue;const au=u(a),cu=u(c),av=v(a),cv=v(c),axis=Math.abs(au-cu)<.12&&Math.abs(av-cv)>.5?0:Math.abs(av-cv)<.12&&Math.abs(au-cu)>.5?1:-1;if(axis<0)continue;const mid=axis?(av+cv)/2:(au+cu)/2,side=(axis?2:0)+(mid<0?0:1);if(Math.abs(mid)<ends[side].roof*.78)continue;const samples=Math.max(2,Math.ceil(span/.65));for(let j=1;j<samples;j++){const t=j/samples,p=a.map((v,k)=>v+(c[k]-v)*t),[du,dv]=shift(p);limit[side]=Math.min(limit[side],axis?roofClearance(i,p,-dv*rz,dv*rx):roofClearance(i,p,du*rx,du*rz))}}}
   const expand=p=>{if(!canExtend)return p;let [du,dv]=shift(p);du*=limit[u(p)<0?0:1];dv*=limit[v(p)<0?2:3];
    const a=roofClearance(i,p,du*rx,du*rz),b=roofClearance(i,p,-dv*rz,dv*rx),dx=du*a*rx-dv*b*rz,dz=du*a*rz+dv*b*rx,f=roofClearance(i,p,dx,dz);
-   // Correct pre-existing overlaps only if the original roof is genuinely inside the adjacent building.
-   if(nearbyRoof(i,p[0],p[2],p[1])){const ax=p[0]-center[0],az=p[2]-center[1],l=Math.hypot(ax,az)||1;if(nearbyRoof(i,p[0]-ax/l*.06,p[2]-az/l*.06,p[1]))for(let d=.10;d<=.85;d+=.05){const x=p[0]-ax/l*d,z=p[2]-az/l*d;if(!nearbyRoof(i,x,z,p[1]))return [x,p[1],z]}}
+   // Never pull an original roof vertex inward into a neighbouring wall:
+   // this folds or tears adjoining triangles. Limit only the added overhang.
+   if(nearbyRoof(i,p[0],p[2],p[1]))return p;
    return [p[0]+dx*f,p[1],p[2]+dz*f]};
   for(const f of b.faces||[]){
    if(f.kind==='wall'){const key=(f.rings||[]).map(r=>[...new Set(r.map(p=>p.map(v=>Math.round(v*1000)).join(',')))].sort().join('|')).sort().join('/');if(seenFaces.has(key))continue;seenFaces.add(key)}
@@ -1755,7 +1801,20 @@ function shapeEstimatedEaves(b){
   if(f.kind!=='estimated-roof'||f.rings.length!==1)return [f];
   const r=f.rings[0],min=Math.min(...r.map(p=>p[1])),max=Math.max(...r.map(p=>p[1]));
   if(max-min<.02)return [f];
-  const result=[];for(let i=1;i<levels.length;i++){if(max<=levels[i-1]+1e-7||min>=levels[i]-1e-7)continue;const ring=clip(clip(r,levels[i-1],true),levels[i],false);if(ring.length>=3)result.push({...f,rings:[ring.map(bend)],roofUVReference:r})}
+  // Clipping a concave polygon can produce disconnected components. Triangulate
+  // it first so each clipped piece remains convex and cannot lose a roof section.
+  let sign=0,concave=false;
+  for(let i=0;i<r.length;i++){const a=r[i],q=r[(i+1)%r.length],c=r[(i+2)%r.length],cross=(q[0]-a[0])*(c[2]-q[2])-(q[2]-a[2])*(c[0]-q[0]);if(Math.abs(cross)<1e-7)continue;const z=Math.sign(cross);if(sign&&z!==sign)concave=true;sign=z}
+  const polygons=concave?THREE.ShapeUtils.triangulateShape(r.map(p=>new THREE.Vector2(p[0],p[2])),[]).map(t=>t.map(j=>r[j])):[r];
+  if(!polygons.length)return [f];
+  const result=[];
+  for(const polygon of polygons)for(let i=1;i<levels.length;i++){
+   const ys=polygon.map(p=>p[1]),pmin=Math.min(...ys),pmax=Math.max(...ys);
+   if(pmax<=levels[i-1]+1e-7||pmin>=levels[i]-1e-7)continue;
+   const ring=clip(clip(polygon,levels[i-1],true),levels[i],false);
+   if(ring.length>2&&Math.hypot(...ring[0].map((v,j)=>v-ring.at(-1)[j]))<1e-7)ring.pop();
+   if(ring.length>=3)result.push({...f,rings:[ring.map(bend)],roofUVReference:r});
+  }
   return result.length?result:[f];
  });
  return {...b,faces,unflaredRoofFaces:roofs};
