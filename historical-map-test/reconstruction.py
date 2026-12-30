@@ -75,6 +75,9 @@ def lod2():
                             v=np.fromstring(" ".join(v.text or "" for v in ring.iter() if v.tag.split("}")[-1]=="pos"),sep=" ")
                         if len(v)<9 or len(v)%3:continue
                         rr=v.reshape(-1,3)
+                        # Some UTM32 exports include the zone prefix (EPSG:4647).
+                        if bw and np.all((rr[:,0]>32000000)&(rr[:,0]<33000000)):
+                            rr=rr.copy();rr[:,0]-=32000000
                         if np.linalg.norm(rr[0]-rr[-1])<.001:rr=rr[:-1]
                         if len(rr)>=3:rings.append(rr)
                     if not rings:continue
@@ -108,7 +111,10 @@ def lod2():
                 else:parse(io.BytesIO(raw))
                 sources.append(url)
             except Exception as e:errors.append(f"{name}: {e}")
-    if bw:log(f"LGL-BW LoD2: {len(out)} Gebäude aus {len(sources)} Kacheln; {len(errors)} Kachelfehler.")
+    if bw:
+        log(f"LGL-BW LoD2: {len(out)} Gebäude aus {len(sources)} Kacheln; {len(errors)} Kachelfehler.")
+        for error in errors:log("LGL-BW: "+error)
+        if not out and sources:log("LGL-BW: ZIP empfangen, aber keine passenden Gebäude im ausgewählten Ausschnitt gefunden.")
     return out,sources,errors
 
 def osm_data():
@@ -383,6 +389,17 @@ def substantial_remainder(g,min_width=1.8,min_area=7.0):
                     result.append(q)
     return parts(unary_union(result)) if result else []
 
+def is_wall_strip(g):
+    """Recognize long narrow enclosing walls even when their plan bends.
+    An oriented bounding box alone misses a curved or L-shaped strip.
+    Never use this to discard independently identified official 3D buildings.
+    """
+    if g.is_empty or g.geom_type!="Polygon" or g.area<=0 or g.length<=0:return False
+    width=2*g.area/g.length
+    length=g.length/2-width
+    if length<42 or width>5.2 or length/max(width,.01)<10:return False
+    return g.buffer(-2.6,join_style=2).area/g.area<.23
+
 def split_removed_record(g,ident,reason):
     rect=g.minimum_rotated_rectangle
     coords=list(rect.exterior.coords)
@@ -491,12 +508,23 @@ def record_modern(b,terrain):
 def fit_building_outline(g, pixel_size=S):
     """Fit actual facade lines at the source raster resolution, not the map axes."""
     pixel_size = max(.001, float(pixel_size))
-    tolerance = max(.18, pixel_size * 1.65)
-    limit = max(.55, pixel_size * 3.2)
+    # The longest facades can contain metre-scale segmentation jitter even
+    # when the underlying raster is high resolution. Accept a stronger fit
+    # only if the resulting footprint still matches the source.
+    span=max(g.bounds[2]-g.bounds[0],g.bounds[3]-g.bounds[1]) if not g.is_empty else 0
+    tolerance = max(.22, pixel_size * 2.1)
+    limit = max(.80, pixel_size * 4.5, min(1.6,span*.035))
     if g.geom_type != "Polygon" or g.is_empty:
         return g
     coarse = g.simplify(tolerance, preserve_topology=True)
-    if coarse.geom_type != "Polygon" or g.interiors or round_footprint(g) or round_footprint(coarse):
+    if coarse.geom_type != "Polygon" or round_footprint(g) or round_footprint(coarse):
+        return coarse
+    if g.interiors:
+        # A courtyard must not prevent the exterior facade line fit.
+        shell=fit_building_outline(Polygon(g.exterior),pixel_size)
+        candidate=Polygon(shell.exterior.coords,[r.coords for r in g.interiors])
+        if candidate.is_valid and candidate.intersection(g).area/candidate.union(g).area>=.88:
+            return candidate
         return coarse
 
     def acceptable(poly, overlap=.88):
@@ -506,9 +534,10 @@ def fit_building_outline(g, pixel_size=S):
 
     # A second, resolution-limited simplification removes multi-pixel jitter
     # without replacing irregular plans by rectangles.
-    cleaner=g.simplify(max(.30,pixel_size*2.35),preserve_topology=True)
-    if acceptable(cleaner,.92) and len(cleaner.exterior.coords)<len(coarse.exterior.coords):
-        coarse=cleaner
+    for tol in (max(.38,pixel_size*3.0),max(.65,pixel_size*4.0,min(1.35,span*.028))):
+        cleaner=g.simplify(tol,preserve_topology=True)
+        if acceptable(cleaner,.89) and len(cleaner.exterior.coords)<len(coarse.exterior.coords):
+            coarse=cleaner
 
     # Fit each run of the original staircase with a length-weighted line.
     # This also handles trapezoids and wings with genuinely different angles.
@@ -917,6 +946,9 @@ def prepare(refresh_mask=False):
     for i,(score,g) in enumerate(hist):
         for part in parts(g):
             ident=f"historic-{i}"
+            if i not in castle_types and (i not in pairs or not modern[pairs[i]]["faces"]) and is_wall_strip(part):
+                removed_fragments.append(split_removed_record(part,ident,"Lange schmale Mauer statt Gebäude"))
+                continue
             if i in castle_types:
                 record=model_castle(part,terrain,ident,castle_types[i]=="castle_tower")
             elif i in pairs:
