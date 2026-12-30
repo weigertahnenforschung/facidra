@@ -296,15 +296,18 @@ export function terrain(data,texture,details=null,custom={}){
  data.renderedGround={heights,subdivisions};
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
+ const wellCuts=(data.wells||[]).filter(w=>w.center?.length===2&&Number.isFinite(w.radius)).map(w=>new THREE.Vector3(w.center[0],w.center[1],Math.max(.25,w.radius*.72)));
  const cloudTime={value:0};mat.onBeforeCompile=shader=>{
+ if(wellCuts.length)shader.uniforms.wellCuts={value:wellCuts};
  shader.uniforms.cloudTime=cloudTime;shader.uniforms.harvestMask={value:vegetation.tex};shader.uniforms.mudMask={value:mud.tex};shader.uniforms.yardMask={value:data.yardSurface?.tex||mud.tex};shader.uniforms.yardEnabled={value:data.yardSurface?1:0};shader.uniforms.localGrass={value:data.localGrassColor};shader.uniforms.localEarth={value:data.localEarthColor};shader.uniforms.mudTexel={value:1/mud.tex.image.width};shader.uniforms.yardTexel={value:1/(data.yardSurface?.n||1)};shader.uniforms.mudSize={value:s};shader.uniforms.mudColor={value:custom['mud-color']||texture};shader.uniforms.mudNormal={value:custom['mud-normal']||mud.tex};shader.uniforms.mudRoughness={value:custom['mud-roughness']||mud.tex};shader.uniforms.mudHeight={value:custom['mud-height']||mud.tex};
  shader.vertexShader='varying vec3 cloudWorld;varying vec2 mudLocal;\n'+shader.vertexShader;
  shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;mudLocal=position.xz;');
- shader.fragmentShader=`varying vec3 cloudWorld;varying vec2 mudLocal;uniform float cloudTime,mudSize,yardEnabled,mudTexel,yardTexel;uniform vec3 localGrass,localEarth;uniform sampler2D mudMask,mudColor,mudNormal,mudRoughness,mudHeight,yardMask,harvestMask;
+ shader.fragmentShader=`${wellCuts.length?'uniform vec3 wellCuts['+wellCuts.length+'];':''}\nvarying vec3 cloudWorld;varying vec2 mudLocal;uniform float cloudTime,mudSize,yardEnabled,mudTexel,yardTexel;uniform vec3 localGrass,localEarth;uniform sampler2D mudMask,mudColor,mudNormal,mudRoughness,mudHeight,yardMask,harvestMask;
  float groundHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  float groundNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(groundHash(i),groundHash(i+vec2(1,0)),f.x),mix(groundHash(i+vec2(0,1)),groundHash(i+vec2(1,1)),f.x),f.y);}
  `+shader.fragmentShader;
  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+ ${wellCuts.length?'for(int wi=0;wi<'+wellCuts.length+';wi++){if(distance(mudLocal,wellCuts[wi].xy)<wellCuts[wi].z)discard;}':''}
  vec2 gp=cloudWorld.xz;
  float grass=smoothstep(.005,.075,diffuseColor.g-diffuseColor.r);
  float earth=smoothstep(.015,.10,diffuseColor.r-diffuseColor.b)*(1.-grass);
@@ -339,7 +342,7 @@ export function terrain(data,texture,details=null,custom={}){
  `);
  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.38*smoothstep(.35,.68,cl);
  #include <opaque_fragment>`);
- };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v6-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
+ };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v6-'+wellCuts.length+'-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
  // The heightfield receives shadows from buildings and trees but cannot cast onto itself.
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=false;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose()});
 // A low-resolution, conservatively lowered terrain caster is sufficient for
@@ -489,7 +492,8 @@ function faceGeometry(face,datum,size){
  if(!axis)return null;
  for(let i=2;i<r.length;i++){let c=axis.clone().cross(r[i].clone().sub(origin));if(c.length()>.0001){normal=c.normalize();break}}
  if(!normal)return null;let second=normal.clone().cross(axis).normalize();
- const flat=rings.map(r=>r.map(v=>{let d=v.clone().sub(origin);return new THREE.Vector2(d.dot(axis),d.dot(second))}));
+ const isRoof=face.kind==='roof'||face.kind==='estimated-roof';
+ const flat=rings.map(r=>r.map(v=>{if(isRoof)return new THREE.Vector2(v.x,v.z);let d=v.clone().sub(origin);return new THREE.Vector2(d.dot(axis),d.dot(second))}));
  const tris=THREE.ShapeUtils.triangulateShape(flat[0],flat.slice(1));let vs=rings.flat(),pts=[],uv=[];
  for(let tri of tris){
   if(face.kind==='roof'||face.kind==='estimated-roof'){
@@ -557,6 +561,43 @@ function applyHistoricalMaps(m,custom,prefix,{normal=1,bump=.04,ao=.55,neutralCo
 function roofRidgeAxis(faces){
  let best=0,axis=[1,0];for(const f of faces){if(!['roof','estimated-roof'].includes(f.kind))continue;const r=f.roofUVReference||f.rings?.[0]||[];for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length],dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz);if(len>best&&Math.abs(b[1]-a[1])<Math.max(.055,len*.035)){best=len;axis=[dx/len,dz/len]}}}
  if(best>.2)return axis;const ring=faces.filter(f=>['roof','estimated-roof'].includes(f.kind)).flatMap(f=>(f.rings?.[0]||[]).map(p=>[p[0],p[2]]));if(ring.length>2){const a=rectangularAxis([ring]);return [Math.cos(a),Math.sin(a)]}return axis;
+}
+// A closed building must have a roof over its footprint even when a LoD2
+// source or an estimated roof subdivision omits a slope. Keep complete roofs.
+function ensureRoofCoverage(b){
+ if(b.type==='ruin'||/castle_ruin|castle_tower/.test(b.special_kind||''))return b;
+ const faces=b.faces||[],roofs=faces.filter(f=>['roof','estimated-roof'].includes(f.kind)),walls=faces.filter(f=>f.kind==='wall');
+ if(!walls.length)return b;
+ const wallPts=walls.flatMap(f=>f.rings?.[0]||[]).filter(p=>p.every(Number.isFinite));
+ if(wallPts.length<4)return b;
+ let outline=b.outline?.length>=3?b.outline.slice():null;
+ if(!outline){
+  // LoD2 lacks an explicit outline: form the convex hull of facade vertices.
+  const pts=wallPts.map(p=>[p[0],p[2]]).sort((a,c)=>a[0]-c[0]||a[1]-c[1]),cross=(a,c,d)=>(c[0]-a[0])*(d[1]-a[1])-(c[1]-a[1])*(d[0]-a[0]);
+  const hull=[];for(const p of pts){while(hull.length>1&&cross(hull.at(-2),hull.at(-1),p)<=1e-8)hull.pop();hull.push(p)}
+  const lower=hull.length;for(let i=pts.length-2;i>=0;i--){const p=pts[i];while(hull.length>lower&&cross(hull.at(-2),hull.at(-1),p)<=1e-8)hull.pop();hull.push(p)}hull.pop();outline=hull;
+ }
+ if(outline.length>3&&Math.hypot(outline[0][0]-outline.at(-1)[0],outline[0][1]-outline.at(-1)[1])<.001)outline.pop();
+ if(outline.length<3)return b;
+ const projected=roofs.map(f=>(f.rings||[]).map(r=>r.map(p=>[p[0],p[2]]))).filter(r=>r[0]?.length>=3);
+ const [x0,z0,x1,z1]=regionBounds({ring:outline});if(Math.min(x1-x0,z1-z0)<.1)return b;
+ let total=0,covered=0;for(let j=0;j<12;j++)for(let i=0;i<12;i++){
+  const x=x0+(x1-x0)*(i+.5)/12,z=z0+(z1-z0)*(j+.5)/12;
+  if(!inRing(outline,x,z)||(b.holes||[]).some(r=>inRing(r,x,z)))continue;total++;
+  if(projected.some(r=>inRing(r[0],x,z)&&!r.slice(1).some(q=>inRing(q,x,z))))covered++;
+ }
+ if(!total||covered/total>=.94)return b;
+ // Use the source ridge and eave heights (rather than a flat lid).
+ const rp=roofs.flatMap(f=>f.rings?.[0]||[]).filter(p=>p.every(Number.isFinite));
+ const theta=rectangularAxis([outline]),direction=roofs.length?roofRidgeAxis(roofs):[Math.cos(theta),Math.sin(theta)],n=[-direction[1],direction[0]],v=p=>p[0]*n[0]+p[1]*n[1];
+ const values=outline.map(v),lo=Math.min(...values),hi=Math.max(...values);if(hi-lo<.1)return b;
+ const top=Math.max(...wallPts.map(p=>p[1])),eave=rp.length?Math.min(...rp.map(p=>p[1])):top,ridge=rp.length?Math.max(...rp.map(p=>p[1])):top+Math.min(4,(hi-lo)*.3);
+ const high=rp.filter(p=>p[1]>=ridge-.10),mid=high.length?high.reduce((a,p)=>a+v([p[0],p[2]])/high.length,0):(lo+hi)/2,peak=THREE.MathUtils.clamp(mid,lo+(hi-lo)*.20,hi-(hi-lo)*.20);
+ const height=p=>eave+(ridge-eave)*THREE.MathUtils.clamp(v(p)<peak?(v(p)-lo)/(peak-lo):(hi-v(p))/(hi-peak),0,1);
+ function clip(poly,sign){const out=[];for(let i=0;i<poly.length;i++){const a=poly[i],c=poly[(i+1)%poly.length],da=(v(a)-peak)*sign,dc=(v(c)-peak)*sign;if(da>=-1e-8)out.push(a);if((da>1e-8&&dc< -1e-8)||(da< -1e-8&&dc>1e-8)){const t=da/(da-dc);out.push([a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t])}}return out}
+ const holes=(b.holes||[]).filter(r=>r.length>=3),vertices=[outline,...holes].flat(),tri=THREE.ShapeUtils.triangulateShape(outline.map(p=>new THREE.Vector2(...p)),holes.map(r=>r.map(p=>new THREE.Vector2(...p)))),fixed=[];
+ for(const t of tri)for(const sign of [-1,1]){const r=clip(t.map(i=>vertices[i]),sign);if(r.length>=3)fixed.push({kind:roofs[0]?.kind||'estimated-roof',rings:[r.map(p=>[p[0],height(p),p[1]])]})}
+ return fixed.length?{...b,faces:[...faces.filter(f=>!roofs.includes(f)),...fixed],unflaredRoofFaces:fixed,roof_coverage_repaired:true}:b;
 }
 export function makeBuildings(data,items,texture,custom={}){
  const explicitCastle=(data.historical||[]).some(b=>['castle_ruin','castle_tower'].includes(b.special_kind));
@@ -922,7 +963,7 @@ export function makeBuildings(data,items,texture,custom={}){
  for(const [index,b] of items.entries()){const pts=(b.faces||[]).flatMap(f=>(f.rings||[]).flat()),rings=b.outline?.length>=3?[b.outline]:(b.faces||[]).filter(f=>['roof','estimated-roof','masonry-top'].includes(f.kind)).map(f=>(f.rings?.[0]||[]).map(p=>[p[0],p[2]]));let low=Infinity,high=-Infinity;for(const p of pts){low=Math.min(low,p[1]);high=Math.max(high,p[1])}if(!Number.isFinite(low+high))continue;for(const ring of rings){if(ring.length<3)continue;const [x0,z0,x1,z1]=regionBounds({ring}),entry={index,ring,low,high,x0,z0,x1,z1};for(let x=Math.floor(x0/roofCell);x<=Math.floor(x1/roofCell);x++)for(let z=Math.floor(z0/roofCell);z<=Math.floor(z1/roofCell);z++){const key=x+':'+z;if(!roofNeighbours.has(key))roofNeighbours.set(key,[]);roofNeighbours.get(key).push(entry)}}}
  function nearbyRoof(index,x,z,y){return (roofNeighbours.get(Math.floor(x/roofCell)+':'+Math.floor(z/roofCell))||[]).some(e=>e.index!==index&&y>=e.low-.2&&y<=e.high+.12&&x>=e.x0-.01&&x<=e.x1+.01&&z>=e.z0-.01&&z<=e.z1+.01&&inRing(e.ring,x,z))}
  function roofClearance(index,p,dx,dz){const length=Math.hypot(dx,dz);if(length<.0001)return 1;if(nearbyRoof(index,p[0],p[2],p[1])&&nearbyRoof(index,p[0]+dx*Math.min(1,.035/length),p[2]+dz*Math.min(1,.035/length),p[1]))return 0;let last=0;const steps=Math.max(1,Math.ceil(length/.10));for(let j=1;j<=steps;j++){const t=j/steps;if(nearbyRoof(index,p[0]+dx*t,p[2]+dz*t,p[1])){let a=last,b=t;for(let k=0;k<8;k++){const m=(a+b)/2;if(nearbyRoof(index,p[0]+dx*m,p[2]+dz*m,p[1]))b=m;else a=m}return Math.max(0,a-.045/length)}last=t}return 1}
- items.forEach((original,i)=>{const b=sharpenRasterCorners(original);buildingIndex=i;buildingStoreys=b.estimated_storeys??null;wallTriangles=new Set();const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}buildingCenter=center;const colorIndex=wallIndex(b,center),ornate=[4,5,7,9,10,12,14,16,20,23,26,28].includes(colorIndex);facadeAccent=!masonry&&!economy&&!church&&ornate?paintedTrim[colorIndex%2]:null;frameMat=frameMats[colorIndex%frameMats.length];activeBarnDoor=barnDoorMats[colorIndex%barnDoorMats.length];activeBarnFrame=barnFrameMats[colorIndex%barnFrameMats.length];const roofAccent=wallIndex(b,center)%roofTints.length;const roofEdges=new Map(),allRoofEdges=[],seenFaces=new Set();
+ items.forEach((original,i)=>{const b=ensureRoofCoverage(sharpenRasterCorners(original));buildingIndex=i;buildingStoreys=b.estimated_storeys??null;wallTriangles=new Set();const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}buildingCenter=center;const colorIndex=wallIndex(b,center),ornate=[4,5,7,9,10,12,14,16,20,23,26,28].includes(colorIndex);facadeAccent=!masonry&&!economy&&!church&&ornate?paintedTrim[colorIndex%2]:null;frameMat=frameMats[colorIndex%frameMats.length];activeBarnDoor=barnDoorMats[colorIndex%barnDoorMats.length];activeBarnFrame=barnFrameMats[colorIndex%barnFrameMats.length];const roofAccent=wallIndex(b,center)%roofTints.length;const roofEdges=new Map(),allRoofEdges=[],seenFaces=new Set();
   const roofRandom=histRandom((Math.imul(i+1,17431)^Math.round(center[0]*79)^Math.round(center[1]*113))>>>0);tileScale=1.18+roofRandom()*.26;
   const [rx,rz]=roofRidgeAxis(b.faces||[]),u=p=>(p[0]-center[0])*rx+(p[2]-center[1])*rz,v=p=>-(p[0]-center[0])*rz+(p[2]-center[1])*rx,ru=Math.max(1,...all.map(p=>Math.abs(u(p)))),rv=Math.max(1,...all.map(p=>Math.abs(v(p))));
   const canExtend=church||b.type==='estimated'&&!b.preserve_historical_dimensions,gableHang=canExtend?.36+roofRandom()*.26:0,eaveHang=canExtend?.39+roofRandom()*.30:0;
@@ -1913,7 +1954,7 @@ export function historicalTerrainData(data,details=null){
  if(data.shore_relief?.length){const h=data.elevation.map(r=>r.slice()),n=h.length;for(const [i,d] of data.shore_relief)if(i>=0&&i<n*n)h[Math.floor(i/n)][i%n]+=d;fitted={...data,elevation:h}}
  const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,''),landByHouse=new Map();
  for(const p of details?.parcels||[]){if(p.label_kind==='house'||p.ownership_excluded||['building','road','water','cemetery'].includes(p.land_use))continue;const key=norm(p.evidence?p.house_number||p.number:p.number);if(key)landByHouse.set(key,(landByHouse.get(key)||0)+Math.max(0,Number(p.area_m2)||0))}
- return {...fitted,cemeteries:(fitted.cemeteries||[]).map(c=>({...c,ring:surveyBoundary(c.ring||[],c.area_m2,2.1),holes:(c.holes||[]).map(r=>surveyBoundary(r,0,1.1))})),historical:(fitted.historical||[]).map((b,i)=>{const d=details?.buildings?.[i];if(d?.monument_model?.faces?.length)return {...b,...d.monument_model,preserve_historical_dimensions:true};return shapeEstimatedEaves(fitSlopeBuilding(fitted,estimatedHouseDimensions(b,d,landByHouse.get(norm(d?.number))||0)))})};
+ return {...fitted,cemeteries:(fitted.cemeteries||[]).map(c=>({...c,ring:surveyBoundary(c.ring||[],c.area_m2,2.1),holes:(c.holes||[]).map(r=>surveyBoundary(r,0,1.1))})),historical:(fitted.historical||[]).map((b,i)=>{const d=details?.buildings?.[i];if(d?.monument_model?.faces?.length)return ensureRoofCoverage({...b,...d.monument_model,preserve_historical_dimensions:true});return ensureRoofCoverage(shapeEstimatedEaves(fitSlopeBuilding(fitted,estimatedHouseDimensions(b,d,landByHouse.get(norm(d?.number))||0))))})};
 }
 export function updateTerrain(mesh,data){
  const h=data.elevation,n=h.length,p=mesh.geometry.attributes.position;
@@ -1951,6 +1992,18 @@ export function historicalSpecials(data,groundTexture,originalTexture=groundText
  const elements=[],box=new THREE.BoxGeometry(1,1,1),dummy=new THREE.Object3D();let woodStyle=0;
  function bar(a,b,width,height){const diff=new THREE.Vector3().subVectors(b,a),center=a.clone().add(b).multiplyScalar(.5);elements.push({style:woodStyle,center,scale:new THREE.Vector3(width,height,diff.length()),q:new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),diff.normalize())})}
 
+ // A narrow open masonry shaft with dark water below ground level.
+ const wellWater=new THREE.MeshStandardMaterial({color:0x344a43,roughness:.26,metalness:.05,side:THREE.DoubleSide});
+ for(const w of data.wells||[]){
+  if(!w.center?.every(Number.isFinite)||!Number.isFinite(w.radius))continue;
+  const [x,z]=w.center,r=THREE.MathUtils.clamp(w.radius,.35,4),inner=r*.72,y=terrainHeight(data,x,z)-data.minElevation,depth=3.0,rim=.65,segments=32;
+  const shaft=new THREE.Mesh(new THREE.CylinderGeometry(inner,inner,depth+rim,segments,1,true),stone);
+  shaft.position.set(x,y+(rim-depth)/2,z);shaft.receiveShadow=true;group.add(shaft);
+  const outer=new THREE.Mesh(new THREE.CylinderGeometry(r,r,rim+.25,segments,1,true),stone);
+  outer.position.set(x,y+(rim-.25)/2,z);outer.castShadow=true;outer.receiveShadow=true;group.add(outer);
+  const cap=new THREE.Mesh(new THREE.RingGeometry(inner,r,segments),stoneTrim);cap.rotation.x=-Math.PI/2;cap.position.set(x,y+rim,z);cap.receiveShadow=true;group.add(cap);
+  const surface=new THREE.Mesh(new THREE.CircleGeometry(inner,segments),wellWater);surface.rotation.x=-Math.PI/2;surface.position.set(x,y-depth+.15,z);group.add(surface);
+ }
  for(const b of data.bridges||[]){
   if(!b.ring||b.ring.length<3||b.kind==='unknown')continue;
   const axis=b.axis||[1,0],dot=p=>p[0]*axis[0]+p[1]*axis[1],t0=Math.min(...b.ring.map(dot)),t1=Math.max(...b.ring.map(dot)),len=t1-t0;if(len<1)continue;
