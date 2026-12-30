@@ -533,6 +533,9 @@ export function makeBuildings(data,items,texture,custom={}){
  const roofTints=[0xffffff,0xefdfd9,0xdfd5c9,0xf7e7d0,0xe8cfc4,0xe7e4dc];
  const roofVariants=(base,prefix)=>roofTints.map(tint=>{const m=base.clone();if(hasHistoricalMaps(custom,prefix))applyHistoricalMaps(m,custom,prefix,{normal:1.15,bump:.045,neutralColor:true});if(custom[prefix+'-color'])m.color.setHex(tint);else if(!base.map)m.color.copy(base.color).multiplyScalar(.92+(tint&255)/255*.08);return m});
  const realRoofMats=roofVariants(roof,houseRoofPrefix),realEconomyRoofMats=roofVariants(economyRealRoof,economyRoofPrefix);
+ // The thin roof surfaces must not sample the shadow map they write into.
+ // Keep roof cast shadows and normal-based sunlight, but exclude roof shadow receivers.
+ const roofShadowCasters=new Set([...estimated,...barnRoof,...realRoofMats,...realEconomyRoofMats,roof,economyRealRoof]);
  for(const [i,m] of estimated.entries())if(custom[houseRoofPrefix+'-color'])m.color.setHex(roofTints[i]);
  for(const [i,m] of barnRoof.entries())if(custom[economyRoofPrefix+'-color'])m.color.setHex(roofTints[(i+2)%roofTints.length]);
  const woodCustom=hasHistoricalMaps(custom,'wood'),frameMats=(woodCustom?[0xe0c7a6,0xc0a482,0xa48a70,0xd4b89c,0x92745a,0xe7d2b5]:[0x9a8d7a,0x69513b,0x815e42,0xb49b77,0x554433,0xa68a66]).map(c=>material(c));
@@ -876,7 +879,7 @@ export function makeBuildings(data,items,texture,custom={}){
    }
   }closeMissingWalls(b,wall,renderedWalls,center,economy,church);paintBuildingFacades(renderedWalls,center,facadeAccent)});
 
- for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('uv1',new THREE.Float32BufferAttribute(b.uv1,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));if(wallDirtMats.has(mat))g.setAttribute('groundDatum',new THREE.Float32BufferAttribute(b.ground,1));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=mat!==paneMat&&!paintedTrim.includes(mat);mesh.receiveShadow=mat!==paneMat;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
+ for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('uv1',new THREE.Float32BufferAttribute(b.uv1,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));if(wallDirtMats.has(mat))g.setAttribute('groundDatum',new THREE.Float32BufferAttribute(b.ground,1));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=mat!==paneMat&&!paintedTrim.includes(mat);mesh.receiveShadow=mat!==paneMat&&!roofShadowCasters.has(mat);mesh.userData.pickRanges=b.ranges;group.add(mesh)}
  return group;
 }
 
