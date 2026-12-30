@@ -675,7 +675,7 @@ export function makeBuildings(data,items,texture,custom={}){
    `);
   }
  }
- let frameMat=frameMats[0],buildingCenter=[0,0],facadeAccent=null;const glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0,buildingStoreys=null,wallTriangles=new Set(),tileScale=1;const openingBounds=new WeakMap();group.userData.items=items;
+ const baroqueWindowMat=material(0xf4f0e6);baroqueWindowMat.roughness=.85;let frameMat=frameMats[0],buildingCenter=[0,0],facadeAccent=null;const glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0,buildingStoreys=null,buildingFloorBase=null,buildingWallHeight=null,wallTriangles=new Set(),tileScale=1;const openingBounds=new WeakMap();group.userData.items=items;
  // Batched window interiors: one shared texture per pattern. Optional user images override the defaults.
  const interiorMats=[0,1,2].map(i=>{
   let tex=custom['window-interior-'+(i+1)];
@@ -808,10 +808,10 @@ export function makeBuildings(data,items,texture,custom={}){
   function fits(u,v,ww,hh){return [[-1,-1],[1,-1],[1,1],[-1,1],[0,-1],[0,1]].every(([x,y])=>inside(poly,u+x*(ww/2+.12),v+y*(hh/2+.12)))}
   function roundWindow(u,v,radius,off,mat){const rr=Array.from({length:20},(_,i)=>{const t=i*Math.PI/10,x=u+Math.cos(t)*radius,y=v+Math.sin(t)*radius;return wallPoint(x,y,off)});const g=faceGeometry({rings:[rr]},data.minElevation,data.size);if(g)append(g,mat)}
   const lower=span(Math.min(1.5,total*.35)),upper=span(total*.78),gable=!!(lower&&upper&&(upper[1]-upper[0])<(lower[1]-lower[0])*.68);
-  const floors=Math.min(buildingStoreys??5,Math.floor((total-.45)/2.5)),shift=(rng()-.5)*.24;
+  const knownLevels=buildingStoreys&&buildingFloorBase!==null&&buildingWallHeight!==null,floors=knownLevels?buildingStoreys:Math.min(buildingStoreys??5,Math.floor((total-.45)/2.5)),shift=(rng()-.5)*.24,step=knownLevels?buildingWallHeight/buildingStoreys:2.6;
   let highest=0;
   for(let j=0;j<floors;j++){
-   const v=1.5+j*2.6,row=span(v);if(!row)continue;
+   const v=knownLevels?buildingFloorBase-yMin+(j+.53)*step:1.5+j*step,row=span(v);if(!row||v<=0||v>=total)continue;
    const available=row[1]-row[0],taper=gable&&available<width*.82;
    const ww=baseW*(taper?.66:1),hh=baseH*(taper?.65:1),cols=Math.min(taper?2:8,Math.floor((available-.55)/(ww+1.0)));if(cols<1)continue;
    for(let i=0;i<cols;i++){
@@ -877,7 +877,7 @@ export function makeBuildings(data,items,texture,custom={}){
   // Distance from the actual corner, including short adjoining kinked wall pieces.
   for(let n=0;n<Math.min(walls.length,12);n++)for(const w of walls)for(let k=0;k<2;k++){w.corner[k]=Math.min(w.corner[k],w.corner[1-k]+w.hi-w.lo,...w.adj[k].map(([q,l])=>q.corner[l]))}
   for(const run of runs.values()){
-   const breadth=run.reduce((a,w)=>a+w.hi-w.lo,0),tops=run.map(w=>w.eave).sort((a,b)=>a-b),eave=tops[Math.floor(tops.length/2)],stripe=.27;
+   const breadth=run.reduce((a,w)=>a+w.hi-w.lo,0),tops=run.map(w=>w.eave).sort((a,b)=>a-b),eave=buildingFloorBase!==null&&buildingWallHeight!==null?Math.min(tops[Math.floor(tops.length/2)],buildingFloorBase+buildingWallHeight):tops[Math.floor(tops.length/2)],stripe=.27;
    if(breadth<2.6||eave-buildingBase<2.2)continue;
    for(const w of run){
     function band(x0,x1,y0,y1,from=0){if(x1-x0<.005||y1-y0<.005)return;for(let i=from;i<w.openings.length;i++){const [a,b,c,d]=w.openings[i];if(b<=x0||a>=x1||d<=y0||c>=y1)continue;band(x0,Math.min(a,x1),y0,y1,i+1);band(Math.max(b,x0),x1,y0,y1,i+1);band(Math.max(a,x0),Math.min(b,x1),y0,Math.min(c,y1),i+1);band(Math.max(a,x0),Math.min(b,x1),Math.max(d,y0),y1,i+1);return}let r=w.poly.slice();for(const [k,s,limit] of [[0,-1,x0],[0,1,x1],[1,-1,y0],[1,1,y1]]){const out=[];for(let i=0;i<r.length;i++){const p=r[i],q=r[(i+1)%r.length],a=s*(p[k]-limit)<=0,b=s*(q[k]-limit)<=0;if(a)out.push(p);if(a!==b){const t=(limit-p[k])/(q[k]-p[k]);out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t])}}r=out;if(r.length<3)return}const g=faceGeometry({rings:[r.map(([x,y])=>w.pos(x,y))]},data.minElevation,data.size);if(g)append(g,trim)}
@@ -886,7 +886,7 @@ export function makeBuildings(data,items,texture,custom={}){
     const left=w.lo+Math.max(0,Math.min(w.hi-w.lo,stripe-w.corner[0])),right=w.hi-Math.max(0,Math.min(w.hi-w.lo,stripe-w.corner[1]));
     if(!features||features.vertical){if(left>=right)pilaster(w.lo,w.hi);else{pilaster(w.lo,left);pilaster(right,w.hi)}}
     if(!features||features.horizontal){
-    for(let y=buildingBase+2.7;y+.10<eave-.12;y+=2.6){const level=[0,-.16,.16,-.32,.32,-.48,.48].map(d=>y+d).find(h=>h+.12<eave-.12&&run.every(w=>w.openings.every(p=>h+.12<=p[2]||h-.12>=p[3])));if(level!==undefined)band(features&&!features.vertical?w.lo:left,features&&!features.vertical?w.hi:right,level-.09,level+.09);}
+    const floorBase=buildingFloorBase??buildingBase,floorStep=buildingWallHeight!==null&&buildingStoreys?buildingWallHeight/buildingStoreys:2.6;for(let floor=1;(!buildingStoreys||floor<buildingStoreys)&&floorBase+floor*floorStep+.10<eave-.12;floor++){const y=floorBase+floor*floorStep;const level=[0,-.16,.16,-.32,.32,-.48,.48].map(d=>y+d).find(h=>h+.12<eave-.12&&run.every(w=>w.openings.every(p=>h+.12<=p[2]||h-.12>=p[3])));if(level!==undefined)band(features&&!features.vertical?w.lo:left,features&&!features.vertical?w.hi:right,level-.09,level+.09);}
     band(features&&!features.vertical?w.lo:left,features&&!features.vertical?w.hi:right,eave-.23,eave-.06);}
    }
   }
@@ -971,7 +971,7 @@ export function makeBuildings(data,items,texture,custom={}){
  for(const [index,b] of items.entries()){const pts=(b.faces||[]).flatMap(f=>(f.rings||[]).flat()),rings=b.outline?.length>=3?[b.outline]:(b.faces||[]).filter(f=>['roof','estimated-roof','masonry-top'].includes(f.kind)).map(f=>(f.rings?.[0]||[]).map(p=>[p[0],p[2]]));let low=Infinity,high=-Infinity;for(const p of pts){low=Math.min(low,p[1]);high=Math.max(high,p[1])}if(!Number.isFinite(low+high))continue;for(const ring of rings){if(ring.length<3)continue;const [x0,z0,x1,z1]=regionBounds({ring}),entry={index,ring,low,high,x0,z0,x1,z1};for(let x=Math.floor(x0/roofCell);x<=Math.floor(x1/roofCell);x++)for(let z=Math.floor(z0/roofCell);z<=Math.floor(z1/roofCell);z++){const key=x+':'+z;if(!roofNeighbours.has(key))roofNeighbours.set(key,[]);roofNeighbours.get(key).push(entry)}}}
  function nearbyRoof(index,x,z,y){return (roofNeighbours.get(Math.floor(x/roofCell)+':'+Math.floor(z/roofCell))||[]).some(e=>e.index!==index&&y>=e.low-.2&&y<=e.high+.12&&x>=e.x0-.01&&x<=e.x1+.01&&z>=e.z0-.01&&z<=e.z1+.01&&inRing(e.ring,x,z))}
  function roofClearance(index,p,dx,dz){const length=Math.hypot(dx,dz);if(length<.0001)return 1;if(nearbyRoof(index,p[0],p[2],p[1])&&nearbyRoof(index,p[0]+dx*Math.min(1,.035/length),p[2]+dz*Math.min(1,.035/length),p[1]))return 0;let last=0;const steps=Math.max(1,Math.ceil(length/.10));for(let j=1;j<=steps;j++){const t=j/steps;if(nearbyRoof(index,p[0]+dx*t,p[2]+dz*t,p[1])){let a=last,b=t;for(let k=0;k<8;k++){const m=(a+b)/2;if(nearbyRoof(index,p[0]+dx*m,p[2]+dz*m,p[1]))b=m;else a=m}return Math.max(0,a-.045/length)}last=t}return 1}
- items.forEach((original,i)=>{const b=ensureRoofCoverage(sharpenRasterCorners(original));buildingIndex=i;buildingStoreys=b.estimated_storeys??null;wallTriangles=new Set();const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}buildingCenter=center;const colorIndex=wallIndex(b,center),ornate=[4,5,7,9,10,12,14,16,20,23,26,28].includes(colorIndex);facadeAccent=!masonry&&!economy&&!church&&(ornate||b.monument_facade)?paintedTrim[colorIndex%2]:null;frameMat=frameMats[colorIndex%frameMats.length];activeBarnDoor=barnDoorMats[colorIndex%barnDoorMats.length];activeBarnFrame=barnFrameMats[colorIndex%barnFrameMats.length];const roofAccent=wallIndex(b,center)%roofTints.length;const roofEdges=new Map(),allRoofEdges=[],seenFaces=new Set();
+ items.forEach((original,i)=>{const b=ensureRoofCoverage(sharpenRasterCorners(original));buildingIndex=i;buildingStoreys=b.estimated_storeys??null;buildingFloorBase=buildingStoreys&&Number.isFinite(b.ground)?b.ground:null;buildingWallHeight=buildingStoreys&&Number.isFinite(b.wall)?b.wall:null;wallTriangles=new Set();const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}buildingCenter=center;const colorIndex=wallIndex(b,center),ornate=[4,5,7,9,10,12,14,16,20,23,26,28].includes(colorIndex);facadeAccent=!masonry&&!economy&&!church&&(ornate||b.monument_facade)?paintedTrim[colorIndex%2]:null;frameMat=facadeAccent?baroqueWindowMat:frameMats[colorIndex%frameMats.length];activeBarnDoor=barnDoorMats[colorIndex%barnDoorMats.length];activeBarnFrame=barnFrameMats[colorIndex%barnFrameMats.length];const roofAccent=wallIndex(b,center)%roofTints.length;const roofEdges=new Map(),allRoofEdges=[],seenFaces=new Set();
   const roofRandom=histRandom((Math.imul(i+1,17431)^Math.round(center[0]*79)^Math.round(center[1]*113))>>>0);tileScale=1.18+roofRandom()*.26;
   const [rx,rz]=roofRidgeAxis(b.faces||[]),u=p=>(p[0]-center[0])*rx+(p[2]-center[1])*rz,v=p=>-(p[0]-center[0])*rz+(p[2]-center[1])*rx,ru=Math.max(1,...all.map(p=>Math.abs(u(p)))),rv=Math.max(1,...all.map(p=>Math.abs(v(p))));
   const canExtend=b.type==='estimated'&&!concaveBuildingPlan(b)&&(church||!b.preserve_historical_dimensions),gableHang=canExtend?.36+roofRandom()*.26:0,eaveHang=canExtend?.39+roofRandom()*.30:0;
@@ -1944,16 +1944,32 @@ function shapeEstimatedEaves(b){
 // Existing published details may contain the architectural facts but no
 // geometry (the former compact-footprint filter rejected irregular houses).
 // Apply height and facade evidence independently without changing the plan.
+// Weighted upper horizontal facade edges identify the main eaves, not the
+// lowest roof vertex (which can belong to a porch or adjoining extension).
+function mainBuildingLevels(b){
+ const walls=(b.faces||[]).filter(f=>f.kind==='wall'),roofs=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)).flatMap(f=>f.rings?.[0]||[]);
+ const all=walls.flatMap(f=>f.rings?.[0]||[]);if(!all.length||!roofs.length)return null;
+ const ground=Number.isFinite(b.ground)?b.ground:Math.min(...all.map(p=>p[1]));
+ if(b.type==='estimated'&&Number.isFinite(b.wall)&&b.wall>=1)return {ground,eave:ground+b.wall};
+ const levels=[];
+ for(const f of walls){const r=f.rings?.[0]||[];if(r.length<3)continue;
+  const bottom=Math.min(...r.map(p=>p[1]));for(let i=0;i<r.length;i++){const a=r[i],q=r[(i+1)%r.length],length=Math.hypot(a[0]-q[0],a[2]-q[2]),y=(a[1]+q[1])/2;
+   if(length<.8||Math.abs(a[1]-q[1])>.18||y<bottom+1.5||y<ground+1.5)continue;levels.push({y,length});
+  }
+ }
+ let best=null;for(const c of levels){let weight=0,sum=0;for(const q of levels)if(Math.abs(q.y-c.y)<=.40){weight+=q.length;sum+=q.y*q.length}if(weight>0&&(!best||weight>best.weight+.01||(Math.abs(weight-best.weight)<=.01&&sum/weight>best.y)))best={weight,y:sum/weight};}
+ return {ground,eave:best?.y??Math.min(...roofs.map(p=>p[1]))};
+}
 function applyMonumentArchitecture(b,d){
  const a=d?.monument?.architecture;if(!a?.period_compatible||b.type==='ruin'||/castle_ruin|castle_tower/.test(b.special_kind||''))return null;
- const complex=!!b.special_kind||a.features?.includes('Flankenturm'),model=b.type==='lod2'||(b.footprint_locked&&concaveBuildingPlan(b))?null:d.monument_model;
+ const complex=!!b.special_kind||a.features?.includes('Flankenturm'),model=b.type==='lod2'||(b.footprint_locked&&concaveBuildingPlan(b))||!d.monument_model?.applied_roof?null:d.monument_model;
  let out=model?.faces?.length?{...b,...model}:b;
  const runtime={storeys:model?.applied_storeys||model?.estimated_storeys||null,roof:model?.applied_roof||(model?.estimated_roof_form&&a.roof_forms?.length===1?a.roof_forms[0]:null),features:[]};
  const count=Number(a.storeys);
- if(!complex&&!runtime.storeys&&Number.isInteger(count)&&count>=1&&count<=6){
+ if(!complex&&Number.isInteger(count)&&count>=1&&count<=6){
   const walls=(out.faces||[]).filter(f=>f.kind==='wall').flatMap(f=>f.rings?.[0]||[]),roof=(out.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)).flatMap(f=>f.rings?.[0]||[]);
   if(walls.length&&roof.length){
-   const ground=Number.isFinite(out.ground)?out.ground:Math.min(...walls.map(p=>p[1])),eave=Number.isFinite(out.wall)?ground+out.wall:Math.min(...roof.map(p=>p[1])),old=eave-ground,wall=count*2.85+.22;
+   const levels=mainBuildingLevels(out);if(!levels)return null;const {ground,eave}=levels,old=eave-ground,wall=count*2.85+.22;
    if(old>=1&&old<=50&&Number.isFinite(ground)){
     const fit=faces=>faces.map(f=>({...f,rings:f.rings.map(r=>r.map(([x,y,z])=>[x,y<=eave?ground+(y-ground)*wall/old:y+wall-old,z]))}));
     out={...out,ground,wall,estimated_storeys:count,faces:fit(out.faces),...(out.unflaredRoofFaces?{unflaredRoofFaces:fit(out.unflaredRoofFaces)}:{})};runtime.storeys=count;
