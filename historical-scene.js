@@ -775,14 +775,14 @@ export function makeBuildings(data,items,texture,custom={}){
 
  function inside(poly,x,y){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
  function windows(f,center,economy=false,mainDoor=false,church=false,allowCut=true){
-  if(f.kind!=='wall'||!f.rings?.[0]||f.rings[0].length<4)return;
+  if(f.kind!=='wall'||!f.rings?.[0]||f.rings[0].length<3)return;
   // Do not embellish the castle ruin with guessed residential windows.
   if(data.castle&&!explicitCastle&&Math.hypot(center[0]-data.castle[0],center[1]-data.castle[1])<95)return;
   const r=f.rings[0],yMin=Math.min(...r.map(x=>x[1])),yMax=Math.max(...r.map(x=>x[1]));
-  if(yMax-yMin<2.6||(!church&&yMax-yMin>22))return;
+  if(yMax-yMin<1.15)return;
   let a=r[0],b=r[1],width=0;
   for(let i=0;i<r.length;i++)for(let j=i+1;j<r.length;j++){let d=Math.hypot(r[j][0]-r[i][0],r[j][2]-r[i][2]);if(d>width){width=d;a=r[i];b=r[j]}}
-  if(width<2.7||width>34)return;
+  if(width<1.35)return;
   let ux=(b[0]-a[0])/width,uz=(b[2]-a[2])/width,nx=-uz,nz=ux;
   // A true vertical wall projects to a narrow strip in plan, not a roof.
   if(r.some(v=>Math.abs((v[0]-a[0])*nx+(v[2]-a[2])*nz)>.35))return;
@@ -849,7 +849,7 @@ export function makeBuildings(data,items,texture,custom={}){
   for(let j=0;j<floors;j++){
    const v=knownLevels?buildingFloorBase-yMin+(j+.53)*step:1.5+j*step,row=span(v);if(!row||v<=0||v>=total)continue;
    const available=row[1]-row[0],taper=gable&&available<width*.82;
-   const ww=baseW*(taper?.66:1),hh=baseH*(taper?.65:1),cols=Math.min(taper?2:8,Math.floor((available-.55)/(ww+1.0)));if(cols<1)continue;
+   const ww=baseW*(taper?.66:1),hh=baseH*(taper?.65:1),cols=Math.min(taper?3:12,Math.max(1,Math.floor((available-.45)/(ww+.8))));if(cols<1)continue;
    for(let i=0;i<cols;i++){
     const u=row[0]+(i+1)*available/(cols+1)+shift;
     const variant=rng(),fw=ww*(variant<.12?1.22:variant>.92?.78:1),fh=hh*(variant>.92?.82:1);
@@ -862,7 +862,24 @@ export function makeBuildings(data,items,texture,custom={}){
     highest=Math.max(highest,v+fh/2);
    }
   }
-  if(gable&&seed%3===0){const v=total-.85,row=span(v),rad=.24+(seed%5)*.035;if(row&&v-rad>highest+.25){const u=(row[0]+row[1])/2;if(fits(u,v,rad*2,rad*2)){rememberOpening(u,v,rad*2,rad*2);roundWindow(u,v,rad,.003,frameMat);roundWindow(u,v,rad*.76,.013,glassMat);quad(u,v,.045,rad*1.5,.029,frameMat)}}}
+  // Attic storeys are separate from the documented residential storeys.
+  const eave=knownLevels?buildingFloorBase+buildingWallHeight-yMin:Math.max(0,highest+.45);
+  const triangular=gable||r.length===3||(knownLevels&&total-eave>1.25&&upper&&(upper[1]-upper[0])<width*.85);
+  if(triangular){
+   for(let v=Math.max(.85,eave+.85,highest+.85);v<total-.55;v+=1.85){
+    const row=span(v);if(!row)continue;const available=row[1]-row[0],ww=Math.min(.76,available*.32),hh=.94;
+    if(ww<.38)continue;
+    for(let cols=Math.min(3,Math.max(1,Math.floor(available/1.35)));cols>=1;cols--){
+     const us=Array.from({length:cols},(_,i)=>row[0]+(i+1)*available/(cols+1));
+     if(!us.every(u=>fits(u,v,ww,hh)&&yMin+v-hh/2>heightAt(a[0]+ux*u,a[2]+uz*u)+.18))continue;
+     for(const u of us){windowBox(u,v,ww,hh,.5);quad(u,v,.045,hh*.84,.047,frameMat)}
+     highest=Math.max(highest,v+hh/2);break;
+    }
+   }
+   for(let v=total-.55;v>highest+.45;v-=.15){const row=span(v),rad=.25;if(!row||v-rad<highest+.22)continue;const u=(row[0]+row[1])/2;if(!fits(u,v,rad*2,rad*2))continue;rememberOpening(u,v,rad*2,rad*2);roundWindow(u,v,rad,.035,frameMat);roundWindow(u,v,rad*.76,.045,glassMat);quad(u,v,.045,rad*1.5,.055,frameMat);break}
+  }
+  if(!frameBounds.length&&!triangular){for(let v=Math.min(total-.65,1.5);v<total-.45;v+=.35){const row=span(v);if(!row)continue;const u=(row[0]+row[1])/2,ww=Math.min(.82,(row[1]-row[0])*.48),hh=Math.min(1.12,total*.55);if(ww>.4&&fits(u,v,ww,hh)&&yMin+v-hh/2>heightAt(a[0]+ux*u,a[2]+uz*u)+.18){windowBox(u,v,ww,hh,.5);quad(u,v,.045,hh*.84,.047,frameMat);break}}}
+
 
   return openings;
  }
