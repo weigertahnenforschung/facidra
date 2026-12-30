@@ -35,7 +35,7 @@ class Handler(BaseHTTPRequestHandler):
     def safe_host(self):
         return self.headers.get("Host") in ("127.0.0.1:8765","localhost:8765")
     def do_POST(self):
-        if self.path not in ("/api/select","/api/solar","/api/publish","/api/rebuild","/api/import-mask") or (self.path=="/api/select" and not DASHBOARD):self.send_error(404);return
+        if self.path not in ("/api/select","/api/rename","/api/solar","/api/publish","/api/rebuild","/api/import-mask") or (self.path in ("/api/select","/api/rename") and not DASHBOARD):self.send_error(404);return
         if not self.safe_host() or self.headers.get("Origin") not in ("http://127.0.0.1:8765","http://localhost:8765") or self.headers.get("X-Facidra-Local")!="1":
             self.send_error(403);return
         try:
@@ -43,6 +43,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0<n<=(32*1024*1024 if self.path=="/api/import-mask" else 16384):raise ValueError("Ungültige Eingabe.")
             body=json.loads(self.rfile.read(n))
             if JOB["running"]:raise ValueError("Berechnung läuft bereits.")
+            if self.path=="/api/rename":
+                self.json_response(DASHBOARD.rename(body));return
             if self.path=="/api/select":
                 DASHBOARD.select(body);self.json_response(DASHBOARD.status());return
             slug=DASHBOARD.active if DASHBOARD else p.PLACE
@@ -276,6 +278,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/vendor/") and path[8:] in {"three.module.js","OrbitControls.js"}:f=BASE/"raw"/"vendor"/path[8:]
         else:self.send_error(404);return
         if not f.is_file():self.send_error(404);return
+        if DASHBOARD and path in ("/data/manifest.json","/reconstruction/manifest.json"):
+            data=json.loads(f.read_text())
+            if path=="/data/manifest.json":data["title"]=TITLE
+            else:data["place"]=TITLE
+            self.json_response(data);return
         typ="application/geo+json" if f.suffix==".geojson" else mimetypes.guess_type(f.name)[0] or "application/octet-stream"
         self.send_response(200);self.send_header("Content-Type",typ);self.send_header("Content-Length",str(f.stat().st_size));self.send_header("Cache-Control","no-store");self.send_header("X-Content-Type-Options","nosniff");self.end_headers()
         try:
