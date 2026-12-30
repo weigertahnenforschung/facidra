@@ -73,14 +73,14 @@ class Handler(BaseHTTPRequestHandler):
                 finally:JOB_LOCK.release()
                 self.json_response({"saved":True});return
             if self.path=="/api/rebuild":
-                actions={"restore-ground":["reconstruction.py","--restore-ground"],"upscale":["reconstruction.py","--upscale-ground"],"vision":["parcel_grid.py","--vision-ocr"],"assign":["parcel_grid.py","--assign-only"],"local-ocr":["parcel_grid.py","--reread-local"],"parcels":["parcel_grid.py"],"boundaries":["parcel_grid.py","--refresh"],"ocr":["parcel_grid.py","--refresh-ocr"],"resume-ocr":["parcel_grid.py","--resume-ocr"],"model":["reconstruction.py","--rebuild"],"hd-ground":["reconstruction.py","--hd-ground"],"natural-ground":["reconstruction.py","--refresh-semantic-ground"],"surfaces":["reconstruction.py","--refresh-surfaces"],"semantic":["reconstruction.py","--refresh-mask"],"objects":["historical_objects.py",str(out),"--refresh"]}
+                actions={"relief":["historical_relief.py"],"restore-relief":["historical_relief.py","--restore"],"restore-ground":["reconstruction.py","--restore-ground"],"upscale":["reconstruction.py","--upscale-ground"],"vision":["parcel_grid.py","--vision-ocr"],"assign":["parcel_grid.py","--assign-only"],"local-ocr":["parcel_grid.py","--reread-local"],"parcels":["parcel_grid.py"],"boundaries":["parcel_grid.py","--refresh"],"ocr":["parcel_grid.py","--refresh-ocr"],"resume-ocr":["parcel_grid.py","--resume-ocr"],"model":["reconstruction.py","--rebuild"],"hd-ground":["reconstruction.py","--hd-ground"],"natural-ground":["reconstruction.py","--refresh-semantic-ground"],"surfaces":["reconstruction.py","--refresh-surfaces"],"semantic":["reconstruction.py","--refresh-mask"],"objects":["historical_objects.py",str(out),"--refresh"]}
                 action=body.get("action")
                 if action not in actions:raise ValueError("Unbekannte Aktion.")
                 if not body.get("consent"):raise ValueError("Bitte Berechnung bestätigen.")
-                if action not in ('objects','surfaces','assign','vision','upscale','restore-ground') and not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
+                if action not in ('objects','surfaces','assign','vision','upscale','restore-ground','relief','restore-relief') and not GEMINI and not DASHBOARD:raise ValueError("Bitte Gemini-Modus starten.")
                 key=(DASHBOARD.gemini if DASHBOARD else "") or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or str(body.get("key") or "").strip()
                 if action=="parcels" and (out/"parcel-grid-raw.png").exists():actions["parcels"].append("--local-only")
-                if not key and (action=="semantic" or (action not in ("objects","model","surfaces","assign","local-ocr","vision","upscale","restore-ground") and (action!="parcels" or not (out/"parcel-grid-raw.png").exists())) or (action=="model" and not (out/"gemini-raw.png").exists())):self.json_response({"needsKey":True});return
+                if not key and (action=="semantic" or (action not in ("objects","model","surfaces","assign","local-ocr","vision","upscale","restore-ground","relief","restore-relief") and (action!="parcels" or not (out/"parcel-grid-raw.png").exists())) or (action=="model" and not (out/"gemini-raw.png").exists())):self.json_response({"needsKey":True});return
                 if not JOB_LOCK.acquire(blocking=False):raise ValueError("Berechnung läuft bereits.")
                 JOB.update(running=True,error="",logs=[])
                 if DASHBOARD:DASHBOARD.running=True
@@ -215,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/reconstruction/scene.json" and (OUT/"scene.json").exists():
             try:
                 scene=json.loads((OUT/"scene.json").read_text())
+                from historical_relief import apply
+                scene=apply(OUT,scene,keep_original=True)
                 if "fields" not in scene and (OUT/"mask.png").exists() and (OUT/"manifest.json").exists():
                     scene["fields"]=cached_fields(str(OUT),(OUT/"mask.png").stat().st_mtime_ns,(OUT/"manifest.json").stat().st_mtime_ns)
             except (OSError,ValueError,KeyError):
@@ -226,6 +228,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 from historical_details import load_details
                 details=load_details(OUT)
+                if (OUT/"terrain-correction.json").exists():
+                    from historical_relief import apply,shift_model
+                    adjusted=apply(OUT,json.loads((OUT/"scene.json").read_text()),keep_original=True)
+                    for d,shift in zip(details.get("buildings",[]),adjusted.get("terrain_building_shifts",[])):
+                        if d.get("monument_model"):d["monument_model"]=shift_model(d["monument_model"],shift)
                 print(f"Kataster ({TITLE}): {sum(bool(b.get('number')) for b in details['buildings'])} Hausnummern, {len(details['parcels'])} Flurstücke an Browser gesendet.",flush=True)
                 body=json.dumps(details,ensure_ascii=False).encode()
             except Exception as exc:
@@ -259,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path=="/historical-map-test.html":f=ROOT/"historical-map-test.html"
         elif path in ("/historical-scene.js","/cadastre-preview.js"):f=ROOT/path[1:]
         elif path.startswith("/data/") and path[6:] in {"manifest.json","historic.png","dop.png","terrain.png","terrain.tif","mask.png","vectors.geojson","mask.tif","mask.pgw"}:f=OLD/path[6:]
-        elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png","gemini-raw.png","gemini-meta.json","parcel-boundaries.png","parcel-grid-raw.png","parcel-grid-labels.png","parcel-grid-ocr.json","parcel-grid.json","removed-buildings.png"}:f=OUT/path[16:]
+        elif path.startswith("/reconstruction/") and path[16:] in {"manifest.json","scene.json","mask.png","registered.png","difference.png","ground.png","vectors.geojson","target.png","modern-land.png","gemini-raw.png","gemini-meta.json","parcel-boundaries.png","parcel-grid-raw.png","parcel-grid-labels.png","parcel-grid-ocr.json","parcel-grid.json","removed-buildings.png","terrain-original.png","terrain-corrected.png","terrain-difference.png","terrain-correction.json"}:f=OUT/path[16:]
         elif path.startswith("/vendor/") and path[8:] in {"three.module.js","OrbitControls.js"}:f=BASE/"raw"/"vendor"/path[8:]
         else:self.send_error(404);return
         if not f.is_file():self.send_error(404);return
