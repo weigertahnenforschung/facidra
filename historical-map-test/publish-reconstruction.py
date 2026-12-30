@@ -103,6 +103,12 @@ def publish(slug,year,key,selected=None):
     data["coverage"]=details["coverage"]="indexed" if indexed else "generated"
     files["scene.json"]=(json_bytes(data),"application/json")
     files["details.json"]=(json_bytes(details),"application/json")
+    # A tiny raster preview travels with the model's revision; no AI or browser needed.
+    try:
+        from historical_preview import preview_webp
+        files["preview.webp"]=(preview_webp(data,path/"ground.png"),"image/webp")
+    except Exception as e:
+        print(f"  Vorschau konnte nicht erstellt werden: {e}",file=sys.stderr,flush=True)
     sources={"name":name,"year":year,"year_is_approximate":True,"bbox":meta.get("bbox"),"crs":meta.get("crs"),
              "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)","OpenHistoricalMap und Wikidata (CC0)","GOV / CompGen (CC BY-SA 4.0; historische Ortsdaten und deren Ableitungen), https://gov.genealogy.net","Wikipedia – Denkmallisten (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/; strukturierte Merkmale, bearbeitet; Artikellinks je Denkmal in details.json)"],
              "terrain_correction":scene.get("terrain_correction"),"note":"Rekonstruierte historische Näherung, historisches Gelände teilweise aus heutigen DGM1-Daten und Straßenquerprofilen interpoliert; Gebäudehöhen, Dachformen, Boden, Uferrelief, Brückenaufbauten, Wirtschaftsgebäude-Materialien, Friedhofsmauern, Grabzeichen und Getreide teilweise illustrativ modelliert; keine historisch belegten einzelnen Gräber, Brückenbögen oder Anbauarten."}
