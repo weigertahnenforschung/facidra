@@ -4,7 +4,7 @@ from collections import deque
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request,urlopen
-from place_registry import ROOT,BASE,BUILTIN,places,register,set_extent,source_version,reconstruction_dir,region,region_label
+from place_registry import ROOT,BASE,BUILTIN,places,register,set_extent,source_version,reconstruction_dir,region,region_label,number_ocr,set_number_ocr
 
 def validate_extent(extent,source_region="by"):
     lon=float(extent["lon"]);lat=float(extent["lat"]);size=int(extent["size"])
@@ -57,7 +57,7 @@ class Dashboard:
             for slug,v in places().items():
                 old=BASE/slug/source_version(slug);out=reconstruction_dir(slug)
                 if not any((old/f).is_file() for f in ("historic.png","dop.png")) and not any((out/f).is_file() for f in ("manifest.json","gemini-raw.png","scene.json")):continue
-                items.append(dict(id=slug,name=v[0],label=v[0]+" · "+region_label(slug),region=region(slug),size=v[3],lon=v[1],lat=v[2],ready=self.complete(slug),published=self.published(slug),preview=(out/"scene.json").exists(),image=(old/"historic.png").exists()))
+                items.append(dict(id=slug,name=v[0],label=v[0]+" · "+region_label(slug),region=region(slug),numberOCR=number_ocr(slug),size=v[3],lon=v[1],lat=v[2],ready=self.complete(slug),published=self.published(slug),preview=(out/"scene.json").exists(),image=(old/"historic.png").exists()))
             return sorted(items,key=lambda x:x["name"].casefold())
 
     def status(self):
@@ -67,14 +67,15 @@ class Dashboard:
                 ready=bool(self.active and self.complete(self.active)),preview=(out/"scene.json").exists() and (out/"manifest.json").exists(),
                 original=(old/"historic.png").exists(),mask=(out/"gemini-raw.png").exists(),linegrid=(out/"parcel-grid-raw.png").exists(),published=bool(self.active and self.published(self.active)),
                 canReset=bool(self.active and (old.exists() or out.exists())),
-                canResumeOCR=bool(self.active and self.complete(self.active) and (out/"parcel-grid-raw.png").is_file() and (out/"parcel-grid-meta.json").is_file()),
+                numberOCR=number_ocr(self.active) if self.active else True,
+                canResumeOCR=bool(self.active and number_ocr(self.active) and self.complete(self.active) and (out/"parcel-grid-raw.png").is_file() and (out/"parcel-grid-meta.json").is_file()),
                 hasGemini=bool(self.gemini),hasSupabase=bool(self.supabase))
 
     def search(self,q):
         q=q.strip()[:100]
         if len(q)<2:return []
         with self.lock:
-            local=[dict(id=s,name=v[0],label=v[0]+" · "+region_label(s),region=region(s),size=v[3],lon=v[1],lat=v[2],ready=self.complete(s),published=self.published(s)) for s,v in places().items() if q.casefold().replace("ü","u") in v[0].casefold().replace("ü","u") or q.casefold() in s]
+            local=[dict(id=s,name=v[0],label=v[0]+" · "+region_label(s),region=region(s),numberOCR=number_ocr(s),size=v[3],lon=v[1],lat=v[2],ready=self.complete(s),published=self.published(s)) for s,v in places().items() if q.casefold().replace("ü","u") in v[0].casefold().replace("ü","u") or q.casefold() in s]
             if q.casefold() in self.search_cache:return local+self.search_cache[q.casefold()]
         query=urlencode({"q":q,"limit":12,"lang":"de","bbox":"7.4,47.26,13.85,50.57"})
         req=Request("https://photon.komoot.io/api/?"+query,headers={"User-Agent":"Facidra private historical reconstruction/1.0"})
@@ -96,7 +97,7 @@ class Dashboard:
                 slug="osm-"+ot[0]+"-"+oid
                 size=1400 if kind=="city" else 1000 if kind=="town" else 840
                 label=" · ".join(dict.fromkeys(str(x) for x in (name,prop.get("city"),prop.get("county"),"Baden-Württemberg" if source_region=="bw" else "Bayern") if x))
-                item=dict(id=slug,name=name,label=label,region=source_region,size=size,lon=lon,lat=lat,ready=self.complete(slug),published=self.published(slug))
+                item=dict(id=slug,name=name,label=label,region=source_region,numberOCR=(source_region!="bw"),size=size,lon=lon,lat=lat,ready=self.complete(slug),published=self.published(slug))
                 with self.lock:
                     self.suggestions[slug]=(name,lon,lat,size)
                     self.suggestion_regions[slug]=source_region
@@ -125,11 +126,13 @@ class Dashboard:
                 if not gemini or not supabase:raise ValueError("Bitte beide API-Schlüssel eingeben.")
                 old,out,_=self.folders()
                 if not (old.exists() or out.exists()):raise ValueError("Keine gespeicherten Daten vorhanden.")
+                set_number_ocr(slug,body.get("numberOCR",number_ocr(slug)))
                 self.gemini,self.supabase=gemini,supabase
                 self.logs.clear();self.error="";self.stage="Vollständiger Neustart";self.running=True
                 threading.Thread(target=self.run,args=(slug,gemini,supabase,False,True),daemon=True).start()
                 return
             if body.get("resumeOCR"):
+                if not number_ocr(slug):raise ValueError("Nummernerkennung wurde für diesen Ort deaktiviert.")
                 if not known or not self.complete(slug) or not all((reconstruction_dir(slug)/name).is_file() for name in ("parcel-grid-raw.png","parcel-grid-meta.json")):
                     raise ValueError("Vollständiger Boden und gespeichertes Grenzbild erforderlich.")
                 if not body.get("consent"):raise ValueError("Gemini-Anfrage und Veröffentlichung bitte bestätigen.")
@@ -156,6 +159,7 @@ class Dashboard:
                 item=(original[0],lon,lat,size)
             if not known:register(slug,item,source_region)
             elif abs(item[1]-known[1])>1e-7 or abs(item[2]-known[2])>1e-7 or item[3]!=known[3]:set_extent(slug,item)
+            set_number_ocr(slug,body.get("numberOCR",number_ocr(slug)))
             self.search_cache.clear()
             self.gemini,self.supabase=gemini,supabase
             self.active=slug;self.logs.clear();self.error="";self.stage="Vorbereitung";self.running=True
@@ -202,7 +206,10 @@ class Dashboard:
                     try:return json.loads((out/filename).read_text()).get("source_sha256")==digest
                     except (OSError,ValueError):return False
                 step("3/6 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
-                step("4/6 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
+                if number_ocr(slug):
+                    step("4/6 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
+                else:
+                    step("4/6 · Flurstücke und Gebäude ohne Nummernerkennung (lokal)","parcel_grid.py","--skip-ocr","--local-only")
                 step("5/6 · HD-Boden automatisch erzeugen","reconstruction.py","--hd-ground")
             try:
                 if not (out/"terrain-correction.json").is_file():step("Relief · moderne Aufschüttungen und Einschnitte korrigieren","historical_relief.py")
