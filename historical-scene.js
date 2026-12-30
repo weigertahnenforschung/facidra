@@ -935,7 +935,7 @@ export function makeBuildings(data,items,texture,custom={}){
    }
    for(let i=0;i<n;i++){
     const [x,y,z]=at((i+.5)/n),seam=edges.some(e=>{if(e.f===f||!parallel(a,q,e.a,e.q))return false;const t=nearLine(e.a,e.q,x,z,.12);return t!==null&&Math.abs(e.a[1]+(e.q[1]-e.a[1])*t-y)<.25});
-    const {e,top}=choose(x,y,z),missing=!seam&&top<y-.12;
+    const {e,top}=choose(x,y,z),nx=-(q[2]-a[2])/len*.18,nz=(q[0]-a[0])/len*.18,internal=b.type==='lod2'&&planes.some(p=>p.inside(x+nx,z+nz))&&planes.some(p=>p.inside(x-nx,z-nz)),missing=!seam&&!internal&&top<y-.12;
     let plane=null,best=heightAt(x,z);
     if(missing){const p0=at((i+.18)/n),p1=at((i+.82)/n);for(const p of planes){if(p.f===f||!p.inside(x,z)||!p.inside(p0[0],p0[2])||!p.inside(p1[0],p1[2]))continue;const h=p.height(x,z);if(h<y-.15&&h>best){best=h;plane=p}}}
     if(run>=0&&(!missing||e!==support||plane!==lowerPlane)){cap(run,i,support,lowerPlane);run=-1}
@@ -974,7 +974,7 @@ export function makeBuildings(data,items,texture,custom={}){
  items.forEach((original,i)=>{const b=ensureRoofCoverage(sharpenRasterCorners(original));buildingIndex=i;buildingStoreys=b.estimated_storeys??null;wallTriangles=new Set();const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}buildingCenter=center;const colorIndex=wallIndex(b,center),ornate=[4,5,7,9,10,12,14,16,20,23,26,28].includes(colorIndex);facadeAccent=!masonry&&!economy&&!church&&(ornate||b.monument_facade)?paintedTrim[colorIndex%2]:null;frameMat=frameMats[colorIndex%frameMats.length];activeBarnDoor=barnDoorMats[colorIndex%barnDoorMats.length];activeBarnFrame=barnFrameMats[colorIndex%barnFrameMats.length];const roofAccent=wallIndex(b,center)%roofTints.length;const roofEdges=new Map(),allRoofEdges=[],seenFaces=new Set();
   const roofRandom=histRandom((Math.imul(i+1,17431)^Math.round(center[0]*79)^Math.round(center[1]*113))>>>0);tileScale=1.18+roofRandom()*.26;
   const [rx,rz]=roofRidgeAxis(b.faces||[]),u=p=>(p[0]-center[0])*rx+(p[2]-center[1])*rz,v=p=>-(p[0]-center[0])*rz+(p[2]-center[1])*rx,ru=Math.max(1,...all.map(p=>Math.abs(u(p)))),rv=Math.max(1,...all.map(p=>Math.abs(v(p))));
-  const canExtend=!concaveBuildingPlan(b)&&(church||b.type==='estimated'&&!b.preserve_historical_dimensions),gableHang=canExtend?.36+roofRandom()*.26:0,eaveHang=canExtend?.39+roofRandom()*.30:0;
+  const canExtend=b.type==='estimated'&&!concaveBuildingPlan(b)&&(church||!b.preserve_historical_dimensions),gableHang=canExtend?.36+roofRandom()*.26:0,eaveHang=canExtend?.39+roofRandom()*.30:0;
   // Do not let a single adjoining corner repeatedly multiply away the entire facade overhang.
   const extent=(points,fn,sign)=>points.reduce((m,p)=>Math.max(m,fn(p)*sign),0),wallPoints=(b.faces||[]).filter(f=>f.kind==='wall').flatMap(f=>f.rings?.[0]||[]),roofPoints=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)).flatMap(f=>f.rings?.[0]||[]);
   const ends=[-1,1,-1,1].map((sign,k)=>{const fn=k<2?u:v,roof=extent(roofPoints,fn,sign),wall=extent(wallPoints,fn,sign),hang=k<2?gableHang:eaveHang;return {roof,hang:canExtend?Math.max(hang,wall+.33-roof):0}});
@@ -1946,7 +1946,7 @@ function shapeEstimatedEaves(b){
 // Apply height and facade evidence independently without changing the plan.
 function applyMonumentArchitecture(b,d){
  const a=d?.monument?.architecture;if(!a?.period_compatible||b.type==='ruin'||/castle_ruin|castle_tower/.test(b.special_kind||''))return null;
- const complex=!!b.special_kind||a.features?.includes('Flankenturm'),model=b.footprint_locked&&concaveBuildingPlan(b)?null:d.monument_model;
+ const complex=!!b.special_kind||a.features?.includes('Flankenturm'),model=b.type==='lod2'||(b.footprint_locked&&concaveBuildingPlan(b))?null:d.monument_model;
  let out=model?.faces?.length?{...b,...model}:b;
  const runtime={storeys:model?.applied_storeys||model?.estimated_storeys||null,roof:model?.applied_roof||(model?.estimated_roof_form&&a.roof_forms?.length===1?a.roof_forms[0]:null),features:[]};
  const count=Number(a.storeys);
@@ -1989,7 +1989,7 @@ export function historicalTerrainData(data,details=null){
  if(data.shore_relief?.length){const h=data.elevation.map(r=>r.slice()),n=h.length;for(const [i,d] of data.shore_relief)if(i>=0&&i<n*n)h[Math.floor(i/n)][i%n]+=d;fitted={...data,elevation:h}}
  const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,''),landByHouse=new Map();
  for(const p of details?.parcels||[]){if(p.label_kind==='house'||p.ownership_excluded||['building','road','water','cemetery'].includes(p.land_use))continue;const key=norm(p.evidence?p.house_number||p.number:p.number);if(key)landByHouse.set(key,(landByHouse.get(key)||0)+Math.max(0,Number(p.area_m2)||0))}
- return {...fitted,cemeteries:(fitted.cemeteries||[]).map(c=>({...c,ring:surveyBoundary(c.ring||[],c.area_m2,2.1),holes:(c.holes||[]).map(r=>surveyBoundary(r,0,1.1))})),historical:(fitted.historical||[]).map((b,i)=>{const d=details?.buildings?.[i];const documented=applyMonumentArchitecture(b,d);if(documented)return ensureRoofCoverage(documented);return ensureRoofCoverage(shapeEstimatedEaves(fitSlopeBuilding(fitted,estimatedHouseDimensions(b,d,landByHouse.get(norm(d?.number))||0))))})};
+ return {...fitted,cemeteries:(fitted.cemeteries||[]).map(c=>({...c,ring:surveyBoundary(c.ring||[],c.area_m2,2.1),holes:(c.holes||[]).map(r=>surveyBoundary(r,0,1.1))})),historical:(fitted.historical||[]).map((b,i)=>{const d=details?.buildings?.[i];if(!b.special_kind&&(d?.historical_object?.kind==='church'||(d?.modern_kind==='church'&&(d?.modern_match===true||b.type==='lod2')))){b={...b,special_kind:'church',church_evidence:'spatial-source'};delete b.building_use;}const documented=applyMonumentArchitecture(b,d);if(documented)return ensureRoofCoverage(documented);return ensureRoofCoverage(shapeEstimatedEaves(fitSlopeBuilding(fitted,estimatedHouseDimensions(b,d,landByHouse.get(norm(d?.number))||0))))})};
 }
 export function updateTerrain(mesh,data){
  const h=data.elevation,n=h.length,p=mesh.geometry.attributes.position;
