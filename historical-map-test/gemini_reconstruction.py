@@ -86,6 +86,38 @@ def error_detail(exc,key):
     error_status=re.sub(r"[^A-Za-z0-9_-]","",error_status)[:80]
     return error_status,detail
 
+def interaction_failure(response,job_path,ident,key,log):
+    """Preserve Google's actual terminal error before releasing the active job."""
+    state=str(response.get("status") or "unknown")
+    def clean(value):
+        text=str(value or "").replace(key,"[API-Key]") if key else str(value or "")
+        text=re.sub(r"[A-Za-z0-9+/=_-]{100,}","[Daten entfernt]",text)
+        return re.sub(r"\s+"," ",text).strip()[:1800]
+    errors=response.get("errors") or response.get("error") or []
+    if not isinstance(errors,list):errors=[errors]
+    details=[]
+    for error in errors[:10]:
+        if isinstance(error,dict):
+            entry={field:clean(error.get(field)) for field in ("code","status","message","reason","details") if error.get(field) is not None}
+        else:entry={"message":clean(error)}
+        if entry:details.append(entry)
+    for step in (response.get("steps") or []):
+        if not isinstance(step,dict):continue
+        for field in ("error","errors","finish_reason","stop_reason","block_reason"):
+            if step.get(field):details.append({field:clean(step[field])})
+    for field in ("finish_reason","stop_reason","block_reason","incomplete_details"):
+        if response.get(field):details.append({field:clean(response[field])})
+    report={"id":ident,"status":state,"model":response.get("model"),"errors":details,"usage":response.get("usage"),"recorded_at":time.time()}
+    path=job_path.with_name(job_path.stem+"-failed.json")
+    tmp=path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(report,ensure_ascii=False,indent=2));tmp.replace(path)
+    detail=" | ".join(" · ".join(f"{k}: {v}" for k,v in entry.items() if v) for entry in details)
+    if not detail:detail="Google hat keinen konkreten Fehlergrund geliefert."
+    log(f"Gemini-Fehler ({state}): {detail[:3000]}")
+    log(f"Gemini-Auftrag und Fehlerdiagnose gespeichert: {path}")
+    if state!="requires_action":job_path.unlink(missing_ok=True)
+    raise RuntimeError(f"Gemini-Hintergrundauftrag {state}: {detail[:1800]}. Keine automatische Neuanfrage.")
+
 def background_interaction(key,payload,job_path,signature,log=print):
     """Submit once, persist the ID, and retry only read-only status requests."""
     headers={"x-goog-api-key":key,"Content-Type":"application/json","Api-Revision":"2026-05-20"}
@@ -102,12 +134,16 @@ def background_interaction(key,payload,job_path,signature,log=print):
         ident=response.get("id")
         if not ident:
             if response.get("status")=="completed":return response
+            if response.get("status") in ("failed","cancelled","canceled","incomplete","requires_action"):
+                interaction_failure(response,job_path,None,key,log)
             raise RuntimeError("Gemini lieferte keine Auftrags-ID; keine automatische Wiederholung.")
         tmp=job_path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"id":ident,"signature":signature}))
         tmp.replace(job_path)
         log("Gemini-Hintergrundauftrag gespeichert. Warte auf Ergebnis …")
         if response.get("status")=="completed":return response
+        if response.get("status") in ("failed","cancelled","canceled","incomplete","requires_action"):
+            interaction_failure(response,job_path,ident,key,log)
     deadline=time.monotonic()+45*60
     last_status=None
     last_report=0
@@ -125,8 +161,7 @@ def background_interaction(key,payload,job_path,signature,log=print):
         state=response.get("status")
         if state=="completed":return response
         if state in ("failed","cancelled","canceled","incomplete","requires_action"):
-            job_path.unlink(missing_ok=True)
-            raise RuntimeError(f"Gemini-Hintergrundauftrag beendet: {state}. Keine automatische Neuanfrage.")
+            interaction_failure(response,job_path,ident,key,log)
         now=time.monotonic()
         if state!=last_status or now-last_report>=60:
             log(f"Gemini-Hintergrundauftrag: {state or 'wartet'} …")
