@@ -1,0 +1,3 @@
+# Historical trees
+Upload standalone GLB files with embedded textures, named deciduous-1.glb, deciduous-2.glb, conifer-1.glb, etc. The viewer discovers uploads through the public GitHub directory when manifest.json is empty. If the directory API is unavailable, explicitly list filenames in manifest.json (e.g. ["deciduous-1.glb", "conifer-1.glb"]).
+Use Y-up, a complete tree including trunk, and optimized meshes (ideally < 1500 triangles, maximum 6000, <= 4 meshes with one material each). Alpha-cutout leaf textures are supported. Models are normalized, instanced, and selected deterministically. Forest canopy and generated trees remain as fallbacks when the model budget is exceeded. No paid services are used.
