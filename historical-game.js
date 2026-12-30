@@ -47,8 +47,8 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
  gameIcon(btn,'play','Game Mode');gameIcon(worldBtn,'world','Open World');gameIcon(mapBtn,'map','Karte');gameIcon(jumpBtn,'jump','Springen');gameIcon(q('[data-close]'),'close','Karte schließen');
  const info=document.createElement('button');info.className='hg-info';gameIcon(info,'info','Spielinformationen');info.hidden=true;q('.hg').append(info);info.onclick=()=>{const open=note.classList.toggle('hg-info-open');document.body.classList.toggle('game-info-open',open);info.setAttribute('aria-expanded',String(open))};
  const standalone=new URLSearchParams(location.search).get('embed')!=='1';worldBtn.hidden=!standalone;
- let worldSaved=null,worldMap=null,lastOverview=0,worldFocus=null,baseVisible=true,active=false,world=false,mode='carriage',yaw=0,bodyYaw=0,pitch=0,px=0,pz=0,py=0,vy=0,grounded=true,ride=null,look=null,lookX=0,lookY=0,joy=null,jx=0,jz=0,chosen=null,landscape=null,lastPatch=null,frame=0,requestMap=false,parked=null;
- const keys=new Set(),canvas=renderer.domElement,old={};let third=false,runLocked=false,cameraDistance=0,blockedFor=0,impactSlowUntil=0,mapMode='world',localMapView=null,localTransform=null;const tileMapCache=new WeakMap();
+ let worldSaved=null,worldMap=null,lastOverview=0,worldFocus=null,baseVisible=true,active=false,world=false,mode='carriage',yaw=0,bodyYaw=0,pitch=0,px=0,pz=0,py=0,vy=0,grounded=true,ride=null,look=null,lookX=0,lookY=0,joy=null,joyTouchId=null,jx=0,jz=0,chosen=null,landscape=null,lastPatch=null,frame=0,requestMap=false,parked=null;
+ const keys=new Set(),canvas=renderer.domElement,old={};let third=false,runLocked=false,cameraDistance=0,blockedFor=0,impactSlowUntil=0,mapMode='world',localMapView=null,localTransform=null,forwardAlign=null,wasKeyboardForward=false;const tileMapCache=new WeakMap();
  const perspective=document.createElement('button');perspective.className='hg-perspective';gameIcon(perspective,'third','Third Person');perspective.hidden=true;ui.querySelector('.hg-top').append(perspective);
  perspective.onclick=()=>{third=!third;cameraDistance=0;gameIcon(perspective,third?'first':'third',third?'First Person':'Third Person');};
  const events=new AbortController(),opt={signal:events.signal};const buttons={};
@@ -76,7 +76,7 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
  }
 
  function makeRide(){dispose(ride);ride=vehicle(mode);scene.add(ride)}
- function switchMode(m){if(!active||m===mode)return;let p;if(m==='foot'&&(mode==='carriage'||mode==='horse')){for(const side of [1,-1]){const off=mode==='carriage'?2.2:1.55;p=nearest(px+Math.cos(bodyYaw)*off*side,pz-Math.sin(bodyYaw)*off*side,m,1);if(p)break}}else p=nearest(px,pz,m,m==='boat'?4:mode==='boat'?5:2);if(!p)return;dispose(parked);parked=null;if(m==='foot'&&mode!=='foot'){parked=ride;ride=null;parked.visible=true;if(parked.userData.actor)parked.userData.actor.visible=false}mode=m;bodyYaw=yaw;[px,pz]=p;py=surface(px,pz).y;vy=0;grounded=true;blockedFor=0;makeRide();refresh()}
+ function switchMode(m){if(!active||m===mode)return;let p;if(m==='foot'&&(mode==='carriage'||mode==='horse')){for(const side of [1,-1]){const off=mode==='carriage'?2.2:1.55;p=nearest(px+Math.cos(bodyYaw)*off*side,pz-Math.sin(bodyYaw)*off*side,m,1);if(p)break}}else p=nearest(px,pz,m,m==='boat'?4:mode==='boat'?5:2);if(!p)return;dispose(parked);parked=null;if(m==='foot'&&mode!=='foot'){parked=ride;ride=null;parked.visible=true;if(parked.userData.actor)parked.userData.actor.visible=false}mode=m;bodyYaw=yaw;forwardAlign=null;wasKeyboardForward=false;[px,pz]=p;py=surface(px,pz).y;vy=0;grounded=true;blockedFor=0;makeRide();refresh()}
  function refresh(){for(const [m,b] of Object.entries(buttons)){b.setAttribute('aria-pressed',String(m===mode));b.hidden=m==='boat'&&mode!=='boat'&&!nearWater()}jumpBtn.disabled=mode==='boat';const t=tileAt(px,pz);note.textContent=labels[mode]+' · '+(t?t.row.name+' · '+placeStatus(t.details,t.data):'Nicht rekonstruiertes Gelände')+(chosen?' · '+Math.round(Math.hypot(px-chosen.x,pz-chosen.z))+' m bis '+chosen.row.name:'');note.title='WASD / Joystick: bewegen und lenken · Ziehen: umsehen · Leertaste: springen'}
  function spawn(){const h=data.size/2;let best=null;for(let z=-h+3;z<h-3;z+=3)for(let x=-h+3;x<h-3;x+=3){if(!base.road(x,z)||!allowed(x,z,'carriage'))continue;const edge=h-Math.max(Math.abs(x),Math.abs(z)),score=edge+Math.hypot(x,z)*.005;if(!best||score<best[0])best=[score,x,z]}let p=best?[best[1],best[2]]:nearest(0,0,'carriage',Math.min(h,50));if(!p){mode='foot';p=nearest(0,0,'foot',h)}if(!p)return false;[px,pz]=p;py=surface(px,pz).y;yaw=bodyYaw=Math.atan2(px,pz);pitch=0;vy=0;grounded=true;blockedFor=0;return true}
  function nearestRoad(x,z){
@@ -96,17 +96,17 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
  function placePlayer(p,target){
   dispose(parked);parked=null;mode='foot';[px,pz]=p;py=surface(px,pz).y;vy=0;grounded=true;blockedFor=0;pitch=0;
   if(target&&Math.hypot(target.x-px,target.z-pz)>.6)yaw=Math.atan2(px-target.x,pz-target.z);bodyYaw=yaw;
-  keys.clear();jx=jz=0;look=joy=null;stick.firstElementChild.style.transform='';map.hidden=true;
+  resetInputs();map.hidden=true;
  }
  function enter(target=null){
   if(active)return target?spawnAt(target):true;
   if(world&&!target){const t=tileAt(controls.target.x,controls.target.z);if(t)target={x:controls.target.x,z:controls.target.z,road:true};else return false;}
   if(target){const p=chooseSpawn(target);if(!p)return false;placePlayer(p,target)}else{mode='carriage';if(!spawn()){note.hidden=false;note.textContent='Kein sicherer Startpunkt gefunden.';return false}}
-  active=true;combat.setActive(true);setRun(false);cameraDistance=0;perspective.hidden=false;old.pos=camera.position.clone();old.quat=camera.quaternion.clone();old.target=controls.target.clone();old.near=camera.near;old.fov=camera.fov;onEnter?.();controls.enabled=false;camera.near=.08;camera.fov=65;camera.updateProjectionMatrix();gameIcon(btn,'exit','Game Mode beenden');btn.setAttribute('aria-pressed','true');bar.hidden=note.hidden=aim.hidden=stick.hidden=jumpBtn.hidden=runBtn.hidden=mini.hidden=info.hidden=false;worldMap?.setVisible(false);if(world){stream();buildLandscape(true)}makeRide();refresh();drawMini();return true;
+  resetInputs();active=true;combat.setActive(true);setRun(false);cameraDistance=0;perspective.hidden=false;old.pos=camera.position.clone();old.quat=camera.quaternion.clone();old.target=controls.target.clone();old.near=camera.near;old.fov=camera.fov;onEnter?.();controls.enabled=false;camera.near=.08;camera.fov=65;camera.updateProjectionMatrix();gameIcon(btn,'exit','Game Mode beenden');btn.setAttribute('aria-pressed','true');bar.hidden=note.hidden=aim.hidden=stick.hidden=jumpBtn.hidden=runBtn.hidden=mini.hidden=info.hidden=false;worldMap?.setVisible(false);if(world){stream();buildLandscape(true)}makeRide();refresh();drawMini();return true;
  }
  function spawnAt(target){if(!active)return enter(target);const p=chooseSpawn(target);if(!p)return false;placePlayer(p,target);makeRide();refresh();drawMini();if(world){stream();buildLandscape(true)}onChange?.();return true}
 
- function exit(){if(!active)return;setCrowdPlayer?.(null);active=false;combat.setActive(false);setRun(false);cameraDistance=0;perspective.hidden=true;keys.clear();jx=jz=0;look=joy=null;document.exitPointerLock?.();dispose(ride);dispose(parked);ride=parked=null;camera.position.copy(old.pos);camera.quaternion.copy(old.quat);controls.target.copy(old.target);camera.near=old.near;camera.fov=old.fov;camera.updateProjectionMatrix();controls.enabled=true;controls.update();gameIcon(btn,'play','Game Mode');btn.setAttribute('aria-pressed','false');bar.hidden=note.hidden=aim.hidden=stick.hidden=jumpBtn.hidden=runBtn.hidden=mini.hidden=info.hidden=true;note.classList.remove('hg-info-open');document.body.classList.remove('game-info-open');map.hidden=true;dispose(landscape);landscape=null;lastPatch=null;onExit?.();if(world){worldMap?.setVisible(true);overviewTick(true)}}
+ function exit(){if(!active)return;setCrowdPlayer?.(null);active=false;combat.setActive(false);setRun(false);cameraDistance=0;perspective.hidden=true;resetInputs();document.exitPointerLock?.();dispose(ride);dispose(parked);ride=parked=null;camera.position.copy(old.pos);camera.quaternion.copy(old.quat);controls.target.copy(old.target);camera.near=old.near;camera.fov=old.fov;camera.updateProjectionMatrix();controls.enabled=true;controls.update();gameIcon(btn,'play','Game Mode');btn.setAttribute('aria-pressed','false');bar.hidden=note.hidden=aim.hidden=stick.hidden=jumpBtn.hidden=runBtn.hidden=mini.hidden=info.hidden=true;note.classList.remove('hg-info-open');document.body.classList.remove('game-info-open');map.hidden=true;dispose(landscape);landscape=null;lastPatch=null;onExit?.();if(world){worldMap?.setVisible(true);overviewTick(true)}}
  btn.onclick=()=>active?exit():enter();
  function setBaseVisible(visible){baseVisible=visible;for(const o of baseObjects())if(o)o.visible=visible}
  const worldReach=Math.max(data.size*8,...catalog.map(c=>Math.hypot(c.x,c.z)+Number(c.row.size_m||840)*2));
@@ -121,13 +121,30 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
  // Touch controls act on their own pointer without releasing the movement stick.
  function touchAction(button,handler){button.addEventListener('pointerdown',e=>{if(!active||e.button>0)return;e.preventDefault();e.stopPropagation();handler()});button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(e.detail===0&&!e.pointerType)handler()})}
  touchAction(jumpBtn,jump);touchAction(runBtn,()=>setRun(!runLocked));
- const keyHandler=(e,down)=>{if(!active||['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName))return;const k=e.code;if(k==='Escape'&&down){if(!map.hidden)map.hidden=true;else exit();return}if(!['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyF'].includes(k))return;e.preventDefault();e.stopImmediatePropagation();if(down){keys.add(k);if(k==='Space'&&!e.repeat)jump();if(k==='KeyF'&&!e.repeat)combat.use()}else keys.delete(k)};
- window.addEventListener('keydown',e=>keyHandler(e,true),{...opt,capture:true});window.addEventListener('keyup',e=>keyHandler(e,false),{...opt,capture:true});window.addEventListener('blur',()=>{keys.clear();jx=jz=0},opt);
- canvas.addEventListener('pointerdown',e=>{if(!active)return;e.preventDefault();e.stopImmediatePropagation();if(look===null){look=e.pointerId;lookX=e.clientX;lookY=e.clientY;canvas.setPointerCapture?.(e.pointerId)}},{...opt,capture:true});
+ const keyHandler=(e,down)=>{if(!active)return;if((['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName)||e.target?.isContentEditable)&&(down||!keys.has(e.code)))return;const k=e.code;if(k==='Escape'&&down){if(!map.hidden)map.hidden=true;else exit();return}if(!['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyF'].includes(k))return;e.preventDefault();e.stopImmediatePropagation();if(down){keys.add(k);if(k==='Space'&&!e.repeat)jump();if(k==='KeyF'&&!e.repeat)combat.use()}else{keys.delete(k);if((k==='KeyW'||k==='ArrowUp')&&!keys.has('KeyW')&&!keys.has('ArrowUp')){wasKeyboardForward=false;forwardAlign=null}}};
+ window.addEventListener('keydown',e=>keyHandler(e,true),{...opt,capture:true});window.addEventListener('keyup',e=>keyHandler(e,false),{...opt,capture:true});window.addEventListener('blur',resetInputs,opt);window.addEventListener('pagehide',resetInputs,opt);window.addEventListener('orientationchange',resetInputs,opt);document.addEventListener('visibilitychange',()=>{if(document.hidden)resetInputs()},opt);
+ canvas.addEventListener('pointerdown',e=>{if(!active)return;e.preventDefault();e.stopImmediatePropagation();if(look===null){look=e.pointerId;lookX=e.clientX;lookY=e.clientY;try{canvas.setPointerCapture?.(e.pointerId)}catch{}}},{...opt,capture:true});
  canvas.addEventListener('pointermove',e=>{if(!active)return;e.stopImmediatePropagation();if(look===e.pointerId||document.pointerLockElement===canvas){const dx=e.clientX-lookX,dy=e.clientY-lookY;lookX=e.clientX;lookY=e.clientY;yaw-=dx*.003;pitch=clamp(pitch-dy*.003,-1.35,1.35)}},{...opt,capture:true});
  for(const type of ['pointerup','pointercancel','lostpointercapture','click','dblclick','wheel','contextmenu'])canvas.addEventListener(type,e=>{if(!active)return;if(look===e.pointerId)look=null;e.preventDefault();e.stopImmediatePropagation()},{...opt,capture:true,passive:false});
- const joyMove=e=>{const r=stick.getBoundingClientRect(),dx=(e.clientX-r.left-r.width/2)/(r.width*.34),dz=(e.clientY-r.top-r.height/2)/(r.height*.34),l=Math.max(1,Math.hypot(dx,dz));jx=dx/l;jz=dz/l;stick.firstElementChild.style.transform='translate('+jx*r.width*.30+'px,'+jz*r.height*.30+'px)'};
- stick.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(joy!==null)return;joy=e.pointerId;stick.setPointerCapture(joy);joyMove(e)},opt);stick.addEventListener('pointermove',e=>{if(joy===e.pointerId){e.preventDefault();joyMove(e)}},opt);for(const type of ['pointerup','pointercancel','lostpointercapture'])stick.addEventListener(type,e=>{if(e.pointerId!==joy)return;joy=null;jx=jz=0;stick.firstElementChild.style.transform=''},opt);
+ // The joystick owns exactly one pointer. Always clear both its value and visual knob.
+ function resetJoystick(id=null){
+  if(id!==null&&joy!==id)return;
+  const previous=joy;joy=null;joyTouchId=null;jx=jz=0;stick.firstElementChild.style.transform='';
+  if(previous!==null){try{if(stick.hasPointerCapture?.(previous))stick.releasePointerCapture(previous)}catch{}}
+ }
+ function resetLook(id=null){if(id!==null&&look!==id)return;const previous=look;look=null;if(previous!==null){try{if(canvas.hasPointerCapture?.(previous))canvas.releasePointerCapture(previous)}catch{}}}
+ function resetInputs(){keys.clear();resetJoystick();resetLook();forwardAlign=null;wasKeyboardForward=false}
+ function joyMove(e){const r=stick.getBoundingClientRect();if(!r.width||!r.height){resetJoystick();return}const dx=(e.clientX-r.left-r.width/2)/(r.width*.34),dz=(e.clientY-r.top-r.height/2)/(r.height*.34),l=Math.max(1,Math.hypot(dx,dz));jx=dx/l;jz=dz/l;stick.firstElementChild.style.transform='translate('+jx*r.width*.30+'px,'+jz*r.height*.30+'px)'}
+ stick.addEventListener('pointerdown',e=>{if(!active||!map.hidden||e.button>0)return;e.preventDefault();e.stopPropagation();if(joy!==null&&joy!==e.pointerId)resetJoystick();joy=e.pointerId;try{stick.setPointerCapture(joy)}catch{}joyMove(e)},opt);
+ // Window-level handlers also work when capture fails or the finger leaves the control.
+ window.addEventListener('pointermove',e=>{if(joy!==e.pointerId)return;if(!active||!map.hidden||(e.pointerType==='mouse'&&e.buttons===0)){resetJoystick(e.pointerId);return}e.preventDefault();e.stopPropagation();joyMove(e)},{...opt,capture:true,passive:false});
+ for(const type of ['pointerup','pointercancel'])window.addEventListener(type,e=>{if(joy===e.pointerId)resetJoystick(e.pointerId);if(look===e.pointerId)resetLook(e.pointerId)},{...opt,capture:true});
+ stick.addEventListener('lostpointercapture',e=>resetJoystick(e.pointerId),opt);
+ window.addEventListener('pointerout',e=>{if(e.relatedTarget===null){if(joy===e.pointerId&&!stick.hasPointerCapture?.(e.pointerId))resetJoystick(e.pointerId);if(look===e.pointerId&&!canvas.hasPointerCapture?.(e.pointerId))resetLook(e.pointerId)}},opt);
+ // Safari can send touch cancellation without a matching pointer event. Do not
+ // release the movement stick when a second finger (look/jump/run) is lifted.
+ stick.addEventListener('touchstart',e=>{if(joy!==null&&e.changedTouches.length)joyTouchId=e.changedTouches[e.changedTouches.length-1].identifier},{...opt,passive:true});
+ for(const type of ['touchend','touchcancel'])window.addEventListener(type,e=>{if(joy===null)return;if(!e.touches.length||(joyTouchId!==null&&Array.from(e.changedTouches).some(t=>t.identifier===joyTouchId)))resetJoystick()},{...opt,capture:true,passive:true});
  function buildLandscape(force=false){if(!world)return;const cx=Math.round(px/160)*160,cz=Math.round(pz/160)*160;if(!force&&lastPatch?.[0]===cx&&lastPatch?.[1]===cz)return;lastPatch=[cx,cz];dispose(landscape);
   const reach=1600,xx=new Set([cx-reach,cx+reach]),zz=new Set([cz-reach,cz+reach]);for(let i=-reach;i<=reach;i+=40){xx.add(cx+i);zz.add(cz+i)}for(const t of tiles){const h=t.data.size/2;for(const a of [t.x-h,t.x+h])if(Math.abs(a-cx)<reach)xx.add(a);for(const a of [t.z-h,t.z+h])if(Math.abs(a-cz)<reach)zz.add(a)}
   const xs=[...xx].sort((a,b)=>a-b),zs=[...zz].sort((a,b)=>a-b),vertices=[],indices=[];for(const z of zs)for(const x of xs)vertices.push(x,fallback(x,z)-.025,z);for(let j=0;j<zs.length-1;j++)for(let i=0;i<xs.length-1;i++){if(tileAt((xs[i]+xs[i+1])/2,(zs[j]+zs[j+1])/2))continue;const a=j*xs.length+i,b=a+1,c=a+xs.length,d=c+1;indices.push(a,c,b,b,c,d)}
@@ -180,7 +197,7 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
  }
  function drawMini(){if(!active||mini.hidden)return;drawLocal(miniCanvas,{x:px,z:pz,span:165},true)}
  function openGameMap(kind){
-  mapMode=kind;map.hidden=false;keys.clear();jx=jz=0;mapHeading.textContent=kind==='local'?'Karte':'Open World · historische Flächen';mapDescription.textContent=kind==='local'?'Tippe auf einen Ort, um dich dort hinzustellen.':'Grün: generiert & indexiert · Ocker: generiert · Grau: nicht rekonstruiert';select.hidden=kind==='local';
+  mapMode=kind;map.hidden=false;resetInputs();mapHeading.textContent=kind==='local'?'Karte':'Open World · historische Flächen';mapDescription.textContent=kind==='local'?'Tippe auf einen Ort, um dich dort hinzustellen.':'Grün: generiert & indexiert · Ocker: generiert · Grau: nicht rekonstruiert';select.hidden=kind==='local';
   if(kind==='local'){const t=tileAt(px,pz);localMapView=t?{x:t.x,z:t.z,span:t.data.size*1.08}:{x:px,z:pz,span:850};destination.textContent='Blauer Pfeil: deine Position und Blickrichtung.'}
   drawMap();
  }
@@ -191,8 +208,21 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
   if(chosen){ctx.beginPath();ctx.setLineDash([5,4]);ctx.moveTo(X(px),Z(pz));ctx.lineTo(X(chosen.x),Z(chosen.z));ctx.strokeStyle='#345345';ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([])}ctx.beginPath();ctx.arc(X(px),Z(pz),5,0,Math.PI*2);ctx.fillStyle='#2163b9';ctx.fill();ctx.fillStyle='#23342c';ctx.fillText('N ↑',8,14);destination.textContent=chosen?chosen.row.name+' · '+(Math.hypot(px-chosen.x,pz-chosen.z)/1000).toFixed(2)+' km Luftlinie · '+chosen.status:'Blauer Punkt: deine Position. Wähle einen Ort als Reiseziel.'}
  let stridePhase=0;
  function tick(dt){if(!active)return overviewTick();setCrowdPlayer?.({x:px,z:pz,y:py,mode,yaw:bodyYaw});const t=Math.min(.075,dt/1000);let dx=jx+(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0),dz=jz+(keys.has('KeyS')||keys.has('ArrowDown')?1:0)-(keys.has('KeyW')||keys.has('ArrowUp')?1:0);if(!map.hidden)dx=dz=0;const len=Math.max(1,Math.hypot(dx,dz));dx/=len;dz/=len;const fast=keys.has('ShiftLeft')||keys.has('ShiftRight')||runLocked;stridePhase+=t*(fast?16:9);const speed=speeds[mode]*(performance.now()<impactSlowUntil?.48:1)*(fast?sprint[mode]:1);
-  // Mounted steering changes the vehicle heading, not the independent look offset.
-  const mounted=mode!=='foot';if(mounted){const turn=-dx*t*(mode==='horse'?2.1:mode==='carriage'?1.45:1.75)*(dz>.12?-1:1);bodyYaw+=turn;yaw+=turn}
+  // A new keyboard forward input follows the direction the camera was facing.
+  // Looking around while already riding remains independent of the vehicle.
+  const mounted=mode!=='foot',keyboardForward=map.hidden&&(keys.has('KeyW')||keys.has('ArrowUp'))&&dz<-.08;
+  if(mounted){
+   const rate=mode==='horse'?2.1:mode==='carriage'?1.45:1.75;
+   if(keyboardForward&&!wasKeyboardForward&&Math.abs(dx)<.1)forwardAlign=yaw;
+   if(!keyboardForward||Math.abs(dx)>=.1)forwardAlign=null;
+   if(forwardAlign!==null){
+    const delta=Math.atan2(Math.sin(forwardAlign-bodyYaw),Math.cos(forwardAlign-bodyYaw)),turn=clamp(delta,-rate*t,rate*t);
+    bodyYaw+=turn;if(Math.abs(delta-turn)<.001)forwardAlign=null;
+   }else if(dx){
+    const turn=-dx*t*rate*(dz>.12?-1:1);bodyYaw+=turn;yaw+=turn;
+   }
+  }else forwardAlign=null;
+  wasKeyboardForward=keyboardForward;
   const moveX=mounted?0:dx,moveZ=dz,heading=mounted?bodyYaw:yaw,vx=(moveX*Math.cos(heading)+moveZ*Math.sin(heading))*speed*t,vz=(-moveX*Math.sin(heading)+moveZ*Math.cos(heading))*speed*t,n=Math.max(1,Math.ceil(Math.hypot(vx,vz)/.16));
   const beforeX=px,beforeZ=pz;
   // Integrate upward motion before checking the next horizontal step.
@@ -218,7 +248,7 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
    if(!moved){if(Math.abs(x)>Math.abs(z)){if(!advance(x,0))advance(0,z)}else if(!advance(0,z))advance(x,0)}
   }
   if(Math.hypot(vx,vz)>.005&&Math.hypot(px-beforeX,pz-beforeZ)<.008){blockedFor+=t;if(blockedFor>.35&&!allowed(px,pz)){recover();blockedFor=0}}else blockedFor=0;
-  if(mode==='foot'&&Math.hypot(px-beforeX,pz-beforeZ)>.002){const target=Math.atan2(beforeX-px,beforeZ-pz);bodyYaw+=Math.atan2(Math.sin(target-bodyYaw),Math.cos(target-bodyYaw))*Math.min(1,t*12)}
+  if(mode==='foot'&&Math.hypot(px-beforeX,pz-beforeZ)>.002){const target=Math.atan2(beforeX-px,beforeZ-pz);bodyYaw+=Math.atan2(Math.sin(target-bodyYaw),Math.cos(target-bodyYaw))*Math.min(1,t*7)}
   setCrowdPlayer?.({x:px,z:pz,y:py,mode,yaw:bodyYaw});const floor=surface(px,pz).y;
   if(mode!=='boat'){if(!grounded){if(py<=floor&&vy<=0){py=floor;vy=0;grounded=true}}else if(py>floor+.03){grounded=false;vy=0}else py=floor}else{py=floor;vy=0;grounded=true}
 
