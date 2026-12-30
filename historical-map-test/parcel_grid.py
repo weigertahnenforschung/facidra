@@ -542,12 +542,12 @@ def classify_numeric_labels(scene,parcels,meta):
             recovered+=1
     print(f"{recovered} numerische Flächenbeschriftungen geometrisch als Hausnummern zugeordnet (nicht separat OCR-bestätigt).",flush=True)
 
-def refine_buildings(meta,parcels,ownership=None):
+def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
     import rasterio
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
     from shapely.affinity import affine_transform
-    from reconstruction import model_building, parts, substantial_remainder
+    from reconstruction import model_building, parts, substantial_remainder, fit_building_outline
     from historical_details import footprint
     scene_path=OUT/"scene.json"
     backup=OUT/"scene-before-grid.json"
@@ -697,9 +697,14 @@ def refine_buildings(meta,parcels,ownership=None):
             if not kind and b.get("special_kind") in ("church","chapel","cemetery_chapel"):continue
             output.append(mark_church(dict(b),kind,evidence));retained.append(fp);preserved.add(j)
     retained_tree=STRtree(retained)
-    # Simplify each individual region without global bounding boxes or morphological
-    # opening. Neighbouring independently simplified outlines cannot overlap.
-    allocated=[];built_cells={};tol=min(.38,max(.14,size/4096*.8))
+    # Fit actual walls at the resolution of the original boundary raster.
+    # Only fitted neighbours can clip a fitted wall: subtracting the raw raster
+    # cells here would put the staircase right back into the final building.
+    pixel_size=size/max(1,grid_width)
+    tol=max(.18,pixel_size*1.65)
+    fitted_cells=[fit_building_outline(g,pixel_size) for g,*_ in chosen]
+    fitted_tree=STRtree(fitted_cells)
+    allocated=[];built_cells={}
     def create(g,ident,source,economy,region_id=None,church_kind=None,church_evidence=None):
         world=affine_transform(g,[1,0,0,-1,cx,cy])
         item=model_building(world,terrain,ident,{"height":7.0} if church_kind else {"height":4.0} if economy else None)
@@ -714,11 +719,12 @@ def refine_buildings(meta,parcels,ownership=None):
         if i in used_cells:continue
         occupied=[retained[int(k)] for k in retained_tree.query(g) if retained[int(k)].intersection(g).area>.05]
         if occupied and unary_union(occupied).intersection(g).area>=g.area*.80:continue
-        smooth=g.simplify(tol,preserve_topology=True)
-        neighbours=[chosen[int(k)][0] for k in cell_tree.query(smooth) if int(k)!=i]
-        if neighbours:smooth=smooth.difference(unary_union(neighbours))
-        previous=[q for k in cell_tree.query(smooth.buffer(tol)) for q in built_cells.get(int(k),[])]
+        smooth=fitted_cells[i]
+        # Resolve overlaps only once, against already allocated straightened
+        # buildings or retained real LoD2 footprints. Keep parcel borders intact.
+        previous=[q for k in fitted_tree.query(smooth.buffer(tol)) for q in built_cells.get(int(k),[])]
         if previous:smooth=smooth.difference(unary_union(previous))
+        occupied=[retained[int(k)] for k in retained_tree.query(smooth) if retained[int(k)].intersection(smooth).area>1e-6]
         if occupied:smooth=smooth.difference(unary_union(occupied))
         # Never split a genuine L-shaped cell into rectangular residual pieces.
         for k,q in enumerate(parts(make_valid(smooth))):
@@ -1077,7 +1083,7 @@ def main():
         scene=read(OUT/"scene.json");classify_numeric_labels(scene,parcels,meta)
         ownership(scene)
         assign_house_points(scene,parcels,meta);write_json(OUT/"scene.json",scene)
-    else:refine_buildings(meta,parcels,ownership)
+    else:refine_buildings(meta,parcels,ownership,grid.width)
     scene=read(OUT/"scene.json");source_image=Image.open(SOURCE/"historic-ocr-z19.png").convert("RGB") if (SOURCE/"historic-ocr-z19.png").exists() else original
     refine_economy_context(scene,parcels,source_image,meta)
     recover_wells(scene,parcels,source_image,meta);write_json(OUT/"scene.json",scene)
