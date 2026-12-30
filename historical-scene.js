@@ -1,47 +1,8 @@
 import * as THREE from 'three';
 
-// Receiver-plane shadow filtering: each shadow-map texel is compared to the
-// depth of the SAME receiving plane at that texel, not its centre pixel depth.
-// This eliminates the repeating self-shadow bands on slopes and thin roofs
-// without moving the receiver away from the caster or switching off shadows.
-let historicalShadowFilterInstalled=false;
-function installHistoricalShadowFilter(){
- if(historicalShadowFilterInstalled)return;
- const source=THREE.ShaderChunk.shadowmap_pars_fragment,start=source.indexOf('float getShadow('),end=source.indexOf('// cubeToUV()',start);
- if(start<0||end<0)return;
- const filter=`
-#if defined( SHADOWMAP_TYPE_PCF )
- float historicalDepthTap(sampler2D depths, vec2 cell, vec2 size, vec2 pixel, float z, vec2 slope) {
-  vec2 uv=(cell+vec2(.5))/size;
-  if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return 1.;
-  return texture2DCompare(depths,uv,z+dot(cell-pixel,slope));
- }
- float getShadow(sampler2D shadowMap, vec2 shadowMapSize, float shadowBias, float shadowRadius, vec4 shadowCoord) {
-  vec3 coord=shadowCoord.xyz/shadowCoord.w;
-  vec2 pixel=coord.xy*shadowMapSize-vec2(.5);
-  vec2 dx=dFdx(pixel),dy=dFdy(pixel);
-  float zx=dFdx(coord.z),zy=dFdy(coord.z),det=dx.x*dy.y-dx.y*dy.x;
-  vec2 slope=vec2(0.);
-  if(abs(det)>1.e-6)slope=clamp(vec2(zx*dy.y-zy*dx.y,dx.x*zy-dy.x*zx)/det,vec2(-.025),vec2(.025));
-  if(any(lessThan(coord,vec3(0.)))||any(greaterThan(coord,vec3(1.))))return 1.;
-  vec2 base=floor(pixel),f=fract(pixel);
-  float z=coord.z+shadowBias;
-  float a=historicalDepthTap(shadowMap,base,shadowMapSize,pixel,z,slope);
-  float b=historicalDepthTap(shadowMap,base+vec2(1.,0.),shadowMapSize,pixel,z,slope);
-  float c=historicalDepthTap(shadowMap,base+vec2(0.,1.),shadowMapSize,pixel,z,slope);
-  float d=historicalDepthTap(shadowMap,base+vec2(1.),shadowMapSize,pixel,z,slope);
-  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
- }
-#else
-`;
- THREE.ShaderChunk.shadowmap_pars_fragment=source.slice(0,start)+filter+source.slice(start,end)+'\n#endif\n'+source.slice(end);
- historicalShadowFilterInstalled=true;
-}
-
 // Shadow maps are world-space and cached until the sun or scene actually changes.
 // Fit the orthographic light frustum to the terrain instead of wasting texels on empty space.
 export function configureHistoricalShadows(renderer,sun,data){
- installHistoricalShadowFilter();
  const size=data.size, mobile=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
  const resolution=Math.min(mobile?2048:4096,renderer.capabilities.maxTextureSize);
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
@@ -59,9 +20,8 @@ export function configureHistoricalShadows(renderer,sun,data){
   const cx=Math.round((extent.min.x+extent.max.x)*.5/texel)*texel,cy=Math.round((extent.min.y+extent.max.y)*.5/texel)*texel;
   Object.assign(cam,{left:cx-width/2,right:cx+width/2,bottom:cy-width/2,top:cy+width/2,near:Math.max(.5,-extent.max.z-pad),far:Math.max(1,-extent.min.z+pad)});
   cam.updateProjectionMatrix();const e=Math.max(0,sun.position.y/sun.position.length());
-  // Only centimetres of depth bias, no displaced surface normals: eaves can shadow the wall directly below.
-  sun.shadow.bias=-Math.max(.035,texel*.06)/Math.max(1,cam.far-cam.near);
-  sun.shadow.normalBias=0;
+  sun.shadow.bias=-THREE.MathUtils.lerp(.00044,.00025,THREE.MathUtils.smoothstep(e,.08,.55));
+  sun.shadow.normalBias=THREE.MathUtils.clamp(texel*1.1+(1-e)*.045,.065,Math.max(.30,texel*.85));
   renderer.shadowMap.needsUpdate=true;
  };
 }
@@ -75,6 +35,36 @@ function normalizedBoundary(input,tolerance=.48){
  const chain=(u,v)=>{const arr=[r[u]];while(u!==v){u=(u+1)%r.length;arr.push(r[u])}return arr};
  function simplify(arr){const keep=new Uint8Array(arr.length);keep[0]=keep[arr.length-1]=1;const stack=[[0,arr.length-1]];while(stack.length){const [i,j]=stack.pop(),p=arr[i],q=arr[j],dx=q[0]-p[0],dz=q[1]-p[1],l=Math.max(1e-9,dx*dx+dz*dz);let best=tolerance*tolerance,k=-1;for(let h=i+1;h<j;h++){const x=arr[h][0]-p[0],z=arr[h][1]-p[1],t=Math.max(0,Math.min(1,(x*dx+z*dz)/l)),d=(x-t*dx)**2+(z-t*dz)**2;if(d>best){best=d;k=h}}if(k>=0){keep[k]=1;stack.push([i,k],[k,j])}}return arr.filter((_,i)=>keep[i])}
  const out=[...simplify(chain(a,b)).slice(0,-1),...simplify(chain(b,a)).slice(0,-1)];return out.length>=3?out:r;
+}
+// Regularize the cadastral raster outline into actual boundary lines.
+// Fit the original samples between simplification vertices; retain genuine bends.
+function surveyBoundary(input,area=0,base=1.15){
+ const r=input.filter((p,i)=>p?.every(Number.isFinite)&&(!i||Math.hypot(p[0]-input[i-1][0],p[1]-input[i-1][1])>.015));
+ if(r.length>3&&Math.hypot(r[0][0]-r.at(-1)[0],r[0][1]-r.at(-1)[1])<.015)r.pop();
+ if(r.length<5)return r;
+ const polygonArea=p=>Math.abs(p.reduce((a,v,i)=>{const q=p[(i+1)%p.length];return a+v[0]*q[1]-q[0]*v[1]},0))/2;
+ const originalArea=polygonArea(r);if(originalArea<1)return r;
+ const tolerance=Math.min(base,Math.max(.45,Math.sqrt(area||originalArea)*.11));
+ const simple=normalizedBoundary(r,tolerance);if(simple.length<3||simple.length>=r.length)return simple;
+ const indices=simple.map(p=>r.indexOf(p)),fits=[];
+ for(let i=0;i<simple.length;i++){
+  const a=simple[i],b=simple[(i+1)%simple.length],length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  if(length<2*tolerance){fits.push(null);continue}
+  const dx=(b[0]-a[0])/length,dz=(b[1]-a[1])/length,pts=[];
+  let j=indices[i],end=indices[(i+1)%simple.length];while(j!==end){pts.push(r[j]);j=(j+1)%r.length}pts.push(r[end]);
+  const keep=pts.filter(p=>{const t=(p[0]-a[0])*dx+(p[1]-a[1])*dz;return t>=length*.12&&t<=length*.88});
+  if(keep.length<2){fits.push({p:a,d:[dx,dz]});continue}
+  const x=keep.reduce((n,p)=>n+p[0],0)/keep.length,z=keep.reduce((n,p)=>n+p[1],0)/keep.length;
+  let xx=0,zz=0,xz=0;for(const p of keep){const u=p[0]-x,v=p[1]-z;xx+=u*u;zz+=v*v;xz+=u*v}
+  const theta=.5*Math.atan2(2*xz,xx-zz),vx=Math.cos(theta),vz=Math.sin(theta);
+  fits.push(Math.abs(vx*dx+vz*dz)>.96?{p:[x,z],d:[vx,vz]}:{p:a,d:[dx,dz]});
+ }
+ const out=simple.map((p,i)=>{const a=fits[(i+fits.length-1)%fits.length],b=fits[i];if(!a||!b)return p;
+  const det=a.d[0]*b.d[1]-a.d[1]*b.d[0];if(Math.abs(det)<.24)return p;
+  const t=((b.p[0]-a.p[0])*b.d[1]-(b.p[1]-a.p[1])*b.d[0])/det,q=[a.p[0]+t*a.d[0],a.p[1]+t*a.d[1]];
+  return Math.hypot(q[0]-p[0],q[1]-p[1])<=tolerance*1.25?q:p;
+ });
+ return Math.abs(polygonArea(out)-originalArea)<=originalArea*.14?out:simple;
 }
 function roundedRing(input,tolerance=.55){
  const ring=input.filter((p,i)=>!i||Math.hypot(p[0]-input[i-1][0],p[1]-input[i-1][1])>.001);
@@ -336,7 +326,8 @@ export function terrain(data,texture,details=null,custom={}){
  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.38*smoothstep(.35,.68,cl);
  #include <opaque_fragment>`);
  };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v6-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
- const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose()});
+ // The heightfield receives shadows from buildings and trees but cannot cast onto itself.
+ const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=false;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose()});
  // Clip water against the actual carved terrain triangles. Its perimeter
  // terminates at the bank intersection, not the original raster outline.
  // Construct one continuous surface, even where map polygons overlap.
@@ -563,9 +554,9 @@ export function makeBuildings(data,items,texture,custom={}){
  if(hasHistoricalMaps(custom,economyRoofPrefix)){if(!custom[economyRoofPrefix+'-color'])economyRealRoof.color.setHex(0x765844);applyHistoricalMaps(economyRealRoof,custom,economyRoofPrefix,{normal:1.15,bump:.045,neutralColor:true});}
  for(const m of estimated)applyHistoricalMaps(m,custom,houseRoofPrefix,{normal:1.15,bump:.045,neutralColor:true});
  for(const m of barnRoof)applyHistoricalMaps(m,custom,economyRoofPrefix,{normal:1.15,bump:.045,neutralColor:true});
- for(const m of walls){applyHistoricalMaps(m,custom,'plaster',{normal:1.05,bump:.035,ao:.50});m.shadowSide=THREE.DoubleSide;}
- const paintedTrim=[0xf1e8d6,0xe7e0d2].map(c=>material(c));for(const m of paintedTrim){finish(m,plaster,customPlaster?1:.72,.024);applyHistoricalMaps(m,custom,'plaster',{normal:.7,bump:.024,ao:.35});m.shadowSide=THREE.DoubleSide;}
- for(const [i,m] of barnWalls.entries()){applyHistoricalMaps(m,custom,'economy-wall',{normal:1.05,bump:.065,ao:.30});if(custom['economy-wall-color'])m.color.setScalar([1.30,1.18,1.42,1.24][i]);else m.color.multiplyScalar(1.13);m.emissive.setHex(0x48433c);m.emissiveIntensity=.30;m.shadowSide=THREE.DoubleSide;}
+ for(const m of walls){applyHistoricalMaps(m,custom,'plaster',{normal:1.05,bump:.035,ao:.50});m.shadowSide=THREE.BackSide;}
+ const paintedTrim=[0xf1e8d6,0xe7e0d2].map(c=>material(c));for(const m of paintedTrim){finish(m,plaster,customPlaster?1:.72,.024);applyHistoricalMaps(m,custom,'plaster',{normal:.7,bump:.024,ao:.35});m.shadowSide=THREE.BackSide;}
+ for(const [i,m] of barnWalls.entries()){applyHistoricalMaps(m,custom,'economy-wall',{normal:1.05,bump:.065,ao:.30});if(custom['economy-wall-color'])m.color.setScalar([1.30,1.18,1.42,1.24][i]);else m.color.multiplyScalar(1.13);m.emissive.setHex(0x48433c);m.emissiveIntensity=.30;m.shadowSide=THREE.BackSide;}
  if(!hasHistoricalMaps(custom,economyRoofPrefix))barnRoof[3].color.setHex(0x9b865d);
  if(!hasHistoricalMaps(custom,houseRoofPrefix))estimated[3].color.setHex(0x71665a);
  // Mild per-building colour accents, not a second strong brown filter over the supplied tile image.
@@ -1128,7 +1119,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     spots.push({x,z,r});plantCount++;if(isTree)plants.tree(x,z,h,r,rng);else plants.shrub(x,z,h,r,rng);
    }
    if(p.clipped||p.area_m2>3500||segments>=7000)continue;
-   const r=roundedRing(normalizedBoundary(p.fence_ring||p.ring,.48),.24);if(r.length<3)continue;
+   const r=roundedRing(surveyBoundary(p.fence_ring||p.ring,p.area_m2,1.35),.24);if(r.length<3)continue;
     let lastPost=null;
    for(let i=0;i<r.length;i++){
     let a=r[i],b=r[(i+1)%r.length];const len=Math.hypot(b[0]-a[0],b[1]-a[1]);if(len<.025)continue;
@@ -1874,7 +1865,7 @@ export function historicalTerrainData(data,details=null){
  if(data.shore_relief?.length){const h=data.elevation.map(r=>r.slice()),n=h.length;for(const [i,d] of data.shore_relief)if(i>=0&&i<n*n)h[Math.floor(i/n)][i%n]+=d;fitted={...data,elevation:h}}
  const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,''),landByHouse=new Map();
  for(const p of details?.parcels||[]){if(p.label_kind==='house'||p.ownership_excluded||['building','road','water','cemetery'].includes(p.land_use))continue;const key=norm(p.evidence?p.house_number||p.number:p.number);if(key)landByHouse.set(key,(landByHouse.get(key)||0)+Math.max(0,Number(p.area_m2)||0))}
- return {...fitted,cemeteries:(fitted.cemeteries||[]).map(c=>({...c,ring:normalizedBoundary(c.ring||[],.52),holes:(c.holes||[]).map(r=>normalizedBoundary(r,.42))})),historical:(fitted.historical||[]).map((b,i)=>{const d=details?.buildings?.[i];if(d?.monument_model?.faces?.length)return {...b,...d.monument_model,preserve_historical_dimensions:true};return shapeEstimatedEaves(fitSlopeBuilding(fitted,estimatedHouseDimensions(b,d,landByHouse.get(norm(d?.number))||0)))})};
+ return {...fitted,cemeteries:(fitted.cemeteries||[]).map(c=>({...c,ring:surveyBoundary(c.ring||[],c.area_m2,2.1),holes:(c.holes||[]).map(r=>surveyBoundary(r,0,1.1))})),historical:(fitted.historical||[]).map((b,i)=>{const d=details?.buildings?.[i];if(d?.monument_model?.faces?.length)return {...b,...d.monument_model,preserve_historical_dimensions:true};return shapeEstimatedEaves(fitSlopeBuilding(fitted,estimatedHouseDimensions(b,d,landByHouse.get(norm(d?.number))||0)))})};
 }
 export function updateTerrain(mesh,data){
  const h=data.elevation,n=h.length,p=mesh.geometry.attributes.position;
