@@ -7,6 +7,19 @@ export function regionsIndex(regions=[],cell=24){
  return (x,z)=>(bins.get(Math.floor(x/cell)+':'+Math.floor(z/cell))||[]).find(p=>inRegion(p,x,z));
 }
 function rect(x,z,ax,az,l,w){return [[-l/2,-w/2],[l/2,-w/2],[l/2,w/2],[-l/2,w/2]].map(([u,v])=>[x+ax*u-az*v,z+az*u+ax*v])}
+// Remove raster steps in the surveyed outline, not the bridge's real pier widenings.
+function ringArea(r){return Math.abs(r.reduce((a,p,i)=>{const q=r[(i+1)%r.length];return a+p[0]*q[1]-q[0]*p[1]},0))/2}
+function normalizeRing(input,tolerance){
+ let r=input.filter((p,i)=>!i||Math.hypot(p[0]-input[i-1][0],p[1]-input[i-1][1])>.015);
+ if(r.length>3&&Math.hypot(r[0][0]-r.at(-1)[0],r[0][1]-r.at(-1)[1])<.015)r.pop();
+ if(r.length<=4)return r;
+ let a=0,b=0;for(let i=1;i<r.length;i++)if(r[i][0]<r[a][0])a=i;
+ for(let i=0;i<r.length;i++)if(Math.hypot(r[i][0]-r[a][0],r[i][1]-r[a][1])>Math.hypot(r[b][0]-r[a][0],r[b][1]-r[a][1]))b=i;
+ const chain=(u,v)=>{const out=[r[u]];while(u!==v){u=(u+1)%r.length;out.push(r[u])}return out};
+ function simplify(arr,tol){const keep=new Uint8Array(arr.length);keep[0]=keep[arr.length-1]=1;const stack=[[0,arr.length-1]];while(stack.length){const [i,j]=stack.pop(),p=arr[i],q=arr[j],dx=q[0]-p[0],dz=q[1]-p[1],l=Math.max(1e-9,dx*dx+dz*dz);let best=tol*tol,k=-1;for(let h=i+1;h<j;h++){const x=arr[h][0]-p[0],z=arr[h][1]-p[1],t=Math.max(0,Math.min(1,(x*dx+z*dz)/l)),d=(x-t*dx)**2+(z-t*dz)**2;if(d>best){best=d;k=h}}if(k>=0){keep[k]=1;stack.push([i,k],[k,j])}}return arr.filter((_,i)=>keep[i])}
+ const area=ringArea(r);for(const tol of [tolerance,tolerance*.5]){const out=[...simplify(chain(a,b),tol).slice(0,-1),...simplify(chain(b,a),tol).slice(0,-1)];if(out.length>=3&&Math.abs(ringArea(out)-area)<=area*.10)return out}
+ return r;
+}
 function refine(b,roadAt,wetAt){
  const r=b.ring;if(!r||r.length<3)return b;
  let ax=b.axis?.[0],az=b.axis?.[1];if(!Number.isFinite(ax)||!Number.isFinite(az)||Math.hypot(ax,az)<.1){let longest=0;for(let i=0;i<r.length;i++){const a=r[i],q=r[(i+1)%r.length],dx=q[0]-a[0],dz=q[1]-a[1],l=Math.hypot(dx,dz);if(l>longest){longest=l;ax=dx/l;az=dz/l}}}const norm=Math.hypot(ax,az);if(!norm)return b;ax/=norm;az/=norm;
@@ -28,8 +41,15 @@ function refine(b,roadAt,wetAt){
  }
  const {l,w,a,c}=shape;
  const area=Math.abs(r.reduce((s,p,i)=>{const q=r[(i+1)%r.length];return s+p[0]*q[1]-q[0]*p[1]},0))/2;
- const inferred=!['wood','stone'].includes(b.kind),kind=inferred?(w>=4.5?'stone':'wood'):b.kind,landConnections=[a-l/2,a+l/2].map(u=>[u*ax-c*az,u*az+c*ax]);
- return {...b,kind,axis:[ax,az],length:l,width:w,bankAligned,landConnections,estimated_material:inferred||b.estimated_material,holes:kind==='wood'?[]:b.holes,ring:kind==='wood'?rect(a*ax-c*az,a*az+c*ax,ax,az,l,w):r};
+ const inferred=!['wood','stone'].includes(b.kind),kind=inferred?(w>=4.5?'stone':'wood'):b.kind;
+ const tolerance=Math.max(.35,Math.min(.85,w*.13)),hasHoles=!!b.holes?.length;
+ // A raster rectangle is snapped to its real diagonal axis only when the
+ // surveyed perimeter actually agrees. Preserve curved banks and pier bays.
+ const rectangle=!hasHoles&&area>=l*w*.90&&shape.u.every((u,i)=>Math.min(u-shape.ulo,shape.uhi-u,shape.v[i]-shape.vlo,shape.vhi-shape.v[i])<=tolerance);
+ const ring=(kind==='wood'||rectangle)?rect(a*ax-c*az,a*az+c*ax,ax,az,l,w):normalizeRing(r,tolerance);
+ const u=ring.map(p=>p[0]*ax+p[1]*az),lo=Math.min(...u),hi=Math.max(...u);
+ const landConnections=[lo,hi].map(t=>[t*ax-c*az,t*az+c*ax]);
+ return {...b,kind,axis:[ax,az],length:hi-lo,width:w,bankAligned,landConnections,estimated_material:inferred||b.estimated_material,holes:kind==='wood'?[]:(b.holes||[]).map(h=>normalizeRing(h,tolerance*.5)),ring};
 }
 export function updateBridges(data,roads=[],water=[]){
  const roadAt=regionsIndex(roads),wetAt=regionsIndex(water),bridges=(data.bridges||[]).filter(b=>b.ring?.length>=3).map(b=>refine(b,roadAt,wetAt));
