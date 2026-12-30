@@ -49,6 +49,8 @@ def rgb(name):return np.array(Image.open(SOURCE/name).convert("RGB"))
 
 def lod2():
     """Official 2-km CityGML. Roof/wall coordinates remain in original UTM meters."""
+    if p.REGION=="bw":
+        return [],[],["Baden-Württemberg: heutige Gebäude aus OSM (kein bayerisches LoD2)."]
     out=[]; errors=[]; sources=[]
     for east in range(int(A[0]//2000)*2,int(A[2]//2000)*2+1,2):
         for north in range(int(A[1]//2000)*2,int(A[3]//2000)*2+1,2):
@@ -854,11 +856,12 @@ def prepare(refresh_mask=False):
     write_json(OUT/"scene.json",{"kitchen_gardens":kitchen_gardens,"wells":well_data,"building_cleanup":{"removed":removed_fragments},"bridges":bridge_data,"cemeteries":cemetery_data,"fields":field_regions((special==3)&(labels==3) if GEMINI else labels==3,p.GRID,A),"shore_relief":relief,"castle":[center.x-p.X,p.Y-center.y] if center is not None else None,"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
     # Explicit provisional ground keeps original image available if AI fails; never presented as completed.
     Image.fromarray(photo).save(OUT/"ground.png")
-    info={"phase":8,"private_only":True,"status":"geometry_ready","place":p.TITLE,"size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
+    info={"phase":8,"private_only":True,"status":"geometry_ready","place":p.TITLE,"size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"LGL-BW Historische Flurkarte Württemberg 1:2500" if p.REGION=="bw" else "BayernAtlas Uraufnahme, private test","dop":"LGL-BW DOP20, dl-de/by-2-0" if p.REGION=="bw" else "DOP20 CC BY 4.0","terrain":"LGL-BW DGM1, dl-de/by-2-0" if p.REGION=="bw" else "DGM1 CC BY 4.0"}}
     if GEMINI:
         names={KITCHEN_GARDEN:"Nutz-/Beetgarten",WELL:"Brunnen",RUIN:"Burgruine",TOWER:"Burgturm",ECONOMY:"Ökonomiegebäude",CHURCH:"Kirchliches Gebäude",CEMETERY:"Friedhof",WOOD:"Holzbrücke",STONE:"Steinbrücke",7:"Brücke (Material unbekannt)"}
         info["classes"].extend({"label":names[code],"color":"#"+bytes(color).hex(),"pixels":int((special==code).sum())} for code,color in SPECIAL_COLORS.items())
     info["special_features"]={"economy_buildings":len(economy_types-set(church_types)),"churches":len(church_types),"cemeteries":len(cemetery_data),"wells":len(well_data),"kitchen_gardens":len(kitchen_gardens),"bridges":len(bridge_data),"shore_relief":len(relief)}
+    if p.REGION=="bw":info["region"]="bw";info["attribution"]=p.ATTR
     if GEMINI:info["segmentation"]=gemini_meta;info["model"]="Nano Banana 3 · 4K (gesamte Uraufnahme); PatchMatch lokal"
     write_json(OUT/"manifest.json",info)
     return info,photo,target,change
