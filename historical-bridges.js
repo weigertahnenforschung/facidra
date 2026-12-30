@@ -20,6 +20,44 @@ function normalizeRing(input,tolerance){
  const area=ringArea(r);for(const tol of [tolerance,tolerance*.5]){const out=[...simplify(chain(a,b),tol).slice(0,-1),...simplify(chain(b,a),tol).slice(0,-1)];if(out.length>=3&&Math.abs(ringArea(out)-area)<=area*.10)return out}
  return r;
 }
+// Reconstruct stone decks as a coherent geometric corridor rather than
+// retaining individual raster steps. Keep original pier measurements separately.
+function fitStoneCourse(shape,ax,az){
+ const {u,v,ulo,uhi,l,w}=shape;if(l<1.6||w<.65)return null;
+ const n=Math.max(9,Math.min(220,Math.ceil(l/.45))),samples=[];
+ for(let i=0;i<n;i++){
+  const t=ulo+(i+.5)*l/n,hits=[];
+  for(let j=0;j<u.length;j++){const k=(j+1)%u.length,a=u[j],b=u[k];if((a<=t&&b>t)||(b<=t&&a>t))hits.push(v[j]+(v[k]-v[j])*(t-a)/(b-a))}
+  hits.sort((a,b)=>a-b);let best=null;
+  for(let j=0;j+1<hits.length;j+=2)if(!best||hits[j+1]-hits[j]>best[1]-best[0])best=[hits[j],hits[j+1]];
+  if(best&&best[1]-best[0]>.35)samples.push({t,c:(best[0]+best[1])/2,w:best[1]-best[0]});
+ }
+ if(samples.length<n*.8)return null;
+ const quantile=(a,q)=>{const s=a.slice().sort((x,y)=>x-y);return s[Math.floor((s.length-1)*q)]};
+ const core=samples.filter(p=>p.t>ulo+l*.08&&p.t<uhi-l*.08);if(core.length<4)return null;
+ const base=quantile(core.map(p=>p.w),.40);if(base<.65||base>w)return null;
+ const pierSections=[];let run=[];
+ const finish=()=>{if(!run.length)return;const t=run.reduce((a,p)=>a+p.t,0)/run.length,peak=Math.max(...run.map(p=>p.w));
+  if(t>ulo+Math.max(1.5,base*.4)&&t<uhi-Math.max(1.5,base*.4)&&run.length>=2)pierSections.push({t,half:Math.min(base*.75,Math.max(.65,(run.at(-1).t-run[0].t)/2+.35)),w:peak});run=[]};
+ for(const p of samples){if(p.w>base+Math.max(.65,base*.18))run.push(p);else finish()}finish();
+ // Robust straight-line fit for straight bridges; smooth centerline for a
+ // genuinely curved crossing. Both sides are offsets of the same centerline.
+ let centers=samples.map((p,i)=>quantile(samples.slice(Math.max(0,i-2),i+3).map(q=>q.c),.5));
+ const tm=samples.reduce((a,p)=>a+p.t,0)/samples.length,cm=centers.reduce((a,c)=>a+c,0)/centers.length;
+ let num=0,den=0;for(let i=0;i<samples.length;i++){const d=samples[i].t-tm;num+=d*(centers[i]-cm);den+=d*d}
+ const slope=num/Math.max(1e-8,den),line=t=>cm+slope*(t-tm),error=quantile(samples.map((p,i)=>Math.abs(centers[i]-line(p.t))),.90);
+ let path;
+ if(error<=Math.max(.45,Math.min(.85,base*.12)))path=[[ulo,line(ulo)],[uhi,line(uhi)]];
+ else{
+  for(let j=0;j<4;j++)centers=centers.map((c,i)=>i===0||i===centers.length-1?c:.25*centers[i-1]+.5*c+.25*centers[i+1]);
+  const step=Math.max(1,Math.round(1.1*n/l)),first=samples[0],last=samples.at(-1);
+  path=[[ulo,centers[0]]];for(let i=0;i<samples.length;i+=step)path.push([samples[i].t,centers[i]]);
+  if(path.at(-1)[0]<last.t)path.push([last.t,centers.at(-1)]);
+  path.push([uhi,centers.at(-1)]);
+ }
+ const world=(t,c)=>[t*ax-c*az,t*az+c*ax],ring=[...path.map(([t,c])=>world(t,c-base/2)),...path.slice().reverse().map(([t,c])=>world(t,c+base/2))];
+ return {ring,width:base,landConnections:[world(...path[0]),world(...path.at(-1))],pierSections};
+}
 function refine(b,roadAt,wetAt){
  const r=b.ring;if(!r||r.length<3)return b;
  let ax=b.axis?.[0],az=b.axis?.[1];if(!Number.isFinite(ax)||!Number.isFinite(az)||Math.hypot(ax,az)<.1){let longest=0;for(let i=0;i<r.length;i++){const a=r[i],q=r[(i+1)%r.length],dx=q[0]-a[0],dz=q[1]-a[1],l=Math.hypot(dx,dz);if(l>longest){longest=l;ax=dx/l;az=dz/l}}}const norm=Math.hypot(ax,az);if(!norm)return b;ax/=norm;az/=norm;
@@ -46,10 +84,11 @@ function refine(b,roadAt,wetAt){
  // A raster rectangle is snapped to its real diagonal axis only when the
  // surveyed perimeter actually agrees. Preserve curved banks and pier bays.
  const rectangle=!hasHoles&&area>=l*w*.90&&shape.u.every((u,i)=>Math.min(u-shape.ulo,shape.uhi-u,shape.v[i]-shape.vlo,shape.vhi-shape.v[i])<=tolerance);
- const ring=(kind==='wood'||rectangle)?rect(a*ax-c*az,a*az+c*ax,ax,az,l,w):normalizeRing(r,tolerance);
+ const course=kind==='stone'&&!hasHoles?fitStoneCourse(shape,ax,az):null;
+ const ring=course?.ring||((kind==='wood'||rectangle)?rect(a*ax-c*az,a*az+c*ax,ax,az,l,w):normalizeRing(r,tolerance));
  const u=ring.map(p=>p[0]*ax+p[1]*az),lo=Math.min(...u),hi=Math.max(...u);
- const landConnections=[lo,hi].map(t=>[t*ax-c*az,t*az+c*ax]);
- return {...b,kind,axis:[ax,az],length:hi-lo,width:w,bankAligned,landConnections,estimated_material:inferred||b.estimated_material,holes:kind==='wood'?[]:(b.holes||[]).map(h=>normalizeRing(h,tolerance*.5)),ring};
+ const landConnections=course?.landConnections||[lo,hi].map(t=>[t*ax-c*az,t*az+c*ax]);
+ return {...b,kind,axis:[ax,az],length:hi-lo,width:course?.width||w,bankAligned,landConnections,pierSections:course?.pierSections||b.pierSections,estimated_material:inferred||b.estimated_material,holes:kind==='wood'?[]:(b.holes||[]).map(h=>normalizeRing(h,tolerance*.5)),ring};
 }
 export function updateBridges(data,roads=[],water=[]){
  const roadAt=regionsIndex(roads),wetAt=regionsIndex(water),bridges=(data.bridges||[]).filter(b=>b.ring?.length>=3).map(b=>refine(b,roadAt,wetAt));
