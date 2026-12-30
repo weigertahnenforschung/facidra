@@ -304,7 +304,7 @@ def propagate_ownership(grid,original,region,by_region,scene,meta):
 
 def partition(im):
     gray=np.asarray(im.convert("L"))
-    ink=((gray<145)|orange_pixels(im)).astype(np.uint8)
+    ink=((gray<190)|orange_pixels(im)).astype(np.uint8)
     # Only bridge very small breaks; never use the original's texture as borders.
     ink=cv2.morphologyEx(ink,cv2.MORPH_CLOSE,np.ones((3,3),np.uint8))
     count,labels,stats,_=cv2.connectedComponentsWithStats(1-ink,connectivity=4)
@@ -557,24 +557,38 @@ def refine_buildings(meta,parcels,ownership=None):
     for code in (CHURCH,ECONOMY,RUIN,TOWER):
         building_mask|=np.all(rgb==SPECIAL_COLORS[code],axis=2)
     economy_mask=np.all(rgb==SPECIAL_COLORS[ECONOMY],axis=2)
+    church_mask=np.all(rgb==SPECIAL_COLORS[CHURCH],axis=2)
     ih,iw=building_mask.shape
     def support(g):
         x0,z0,x1,z1=g.bounds
         a=max(0,int(math.floor((x0/size+.5)*iw)));b=max(0,int(math.floor((z0/size+.5)*ih)))
         c=min(iw,int(math.ceil((x1/size+.5)*iw))+1);d=min(ih,int(math.ceil((z1/size+.5)*ih))+1)
-        if c<=a or d<=b:return 0.,0.
+        if c<=a or d<=b:return 0.,0.,0.
         region_mask=np.zeros((d-b,c-a),np.uint8)
         def points(r):
             return np.round([[(x/size+.5)*iw-a,(z/size+.5)*ih-b] for x,z in r.coords]).astype(np.int32)
         cv2.fillPoly(region_mask,[points(g.exterior)],1)
         for hole in g.interiors:cv2.fillPoly(region_mask,[points(hole)],0)
         n=int(region_mask.sum())
-        if not n:return 0.,0.
-        return float(np.count_nonzero(building_mask[b:d,a:c]&region_mask)/n),float(np.count_nonzero(economy_mask[b:d,a:c]&region_mask)/n)
+        if not n:return 0.,0.,0.
+        return float(np.count_nonzero(building_mask[b:d,a:c]&region_mask)/n),float(np.count_nonzero(economy_mask[b:d,a:c]&region_mask)/n),float(np.count_nonzero(church_mask[b:d,a:c]&region_mask)/n)
     original=scene["historical"]
     fps=[footprint(b) for b in original]
     fps=[make_valid(g) if not g.is_valid else g for g in fps]
     tree=STRtree(fps)
+    # The historical vector layer records the scan geometry before a modern
+    # LoD2 model replaced it. It is independent of the model's roof overhang.
+    from shapely.ops import transform as transform_geom
+    from pyproj import Transformer
+    proj=Transformer.from_crs("EPSG:4326",meta["crs"],always_xy=True).transform
+    historical_shapes=[]
+    for f in read(OUT/"vectors.geojson").get("features",[]):
+        if f.get("properties",{}).get("class")!="building":continue
+        g=affine_transform(transform_geom(proj,shape(f["geometry"])),[1,0,0,-1,-cx,cy])
+        if not g.is_empty:historical_shapes.append(make_valid(g))
+    historical_tree=STRtree(historical_shapes)
+    from historical_details import modern_named_features
+    named=modern_named_features(OUT,proj,cx,cy)
     chosen=[]
     for g,p in regions:
         overlaps=[]
@@ -584,52 +598,104 @@ def refine_buildings(meta,parcels,ownership=None):
         overlaps.sort(reverse=True)
         if not overlaps:best=0.;owner=None
         else:best,owner=overlaps[0]
-        sem,econ=support(g)
+        sem,econ,church=support(g)
+        historic=[historical_shapes[int(j)] for j in historical_tree.query(g) if historical_shapes[int(j)].intersection(g).area>.1]
+        hist_ratio=g.intersection(unary_union(historic)).area/g.area if historic else 0.
         # One black/orange-delimited cell = at most one building. Number and
         # ownership grouping must NEVER merge separate geometric cells.
-        if not (sem>=.67 or (sem>=.43 and best/g.area>=.75)):continue
+        if not (sem>=.65 or hist_ratio>=.72 or (sem>=.32 and (best/g.area>=.75 or hist_ratio>=.55))):continue
         if p.get("open_at_edge") and best/g.area<.70:continue
-        chosen.append((g,p,owner,econ,overlaps))
+        chosen.append((g,p,owner,econ,overlaps,church))
     output=[];changed=0
     rejected=list(scene.get("building_cleanup",{}).get("removed",[]))
     removed_shapes=[Polygon(v["outline"],v.get("holes",[])) for v in rejected if len(v.get("outline",[]))>=3]
-    by_owner={}
-    for i,(g,p,owner,econ,overlaps) in enumerate(chosen):
-        for a,j in overlaps:
-            if a>=max(2.,g.area*.12):by_owner.setdefault(j,[]).append(i)
     cell_tree=STRtree([g for g,*_ in chosen])
     preserved=set()
-    # Keep detailed actual geometry only for a clear, one-to-one historical match.
-    # Churches/ruins remain special, but ordinary present-day merged buildings do not.
+    # Preserve special historical geometry, then match the cached actual LoD2
+    # inventory anew against each individual historical cell. A previous match
+    # is not a prerequisite: the old reconstruction may have missed churches.
+    church_count=sum(c[5]>=.45 for c in chosen)
+    sparse_church_mask=church_count<=max(2,round(len(chosen)*.035))
+    sparse_old_churches=sum(b.get('special_kind') in ('church','chapel','cemetery_chapel') for b in original)<=max(2,round(len(original)*.035))
+    def church_info(g,source=None,ratio=0.):
+        if source and source.get("special_kind") in ("church","chapel","cemetery_chapel") and (sparse_old_churches or source.get("church_evidence") in ("modern-footprint","cemetery","distinctive-footprint")):
+            return source["special_kind"],source.get("church_evidence") or "historical-source"
+        if named(g,{"church"}):return "church","modern-footprint"
+        if sparse_church_mask and ratio>=.50:return "church","semantic-symbol-unverified"
+        return None,None
+    def mark_church(item,kind,evidence):
+        if kind:
+            item["special_kind"]=kind;item["church_evidence"]=evidence
+            item["church_modern_match"]=item.get("type")=="lod2"
+            item.pop("building_use",None)
+        return item
+    models={str(b["id"]):b for b in scene.get("today",[]) if b.get("type")=="lod2"}
+    models.update({str(b["id"]):b for b in original if b.get("type")=="lod2"})
+    modern=list(models.values());modern_fps=[footprint(b) for b in modern]
+    matches=[]
+    for j,b in enumerate(modern):
+        fp=modern_fps[j]
+        if fp.is_empty or fp.area<4:continue
+        hits=[]
+        for k in cell_tree.query(fp):
+            k=int(k);g=chosen[k][0];ov=fp.intersection(g).area
+            if ov>=max(1.5,min(g.area,fp.area)*.12):hits.append((ov,k))
+        hits.sort(reverse=True)
+        if not hits:continue
+        inter,k=hits[0];g,p,owner,econ,overlaps,church=chosen[k]
+        source=original[owner] if owner is not None else None
+        kind,evidence=church_info(g,source if source and fps[owner].intersection(g).area>=.6*fps[owner].area else None,church)
+        if not kind:kind,evidence=church_info(fp,b,church)
+        # A true church can consist of tower/nave outlines; ordinary models
+        # must never cross an independent building cell, even within an estate.
+        conflicts=[(a,k2) for a,k2 in hits[1:] if a>=max(1.5,chosen[k2][0].area*.12)]
+        if conflicts:
+            if not kind:continue
+            if any(not church_info(chosen[k2][0],ratio=chosen[k2][5])[0] for _,k2 in conflicts):continue
+        covered=sum(a for a,_ in hits) if kind else inter
+        if inter/g.area<.76 or covered/fp.area<.76:continue
+        # All other mapped historical building cells remain independent, including small sheds.
+        if not kind and any(fp.intersection(chosen[int(k2)][0]).area>=max(1.,chosen[int(k2)][0].area*.16) for k2 in cell_tree.query(fp) if int(k2)!=k):continue
+        # Prevent a model expanded beyond the scan from swallowing a neighbour.
+        matches.append((int(bool(kind)),covered/fp.union(g).area,inter,j,k,kind,evidence,[k]+[k2 for _,k2 in conflicts]))
+    used_models=set();used_cells=set();retained=[];retained_ids=[]
+    for _,score,inter,j,k,kind,evidence,ids in sorted(matches,key=lambda v:v[:3],reverse=True):
+        fp=modern_fps[j]
+        if j in used_models or any(k2 in used_cells for k2 in ids):continue
+        if any(fp.intersection(q).area>1. for q in retained):continue
+        item=mark_church(dict(modern[j]),kind,evidence)
+        item["historical_model_match"]=True
+        item["grid_region_id"]=chosen[k][1]["region_id"]
+        output.append(item);retained.append(fp);retained_ids.append(str(item["id"]))
+        used_models.add(j);used_cells.update(ids)
     for j,b in enumerate(original):
         fp=fps[j]
         if fp.is_empty:continue
-        ids=by_owner.get(j,[])
-        if b.get("special_kind") or b.get("type")=="ruin":
+        if str(b["id"]) in retained_ids:
             preserved.add(j);continue
-        if b.get("type")!="lod2" and not str(b.get("id","")).startswith(("osm-","DEBY_LOD2")):continue
-        if len(ids)!=1:continue
-        g=chosen[ids[0]][0]
-        inter=fp.intersection(g).area
-        if inter/g.area>=.94 and fp.difference(g).area<=min(.7,fp.area*.025):
-            if all(int(k)==ids[0] or fp.intersection(chosen[int(k)][0]).area<.15 for k in cell_tree.query(fp)):
-                preserved.add(j)
-    retained=[fps[j] for j in preserved]
+        if b.get("type")=="ruin" or b.get("special_kind") in ("castle_ruin","castle_tower","church","chapel","cemetery_chapel"):
+            # Never duplicate a special building already replaced by its real model.
+            if any(fp.intersection(q).area>=fp.area*.60 for q in retained):
+                preserved.add(j);continue
+            kind,evidence=church_info(fp,b)
+            if not kind and b.get("special_kind") in ("church","chapel","cemetery_chapel"):continue
+            output.append(mark_church(dict(b),kind,evidence));retained.append(fp);preserved.add(j)
     retained_tree=STRtree(retained)
-    output.extend(original[j] for j in sorted(preserved))
     # Simplify each individual region without global bounding boxes or morphological
     # opening. Neighbouring independently simplified outlines cannot overlap.
     allocated=[];built_cells={};tol=min(.38,max(.14,size/4096*.8))
-    def create(g,ident,source,economy,region_id=None):
+    def create(g,ident,source,economy,region_id=None,church_kind=None,church_evidence=None):
         world=affine_transform(g,[1,0,0,-1,cx,cy])
-        item=model_building(world,terrain,ident,{"height":4.0} if economy else None)
-        if economy:item["building_use"]="economy"
+        item=model_building(world,terrain,ident,{"height":7.0} if church_kind else {"height":4.0} if economy else None)
+        if economy and not church_kind:item["building_use"]="economy"
         elif source and source.get("building_use") and region_id is None:item["building_use"]=source["building_use"]
         if region_id is not None:item["grid_region_id"]=region_id;item["footprint_locked"]=True
+        mark_church(item,church_kind,church_evidence)
         output.append(item)
     # Use the exact grid coverage to resolve the rare overlap introduced by
     # simplification, without expanding into a neighbouring region.
-    for i,(g,p,owner,econ,overlaps) in enumerate(chosen):
+    for i,(g,p,owner,econ,overlaps,church) in enumerate(chosen):
+        if i in used_cells:continue
         occupied=[retained[int(k)] for k in retained_tree.query(g) if retained[int(k)].intersection(g).area>.05]
         if occupied and unary_union(occupied).intersection(g).area>=g.area*.80:continue
         smooth=g.simplify(tol,preserve_topology=True)
@@ -642,25 +708,33 @@ def refine_buildings(meta,parcels,ownership=None):
         for k,q in enumerate(parts(make_valid(smooth))):
             if q.area<4:continue
             source=original[owner] if owner is not None else None
-            create(q,f"grid-{p['region_id']}-{i}-{k}",source,econ>=.48 or (econ>=.25 and source and source.get("building_use")=="economy"),p["region_id"])
+            kind,evidence=church_info(q,source if source and fps[owner].intersection(q).area>=.65*fps[owner].area else None,church)
+            create(q,f"grid-{p['region_id']}-{i}-{k}",source,econ>=.48 or (econ>=.25 and source and source.get("building_use")=="economy"),p["region_id"],kind,evidence)
             allocated.append(q);built_cells.setdefault(i,[]).append(q);changed+=1
     allocated_tree=STRtree(allocated)
     # Unmatched source footprints are a fallback only. Never keep a second
     # whole building over grid-defined cells, or create little subtraction scraps.
+    fallback_allocated=[]
     for j,b in enumerate(original):
         if j in preserved:continue
         fp=fps[j]
         if fp.is_empty:continue
         overlaps=[allocated[int(k)] for k in allocated_tree.query(fp) if allocated[int(k)].intersection(fp).area>.05]
-        occupied=overlaps+[retained[int(k)] for k in retained_tree.query(fp) if retained[int(k)].intersection(fp).area>.05]
+        occupied=overlaps+[retained[int(k)] for k in retained_tree.query(fp) if retained[int(k)].intersection(fp).area>.05]+[q for q in fallback_allocated if q.intersection(fp).area>.05]
         if not occupied:
-            if fp.area>=4:output.append(b)
+            if fp.area>=4:
+                kind,evidence=church_info(fp,b,support(fp)[2] if fp.geom_type=='Polygon' else 0.)
+                item=mark_church(dict(b),kind,evidence)
+                if not kind and item.get('special_kind') in ('church','chapel','cemetery_chapel'):item.pop('special_kind',None);item.pop('church_evidence',None)
+                output.append(item);fallback_allocated.append(fp)
             continue
         union=unary_union(occupied)
-        if fp.intersection(union).area/fp.area>=.15:continue
+        if fp.intersection(union).area/fp.area>=.96:continue
         for k,q in enumerate(substantial_remainder(fp.difference(union))):
-            if q.area>=.80*fp.area:
-                create(q,f"{b['id']}-grid-fallback-{k}",b,b.get("building_use")=="economy");changed+=1
+            # Keep genuine extensions with independent historic ink, not modern-only strips.
+            if q.area>=max(7.,fp.area*.07) and support(q)[0]>=.62:
+                create(q,f"{b['id']}-grid-fallback-{k}",b,b.get("building_use")=="economy");fallback_allocated.append(q);changed+=1
+    print(f'{len(used_models)} passende LoD2-Modelle beibehalten; {sum(b.get("special_kind") in ("church","chapel","cemetery_chapel") for b in output)} Kirchen/Kapellen.',flush=True)
     clean=output
     scene["historical"]=clean
     classify_numeric_labels(scene,parcels,meta)
