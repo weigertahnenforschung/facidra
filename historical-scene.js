@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // Shadow maps are world-space and cached until the sun or scene actually changes.
 // Fit the orthographic light frustum to the terrain instead of wasting texels on empty space.
-export function configureHistoricalShadows(renderer,sun,data){
+export function configureHistoricalShadows(renderer,sun,data,origin=new THREE.Vector3()){
  const size=data.size, mobile=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
  const resolution=Math.min(mobile?2048:4096,renderer.capabilities.maxTextureSize);
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
@@ -11,7 +11,7 @@ export function configureHistoricalShadows(renderer,sun,data){
  if(!Number.isFinite(low)){low=0;high=size*.15}
  for(const b of [...(data.historical||[]),...(data.today||[])])for(const f of b.faces||[])for(const ring of f.rings||[])for(const p of ring){if(Number.isFinite(p[1]))high=Math.max(high,p[1]-data.minElevation)}
  high+=12;low-=4;
- const corners=[];for(const x of [-size*.51,size*.51])for(const y of [low,high])for(const z of [-size*.51,size*.51])corners.push(new THREE.Vector3(x,y,z));
+ const corners=[];for(const x of [-size*.51,size*.51])for(const y of [low,high])for(const z of [-size*.51,size*.51])corners.push(new THREE.Vector3(x,y,z).add(origin));
  const v=new THREE.Vector3(),cam=sun.shadow.camera,extent=new THREE.Box3();
  return function fit(){
   cam.position.copy(sun.position);cam.lookAt(sun.target.position);cam.updateMatrixWorld(true);extent.makeEmpty();
@@ -638,7 +638,7 @@ export function makeBuildings(data,items,texture,custom={}){
  // Mild per-building colour accents, not a second strong brown filter over the supplied tile image.
  const roofTints=[0xffffff,0xefdfd9,0xdfd5c9,0xf7e7d0,0xe8cfc4,0xe7e4dc];
  const roofVariants=(base,prefix)=>roofTints.map(tint=>{const m=base.clone();if(hasHistoricalMaps(custom,prefix))applyHistoricalMaps(m,custom,prefix,{normal:1.15,bump:.045,neutralColor:true});if(custom[prefix+'-color'])m.color.setHex(tint);else if(!base.map)m.color.copy(base.color).multiplyScalar(.92+(tint&255)/255*.08);return m});
- const realRoofMats=roofVariants(roof,houseRoofPrefix),realEconomyRoofMats=roofVariants(economyRealRoof,economyRoofPrefix);
+ const realRoofMats=roofVariants(roof,houseRoofPrefix),realEconomyRoofMats=roofVariants(economyRealRoof,economyRoofPrefix);for(const m of [...realRoofMats,...realEconomyRoofMats,...oldRoofs]){m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-1;}
 
  for(const [i,m] of estimated.entries())if(custom[houseRoofPrefix+'-color'])m.color.setHex(roofTints[i]);
  for(const [i,m] of barnRoof.entries())if(custom[economyRoofPrefix+'-color'])m.color.setHex(roofTints[(i+2)%roofTints.length]);
@@ -978,16 +978,13 @@ export function makeBuildings(data,items,texture,custom={}){
   // Do not let a single adjoining corner repeatedly multiply away the entire facade overhang.
   const extent=(points,fn,sign)=>points.reduce((m,p)=>Math.max(m,fn(p)*sign),0),wallPoints=(b.faces||[]).filter(f=>f.kind==='wall').flatMap(f=>f.rings?.[0]||[]),roofPoints=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)).flatMap(f=>f.rings?.[0]||[]);
   const ends=[-1,1,-1,1].map((sign,k)=>{const fn=k<2?u:v,roof=extent(roofPoints,fn,sign),wall=extent(wallPoints,fn,sign),hang=k<2?gableHang:eaveHang;return {roof,hang:canExtend?Math.max(hang,wall+.33-roof):0}});
-  const shift=p=>{const a=u(p),b=v(p),eu=ends[a<0?0:1],ev=ends[b<0?2:3],du=a*eu.hang/Math.max(.5,eu.roof),dv=b*ev.hang/Math.max(.5,ev.roof);return [du,dv]};
-  // Limit an actual shared edge, but never let a neighbour at one corner cancel the perpendicular overhang.
-  const limit=[1,1,1,1];
-  if(canExtend)for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;for(const ring of f.rings||[])for(let k=0;k<ring.length;k++){const a=ring[k],c=ring[(k+1)%ring.length],span=Math.hypot(c[0]-a[0],c[2]-a[2]);if(span<.7)continue;const au=u(a),cu=u(c),av=v(a),cv=v(c),axis=Math.abs(au-cu)<.12&&Math.abs(av-cv)>.5?0:Math.abs(av-cv)<.12&&Math.abs(au-cu)>.5?1:-1;if(axis<0)continue;const mid=axis?(av+cv)/2:(au+cu)/2,side=(axis?2:0)+(mid<0?0:1);if(Math.abs(mid)<ends[side].roof*.78)continue;const samples=Math.max(2,Math.ceil(span/.65));for(let j=1;j<samples;j++){const t=j/samples,p=a.map((v,k)=>v+(c[k]-v)*t),[du,dv]=shift(p);limit[side]=Math.min(limit[side],axis?roofClearance(i,p,-dv*rz,dv*rx):roofClearance(i,p,du*rx,du*rz))}}}
-  const expand=p=>{if(!canExtend)return p;let [du,dv]=shift(p);du*=limit[u(p)<0?0:1];dv*=limit[v(p)<0?2:3];
-   const a=roofClearance(i,p,du*rx,du*rz),b=roofClearance(i,p,-dv*rz,dv*rx),dx=du*a*rx-dv*b*rz,dz=du*a*rz+dv*b*rx,f=roofClearance(i,p,dx,dz);
-   // Never pull an original roof vertex inward into a neighbouring wall:
-   // this folds or tears adjoining triangles. Limit only the added overhang.
-   if(nearbyRoof(i,p[0],p[2],p[1]))return p;
-   return [p[0]+dx*f,p[1],p[2]+dz*f]};
+  // One affine mapping for ALL roof triangles, including shared ridges and fascia.
+  // Never remove triangles or move individual vertices independently.
+  const limit=[1,1,1,1],samples=[];
+  if(canExtend)for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;for(const ring of f.rings||[])for(let k=0;k<ring.length;k++){const a=ring[k],c=ring[(k+1)%ring.length],n=Math.max(1,Math.ceil(Math.hypot(c[0]-a[0],c[2]-a[2])/.55));for(let j=0;j<n;j++){const p=a.map((v,k)=>v+(c[k]-v)*j/n);samples.push(p);for(let side=0;side<4;side++){const coord=side<2?u(p):v(p),sign=side%2?1:-1,e=ends[side];if(coord*sign<e.roof-.25||e.hang<=0)continue;const d=sign*e.hang*2;limit[side]=Math.min(limit[side],roofClearance(i,p,side<2?d*rx:-d*rz,side<2?d*rz:d*rx));}}}}
+  const shift=p=>{const amount=(coord,a,b)=>{const t=THREE.MathUtils.clamp((coord+ends[a].roof)/Math.max(.001,ends[a].roof+ends[b].roof),0,1);return t*ends[b].hang*limit[b]-(1-t)*ends[a].hang*limit[a]};const du=amount(u(p),0,1),dv=amount(v(p),2,3);return [du*rx-dv*rz,du*rz+dv*rx]};
+  let safe=1;if(canExtend)for(const p of samples){const [dx,dz]=shift(p);safe=Math.min(safe,roofClearance(i,p,dx*2,dz*2));if(safe<=0)break}
+  const expand=p=>{if(!canExtend||safe<=0)return p;const [dx,dz]=shift(p);return [p[0]+dx*safe,p[1],p[2]+dz*safe]};
   for(const f of b.faces||[]){
    if(f.kind==='wall'){const key=(f.rings||[]).map(r=>[...new Set(r.map(p=>p.map(v=>Math.round(v*1000)).join(',')))].sort().join('|')).sort().join('/');if(seenFaces.has(key))continue;seenFaces.add(key)}
    const isRoof=!masonry&&['roof','estimated-roof'].includes(f.kind);
@@ -1013,7 +1010,8 @@ export function makeBuildings(data,items,texture,custom={}){
   }
   for(const edge of exteriorEdges){
    const [a,b]=edge.map(expand),lower=p=>[p[0],p[1]-.16,p[2]];
-   const edgeLength=Math.hypot(b[0]-a[0],b[2]-a[2]);if(!masonry&&edgeLength>.65&&Math.abs(a[1]-b[1])<.12+edgeLength*.035){gutterSegment(a,b);const i=a[1]<=b[1]?0:1,tip=i?b:a,raw=edge[i],dx=raw[0]-center[0],dz=raw[2]-center[1],norm=Math.hypot(dx,dz)||1,x=raw[0]+dx/norm*.13,z=raw[2]+dz/norm*.13,ground=heightAt(x,z)+.07;if(edgeLength>1.3&&Math.abs(a[1]-b[1])<.18&&tip[1]>ground+.65&&drains.length<10&&!drains.some(p=>Math.hypot(p[0]-x,p[1]-z)<1.25)){drains.push([x,z]);const start=[tip[0],tip[1]-.12,tip[2]],elbow=[x,tip[1]-.34,z];drainPipe(start,elbow);drainPipe(elbow,[x,ground,z]);}}
+   const edgeLength=Math.hypot(b[0]-a[0],b[2]-a[2]),overhang=Math.max(Math.hypot(a[0]-edge[0][0],a[2]-edge[0][2]),Math.hypot(b[0]-edge[1][0],b[2]-edge[1][2]));if(overhang<.045&&nearbyRoof(i,(a[0]+b[0])/2,(a[2]+b[2])/2,(a[1]+b[1])/2))continue;if(!masonry&&edgeLength>.65&&Math.abs(a[1]-b[1])<.12+edgeLength*.035){gutterSegment(a,b);const i=a[1]<=b[1]?0:1,tip=i?b:a,raw=edge[i],dx=raw[0]-center[0],dz=raw[2]-center[1],norm=Math.hypot(dx,dz)||1,x=raw[0]+dx/norm*.13,z=raw[2]+dz/norm*.13,ground=heightAt(x,z)+.07;if(edgeLength>1.3&&Math.abs(a[1]-b[1])<.18&&tip[1]>ground+.65&&drains.length<10&&!drains.some(p=>Math.hypot(p[0]-x,p[1]-z)<1.25)){drains.push([x,z]);const start=[tip[0],tip[1]-.12,tip[2]],elbow=[x,tip[1]-.34,z];drainPipe(start,elbow);drainPipe(elbow,[x,ground,z]);}}
+   if(overhang<.045)continue;
    for(const ring of [[a,b,lower(b),lower(a)],[lower(a),lower(b),lower(edge[1]),lower(edge[0])]]){
     const trim=faceGeometry({rings:[ring]},data.minElevation,data.size);if(trim)append(trim,barnTrim)
    }
