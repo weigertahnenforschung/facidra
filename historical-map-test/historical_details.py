@@ -10,13 +10,13 @@ def read(path):
     return json.loads(Path(path).read_text())
 
 def footprint(b):
-    if b.get("type")=="ruin" and len(b.get("outline",[]))>=3:return make_valid(Polygon(b["outline"]))
+    if len(b.get("outline",[]))>=3:return make_valid(Polygon(b["outline"],b.get("holes",[])))
     rings=[]
     for f in b.get("faces",[]):
         if f["kind"] not in ("roof","estimated-roof","ground"):continue
         for ring in f.get("rings",[])[:1]:
             if len(ring)>=3:
-                g=make_valid(Polygon([(x,z) for x,y,z in ring]))
+                g=make_valid(Polygon([(x,z) for x,y,z in ring], [[(x,z) for x,y,z in h] for h in f.get("rings",[])[1:] if len(h)>=3]))
                 if g.area>0:rings.append(g)
     return unary_union(rings)
 
