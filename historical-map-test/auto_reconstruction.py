@@ -47,7 +47,7 @@ class Dashboard:
         path=reconstruction_dir(slug)
         marker=path/"auto-published.json"
         if not marker.is_file() or not self.complete(slug):return False
-        return all(not (path/f).exists() or (path/f).stat().st_mtime_ns<=marker.stat().st_mtime_ns for f in ("manifest.json","details.json","scene.json","ground.png","parcel-verified.json","house-annotations.json","parcel-grid.json"))
+        return all(not (path/f).exists() or (path/f).stat().st_mtime_ns<=marker.stat().st_mtime_ns for f in ("manifest.json","details.json","scene.json","ground.png","parcel-verified.json","house-annotations.json","parcel-grid.json","terrain-correction.json"))
 
     def saved(self):
         with self.lock:
@@ -196,6 +196,9 @@ class Dashboard:
                 step("3/6 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
                 step("4/6 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
                 step("5/6 · HD-Boden automatisch erzeugen","reconstruction.py","--hd-ground")
+            try:
+                if not (out/"terrain-correction.json").is_file():step("Relief · moderne Aufschüttungen und Einschnitte korrigieren","historical_relief.py")
+            except Exception as exc:self.log("Reliefkorrektur nicht verfügbar; Originalrelief bleibt erhalten: "+str(exc))
             step("6/6 · Historische Karte auf Facidra veröffentlichen","auto_publish.py",slug)
             with self.lock:self.stage="Fertig · veröffentlicht"
         except Exception as exc:
