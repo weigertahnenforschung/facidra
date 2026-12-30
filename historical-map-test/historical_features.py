@@ -7,8 +7,9 @@ from rasterio.features import shapes,rasterize
 
 CHURCH,CEMETERY,WOOD,STONE,ECONOMY,RUIN,TOWER=10,11,12,13,14,15,16
 WELL=17
+KITCHEN_GARDEN=18
 BRIDGES=(7,WOOD,STONE)
-SPECIAL_COLORS={WELL:(255,102,204),RUIN:(102,51,153),TOWER:(0,200,255),ECONOMY:(212,0,0),CHURCH:(64,64,64),CEMETERY:(0,166,166),WOOD:(192,96,32),STONE:(112,128,224),7:(255,128,0)}
+SPECIAL_COLORS={KITCHEN_GARDEN:(164,198,57),WELL:(255,102,204),RUIN:(102,51,153),TOWER:(0,200,255),ECONOMY:(212,0,0),CHURCH:(64,64,64),CEMETERY:(0,166,166),WOOD:(192,96,32),STONE:(112,128,224),7:(255,128,0)}
 def parts(g):
     if g.is_empty:return []
     if g.geom_type=="Polygon":return [g]
@@ -89,15 +90,15 @@ def bank_relief(water,buildings,bridges,s,grid_n=257):
     h[:1,:]=h[-1:,:]=h[:,:1]=h[:,-1:]=0
     return [[int(i),round(float(v),3)] for i,v in enumerate(h.ravel()) if v>=.025]
 
-def field_regions(mask,grid,bounds):
+def field_regions(mask,grid,bounds,minimum=18,tolerance=.65,limit=500):
     """Compact scene-local historical arable polygons, including holes."""
     cx=(bounds[0]+bounds[2])/2;cy=(bounds[1]+bounds[3])/2
     def ring(r):
         return [[round(x-cx,2),round(cy-y,2)] for x,y in list(r.coords)[:-1]]
     fields=[]
-    for g in sorted(polygons(mask,grid,18),key=lambda q:q.area,reverse=True)[:500]:
-        for q in parts(g.simplify(.65,preserve_topology=True)):
-            if q.area>=18:fields.append({"ring":ring(q.exterior),"holes":[ring(h) for h in q.interiors],"area_m2":round(q.area,1)})
+    for g in sorted(polygons(mask,grid,minimum),key=lambda q:q.area,reverse=True)[:limit]:
+        for q in parts(g.simplify(tolerance,preserve_topology=True)):
+            if q.area>=minimum:fields.append({"ring":ring(q.exterior),"holes":[ring(h) for h in q.interiors],"area_m2":round(q.area,1)})
     return fields
 
 def fields_from_saved_mask(path,meta):
