@@ -134,6 +134,28 @@ def fetch_monuments(path,meta,year):
     except Exception as e:print(f'Denkmalliste momentan nicht verfügbar: {e}',flush=True)
     return file
 
+def main_wall_height(b,ground,roof_pts):
+    if b.get('type')=='estimated' and isinstance(b.get('wall'),(int,float)) and b['wall']>=1:
+        return float(b['wall'])
+    levels=[]
+    for f in b.get('faces',[]):
+        if f['kind']!='wall' or not f.get('rings'):continue
+        r=f['rings'][0]
+        if len(r)<3:continue
+        bottom=min(v[1] for v in r)
+        for u,v in zip(r,r[1:]+r[:1]):
+            length=math.hypot(u[0]-v[0],u[2]-v[2]);y=(u[1]+v[1])/2
+            if length>=.8 and abs(u[1]-v[1])<=.18 and y>=max(bottom,ground)+1.5:
+                levels.append((y,length))
+    best=None
+    for y,_ in levels:
+        nearby=[(h,w) for h,w in levels if abs(h-y)<=.40]
+        weight=sum(w for _,w in nearby)
+        if weight:
+            candidate=(weight,sum(h*w for h,w in nearby)/weight)
+            if best is None or candidate>best:best=candidate
+    return (best[1] if best else min(v[1] for v in roof_pts))-ground
+
 def model(b,g,a):
     # Storey count does not depend on whether the footprint is rectangular or
     # the documented roof can be reconstructed. Preserve the existing plan.
@@ -145,7 +167,7 @@ def model(b,g,a):
     ground=float(b.get('ground',min(v[1] for v in pts)))
     roof_pts=[v for f in b.get('faces',[]) if f['kind'] in ('roof','estimated-roof') for r in f['rings'] for v in r]
     if not roof_pts:return
-    oldwall=float(b.get('wall',min(v[1] for v in roof_pts)-ground))
+    oldwall=main_wall_height(b,ground,roof_pts)
     wall=storeys*2.85+.22 if storeys else oldwall
     fallback=None
     if storeys and 1<=storeys<=6 and 1<=oldwall<=50:
