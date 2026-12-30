@@ -5,7 +5,7 @@ import * as THREE from 'three';
 export function configureHistoricalShadows(renderer,sun,data){
  const size=data.size, mobile=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
  const resolution=Math.min(mobile?2048:4096,renderer.capabilities.maxTextureSize);
- renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
+ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
  sun.castShadow=true;sun.shadow.mapSize.set(resolution,resolution);sun.shadow.radius=1.15;
  let low=Infinity,high=-Infinity;for(const row of data.elevation||[])for(const v of row){if(Number.isFinite(v)){low=Math.min(low,v-data.minElevation);high=Math.max(high,v-data.minElevation)}}
  if(!Number.isFinite(low)){low=0;high=size*.15}
@@ -20,10 +20,24 @@ export function configureHistoricalShadows(renderer,sun,data){
   const cx=Math.round((extent.min.x+extent.max.x)*.5/texel)*texel,cy=Math.round((extent.min.y+extent.max.y)*.5/texel)*texel;
   Object.assign(cam,{left:cx-width/2,right:cx+width/2,bottom:cy-width/2,top:cy+width/2,near:Math.max(.5,-extent.max.z-pad),far:Math.max(1,-extent.min.z+pad)});
   cam.updateProjectionMatrix();const e=Math.max(0,sun.position.y/sun.position.length());
-  sun.shadow.bias=-THREE.MathUtils.lerp(.00044,.00025,THREE.MathUtils.smoothstep(e,.08,.55));
-  sun.shadow.normalBias=THREE.MathUtils.clamp(texel*1.1+(1-e)*.045,.065,Math.max(.30,texel*.85));
+  // Bias only in light-space depth, scaled to the texel footprint, not to the total scene size.
+  const depthRange=Math.max(1,cam.far-cam.near);
+  sun.shadow.bias=-Math.max(.045,texel*.45)/depthRange;
+  sun.shadow.normalBias=Math.min(.18,Math.max(.045,texel*.30));
   renderer.shadowMap.needsUpdate=true;
  };
+}
+
+// Offset the caster's stored depth by its actual light-space slope. This removes
+// periodic quantization bands on shallow surfaces without a large receiver normal bias.
+export function prepareHistoricalShadowCasters(root){
+ const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+ depth.onBeforeCompile=shader=>{
+  shader.fragmentShader=shader.fragmentShader.replace(/packDepthToRGBA\s*\(\s*fragCoordZ\s*\)/,'packDepthToRGBA( min( 0.999999, fragCoordZ + min(0.008, 1.75 * (abs(dFdx(fragCoordZ)) + abs(dFdy(fragCoordZ))) + 0.000015) ) )');
+ };
+ depth.customProgramCacheKey=()=> 'historical-caster-slope-depth-v1';
+ root.traverse(o=>{if(o.isMesh&&o.castShadow&&!o.customDepthMaterial&&!o.isSkinnedMesh)o.customDepthMaterial=depth});
+ return depth;
 }
 
 function material(color,map=null){return new THREE.MeshStandardMaterial({color,map,roughness:.93,side:THREE.DoubleSide})}
