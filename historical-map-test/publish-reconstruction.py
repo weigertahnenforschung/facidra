@@ -60,6 +60,8 @@ def webp(path):
 
 def publish(slug,year,key,selected=None):
     path,meta,scene,dop=find_model(slug,selected)
+    from historical_relief import apply
+    scene=apply(path,scene,meta)
     print(f"{slug}: {path.name} – exportiere …",flush=True)
     name,lon,lat=PLACES[slug]
     generated_only=os.getenv("FACIDRA_GENERATED_ONLY")=="1"
@@ -69,6 +71,7 @@ def publish(slug,year,key,selected=None):
     # Only historical model data is needed on mobile. No duplicate today's geometry.
     data={k:scene[k] for k in ("size","elevation","minElevation","historical")}
     data["castle"]=scene.get("castle")
+    if "terrain_correction" in scene:data["terrain_correction"]=scene["terrain_correction"]
     data["coverage"]="indexed" if indexed else "generated"
     for field in ("bridges","cemeteries","shore_relief","fields"):
         if field in scene:data[field]=scene[field]
@@ -102,7 +105,7 @@ def publish(slug,year,key,selected=None):
     files["details.json"]=(json_bytes(details),"application/json")
     sources={"name":name,"year":year,"year_is_approximate":True,"bbox":meta.get("bbox"),"crs":meta.get("crs"),
              "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)","OpenHistoricalMap und Wikidata (CC0)","GOV / CompGen (CC BY-SA 4.0; historische Ortsdaten und deren Ableitungen), https://gov.genealogy.net","Wikipedia – Denkmallisten (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/; strukturierte Merkmale, bearbeitet; Artikellinks je Denkmal in details.json)"],
-             "note":"Rekonstruierte historische Näherung, Gebäudehöhen, Dachformen, Boden, Uferrelief, Brückenaufbauten, Wirtschaftsgebäude-Materialien, Friedhofsmauern, Grabzeichen und Getreide teilweise illustrativ modelliert; keine historisch belegten einzelnen Gräber, Brückenbögen oder Anbauarten."}
+             "terrain_correction":scene.get("terrain_correction"),"note":"Rekonstruierte historische Näherung, historisches Gelände teilweise aus heutigen DGM1-Daten und Straßenquerprofilen interpoliert; Gebäudehöhen, Dachformen, Boden, Uferrelief, Brückenaufbauten, Wirtschaftsgebäude-Materialien, Friedhofsmauern, Grabzeichen und Getreide teilweise illustrativ modelliert; keine historisch belegten einzelnen Gräber, Brückenbögen oder Anbauarten."}
     files["sources.json"]=(json_bytes(sources),"application/json")
     h=hashlib.sha256()
     for filename,(data,mime) in files.items():
