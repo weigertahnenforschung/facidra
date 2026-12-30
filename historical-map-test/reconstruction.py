@@ -406,22 +406,25 @@ def model_building(g,terrain,ident,tags=None):
     perp=np.array([-axis[1],axis[0]]); half=max(.5,min(dims)/2)
     def roofz(pt):return float(base+h+roof*max(0,1-abs(np.dot(np.array(pt)-center,perp))/half))
     def face(kind,pts):return {"kind":kind,"rings":[[local_xyz(*pt) for pt in pts]]}
-    ridge=LineString([center-axis*150,center+axis*150])
+    ridge=LineString([center-axis*(max(dims)+1),center+axis*(max(dims)+1)])
     pieces=parts(split(g,ridge))
     faces=[]
     for q in pieces:
         ring=list(q.exterior.coords)[:-1]
-        faces.append(face("estimated-roof",[(x,y,roofz((x,y))) for x,y in ring]))
-    ring=list(g.exterior.coords)
-    for a,b in zip(ring,ring[1:]):
-        da=np.dot(np.array(a)-center,perp);db=np.dot(np.array(b)-center,perp)
-        pts=[a]
-        if da*db<0:
-            t=da/(da-db);pts.append(tuple(np.array(a)+t*(np.array(b)-np.array(a))))
-        pts.append(b)
-        for u,v in zip(pts,pts[1:]):
-            faces.append(face("wall",[(u[0],u[1],base),(v[0],v[1],base),(v[0],v[1],roofz(v)),(u[0],u[1],roofz(u))]))
-    return {"id":ident,"type":"estimated","faces":faces,"outline":ring_local(g),"ground":round(base,2),"wall":round(h,2),"roof":round(roof,2)}
+        f=face("estimated-roof",[(x,y,roofz((x,y))) for x,y in ring])
+        f["rings"].extend([[local_xyz(x,y,roofz((x,y))) for x,y in list(h.coords)[:-1]] for h in q.interiors])
+        faces.append(f)
+    for boundary in [g.exterior,*g.interiors]:
+        ring=list(boundary.coords)
+        for a,b in zip(ring,ring[1:]):
+            da=np.dot(np.array(a)-center,perp);db=np.dot(np.array(b)-center,perp)
+            pts=[a]
+            if da*db<0:
+                t=da/(da-db);pts.append(tuple(np.array(a)+t*(np.array(b)-np.array(a))))
+            pts.append(b)
+            for u,v in zip(pts,pts[1:]):
+                faces.append(face("wall",[(u[0],u[1],base),(v[0],v[1],base),(v[0],v[1],roofz(v)),(u[0],u[1],roofz(u))]))
+    return {"id":ident,"type":"estimated","faces":faces,"outline":ring_local(g),"holes":[[[round(x-p.X,3),round(p.Y-y,3)] for x,y in list(h.coords)[:-1]] for h in g.interiors],"ground":round(base,2),"wall":round(h,2),"roof":round(roof,2)}
 
 def model_castle(g,terrain,ident,tower=False):
     """Illustrative roofless masonry following mapped footprints and terrain."""
