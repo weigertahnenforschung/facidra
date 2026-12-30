@@ -6,7 +6,18 @@ import numpy as np
 from PIL import Image
 CLASSES=[('building','Gebäude','#000000'),('water','Wasser','#0000FF'),('meadow','Wiese','#00FF00'),('field','Acker','#FFFF00'),('forest','Wald','#006400'),('garden','Garten','#90EE90'),('road','Weg','#8B4513'),('bridge','Brücke','#FF8000'),('courtyard','Hof/Platz','#808080'),('unknown','Unbekannt','#FF00FF'),('church','Kirchliches Gebäude','#404040'),('cemetery','Friedhof','#00A6A6'),('wood_bridge','Holzbrücke','#C06020'),('stone_bridge','Steinbrücke','#7080E0'),('economy_building','Ökonomiegebäude','#D40000'),('castle_ruin','Burgruine','#663399'),('castle_tower','Burgturm','#00C8FF'),('well','Brunnen','#FF66CC'),('kitchen_garden','Nutz-/Beetgarten','#A4C639')]
 MODEL="gemini-nano-banana-3"
-def nano_prompt():
+def bw_prompt():
+    return """Perform dense semantic segmentation of the historical Württemberg cadastral survey (Urflurkarte, 1:2500, early 19th century). This is a monochrome or grayscale lithographic map. INPUT COLOR IS NOT EVIDENCE FOR CLASSIFICATION: classify solely by the actual mapped geometry, line weights, hatching, repeated symbols, labels and topological context. Do not apply Bavarian colored-ink conventions. Output only a lossless square RGB PNG with the exact same geographic extent, all four corners, position, orientation and proportions. Preserve every individual footprint, parcel edge, irregular corner, narrow alley and river bank. No crop, shift, rotation, padding, redraw, modern geography, labels, gradients or texture. Use only these exact solid OUTPUT class colors:
+""" + '\n'.join(f'{name}: {hexcolor}' for name,_,hexcolor in CLASSES) + """
+Buildings: identify actual closed architectural footprints (solid black, hatched, shaded or outlined), including tiny adjacent structures. Keep each footprint separate; ordinary dark buildings are ordinary building #000000, not churches. Text, numbers, terrain hachures, boundary marks and tree symbols are never buildings. Use economy_building only when the mapped pattern, label or layout clearly distinguishes a barn/stable/service building from the principal house; no assumption based on grayscale intensity or missing number. Church only when the original has a religious label, distinct cross attached to the footprint, or recognizable ecclesiastical outline. Castles: mark actual ruin masonry and identifiable tower footprints, not hills or empty grounds.
+Water: trace continuous channels between their actual banks, including narrow streams, the whole river, bends, millraces, ponds, islands and water interrupted by weirs; water may be entirely white. Do not mistake thin cadastral or administrative lines, steep terrain hatching or road corridors for water. Trace real crossings separately. Bridge material only when historically identifiable; otherwise generic bridge. Wells only distinct symbols, not survey dots.
+Roads: follow the connected open corridor between edges and buildings, narrow lanes, alleys, tracks, paths and junctions. Preserve real width and connectivity; a single boundary or fence is not a road. Courtyards/squares are actual open domestic or market surfaces, not whole settlements.
+Land: inspect every parcel, infer from actual historical land-use notation, vegetation marks, regular rows, repeated tree patterns, meadow grass marks, cultivated strips, orchard dots, garden beds, field names and context. Identify fields, meadows, forest, garden and kitchen garden separately, not by brightness. Dense tree symbols indicate forest, orchards or street trees do not. Blank farmland may be a field when supported by context; do not assume all blank land is field or water. Fine enclosure lines alone do not identify use. Kitchen gardens require visibly bounded bed patterns; courtyard only with urban/farm geometry. Cemetery only a clearly mapped burial plot with repeated grave-cross symbols or explicit burial notation; not any church enclosure. Unknown #FF00FF for genuinely indeterminate areas.
+Inspect the whole sheet in sections, including outlying agricultural land. Preserve the exact pixel alignment of the source map. Output the colored mask only with the specified palette, no additional colors, symbols, outlines, annotations or invented objects.
+"""
+
+def nano_prompt(source_region="by"):
+    if source_region=="bw":return bw_prompt()
     prompt="""Perform pixel-aligned dense semantic segmentation of the FIRST image, a historical Bavarian cadastral map. Return ONLY a lossless PNG semantic label map of exactly the same entire square geographic extent; no crop, zoom, translation, rotation, margins, legend, borders, handwriting or original texture. Subsequent reference images, if present, are pages of the historical symbol legend, not targets. Inspect them for authentic map notation. Preserve original object positions, scale, boundaries and shapes, including tiny or irregular buildings. Do not invent objects or use modern geography. Paint all pixels with the following EXACT solid RGB colors, no antialiasing, shades, labels or gradients:
 """ + '\n'.join(f'{name}: {hexcolor}' for name,_,hexcolor in CLASSES) + """
 unknown/ambiguous: #FF00FF. Black #000000 is ONLY actual residential and other secular public building footprints; use #D40000 for yellow mapped agricultural/service buildings and dark gray #404040 for religious buildings. Do not label numerals, text, mountain hachures, waterfalls, individual tree marks or parcel borders as buildings. Distinguish water from road and terrain. Keep each footprint precisely where it exists; preserve narrow roads and actual river banks. If a land class cannot reliably be inferred, use magenta. No regularized geometric approximations. Return the colored mask only, aligned to the first image."""
@@ -101,7 +112,7 @@ def whole_mask(source,out,n,log,refresh=False):
             save_status("Nano Banana: kompletter historischer Plan wird einmalig in 4K verarbeitet …")
             # Keep the full source resolution and all four corners. JPEG saves
             # transport bytes, not map pixels; the generated mask remains PNG.
-            from pipeline import historical, Z
+            from pipeline import historical, Z, REGION
             hd=source.parent/"historic-ocr-z19.png"
             if not hd.exists():
                 pixels,_=historical(zoom=Z+1,pixels=4096)
@@ -111,7 +122,7 @@ def whole_mask(source,out,n,log,refresh=False):
                 buf=io.BytesIO();image.save(buf,format="JPEG",quality=95,subsampling=0,optimize=True)
                 payload_image=buf.getvalue();mime="image/jpeg"
                 source_size=list(image.size)
-            prompt=nano_prompt()
+            prompt=nano_prompt(REGION)
             log(f"Nano Banana 3: vollständige Karte ({source_size[0]} × {source_size[1]}, {len(payload_image)/1024/1024:.2f} MiB JPEG), {len(prompt)} Prompt-Zeichen, Interactions API; 4K-Rasterausgabe.")
             stage="filesUpload"
             estimated=None
