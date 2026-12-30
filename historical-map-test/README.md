@@ -84,3 +84,13 @@ inpainting or 3D construction yet. Stage 4 is deferred pending review.
   inference (pixel-exact original outside), blend overlap within the mask,
   and verify untouched pixels by array equality. Only one model pipeline
   loaded at a time; weights fetched on first MLX run (not in this stage).
+
+## Baden-Württemberg / Württemberg
+
+The reconstruction dashboard now accepts Photon results in Bavaria and Baden-Württemberg.
+For historical Württemberg/Hohenzollern, it obtains the LGL historical 1:2500 WMS,
+LGL DOP20 and DGM1 WCS, keeping the same EPSG:25832 grid and existing publication flow.
+Historical Baden is not covered by the 1:2500 service; an empty map is rejected rather
+than using a modern map. The BW Gemini prompt uses monochrome geometry/symbols and
+keeps the existing output palette; Bavaria uses its unchanged prompt. Today’s building
+footprints for BW come from OSM instead of the Bavaria-only LoD2 endpoint.
