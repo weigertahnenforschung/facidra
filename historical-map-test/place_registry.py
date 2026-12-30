@@ -7,6 +7,7 @@ BASE=ROOT/".local"
 REGISTRY=BASE/"places.json"
 EXTENTS=BASE/"place-extents.json"
 REGIONS=BASE/"place-regions.json"
+NUMBER_OPTIONS=BASE/"place-number-options.json"
 BUILTIN={
  "kallmuenz":("Kallmünz",11.955,49.1612,840),
  "burglengenfeld":("Burglengenfeld",12.0400,49.2065,1000),
@@ -43,6 +44,19 @@ def region(slug):
 
 def region_label(slug):
     return "Baden-Württemberg" if region(slug)=="bw" else "Bayern"
+
+def number_ocr(slug):
+    data=json.loads(NUMBER_OPTIONS.read_text()) if NUMBER_OPTIONS.exists() else {}
+    return data.get(slug,region(slug)!="bw") is not False
+
+def set_number_ocr(slug,enabled):
+    if not isinstance(enabled,bool):raise ValueError("Ungültige Nummernerkennung-Auswahl.")
+    data=json.loads(NUMBER_OPTIONS.read_text()) if NUMBER_OPTIONS.exists() else {}
+    data[slug]=enabled
+    BASE.mkdir(parents=True,exist_ok=True)
+    tmp=NUMBER_OPTIONS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2))
+    tmp.replace(NUMBER_OPTIONS)
 
 def register(slug,item,source_region="by"):
     if slug in places():return
