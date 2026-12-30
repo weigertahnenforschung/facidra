@@ -4,12 +4,13 @@ from collections import deque
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request,urlopen
-from place_registry import ROOT,BASE,BUILTIN,places,register,set_extent,source_version,reconstruction_dir
+from place_registry import ROOT,BASE,BUILTIN,places,register,set_extent,source_version,reconstruction_dir,region,region_label
 
-def validate_extent(extent):
+def validate_extent(extent,source_region="by"):
     lon=float(extent["lon"]);lat=float(extent["lat"]);size=int(extent["size"])
-    if not 8.97<=lon<=13.85 or not 47.26<=lat<=50.57 or not 150<=size<=2400:
-        raise ValueError("Kartenausschnitt außerhalb Bayerns oder ungültige Größe.")
+    west,south,east,north=(7.4,47.45,10.6,49.85) if source_region=="bw" else (8.97,47.26,13.85,50.57)
+    if not west<=lon<=east or not south<=lat<=north or not 150<=size<=2400:
+        raise ValueError("Kartenausschnitt außerhalb des unterstützten Gebiets oder ungültige Größe.")
     return round(lon,7),round(lat,7),size
 
 class Dashboard:
@@ -21,6 +22,7 @@ class Dashboard:
         self.error=""
         self.logs=deque(maxlen=150)
         self.suggestions={}
+        self.suggestion_regions={}
         self.search_cache={}
         self.gemini=os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or ""
         self.supabase=os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
@@ -55,7 +57,7 @@ class Dashboard:
             for slug,v in places().items():
                 old=BASE/slug/source_version(slug);out=reconstruction_dir(slug)
                 if not any((old/f).is_file() for f in ("historic.png","dop.png")) and not any((out/f).is_file() for f in ("manifest.json","gemini-raw.png","scene.json")):continue
-                items.append(dict(id=slug,name=v[0],label=v[0],size=v[3],lon=v[1],lat=v[2],ready=self.complete(slug),published=self.published(slug),preview=(out/"scene.json").exists(),image=(old/"historic.png").exists()))
+                items.append(dict(id=slug,name=v[0],label=v[0]+" · "+region_label(slug),region=region(slug),size=v[3],lon=v[1],lat=v[2],ready=self.complete(slug),published=self.published(slug),preview=(out/"scene.json").exists(),image=(old/"historic.png").exists()))
             return sorted(items,key=lambda x:x["name"].casefold())
 
     def status(self):
@@ -72,27 +74,32 @@ class Dashboard:
         q=q.strip()[:100]
         if len(q)<2:return []
         with self.lock:
-            local=[dict(id=s,name=v[0],label=v[0]+" · Bayern",size=v[3],lon=v[1],lat=v[2],ready=self.complete(s),published=self.published(s)) for s,v in places().items() if q.casefold().replace("ü","u") in v[0].casefold().replace("ü","u") or q.casefold() in s]
+            local=[dict(id=s,name=v[0],label=v[0]+" · "+region_label(s),region=region(s),size=v[3],lon=v[1],lat=v[2],ready=self.complete(s),published=self.published(s)) for s,v in places().items() if q.casefold().replace("ü","u") in v[0].casefold().replace("ü","u") or q.casefold() in s]
             if q.casefold() in self.search_cache:return local+self.search_cache[q.casefold()]
-        query=urlencode({"q":q,"limit":12,"lang":"de","bbox":"8.97,47.26,13.85,50.57"})
+        query=urlencode({"q":q,"limit":12,"lang":"de","bbox":"7.4,47.26,13.85,50.57"})
         req=Request("https://photon.komoot.io/api/?"+query,headers={"User-Agent":"Facidra private historical reconstruction/1.0"})
         remote=[]
         try:
             with urlopen(req,timeout=10) as r:data=json.load(r)
             for f in data.get("features",[]):
                 prop=f.get("properties",{}); name=prop.get("name"); kind=prop.get("osm_value"); typ=prop.get("type")
-                if not name or prop.get("state") not in ("Bayern","Bavaria") or prop.get("countrycode")!="DE":continue
+                state=prop.get("state")
+                if not name or state not in ("Bayern","Bavaria","Baden-Württemberg","Baden-Wurttemberg") or str(prop.get("countrycode","")).upper()!="DE":continue
+                source_region="bw" if state in ("Baden-Württemberg","Baden-Wurttemberg") else "by"
                 if kind not in ("city","town","village","hamlet","suburb","quarter","neighbourhood","isolated_dwelling") and typ not in ("city","district","locality"):continue
                 lon,lat=f["geometry"]["coordinates"][:2]
-                if not 8.97<=lon<=13.85 or not 47.26<=lat<=50.57:continue
+                try:validate_extent({"lon":lon,"lat":lat,"size":840},source_region)
+                except ValueError:continue
                 if any(v[0].casefold()==name.casefold() and abs(v[1]-lon)<.06 and abs(v[2]-lat)<.04 for v in places().values()):continue
                 oid=str(prop.get("osm_id","")); ot=str(prop.get("osm_type","")).lower()
                 if not oid.isdigit() or ot not in ("n","w","r","node","way","relation"):continue
                 slug="osm-"+ot[0]+"-"+oid
                 size=1400 if kind=="city" else 1000 if kind=="town" else 840
-                label=" · ".join(dict.fromkeys(str(x) for x in (name,prop.get("city"),prop.get("county"),"Bayern") if x))
-                item=dict(id=slug,name=name,label=label,size=size,lon=lon,lat=lat,ready=self.complete(slug),published=self.published(slug))
-                with self.lock:self.suggestions[slug]=(name,lon,lat,size)
+                label=" · ".join(dict.fromkeys(str(x) for x in (name,prop.get("city"),prop.get("county"),"Baden-Württemberg" if source_region=="bw" else "Bayern") if x))
+                item=dict(id=slug,name=name,label=label,region=source_region,size=size,lon=lon,lat=lat,ready=self.complete(slug),published=self.published(slug))
+                with self.lock:
+                    self.suggestions[slug]=(name,lon,lat,size)
+                    self.suggestion_regions[slug]=source_region
                 if not any(x["id"]==slug for x in remote):remote.append(item)
         except Exception:
             if not local:raise RuntimeError("Ortssuche momentan nicht erreichbar. Bitte später erneut versuchen.")
@@ -141,12 +148,13 @@ class Dashboard:
             supabase=str(body.get("supabase") or self.supabase).strip()
             if not gemini or not supabase:raise ValueError("Bitte beide API-Schlüssel eingeben.")
             original=known or self.suggestions[slug]
+            source_region=region(slug) if known else self.suggestion_regions.get(slug,"by")
             extent=body.get("extent")
             item=original
             if extent is not None:
-                lon,lat,size=validate_extent(extent)
+                lon,lat,size=validate_extent(extent,source_region)
                 item=(original[0],lon,lat,size)
-            if not known:register(slug,item)
+            if not known:register(slug,item,source_region)
             elif abs(item[1]-known[1])>1e-7 or abs(item[2]-known[2])>1e-7 or item[3]!=known[3]:set_extent(slug,item)
             self.search_cache.clear()
             self.gemini,self.supabase=gemini,supabase
@@ -185,7 +193,7 @@ class Dashboard:
                 if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig.")
                 step("4/6 · Gemini-Nummernkarte fortsetzen (Boden und Grenzen bleiben erhalten)","parcel_grid.py","--resume-ocr",approve=True)
             else:
-                step("1/6 · Uraufnahme, Satellitenbild und Gelände","pipeline.py","--private-test")
+                step("1/6 · Historische Katasterkarte, Luftbild und Gelände","pipeline.py","--private-test")
                 step("2/6 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
                 if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig. Upload gestoppt.")
                 source=BASE/slug/source_version(slug)/"historic.png"
