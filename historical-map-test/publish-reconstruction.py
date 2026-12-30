@@ -101,7 +101,7 @@ def publish(slug,year,key,selected=None):
     files["scene.json"]=(json_bytes(data),"application/json")
     files["details.json"]=(json_bytes(details),"application/json")
     sources={"name":name,"year":year,"year_is_approximate":True,"bbox":meta.get("bbox"),"crs":meta.get("crs"),
-             "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)","OpenHistoricalMap und Wikidata (CC0)","GOV / CompGen (CC BY-SA 4.0; historische Ortsdaten und deren Ableitungen), https://gov.genealogy.net"],
+             "sources":meta.get("sources"),"attribution":["Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de","© OpenStreetMap-Mitwirkende (ODbL)","OpenHistoricalMap und Wikidata (CC0)","GOV / CompGen (CC BY-SA 4.0; historische Ortsdaten und deren Ableitungen), https://gov.genealogy.net","Wikipedia – Denkmallisten (CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/; strukturierte Merkmale, bearbeitet; Artikellinks je Denkmal in details.json)"],
              "note":"Rekonstruierte historische Näherung, Gebäudehöhen, Dachformen, Boden, Uferrelief, Brückenaufbauten, Wirtschaftsgebäude-Materialien, Friedhofsmauern, Grabzeichen und Getreide teilweise illustrativ modelliert; keine historisch belegten einzelnen Gräber, Brückenbögen oder Anbauarten."}
     files["sources.json"]=(json_bytes(sources),"application/json")
     h=hashlib.sha256()
