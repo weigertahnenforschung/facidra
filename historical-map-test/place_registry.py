@@ -6,6 +6,7 @@ ROOT=Path(__file__).resolve().parent
 BASE=ROOT/".local"
 REGISTRY=BASE/"places.json"
 EXTENTS=BASE/"place-extents.json"
+REGIONS=BASE/"place-regions.json"
 BUILTIN={
  "kallmuenz":("Kallmünz",11.955,49.1612,840),
  "burglengenfeld":("Burglengenfeld",12.0400,49.2065,1000),
@@ -36,11 +37,24 @@ def extent_suffix(slug):
     data=json.loads(EXTENTS.read_text()) if EXTENTS.exists() else {}
     return "-area-"+hashlib.sha256(json.dumps(data[slug][1:],separators=(",",":")).encode()).hexdigest()[:10] if slug in data else ""
 
-def register(slug,item):
+def region(slug):
+    data=json.loads(REGIONS.read_text()) if REGIONS.exists() else {}
+    return "bw" if data.get(slug)=="bw" else "by"
+
+def region_label(slug):
+    return "Baden-Württemberg" if region(slug)=="bw" else "Bayern"
+
+def register(slug,item,source_region="by"):
     if slug in places():return
     data=json.loads(REGISTRY.read_text()) if REGISTRY.exists() else {}
     data[slug]=list(item)
     BASE.mkdir(parents=True,exist_ok=True)
+    if source_region=="bw":
+        regions=json.loads(REGIONS.read_text()) if REGIONS.exists() else {}
+        regions[slug]="bw"
+        tmp=REGIONS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(regions,ensure_ascii=False,indent=2))
+        tmp.replace(REGIONS)
     tmp=REGISTRY.with_suffix(".tmp")
     tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2))
     tmp.replace(REGISTRY)
