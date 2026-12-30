@@ -547,7 +547,7 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
     from shapely.affinity import affine_transform
-    from reconstruction import model_building, parts, substantial_remainder, fit_building_outline
+    from reconstruction import model_building, parts, substantial_remainder, fit_building_outline, lod2, record_modern
     from historical_details import footprint
     scene_path=OUT/"scene.json"
     backup=OUT/"scene-before-grid.json"
@@ -594,13 +594,13 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
     tree=STRtree(fps)
     # The historical vector layer records the scan geometry before a modern
     # LoD2 model replaced it. It is independent of the model's roof overhang.
-    from shapely.ops import transform as transform_geom
+    from shapely import transform as transform_geom
     from pyproj import Transformer
     proj=Transformer.from_crs("EPSG:4326",meta["crs"],always_xy=True).transform
     historical_shapes=[]
     for f in read(OUT/"vectors.geojson").get("features",[]):
         if f.get("properties",{}).get("class")!="building":continue
-        g=affine_transform(transform_geom(proj,shape(f["geometry"])),[1,0,0,-1,-cx,cy])
+        g=affine_transform(transform_geom(shape(f["geometry"]),proj,interleaved=False),[1,0,0,-1,-cx,cy])
         if not g.is_empty:historical_shapes.append(make_valid(g))
     historical_tree=STRtree(historical_shapes)
     from historical_details import modern_named_features
@@ -645,6 +645,27 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
             item["church_modern_match"]=item.get("type")=="lod2"
             item.pop("building_use",None)
         return item
+    # Existing BW projects were created without any official 3D models.
+    # Enrich the cached modern inventory here, with no Gemini or ground rebuild.
+    if REGION=="bw" and not any(b.get("type")=="lod2" for b in scene.get("today",[])):
+        current=read(scene_path)
+        official=[b for b in current.get("today",[]) if b.get("type")=="lod2"]
+        if not official:
+            downloaded,urls,errors=lod2()
+            official=[record_modern(b,terrain) for b in downloaded]
+            if official:
+                meta.setdefault("sources",{})["lod2"]=urls
+                meta["lod2_count"]=len(official)
+                meta["modern_source_errors"]=errors
+                write_json(OUT/"manifest.json",meta)
+            elif errors:print("LGL-BW LoD2 noch nicht verfügbar: "+"; ".join(errors[:3]),flush=True)
+        if official:
+            official_fps=[footprint(b) for b in official];official_index=STRtree(official_fps)
+            def covered(b):
+                fp=footprint(b)
+                return fp.area>0 and any(fp.intersection(official_fps[int(j)]).area/fp.area>.35 for j in official_index.query(fp))
+            scene["today"]=official+[b for b in scene.get("today",[]) if not covered(b)]
+            print(f"{len(official)} amtliche LGL-BW Gebäudemodelle in die vorhandene Szene übernommen.",flush=True)
     models={str(b["id"]):b for b in scene.get("today",[]) if b.get("type")=="lod2"}
     models.update({str(b["id"]):b for b in original if b.get("type")=="lod2"})
     modern=list(models.values());modern_fps=[footprint(b) for b in modern]
@@ -661,15 +682,20 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
         inter,k=hits[0];g,p,owner,econ,overlaps,church=chosen[k]
         source=original[owner] if owner is not None else None
         kind,evidence=church_info(g,source if source and fps[owner].intersection(g).area>=.6*fps[owner].area else None,church)
-        if not kind:kind,evidence=church_info(fp,b,church)
+        official_church=bool(named(fp,{"church"}))
+        if official_church:
+            kind,evidence=kind or "church","modern-footprint"
+        elif not kind:kind,evidence=church_info(fp,b,church)
         # A true church can consist of tower/nave outlines; ordinary models
         # must never cross an independent building cell, even within an estate.
         conflicts=[(a,k2) for a,k2 in hits[1:] if a>=max(1.5,chosen[k2][0].area*.12)]
         if conflicts:
             if not kind:continue
-            if any(not church_info(chosen[k2][0],ratio=chosen[k2][5])[0] for _,k2 in conflicts):continue
+            if any(not church_info(chosen[k2][0],ratio=chosen[k2][5])[0] and not (official_church and a/chosen[k2][0].area>=.70) for a,k2 in conflicts):continue
         covered=sum(a for a,_ in hits) if kind else inter
-        if inter/g.area<.76 or covered/fp.area<.76:continue
+        # A confirmed church may have an adjacent tower or sacristy cell;
+        # use its full official geometry only when most historical area agrees.
+        if inter/g.area<(.65 if official_church else .76) or covered/fp.area<(.70 if official_church else .76):continue
         # All other mapped historical building cells remain independent, including small sheds.
         if not kind and any(fp.intersection(chosen[int(k2)][0]).area>=max(1.,chosen[int(k2)][0].area*.16) for k2 in cell_tree.query(fp) if int(k2)!=k):continue
         # Prevent a model expanded beyond the scan from swallowing a neighbour.
@@ -729,6 +755,13 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
         # Never split a genuine L-shaped cell into rectangular residual pieces.
         for k,q in enumerate(parts(make_valid(smooth))):
             if q.area<4:continue
+            # A boolean cut can introduce a tiny corner even after line fitting.
+            # Remove it only when the corrected polygon cannot invade another building.
+            clean=fit_building_outline(q,pixel_size)
+            if clean.geom_type=="Polygon" and clean.difference(q).area<=max(.12,min(.75,q.area*.025)):
+                blockers=previous+occupied+built_cells.get(i,[])
+                if not any(clean.intersection(other).area>1e-5 for other in blockers) and not any(clean.intersection(fitted_cells[int(j)]).area-q.intersection(fitted_cells[int(j)]).area>.05 for j in fitted_tree.query(clean) if int(j)!=i):
+                    q=clean
             source=original[owner] if owner is not None else None
             kind,evidence=church_info(q,source if source and fps[owner].intersection(q).area>=.65*fps[owner].area else None,church)
             create(q,f"grid-{p['region_id']}-{i}-{k}",source,econ>=.48 or (econ>=.25 and source and source.get("building_use")=="economy"),p["region_id"],kind,evidence)
