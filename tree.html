@@ -905,6 +905,10 @@ body:has(#panel-design:not([hidden]) :is(#design-style-page,#design-customize-pa
 #tree-place-map-tools #tree-place-orbit{margin-left:3px;min-width:36px;flex-basis:36px;width:36px}
 #tree-place-history{position:absolute;inset:0;background:#e6e9e9}
 #tree-place-history iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#tree-place-viewport:has(#tree-place-map-heading[data-style="reconstruction"]) #tree-place-history{bottom:48px}
+#tree-place-viewport:has(#tree-place-map-heading[data-style="reconstruction"]) #tree-place-map-tools{bottom:2px;left:8px;right:8px;max-width:none;justify-content:flex-start;background:#e6e9e9;border-radius:6px;padding:2px}
+#tree-place-viewport.historical-game-active #tree-place-map-heading{visibility:hidden}
+body.historical-photo-open #tree-place-viewport #tree-place-history{bottom:0!important}
 #tree-place-history-message{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:min(330px,85%);background:#fff;border:1px solid #dce3e9;padding:14px;border-radius:7px;color:#293e5b;font:13px/1.45 system-ui;text-align:center}
 #tree-place-history-links{display:grid;gap:5px;font:12px system-ui;margin-top:6px}
 #tree-place-history-links a{color:#315d89;text-decoration:underline}
@@ -6479,8 +6483,8 @@ function personRecordEvents(person){
                     frame.hidden=false;frame.title='Historical 3D reconstruction';
                     rotating=motionAllowed;refreshOrbitButton();const query=new URLSearchParams({place:historicalPlace.slug,embed:'1',rotate:rotating?'1':'0',surround:'white'});
                     if(historicalHouse)query.set('house',historicalHouse);
-                    query.set('v','historic-memories-25');frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
-                    window.addEventListener('message',e=>{if(!valid()||styleVersion!==version||e.origin!==location.origin||e.source!==frame.contentWindow)return;if(e.data?.type==='facidra-historical-orbit'){rotating=!!e.data.rotating;refreshOrbitButton();}if(e.data?.type==='facidra-historical-house')$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+e.data.number;
+                    query.set('v','mobile-riding-36');frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
+                    window.addEventListener('message',e=>{if(!valid()||styleVersion!==version||e.origin!==location.origin||e.source!==frame.contentWindow)return;if(e.data?.type==='facidra-historical-game-active')$('tree-place-viewport').classList.toggle('historical-game-active',!!e.data.active);if(e.data?.type==='facidra-historical-orbit'){rotating=!!e.data.rotating;refreshOrbitButton();}if(e.data?.type==='facidra-historical-house')$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+e.data.number;
                     if(e.data?.type==='facidra-historical-ready'){historyReady=true;frame.contentWindow?.postMessage({type:'facidra-historical-people',people:ancestors},location.origin);if(pendingAncestor!==null){sendAncestorFocus(pendingAncestor);pendingAncestor=null}}
                     if(e.data?.type==='facidra-historical-photo-open'){document.body.classList.add('historical-photo-open');warmDesignBackend();}
                     if(e.data?.type==='facidra-historical-photo-close'){document.body.classList.remove('historical-photo-open');}
@@ -6538,7 +6542,7 @@ function personRecordEvents(person){
                     if(key==='reconstruction'&&!historicalPlace)return;
                     if(remember){treePlacePreferredStyle=key;try{localStorage.setItem('facidraPlaceMapStyle',key);}catch{}}
                     if(key===activeStyle&&ready)return;
-                    const previousStyle=activeStyle,version=++styleVersion;activeStyle=key;heading.dataset.style=key;clearTimeout(treePlaceStyleTimer);pauseFrame();ready=false;
+                    const previousStyle=activeStyle,version=++styleVersion;activeStyle=key;$('tree-place-viewport').classList.remove('historical-game-active');heading.dataset.style=key;clearTimeout(treePlaceStyleTimer);pauseFrame();ready=false;
                     for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.placeMapStyle===key));
                     $('tree-place-map-year').hidden=key!=='reconstruction';$('tree-place-map-year').textContent=key==='reconstruction'?'um '+historicalPlace.year:'';
                     refreshOrbitButton();
