@@ -135,34 +135,35 @@ def fetch_monuments(path,meta,year):
     return file
 
 def model(b,g,a):
-    # Only ordinary compact building plans. Complex church towers and compound
-    # historic geometries are deliberately preserved, rather than replaced by boxes.
+    # Storey count does not depend on whether the footprint is rectangular or
+    # the documented roof can be reconstructed. Preserve the existing plan.
     if not a['period_compatible'] or b.get('type')=='ruin' or b.get('special_kind') or 'Flankenturm' in a['features']:return
     forms=a['roof_forms'];storeys=a['storeys']
-    if 'Dachreiter' in a['features'] and b.get('type')!='estimated':forms=[]  # preserve an existing turret
-    if not storeys and len(forms)!=1:return
-    if len(forms)>1 or (forms and forms[0] not in ('Walmdach','Satteldach')):return
-    if g.geom_type!='Polygon' or g.interiors or g.area<7:return
-    rect=g.minimum_rotated_rectangle
-    if g.area/rect.area<.87:return
-    corners=list(rect.exterior.coords);a0,c=max(zip(corners,corners[1:]),key=lambda v:math.dist(*v))
-    length=math.dist(a0,c);ux=(c[0]-a0[0])/length;uz=(c[1]-a0[1])/length
-    cx,cz=g.centroid.coords[0]
-    p=affine_transform(g,[ux,uz,-uz,ux,-cx*ux-cz*uz,cx*uz-cz*ux])
-    u0,v0,u1,v1=p.bounds;half=(v1-v0)/2
+    if 'Dachreiter' in a['features'] and b.get('type')!='estimated':forms=[]
     pts=[v for f in b.get('faces',[]) for r in f.get('rings',[]) for v in r]
-    if not pts or half<.7:return
+    if not pts:return
     ground=float(b.get('ground',min(v[1] for v in pts)))
     roof_pts=[v for f in b.get('faces',[]) if f['kind'] in ('roof','estimated-roof') for r in f['rings'] for v in r]
     if not roof_pts:return
     oldwall=float(b.get('wall',min(v[1] for v in roof_pts)-ground))
     wall=storeys*2.85+.22 if storeys else oldwall
-    if not 2<=wall<=20:return
-    if not forms:
-        # Keep the existing roof shape when only storeys are documented.
-        if oldwall<2:return
-        faces=[{**f,'rings':[[[x,ground+(y-ground)*wall/oldwall if y<=ground+oldwall else y+wall-oldwall,z] for x,y,z in r] for r in f['rings']]} for f in b['faces']]
-        return dict(faces=faces,ground=ground,wall=wall,estimated_storeys=storeys)
+    fallback=None
+    if storeys and 1<=storeys<=6 and 1<=oldwall<=50:
+        # Keep every existing roof plane, gable, recess and wall corner.
+        def resize(faces):
+            return [{**f,'rings':[[[x,ground+(y-ground)*wall/oldwall if y<=ground+oldwall else y+wall-oldwall,z] for x,y,z in r] for r in f['rings']]} for f in faces]
+        fallback=dict(faces=resize(b['faces']),ground=ground,wall=wall,estimated_storeys=storeys,applied_storeys=storeys)
+        if b.get('unflaredRoofFaces'):fallback['unflaredRoofFaces']=resize(b['unflaredRoofFaces'])
+    if len(forms)!=1 or forms[0] not in ('Walmdach','Satteldach'):return fallback
+    if g.geom_type!='Polygon' or g.interiors or g.area<7:return fallback
+    rect=g.minimum_rotated_rectangle
+    if not rect.area or g.area/rect.area<.87:return fallback
+    corners=list(rect.exterior.coords);a0,c=max(zip(corners,corners[1:]),key=lambda v:math.dist(*v))
+    length=math.dist(a0,c);ux=(c[0]-a0[0])/length;uz=(c[1]-a0[1])/length
+    cx,cz=g.centroid.coords[0]
+    p=affine_transform(g,[ux,uz,-uz,ux,-cx*ux-cz*uz,cx*uz-cz*ux])
+    u0,v0,u1,v1=p.bounds;half=(v1-v0)/2
+    if half<.7 or not 2<=wall<=20:return fallback
     rise=max(1.0,min(5.5,half*.74))
     planes=[(0,1,-v0),(0,-1,v1)]
     if forms[0]=='Walmdach':planes.extend([(1,0,-u0),(-1,0,u1)])
@@ -193,8 +194,8 @@ def model(b,g,a):
             if hi-lo<1e-6:continue
             u,v=line.interpolate(lo).coords[0];x,y=line.interpolate(hi).coords[0]
             faces.append(face('wall',[xyz(u,v,ground),xyz(x,y,ground),xyz(x,y,roof(x,y)),xyz(u,v,roof(u,v))]))
-    if not faces:return
-    return dict(faces=faces,outline=[list(v) for v in g.exterior.coords[:-1]],ground=ground,wall=wall,roof=rise,estimated_storeys=storeys,estimated_roof_form='straight')
+    if not any(f['kind']=='estimated-roof' for f in faces):return fallback
+    return dict(faces=faces,applied_roof=forms[0],applied_storeys=storeys,outline=[list(v) for v in g.exterior.coords[:-1]],ground=ground,wall=wall,roof=rise,estimated_storeys=storeys,estimated_roof_form='straight')
 
 def match_monuments(objects,outlines,result,scene):
     hits=defaultdict(list)
