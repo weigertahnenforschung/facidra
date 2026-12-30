@@ -6,8 +6,9 @@ from shapely import make_valid
 from rasterio.features import shapes,rasterize
 
 CHURCH,CEMETERY,WOOD,STONE,ECONOMY,RUIN,TOWER=10,11,12,13,14,15,16
+WELL=17
 BRIDGES=(7,WOOD,STONE)
-SPECIAL_COLORS={RUIN:(102,51,153),TOWER:(0,200,255),ECONOMY:(212,0,0),CHURCH:(64,64,64),CEMETERY:(0,166,166),WOOD:(192,96,32),STONE:(112,128,224),7:(255,128,0)}
+SPECIAL_COLORS={WELL:(255,102,204),RUIN:(102,51,153),TOWER:(0,200,255),ECONOMY:(212,0,0),CHURCH:(64,64,64),CEMETERY:(0,166,166),WOOD:(192,96,32),STONE:(112,128,224),7:(255,128,0)}
 def parts(g):
     if g.is_empty:return []
     if g.geom_type=="Polygon":return [g]
