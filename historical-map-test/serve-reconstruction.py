@@ -144,12 +144,16 @@ class Handler(BaseHTTPRequestHandler):
                     import io,math
                     from PIL import Image
                     from auto_reconstruction import validate_extent
+                    from place_registry import places,region
                     q=parse_qs(u.query)
-                    lon,lat,size=validate_extent({k:q[k][0] for k in ("lon","lat","size")})
+                    slug=q.get("id",[""])[0]
+                    if slug not in places() and slug not in DASHBOARD.suggestions:raise ValueError("Bitte einen Ort auswählen.")
+                    source_region=region(slug) if slug in places() else DASHBOARD.suggestion_regions.get(slug,"by")
+                    lon,lat,size=validate_extent({k:q[k][0] for k in ("lon","lat","size")},source_region)
                     x,y=p.XY.transform(lon,lat)
                     bbox=(x-size/2,y-size/2,x+size/2,y+size/2)
                     zoom=min(18,max(15,round(math.log2(2*p.WORLD*math.cos(math.radians(lat))*768/(256*size)))))
-                    rgb,_=p.historical(zoom=zoom,pixels=768,bbox=bbox)
+                    rgb,_=p.historical(zoom=zoom,pixels=768,bbox=bbox,source_region=source_region)
                     buf=io.BytesIO();Image.fromarray(rgb).save(buf,"JPEG",quality=88)
                     body=buf.getvalue()
                     self.send_response(200);self.send_header("Content-Type","image/jpeg");self.send_header("Cache-Control","private,max-age=300");self.send_header("Content-Length",str(len(body)));self.end_headers();self.wfile.write(body)
