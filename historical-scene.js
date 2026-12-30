@@ -2381,32 +2381,49 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
  function playerCircles(x,z,mode,yaw){const sx=-Math.sin(yaw),sz=-Math.cos(yaw),at=(d,r)=>[x+sx*d,z+sz*d,r];return mode==='carriage'?[at(-.52,1.03),at(.58,1.03),at(1.75,.65),at(2.85,.88),at(3.55,.65)]:mode==='horse'?[at(-.28,.53),at(.42,.60),at(1.02,.43)]:mode==='boat'?[at(-.55,.72),at(.55,.72)]:[at(0,.34)]}
  function walkerCircles(w,x=w.x,z=w.z){const sx=Math.sin(w.angle),sz=Math.cos(w.angle),at=(d,r)=>[x+sx*d,z+sz*d,r];return w.cart?[at(-.45,1.00),at(.55,1.00),at(1.5,.65),at(2.35,.96),at(3.1,.70)]:w.vehicle?[at(-.38,.55),at(.40,.58),at(.88,.43)]:w.ragdoll?[at(0,.52)]:[at(0,.30)]}
  function overlap(a,b){let penetration=0,nx=0,nz=0;for(const p of a)for(const q of b){const dx=q[0]-p[0],dz=q[1]-p[1],len=Math.hypot(dx,dz),d=p[2]+q[2]-len;if(d>penetration){penetration=d;nx=dx/Math.max(.001,len);nz=dz/Math.max(.001,len)}}return {penetration,nx,nz}}
- function rebuildCrowdCells(){crowdCells.clear();for(const w of walkers){if(w.boat?.afloat)continue;const key=Math.floor(w.x/cellSize)+':'+Math.floor(w.z/cellSize);if(!crowdCells.has(key))crowdCells.set(key,[]);crowdCells.get(key).push(w)}}
+ function rebuildCrowdCells(){crowdCells.clear();for(const w of walkers){if(w.boat?.afloat||w.ragdoll)continue;const key=Math.floor(w.x/cellSize)+':'+Math.floor(w.z/cellSize);if(!crowdCells.has(key))crowdCells.set(key,[]);crowdCells.get(key).push(w)}}
  function setPlayer(p){playerShapes=p?playerCircles(p.x,p.z,p.mode,p.yaw):[];playerY=p?.y??Infinity}
  function nearestWalkNode(x,z){const ix=Math.floor((x+half)/step),iz=Math.floor((z+half)/step);let best=null,d=Infinity;for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){const a=ix+i,b=iz+j;if(a<0||b<0||a>=n||b>=n)continue;const q=nodes.get(b*n+a);if(q?.edges.length){const d2=(x-q.x)**2+(z-q.z)**2;if(d2<d){best=q;d=d2}}}return best}
- function startRagdoll(w,nx,nz,speed,now){
-  if(w.ragdoll||w.vehicle||w.boat?.afloat)return;
-  const p=poseFor(w,yAt(w.x,w.z),now,Array.from({length:15},()=>new THREE.Vector3())),v=Math.min(5.5,speed*.62),kick=Math.min(1.8,.22+speed*.19),previous=p.map((q,i)=>q.clone().add(new THREE.Vector3(-nx*v/60*(i===1||i===2?1.35:.85),-kick/60,-nz*v/60*(i===1||i===2?1.35:.85))));
-  w.ragdoll={p,previous,links:jointLinks.map(([a,b])=>[a,b,p[a].distanceTo(p[b])]),created:now,recoverAt:speed<5.4?now+3200+speed*460:Infinity,quiet:0,sleep:false,accumulator:0};w.to=null;w.route=[];w.progress=0;w.waitUntil=Infinity;w.fishing=null;
+ function startRagdoll(w,nx,nz,speed,now,vehicleImpact=false){
+  if(w.ragdoll||w.vehicle&&!vehicleImpact||w.boat?.afloat)return;
+  const p=poseFor(w,yAt(w.x,w.z),now,Array.from({length:15},()=>new THREE.Vector3()),!!w.vehicle),v=Math.min(13,speed*(vehicleImpact?.7:.92)),kick=Math.min(3.4,.28+speed*.26),previous=p.map((q,i)=>q.clone().add(new THREE.Vector3(-nx*v/60*(i===1||i===2?1.35:.85),-kick/60,-nz*v/60*(i===1||i===2?1.35:.85))));
+  w.ragdoll={p,previous,links:jointLinks.map(([a,b])=>[a,b,p[a].distanceTo(p[b])]),created:now,recoverAt:vehicleImpact?now+8500:speed<5.4?now+3200+speed*460:Infinity,quiet:0,sleep:false,accumulator:0};w.to=null;w.route=[];w.progress=0;w.waitUntil=Infinity;w.fishing=null;
+  if(vehicleImpact){const side=nx*Math.cos(w.angle)-nz*Math.sin(w.angle),direction=Math.abs(side)>.1?Math.sign(side):(w.phase>Math.PI?1:-1);w.vehicleCrash={x:w.x,z:w.z,vx:nx*Math.min(6.5,speed*.52),vz:nz*Math.min(6.5,speed*.52),angle:w.angle,spin:direction*Math.min(1.8,speed*.18),roll:0,sign:direction,age:0}}
+ }
+ // Lightweight rigid-body slide/tip for the vehicle itself; the rider uses the joint solver.
+ function updateVehicleCrash(w,dt){const c=w.vehicleCrash;if(!c)return;
+  if(w.ragdoll?.getUp){const r=w.ragdoll.getUp,t=Math.min(1,(last-r.at)/1150),ease=t*t*(3-2*t);c.x=THREE.MathUtils.lerp(c.restoreX,r.node.x,ease);c.z=THREE.MathUtils.lerp(c.restoreZ,r.node.z,ease);c.roll=c.restoreRoll*(1-ease);return}
+  let remain=Math.min(.18,dt);while(remain>0){const t=Math.min(.025,remain);remain-=t;c.age+=t;
+   const safe=(x,z)=>walkerCircles(w,x,z).every(([a,b,r])=>!occupied(a,b)&&!occupied(a-r*.65,b)&&!occupied(a+r*.65,b)&&!occupied(a,b-r*.65)&&!occupied(a,b+r*.65));
+   if(Math.hypot(c.vx,c.vz)>.08){const x=c.x+c.vx*t,z=c.z+c.vz*t;if(safe(x,z)){c.x=x;c.z=z}else{if(safe(x,c.z))c.x=x;else c.vx*=-.23;if(safe(c.x,z))c.z=z;else c.vz*=-.23}}
+   const drag=Math.exp(-2.2*t);c.vx*=drag;c.vz*=drag;c.angle+=c.spin*t;c.spin*=Math.exp(-2.8*t);c.roll=c.sign*(w.cart?1.32:1.48)*(1-Math.exp(-4.2*c.age));
+  }
  }
  function updateRagdoll(w,dt,now){const r=w.ragdoll,scale=w.h/1.66;
-  if(r.getUp){const t=Math.min(1,(now-r.getUp.at)/1150),ease=t*t*(3-2*t);for(let i=0;i<r.p.length;i++)r.p[i].copy(r.getUp.from[i]).lerp(r.getUp.target[i],ease);if(t===1){w.ragdoll=null;w.node=r.getUp.node;w.x=w.node.x;w.z=w.node.z;w.progress=0;w.waitUntil=now+350;}return}
+  if(r.getUp){const t=Math.min(1,(now-r.getUp.at)/1150),ease=t*t*(3-2*t);for(let i=0;i<r.p.length;i++)r.p[i].copy(r.getUp.from[i]).lerp(r.getUp.target[i],ease);if(t===1){w.ragdoll=null;w.vehicleCrash=null;w.node=r.getUp.node;w.x=w.node.x;w.z=w.node.z;w.progress=0;w.waitUntil=now+350;}return}
   if(!r.sleep){r.accumulator+=Math.min(.20,dt);let motion=0;
    while(r.accumulator>=1/60){r.accumulator-=1/60;motion=0;
     for(let i=0;i<r.p.length;i++){const p=r.p[i],old=r.previous[i],dx=(p.x-old.x)*.985,dy=(p.y-old.y)*.985,dz=(p.z-old.z)*.985;old.copy(p);p.set(p.x+dx,p.y+dy-9.81/3600,p.z+dz);motion+=Math.abs(dx)+Math.abs(dy)+Math.abs(dz)}
     for(let k=0;k<5;k++){
      for(const [a,b,len] of r.links){const p=r.p[a],q=r.p[b];jointDelta.subVectors(q,p);const d=jointDelta.length();if(d<1e-6)continue;jointDelta.multiplyScalar((d-len)/d*.5);p.add(jointDelta);q.sub(jointDelta)}
-     for(let i=0;i<r.p.length;i++){const p=r.p[i],old=r.previous[i];if(occupied(p.x,p.z)){p.x=old.x;p.z=old.z}const floor=yAt(p.x,p.z)+jointRadius[i]*scale;if(p.y<floor){p.y=floor;old.y=floor;old.x=p.x+(old.x-p.x)*.40;old.z=p.z+(old.z-p.z)*.40}}
+     for(let i=0;i<r.p.length;i++){const p=r.p[i],old=r.previous[i];if(occupied(p.x,p.z)){const dx=p.x-old.x,dz=p.z-old.z;if(!occupied(old.x,p.z)){p.x=old.x;old.x=p.x+dx*.32}else if(!occupied(p.x,old.z)){p.z=old.z;old.z=p.z+dz*.32}else{p.x=old.x;p.z=old.z;old.x=p.x+dx*.26;old.z=p.z+dz*.26}}const floor=yAt(p.x,p.z)+jointRadius[i]*scale;if(p.y<floor){p.y=floor;old.y=floor;old.x=p.x+(old.x-p.x)*.40;old.z=p.z+(old.z-p.z)*.40}}
     }
     r.quiet=motion<.13?r.quiet+1:0;if(r.quiet>32||now-r.created>6500){r.sleep=true;break}
    }
    w.x=r.p[0].x;w.z=r.p[0].z;
   }
-  if(now>=r.recoverAt&&r.sleep&&!overlap(playerShapes,walkerCircles(w)).penetration){const node=nearestWalkNode(w.x,w.z);if(!node)return;const from=r.p.map(p=>p.clone());w.x=node.x;w.z=node.z;const target=poseFor(w,yAt(w.x,w.z),now,Array.from({length:15},()=>new THREE.Vector3()));r.getUp={at:now,from,target,node}}
+  if(now>=r.recoverAt&&r.sleep&&!overlap(playerShapes,walkerCircles(w)).penetration&&(!w.vehicleCrash||!overlap(playerShapes,walkerCircles(w,w.vehicleCrash.x,w.vehicleCrash.z)).penetration)){const node=nearestWalkNode(w.x,w.z);if(!node)return;const from=r.p.map(p=>p.clone());w.x=node.x;w.z=node.z;const target=poseFor(w,yAt(w.x,w.z),now,Array.from({length:15},()=>new THREE.Vector3()),!!w.vehicle);r.getUp={at:now,from,target,node};if(w.vehicleCrash){const c=w.vehicleCrash;c.restoreX=c.x;c.restoreZ=c.z;c.restoreRoll=c.roll;w.angle=c.angle}}
  }
  function collidePlayer(p){if(!p||p.mode==='boat')return false;const a=playerCircles(p.x,p.z,p.mode,p.yaw),old=playerCircles(p.fromX,p.fromZ,p.mode,p.yaw),cx=Math.floor(p.x/cellSize),cz=Math.floor(p.z/cellSize),velocity=Math.hypot(p.vx,p.vz);let blocked=false,impact=false;
-  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const w of crowdCells.get((cx+i)+':'+(cz+j))||[]){if(Math.abs(yAt(w.x,w.z)-p.y)>1.65||w.boat?.afloat)continue;const b=walkerCircles(w),hit=overlap(a,b);if(hit.penetration<.001||hit.penetration<=overlap(old,b).penetration+.002)continue;blocked=true;const force=Math.max(0,p.vx*hit.nx+p.vz*hit.nz-(w.to?w.speed*(Math.sin(w.angle)*hit.nx+Math.cos(w.angle)*hit.nz):0));if(!w.vehicle&&!w.ragdoll&&p.mode!=='foot'&&velocity>1.6&&force>1.25){startRagdoll(w,hit.nx,hit.nz,force*(p.mode==='carriage'?1.16:1),performance.now());impact=true}}
-  return impact?'impact':blocked?'blocked':false
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const w of crowdCells.get((cx+i)+':'+(cz+j))||[]){
+   if(w.ragdoll||w.boat?.afloat||Math.abs(yAt(w.x,w.z)-p.y)>1.65)continue;
+   const b=walkerCircles(w),hit=overlap(a,b);if(hit.penetration<.001||hit.penetration<=overlap(old,b).penetration+.002)continue;
+   const force=Math.max(0,p.vx*hit.nx+p.vz*hit.nz-(w.to?w.speed*(Math.sin(w.angle)*hit.nx+Math.cos(w.angle)*hit.nz):0));
+   if(p.mode!=='foot'&&velocity>1.6&&force>1.25&&!w.vehicle){startRagdoll(w,hit.nx,hit.nz,force*(p.mode==='carriage'?1.16:1),performance.now());impact=true}
+   else if(p.mode!=='foot'&&w.vehicle&&velocity>5&&force>3.5){startRagdoll(w,hit.nx,hit.nz,force,performance.now(),true);impact=true}
+   else blocked=true;
+  }
+  return blocked?'blocked':impact?'impact':false
  }
  function yieldsToPlayer(w,dt){if(!playerShapes.length||!w.to||(w.x-playerShapes[0][0])**2+(w.z-playerShapes[0][1])**2>100||Math.abs(yAt(w.x,w.z)-playerY)>1.6)return false;const dx=w.to.x-w.x,dz=w.to.z-w.z,len=Math.hypot(dx,dz);if(len<.01)return false;const t=Math.min(1,dt*w.speed/len),a=overlap(playerShapes,walkerCircles(w,w.x+dx*t,w.z+dz*t)).penetration,b=overlap(playerShapes,walkerCircles(w)).penetration;return a>.01&&a>b+.002}
  function update(now,distance=300,camera=null){
@@ -2415,7 +2432,7 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
   camera?.updateMatrixWorld();const frustum=camera?viewFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;
   // Simulate everyone, including hidden people. Only visible walkers get GPU instances.
   for(const w of walkers){
-   if(w.ragdoll){updateRagdoll(w,dt,now);continue;}if(yieldsToPlayer(w,dt))continue;
+   if(w.ragdoll){updateVehicleCrash(w,dt);updateRagdoll(w,dt,now);continue;}if(yieldsToPlayer(w,dt))continue;
    if(!w.to&&!w.boat&&now>=w.waitUntil)next(w);
    if(w.boat&&!reduced){const b=w.boat,to=b.dock.route[b.index],len=Math.hypot(to.x-b.from.x,to.z-b.from.z);b.progress+=dt*1.13/Math.max(.15,len);const t=Math.min(1,b.progress);w.x=b.from.x+(to.x-b.from.x)*t;w.z=b.from.z+(to.z-b.from.z)*t;w.angle=Math.atan2(to.x-b.from.x,to.z-b.from.z);
     const afloat=b.index>0&&b.index<b.dock.route.length-1;b.afloat=afloat;
@@ -2432,7 +2449,8 @@ export function ancestorWalkers(data,details,people,roads=[],waterRegions=[]){
    if(w.boat)w.boat.slot.model.visible=nearby&&afloat;
    if(w.fishing)for(const ring of w.fishing.rings)ring.visible=nearby;
    if(!nearby&&i!==selected)continue;
-   if(w.vehicle){w.vehicle.position.set(x,y,z);w.vehicle.rotation.y=w.angle;for(let j=0;j<w.horseLegs.length;j++)w.horseLegs[j].rotation.x=w.to?Math.sin(now*.008+j*Math.PI/2)*.24:0;}
+   if(w.vehicle){const crash=w.vehicleCrash;if(crash){w.vehicle.position.set(crash.x,yAt(crash.x,crash.z)+Math.abs(Math.sin(crash.roll))*(w.cart?.86:.40),crash.z);w.vehicle.rotation.set(0,crash.angle,crash.roll,'YXZ');for(let j=0;j<w.horseLegs.length;j++)w.horseLegs[j].rotation.x=Math.sin(j*1.7+crash.age*9)*Math.exp(-2.2*crash.age)*.5;}
+    else{w.vehicle.position.set(x,y,z);w.vehicle.rotation.set(0,w.angle,0,'YXZ');for(let j=0;j<w.horseLegs.length;j++)w.horseLegs[j].rotation.x=w.to?Math.sin(now*.008+j*Math.PI/2)*.24:0;}}
    if(w.boat&&afloat){w.boat.slot.model.position.set(x,y,z);w.boat.slot.model.rotation.y=w.angle;}
    if(w.fishing){for(let j=0;j<w.fishing.rings.length;j++){const t=(now/2400+j/3)%1,ring=w.fishing.rings[j];ring.scale.setScalar(.06+t*.65);ring.material.opacity=(1-t)*.55;}}
    const seated=afloat||!!w.vehicle||!!w.fishing,scale=w.h/1.66,angle=w.angle,rx=Math.cos(angle),rz=-Math.sin(angle),stride=reduced||seated||!w.to?0:Math.sin(now*.006*w.speed+w.phase)*.43;
