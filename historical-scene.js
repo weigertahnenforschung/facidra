@@ -284,8 +284,8 @@ function mudSurfaceMask(data){
  return {tex,pixels:a,n,sample(x,z){const i=Math.floor((x+half)*scale),j=Math.floor((z+half)*scale);return i>=0&&j>=0&&i<n&&j<n?a[(j*n+i)*4]:0},rut(x,z){const im=tex.image,w=im.width,h=im.height,i=Math.floor((x/data.size+.5)*w),j=Math.floor((z/data.size+.5)*h);return i>=0&&j>=0&&i<w&&j<h?im.data[(j*w+i)*4+1]/255:1}};
 }
 const historicalPlantLight={value:new THREE.Color(1,1,1)};
-const waterAir={waterSun:{value:new THREE.Vector3(0,1,0)},waterAirState:{value:new THREE.Vector4(0,1,0,0)}};
-export function setHistoricalWaterAtmosphere(direction,warmth,daylight,sunset,twilight){waterAir.waterSun.value.copy(direction).normalize();waterAir.waterAirState.value.set(warmth,daylight,sunset,twilight)}
+const waterAir={waterSun:{value:new THREE.Vector3(0,1,0)},waterAirState:{value:new THREE.Vector4(0,1,0,0)},waterDawn:{value:0}};
+export function setHistoricalWaterAtmosphere(direction,warmth,daylight,sunset,twilight,dawnGlow=0){waterAir.waterSun.value.copy(direction).normalize();waterAir.waterAirState.value.set(warmth,daylight,sunset,twilight);waterAir.waterDawn.value=dawnGlow}
 export function terrain(data,texture,details=null,custom={}){
  historicalGroundPalette(data,texture);data.yardSurface=historicalYardSurface(data,details);const vegetation=vegetationMask(data,texture,details);data.vegetationMask=vegetation;data.vegetationGroundTexture=texture;const mud=mudSurfaceMask(data);data.mudSurface=mud;
  const h=data.originalElevation||data.elevation,n=h.length,s=data.size,regions=data.flatWaterRegions||[];
@@ -415,20 +415,26 @@ export function terrain(data,texture,details=null,custom={}){
   const reflectN=Math.min(320,subdivisions+1),rh=new Float32Array(reflectN*reflectN);
   for(let j=0;j<reflectN;j++)for(let i=0;i<reflectN;i++)rh[j*reflectN+i]=terrainHeight(data,(i/(reflectN-1)-.5)*s,(j/(reflectN-1)-.5)*s)-data.minElevation;
   const reflectGround=new THREE.DataTexture(rh,reflectN,reflectN,THREE.RedFormat,THREE.FloatType);reflectGround.needsUpdate=true;
-  const wm=new THREE.MeshStandardMaterial({color:0x657e80,roughness:.31,metalness:0,side:THREE.FrontSide,transparent:true,depthWrite:false});
-  wm.customProgramCacheKey=()=> 'historical-clear-water-fresnel-v3';wm.addEventListener('dispose',()=>reflectGround.dispose());
+  const wm=new THREE.MeshStandardMaterial({color:0x4c6769,roughness:.24,metalness:0,side:THREE.FrontSide,transparent:true,depthWrite:false});
+  wm.customProgramCacheKey=()=> 'historical-clear-water-fresnel-v4';wm.addEventListener('dispose',()=>reflectGround.dispose());
   wm.onBeforeCompile=shader=>{
    Object.assign(shader.uniforms,waterAir,{waterGround:{value:reflectGround},waterGroundColor:{value:texture},waterSize:{value:s},waterGrid:{value:reflectN}});
    shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec3 riverLocal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;riverLocal=position;');
-   shader.fragmentShader=`varying float riverDepth;varying vec3 riverLocal;uniform vec3 waterSun;uniform vec4 waterAirState;uniform sampler2D waterGround,waterGroundColor;uniform float waterSize,waterGrid;
+   shader.fragmentShader=`varying float riverDepth;varying vec3 riverLocal;uniform vec3 waterSun;uniform vec4 waterAirState;uniform float waterDawn;uniform sampler2D waterGround,waterGroundColor;uniform float waterSize,waterGrid;
     vec3 reflectSky(vec3 d){
      float warmth=waterAirState.x,light=waterAirState.y,sunset=waterAirState.z,twilight=waterAirState.w,h=smoothstep(-.12,.86,d.y);
-     vec3 horizon=mix(vec3(.76,.86,.95),vec3(.94,.64,.38),warmth*.55);
-     vec3 c=mix(horizon,mix(vec3(.35,.57,.82),vec3(.20,.29,.49),warmth*.32),h);
+     vec3 horizon=mix(vec3(.62,.73,.79),vec3(.94,.64,.38),warmth*.55);
+     vec3 c=mix(horizon,mix(vec3(.25,.47,.70),vec3(.20,.29,.49),warmth*.32),h);
      float toward=pow(max(0.,dot(normalize(vec3(d.x,.001,d.z)),normalize(vec3(waterSun.x,.001,waterSun.z)))),1.5);
      c=mix(c,mix(mix(vec3(.41,.19,.26),vec3(1.,.28,.045),toward*.76+.24),vec3(.095,.13,.29),smoothstep(-.05,.70,d.y)),sunset);
      c=mix(c,mix(vec3(.22,.15,.28),vec3(.035,.075,.19),h),twilight*.80);
-     return (c+vec3(1.,.72,.42)*pow(max(0.,dot(d,waterSun)),28.)*.14*(1.-twilight))*light;
+     vec3 dawnH=mix(vec3(.54,.27,.31),vec3(1.,.34,.16),toward*.65+.35);
+     c=mix(c,mix(dawnH,vec3(.19,.28,.46),smoothstep(-.04,.68,d.y)),waterDawn*.85);
+     float skyLight=light*mix(.18,.70,smoothstep(-.035,.42,waterSun.y))*(1.-twilight*.65);
+     float sunDot=max(0.,dot(d,waterSun)),sunVisible=smoothstep(-.008,.055,waterSun.y)*(1.-twilight);
+     vec3 sunTint=mix(vec3(1.,.92,.76),vec3(1.,.49,.20),max(warmth*.65,waterDawn));
+     float glint=.30*pow(sunDot,35.)+1.9*pow(sunDot,230.);
+     return c*skyLight+sunTint*glint*sunVisible*light;
     }
     float bankH(vec2 uv){vec2 p=clamp(uv,0.,1.)*(waterGrid-1.),g=min(floor(p),vec2(waterGrid-2.)),f=p-g;vec2 a=(g+.5)/waterGrid,b=vec2(1./waterGrid,0.),c=b.yx;
      return mix(mix(texture2D(waterGround,a).r,texture2D(waterGround,a+b).r,f.x),mix(texture2D(waterGround,a+c).r,texture2D(waterGround,a+b+c).r,f.x),f.y);}
@@ -442,21 +448,23 @@ export function terrain(data,texture,details=null,custom={}){
     normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*detail);
    `).replace('#include <opaque_fragment>',`
     vec3 V=normalize(vViewPosition);
-    float cosV=clamp(dot(normal,V),0.,1.),F=.035+.965*pow(1.-cosV,4.);
+    float cosV=clamp(dot(normal,V),0.,1.),F=.025+.975*pow(1.-cosV,5.);
     vec3 R=normalize(inverseTransformDirection(reflect(-V,normal),viewMatrix)),reflected=reflectSky(R);
     // Approximate nearby reflected banks with three fixed heightfield samples.
     if(F>.045&&R.y<.34){float coverage=0.;
      for(int i=0;i<3;i++){float travel=i==0?3.5:i==1?9.:22.;vec2 uv=(riverLocal.xz+R.xz*travel)/waterSize+.5;
       if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
        float hit=smoothstep(-.18,.65,bankH(uv)-(riverLocal.y+R.y*travel))*(1.-coverage);
-       vec3 bank=texture2D(waterGroundColor,vec2(uv.x,1.-uv.y)).rgb*waterAirState.y*.82;
+       vec3 bank=texture2D(waterGroundColor,vec2(uv.x,1.-uv.y)).rgb*waterAirState.y*mix(.15,.55,smoothstep(-.035,.42,waterSun.y));
        reflected=mix(reflected,bank,hit*.58);coverage+=hit;
       }
      }
     }
-    float transmission=.91*exp(-riverDepth/max(.25,cosV)*1.32),opacity=1.-(1.-F)*transmission;
-    vec3 waterBody=mix(vec3(.105,.205,.235),vec3(.21,.23,.145),1.-smoothstep(.15,1.3,riverDepth))*waterAirState.y;
-    outgoingLight=mix(outgoingLight*.55+waterBody*.45,reflected,clamp((F+.19*(1.-F))/max(.12,opacity),0.,1.));
+    float waterLight=waterAirState.y*mix(.16,.76,smoothstep(-.035,.42,waterSun.y))*(1.-waterAirState.w*.65);
+    float transmission=.91*exp(-riverDepth/max(.25,cosV)*1.32)*mix(.45,1.,smoothstep(.12,.65,waterLight)),opacity=1.-(1.-F)*transmission;
+    vec3 waterBody=mix(vec3(.065,.13,.15),vec3(.15,.17,.105),1.-smoothstep(.15,1.3,riverDepth))*waterLight;
+    vec3 body=outgoingLight*.22*mix(.20,.85,smoothstep(-.035,.42,waterSun.y))+waterBody*.78;
+    outgoingLight=mix(body,reflected,clamp((F+.06*(1.-F))/max(.12,opacity),0.,1.));
     diffuseColor.a=clamp(opacity,.10,1.);
     #include <opaque_fragment>`);
   };
@@ -520,7 +528,7 @@ function makeLocalizedRiverFoam(data){
   }`,fragmentShader:`
   uniform vec4 waterAirState;varying float opacity,seed;
   void main(){vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);float alpha=(1.-smoothstep(.08,1.,r))*opacity;
-   if(alpha<.012)discard;vec3 color=mix(vec3(.69,.73,.68),vec3(.86,.64,.45),waterAirState.z*.45)*waterAirState.y;
+   if(alpha<.012)discard;vec3 color=mix(vec3(.69,.73,.68),vec3(.86,.64,.45),waterAirState.z*.45)*waterAirState.y*mix(.22,1.,smoothstep(.15,.95,waterAirState.y))*(1.-waterAirState.w*.80);
    gl_FragColor=vec4(color,alpha);
    #include <colorspace_fragment>
   }`});
@@ -674,7 +682,7 @@ export function makeBuildings(data,items,texture,custom={}){
  // Mild per-building colour accents, not a second strong brown filter over the supplied tile image.
  const roofTints=[0xffffff,0xefdfd9,0xdfd5c9,0xf7e7d0,0xe8cfc4,0xe7e4dc];
  const roofVariants=(base,prefix)=>roofTints.map(tint=>{const m=base.clone();if(hasHistoricalMaps(custom,prefix))applyHistoricalMaps(m,custom,prefix,{normal:1.15,bump:.045,neutralColor:true});if(custom[prefix+'-color'])m.color.setHex(tint);else if(!base.map)m.color.copy(base.color).multiplyScalar(.92+(tint&255)/255*.08);return m});
- const realRoofMats=roofVariants(roof,houseRoofPrefix),realEconomyRoofMats=roofVariants(economyRealRoof,economyRoofPrefix);for(const [i,m] of [...realRoofMats,...realEconomyRoofMats,...oldRoofs].entries()){m.roughness=m.roughnessMap ? .72+.12*(i%4)/3 : .64+.16*(i%4)/3;m.metalness=0;m.color.multiplyScalar(.96+.10*(i%5)/4);m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-1;}
+ const realRoofMats=roofVariants(roof,houseRoofPrefix),realEconomyRoofMats=roofVariants(economyRealRoof,economyRoofPrefix);for(const [i,m] of [...realRoofMats,...realEconomyRoofMats,...oldRoofs].entries()){m.roughness=m.map===thatch?.88:m.map===shingles?.71+.10*(i%4)/3:m.roughnessMap?.60+.12*(i%4)/3:.54+.14*(i%4)/3;m.metalness=0;m.color.multiplyScalar(.96+.10*(i%5)/4);m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-1;}
 
  for(const [i,m] of estimated.entries())if(custom[houseRoofPrefix+'-color'])m.color.setHex(roofTints[i]);
  for(const [i,m] of barnRoof.entries())if(custom[economyRoofPrefix+'-color'])m.color.setHex(roofTints[(i+2)%roofTints.length]);
