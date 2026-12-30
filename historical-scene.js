@@ -504,7 +504,7 @@ export function loadHistoricalMaterialMaps(){
   const files=[...['roof','historical-roof','economy-roof','plaster','economy-wall','wood','stone-floor','stone-wall'].flatMap(prefix=>['color','normal','roughness','ao','height'].map(kind=>prefix+'-'+kind)),...['color','normal','roughness','height'].map(kind=>'mud-'+kind),...['window-interior-1','window-interior-2','window-interior-3','water-normal']];
   const loader=new THREE.TextureLoader(),base=new URL('./image_assets/historical_materials/',import.meta.url);
   historicalMaterialPromise=Promise.all(files.map(name=>new Promise(resolve=>loader.load(new URL(name+'.png',base).href,t=>{
-   t.wrapS=t.wrapT=name.startsWith('window-')?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping;t.minFilter=THREE.LinearMipmapLinearFilter;t.anisotropy=8;t.colorSpace=name.endsWith('-color')||name.startsWith('window-')?THREE.SRGBColorSpace:THREE.NoColorSpace;t.channel=/^(roof|historical-roof|economy-roof)-/.test(name)?1:0;resolve([name,t]);
+   t.wrapS=t.wrapT=name.startsWith('window-')?THREE.ClampToEdgeWrapping:THREE.RepeatWrapping;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.anisotropy=16;t.colorSpace=name.endsWith('-color')||name.startsWith('window-')?THREE.SRGBColorSpace:THREE.NoColorSpace;t.channel=/^(roof|historical-roof|economy-roof)-/.test(name)?1:0;resolve([name,t]);
   },undefined,()=>resolve([name,null]))))).then(entries=>Object.fromEntries(entries));
  }return historicalMaterialPromise;
 }
