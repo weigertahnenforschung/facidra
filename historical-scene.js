@@ -342,6 +342,20 @@ export function terrain(data,texture,details=null,custom={}){
  };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v6-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
  // The heightfield receives shadows from buildings and trees but cannot cast onto itself.
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=false;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose()});
+// A low-resolution, conservatively lowered terrain caster is sufficient for
+ // long hillside shadows. The detailed ground remains a receiver only.
+ const shadowGrid=Math.min(192,Math.max(48,Math.min(subdivisions,Math.ceil(s/7))));
+ const shadowGeo=new THREE.PlaneGeometry(s,s,shadowGrid,shadowGrid);shadowGeo.rotateX(-Math.PI/2);
+ const shadowPos=shadowGeo.attributes.position,shadowCell=s/shadowGrid;
+ for(let k=0;k<shadowPos.count;k++){
+  const x=shadowPos.getX(k),z=shadowPos.getZ(k),d=shadowCell*.38;
+  let y=Infinity;for(const [dx,dz] of [[0,0],[-d,-d],[-d,d],[d,-d],[d,d]]){const h=sampleElevation(data.originalElevation||data.elevation,s,x+dx,z+dz);if(Number.isFinite(h))y=Math.min(y,h-data.minElevation)}
+  shadowPos.setY(k,Number.isFinite(y)?y-Math.max(.35,shadowCell*.12):-1);
+ }
+ shadowGeo.computeVertexNormals();
+ const shadowMaterial=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:THREE.FrontSide,shadowSide:THREE.FrontSide});
+ const groundCaster=new THREE.Mesh(shadowGeo,shadowMaterial);groundCaster.name='Low-cost hillside shadow caster';groundCaster.castShadow=true;groundCaster.receiveShadow=false;groundCaster.raycast=()=>{};mesh.add(groundCaster);
+ geom.addEventListener('dispose',()=>{shadowGeo.dispose();shadowMaterial.dispose()});
  // Clip water against the actual carved terrain triangles. Its perimeter
  // terminates at the bank intersection, not the original raster outline.
  // Construct one continuous surface, even where map polygons overlap.
