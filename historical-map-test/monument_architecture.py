@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 from pyproj import Transformer
 from shapely.geometry import Point, Polygon, LineString
+from shapely.errors import GEOSException
 from shapely.affinity import affine_transform
 
 class Cells(HTMLParser):
@@ -53,7 +54,7 @@ def architecture(text,year):
     nums={'ein':1,'zwei':2,'drei':3,'vier':4,'fünf':5,'sechs':6}
     storeys=set(nums[a] for a in re.findall(r'\b(ein|zwei|drei|vier|fünf|sechs)geschossig',s))
     storeys.update(int(a) for a in re.findall(r'\b([1-6])[- ]?geschossig',s))
-    features=[label for pattern,label in [('zwiebelhaube|zwiebelturm','Zwiebelhaube'),('flankenturm','Flankenturm'),('dachreiter','Dachreiter'),('pilaster','Pilastergliederung'),('lisene','Lisenen'),('stuckfassade|fassadenstuck','Stuckfassade'),('fachwerk','Fachwerk'),('erker','Erker'),('kniestock','Kniestock'),('giebelständig','giebelständig'),('traufständig','traufständig'),('barock','Barock'),('renaissance','Renaissance'),('gotisch','Gotik')] if re.search(pattern,s)]
+    features=[label for pattern,label in [('zwiebelhaube|zwiebelturm','Zwiebelhaube'),('flankenturm','Flankenturm'),('dachreiter','Dachreiter'),('pilaster','Pilastergliederung'),('lisene','Lisenen'),('stuckfassade|fassadenstuck','Stuckfassade'),('fachwerk','Fachwerk'),('erker','Erker'),('kniestock','Kniestock'),('giebelständig','giebelständig'),('traufständig','traufständig'),('barock','Barock'),('renaissance','Renaissance'),('gotisch','Gotik'),('schweifgiebel','Schweifgiebel'),('treppengiebel','Treppengiebel'),('stufengiebel','Stufengiebel'),('gesims','Gesims'),('quader','Quadergliederung'),('segmentbog','Segmentbogen'),('rundbog','Rundbogen'),('korbbog','Korbbogen'),('zierfachwerk','Zierfachwerk'),('bruchstein','Bruchstein'),('sandstein','Sandstein'),('putzbau','Putzbau'),('mauerwerk','Mauerwerk'),('zwiebelhaube','Turmhaube')] if re.search(pattern,s)]
     dates=[]; spans=[]
     for m in re.finditer(r'\b(1[0-9]{3}|20[0-9]{2})(?:\s*[-–/]\s*(\d{2,4}))?\b',s):
         a=int(m[1]);b=int(m[2]) if m[2] else a
@@ -136,8 +137,9 @@ def fetch_monuments(path,meta,year):
 def model(b,g,a):
     # Only ordinary compact building plans. Complex church towers and compound
     # historic geometries are deliberately preserved, rather than replaced by boxes.
-    if not a['period_compatible'] or b.get('type')=='ruin' or b.get('special_kind') or 'Flankenturm' in a['features'] or 'Dachreiter' in a['features']:return
+    if not a['period_compatible'] or b.get('type')=='ruin' or b.get('special_kind') or 'Flankenturm' in a['features']:return
     forms=a['roof_forms'];storeys=a['storeys']
+    if 'Dachreiter' in a['features'] and b.get('type')!='estimated':forms=[]  # preserve an existing turret
     if not storeys and len(forms)!=1:return
     if len(forms)>1 or (forms and forms[0] not in ('Walmdach','Satteldach')):return
     if g.geom_type!='Polygon' or g.interiors or g.area<7:return
@@ -208,4 +210,4 @@ def match_monuments(objects,outlines,result,scene):
         try:
             geometry=model(scene['historical'][i],outlines[i],o['architecture'])
             if geometry:d['monument_model']=geometry
-        except (ValueError,TypeError,ArithmeticError):pass
+        except (ValueError,TypeError,ArithmeticError,GEOSException):pass
