@@ -1,5 +1,6 @@
 """One full historical sheet to Nano Banana; only a color mask is returned."""
-import base64, hashlib, io, json, os, re
+import base64, hashlib, io, json, os, re, time
+from urllib.parse import quote
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError,URLError
 import numpy as np
@@ -85,12 +86,61 @@ def error_detail(exc,key):
     error_status=re.sub(r"[^A-Za-z0-9_-]","",error_status)[:80]
     return error_status,detail
 
+def background_interaction(key,payload,job_path,signature,log=print):
+    """Submit once, persist the ID, and retry only read-only status requests."""
+    headers={"x-goog-api-key":key,"Content-Type":"application/json","Api-Revision":"2026-05-20"}
+    job=json.loads(job_path.read_text()) if job_path.exists() else {}
+    if job and job.get("signature")!=signature:
+        raise RuntimeError("Ein älterer Gemini-Auftrag ist gespeichert. Bitte zuerst mit den ursprünglichen Eingaben fortsetzen.")
+    ident=job.get("id")
+    if ident:
+        log("Gemini: gespeicherten Hintergrundauftrag fortsetzen (keine neue Generierung).")
+    else:
+        body={**payload,"background":True,"store":True}
+        req=Request(f"{API_BASE}/v1beta/interactions",data=json.dumps(body,separators=(",",":")).encode(),headers=headers,method="POST")
+        with urlopen(req,timeout=120) as f:response=json.load(f)
+        ident=response.get("id")
+        if not ident:
+            if response.get("status")=="completed":return response
+            raise RuntimeError("Gemini lieferte keine Auftrags-ID; keine automatische Wiederholung.")
+        tmp=job_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"id":ident,"signature":signature}))
+        tmp.replace(job_path)
+        log("Gemini-Hintergrundauftrag gespeichert. Warte auf Ergebnis …")
+        if response.get("status")=="completed":return response
+    deadline=time.monotonic()+45*60
+    last_status=None
+    last_report=0
+    while time.monotonic()<deadline:
+        try:
+            req=Request(f"{API_BASE}/v1beta/interactions/{quote(ident,safe='')}",headers=headers,method="GET")
+            with urlopen(req,timeout=120) as f:response=json.load(f)
+        except HTTPError as exc:
+            if exc.code not in (408,429,500,502,503,504):raise
+            log(f"Gemini-Status HTTP {exc.code}; erneuter Statusabruf, keine neue Generierung.")
+            time.sleep(20);continue
+        except (URLError,TimeoutError,OSError,json.JSONDecodeError):
+            log("Gemini-Statusabruf unterbrochen; erneuter Abruf in 20 Sekunden.")
+            time.sleep(20);continue
+        state=response.get("status")
+        if state=="completed":return response
+        if state in ("failed","cancelled","canceled","incomplete","requires_action"):
+            job_path.unlink(missing_ok=True)
+            raise RuntimeError(f"Gemini-Hintergrundauftrag beendet: {state}. Keine automatische Neuanfrage.")
+        now=time.monotonic()
+        if state!=last_status or now-last_report>=60:
+            log(f"Gemini-Hintergrundauftrag: {state or 'wartet'} …")
+            last_status=state;last_report=now
+        time.sleep(10)
+    raise RuntimeError("Gemini-Auftrag läuft möglicherweise noch. ID gespeichert; denselben Ort erneut starten, um den Auftrag fortzusetzen.")
+
 def whole_mask(source,out,n,log,refresh=False):
     raw_path=out/"gemini-raw.png"
     meta_path=out/"gemini-meta.json"
     status=out/"gemini-status.json"
     pending=out/"gemini-received.bin"
     pending_meta=out/"gemini-received.json"
+    job_path=out/"gemini-interaction.json"
     def save_status(stage):
         tmp=status.with_suffix(".tmp");tmp.write_text(json.dumps({"stage":stage}));tmp.replace(status)
     data=source.read_bytes()
@@ -124,51 +174,53 @@ def whole_mask(source,out,n,log,refresh=False):
                 source_size=list(image.size)
             prompt=nano_prompt(REGION)
             log(f"Nano Banana 3: vollständige Karte ({source_size[0]} × {source_size[1]}, {len(payload_image)/1024/1024:.2f} MiB JPEG), {len(prompt)} Prompt-Zeichen, Interactions API; 4K-Rasterausgabe.")
+            signature=hashlib.sha256((digest+MODEL+prompt).encode()).hexdigest()
             stage="filesUpload"
             estimated=None
             try:
-                save_status("Historische Karte wird über die Gemini Files API hochgeladen …")
-                uri=upload_image(payload_image,mime,key)
-                log("Gemini Files API: Bild hochgeladen; Generierung referenziert Datei-URI statt Base64.")
-                contents=[{"role":"user","parts":[{"fileData":{"mimeType":mime,"fileUri":uri}},{"text":prompt}]}]
-                payload={"model":MODEL,"input":[{"type":"image","mime_type":mime,"uri":uri},{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"4K","aspect_ratio":"1:1"}}
-                stage="countTokens"
-                save_status("Gemini prüft die Eingabetoken vor der Bildgenerierung …")
-                try:
-                    count=api_request("countTokens",{"contents":contents},key,60)
-                except HTTPError as exc:
-                    error_status,detail=error_detail(exc,key)
-                    lower=detail.lower()
-                    # Some image models do not expose countTokens. In that case
-                    # still permit precisely one explicit generation, not a retry.
-                    if exc.code in (400,404,405,501) and ("counttokens" in lower or "count tokens" in lower) and any(t in lower for t in ("not supported","unsupported","not implemented","not found","not available")):
-                        log("Nano Banana: countTokens für dieses Modell nicht verfügbar; eine Modellanfrage ohne Vorabzählung.")
+                payload=None
+                if not job_path.exists():
+                    save_status("Historische Karte wird über die Gemini Files API hochgeladen …")
+                    uri=upload_image(payload_image,mime,key)
+                    log("Gemini Files API: Bild hochgeladen; Generierung referenziert Datei-URI statt Base64.")
+                    contents=[{"role":"user","parts":[{"fileData":{"mimeType":mime,"fileUri":uri}},{"text":prompt}]}]
+                    payload={"model":MODEL,"input":[{"type":"image","mime_type":mime,"uri":uri},{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"4K","aspect_ratio":"1:1"}}
+                    stage="countTokens"
+                    save_status("Gemini prüft die Eingabetoken vor der Bildgenerierung …")
+                    try:
+                        count=api_request("countTokens",{"contents":contents},key,60)
+                    except HTTPError as exc:
+                        error_status,detail=error_detail(exc,key)
+                        lower=detail.lower()
+                        # Some image models do not expose countTokens. In that case
+                        # still permit precisely one explicit generation, not a retry.
+                        if exc.code in (400,404,405,501) and ("counttokens" in lower or "count tokens" in lower) and any(t in lower for t in ("not supported","unsupported","not implemented","not found","not available")):
+                            log("Nano Banana: countTokens für dieses Modell nicht verfügbar; eine Modellanfrage ohne Vorabzählung.")
+                        else:
+                            (out/"gemini-error.json").write_text(json.dumps({"stage":stage,"http":exc.code,"status":error_status,"message":detail},ensure_ascii=False))
+                            raise RuntimeError(f"Gemini countTokens HTTP {exc.code}: {detail}. Keine Bildgenerierung ausgeführt.") from None
                     else:
-                        (out/"gemini-error.json").write_text(json.dumps({"stage":stage,"http":exc.code,"status":error_status,"message":detail},ensure_ascii=False))
-                        raise RuntimeError(f"Gemini countTokens HTTP {exc.code}: {detail}. Keine Bildgenerierung ausgeführt.") from None
-                else:
-                    estimated=count.get("totalTokens",count.get("total_tokens"))
-                    if not isinstance(estimated,int) or isinstance(estimated,bool) or estimated<=0:
-                        log("Gemini: keine verwertbare Vorabzählung; eine Modellanfrage ohne Token-Schätzung.")
-                        estimated=None
-                    else:
-                        log(f"Gemini Eingabetokens (Vorabzählung): {estimated:,} / {INPUT_TOKEN_LIMIT:,}")
-                        if estimated>INPUT_TOKEN_LIMIT:
-                            detail=f"Gemini zählt {estimated:,} Eingabetokens für eine 4K-Karte. Modelllimit {INPUT_TOKEN_LIMIT:,}; keine Bildgenerierung ausgeführt."
-                            (out/"gemini-error.json").write_text(json.dumps({"stage":stage,"estimated_tokens":estimated,"limit":INPUT_TOKEN_LIMIT,"message":detail},ensure_ascii=False))
-                            raise RuntimeError(detail)
+                        estimated=count.get("totalTokens",count.get("total_tokens"))
+                        if not isinstance(estimated,int) or isinstance(estimated,bool) or estimated<=0:
+                            log("Gemini: keine verwertbare Vorabzählung; eine Modellanfrage ohne Token-Schätzung.")
+                            estimated=None
+                        else:
+                            log(f"Gemini Eingabetokens (Vorabzählung): {estimated:,} / {INPUT_TOKEN_LIMIT:,}")
+                            if estimated>INPUT_TOKEN_LIMIT:
+                                detail=f"Gemini zählt {estimated:,} Eingabetokens für eine 4K-Karte. Modelllimit {INPUT_TOKEN_LIMIT:,}; keine Bildgenerierung ausgeführt."
+                                (out/"gemini-error.json").write_text(json.dumps({"stage":stage,"estimated_tokens":estimated,"limit":INPUT_TOKEN_LIMIT,"message":detail},ensure_ascii=False))
+                                raise RuntimeError(detail)
                 stage="interactions"
                 save_status("Nano Banana: eine 4K-Modellanfrage läuft …")
-                log("Nano Banana: eine Bildgenerierung über die Interactions API; keine automatischen Neuversuche.")
-                req=Request(f"{API_BASE}/v1beta/interactions",data=json.dumps(payload,separators=(",",":")).encode(),headers={"x-goog-api-key":key,"Content-Type":"application/json","Api-Revision":"2026-05-20"},method="POST")
-                with urlopen(req,timeout=300) as f:response=json.load(f)
+                response=background_interaction(key,payload,job_path,signature,log)
             except HTTPError as exc:
                 error_status,detail=error_detail(exc,key)
                 (out/"gemini-error.json").write_text(json.dumps({"stage":stage,"http":exc.code,"status":error_status,"message":detail},ensure_ascii=False))
                 log(f"Gemini {stage} HTTP {exc.code} {error_status}: {detail}")
                 raise RuntimeError(f"Gemini {stage} HTTP {exc.code} {error_status}: {detail}. Kein automatischer Neuversuch.") from None
-            except (URLError,TimeoutError):
-                raise RuntimeError(f"Gemini {stage}: Verbindung/Timeout; kein automatischer Neuversuch.") from None
+            except (URLError,TimeoutError) as exc:
+                hint="Auftrags-ID gespeichert; beim nächsten Start wird nur der Status abgefragt." if job_path.exists() else "Keine Auftrags-ID erhalten; Ausführung und Kosten des abgesendeten Auftrags unbekannt."
+                raise RuntimeError(f"Gemini {stage}: Verbindung/Timeout ({type(exc).__name__}). {hint} Kein automatischer Neuversuch.") from None
             images=[c for step in response.get("steps",[]) if step.get("type")=="model_output" for c in step.get("content",[]) if c.get("type")=="image" and c.get("data")]
             if len(images)!=1:
                 raise RuntimeError(f"Gemini lieferte {len(images)} statt einer Bildmaske (Status: {response.get('status')}); kein Neuversuch.")
@@ -178,6 +230,7 @@ def whole_mask(source,out,n,log,refresh=False):
             # Save the paid answer before any validation or decoding can fail.
             tmp=pending.with_suffix(".tmp");tmp.write_bytes(raw);tmp.replace(pending)
             tmp=pending_meta.with_suffix(".tmp");tmp.write_text(json.dumps(meta));tmp.replace(pending_meta)
+            job_path.unlink(missing_ok=True)
             log("Gemini-Verbrauch: "+json.dumps(usage,ensure_ascii=False))
         with Image.open(io.BytesIO(raw)) as im:
             if im.format not in ("PNG","JPEG","WEBP") or im.width!=im.height or not 3600<=im.width<=4608:
@@ -214,7 +267,7 @@ def whole_mask(source,out,n,log,refresh=False):
                 if not backup.exists():backup.write_bytes(raw_path.read_bytes())
             tmp=raw_path.with_suffix(".tmp");tmp.write_bytes(raw);tmp.replace(raw_path)
         meta_path.write_text(json.dumps(meta))
-        pending.unlink(missing_ok=True);pending_meta.unlink(missing_ok=True)
+        pending.unlink(missing_ok=True);pending_meta.unlink(missing_ok=True);job_path.unlink(missing_ok=True)
         save_status("4K-Maske gespeichert. Gebäude und Flächengrenzen werden lokal vektorisiert …")
         log(f"Gemini-Maske: {coverage:.1%} zugeordnete Pixel. Lokale Weiterverarbeitung.")
         Image.fromarray(ids).save(out/"gemini-native-ids.png")
