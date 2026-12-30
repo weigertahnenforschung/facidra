@@ -1,5 +1,36 @@
 import * as THREE from 'three';
 
+let historicalTreeModelsPromise;
+function loadHistoricalTreeModels(){
+ return historicalTreeModelsPromise??=(async()=>{
+  const base=new URL('./image_assets/historical_trees/',import.meta.url),pattern=/^(deciduous|conifer)[-_]?\d+\.glb$/i;
+  let files=[];
+  try{const r=await fetch(new URL('manifest.json',base));if(r.ok)files=await r.json()}catch{}
+  if(!Array.isArray(files))files=[];
+  // Public repository uploads are discovered without editing application code.
+  if(!files.length)try{const r=await fetch('https://api.github.com/repos/weigertahnenforschung/facidra/contents/image_assets/historical_trees?ref=main');if(r.ok){const list=await r.json();if(Array.isArray(list))files=list.filter(f=>f.type==='file').map(f=>f.name)}}catch{}
+  files=[...new Set(files.filter(f=>typeof f==='string'&&pattern.test(f)))].sort().slice(0,8);
+  if(!files.length)return [];
+  const {GLTFLoader}=await import('https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/loaders/GLTFLoader.js'),loader=new GLTFLoader(),models=[];
+  for(const name of files)try{
+   const gltf=await loader.loadAsync(new URL(name,base).href),root=gltf.scene;root.updateMatrixWorld(true);
+   const bounds=new THREE.Box3().setFromObject(root),size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3()),radius=Math.max(size.x,size.z)/2;
+   if(!Number.isFinite(radius)||radius<.001||size.y<.001)continue;
+   const sources=[];let triangles=0,invalid=false;
+   root.traverse(o=>{if(!o.isMesh)return;if(o.isSkinnedMesh||o.isInstancedMesh||Array.isArray(o.material)||!o.geometry?.attributes.position){invalid=true;return}sources.push(o);triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3});
+   if(invalid||!sources.length||sources.length>4||triangles>6000)continue;
+   const parts=sources.map(o=>{
+    const g=o.geometry.clone().applyMatrix4(o.matrixWorld);g.translate(-center.x,-bounds.min.y,-center.z);g.scale(1/radius,1/size.y,1/radius);
+    const mat=o.material.clone();if(mat.transparent&&mat.alphaTest===0&&mat.map){mat.alphaTest=.45;mat.transparent=false;mat.depthWrite=true}mat.needsUpdate=true;
+    return {g,mat};
+   });
+   models.push({name,kind:name.toLowerCase().startsWith('conifer')?'conifer':'deciduous',parts,triangles});
+  }catch(e){console.warn('Historical tree model skipped:',name,e)}
+  return models;
+ })().catch(()=>[]);
+}
+
+
 // Shadow maps are world-space and cached until the sun or scene actually changes.
 // Fit the orthographic light frustum to the terrain instead of wasting texels on empty space.
 export function configureHistoricalShadows(renderer,sun,data,origin=new THREE.Vector3()){
@@ -325,7 +356,7 @@ export function terrain(data,texture,details=null,custom={}){
   float ploughed=smoothstep(.72,.97,harvest.b)*(1.-smoothstep(.02,.17,max(harvest.r,harvest.g)));diffuseColor.rgb=mix(diffuseColor.rgb,localEarth*(.80+.19*broad+.13*fine),ploughed*.68);
   vec3 yardSample=texture2D(yardMask,maskUV).rgb*yardEnabled;
   float grow=yardSample.r*yardSample.b,soil=yardSample.r*(1.-yardSample.b*.90);
-  diffuseColor.rgb=mix(diffuseColor.rgb,localEarth,soil*.17);diffuseColor.rgb=mix(diffuseColor.rgb,localGrass*(1.+broad*.35+fine*.23),grow*.87);diffuseColor.rgb*=1.-yardSample.r*yardSample.g*.43;
+  diffuseColor.rgb=mix(diffuseColor.rgb,localEarth,soil*.17);diffuseColor.rgb=mix(diffuseColor.rgb,localGrass*(1.+broad*.35+fine*.23),grow*.87);diffuseColor.rgb*=1.-yardSample.r*yardSample.g*.29;
  float road=max(roadSample.r,soil),wet=max(roadSample.g*roadSample.r,yardSample.r*yardSample.g);
  vec2 mudUV=gp/1.6;
  float mudDetail=1.-smoothstep(.10,.70,length(fwidth(gp)));
@@ -346,9 +377,9 @@ export function terrain(data,texture,details=null,custom={}){
   normal=normalize(normal+mat3(viewMatrix)*vec3(relief.x*.26+rutSlope.x*.33,0.,relief.y*.26+rutSlope.y*.33)*mudDetail*road);
  }
  `);
- shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.38*smoothstep(.35,.68,cl);
+ shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.19*smoothstep(.35,.68,cl);
  #include <opaque_fragment>`);
- };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v7-'+wellCuts.length+'-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
+ };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v8-'+wellCuts.length+'-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
  // The heightfield receives shadows from buildings and trees but cannot cast onto itself.
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=false;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose()});
 // A low-resolution, conservatively lowered terrain caster is sufficient for
@@ -384,16 +415,16 @@ export function terrain(data,texture,details=null,custom={}){
   const reflectN=Math.min(320,subdivisions+1),rh=new Float32Array(reflectN*reflectN);
   for(let j=0;j<reflectN;j++)for(let i=0;i<reflectN;i++)rh[j*reflectN+i]=terrainHeight(data,(i/(reflectN-1)-.5)*s,(j/(reflectN-1)-.5)*s)-data.minElevation;
   const reflectGround=new THREE.DataTexture(rh,reflectN,reflectN,THREE.RedFormat,THREE.FloatType);reflectGround.needsUpdate=true;
-  const wm=new THREE.MeshStandardMaterial({color:0x66694d,roughness:.48,metalness:0,side:THREE.FrontSide,transparent:true,depthWrite:false});
-  wm.customProgramCacheKey=()=> 'historical-clear-water-fresnel-v2';wm.addEventListener('dispose',()=>reflectGround.dispose());
+  const wm=new THREE.MeshStandardMaterial({color:0x657e80,roughness:.31,metalness:0,side:THREE.FrontSide,transparent:true,depthWrite:false});
+  wm.customProgramCacheKey=()=> 'historical-clear-water-fresnel-v3';wm.addEventListener('dispose',()=>reflectGround.dispose());
   wm.onBeforeCompile=shader=>{
    Object.assign(shader.uniforms,waterAir,{waterGround:{value:reflectGround},waterGroundColor:{value:texture},waterSize:{value:s},waterGrid:{value:reflectN}});
    shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec3 riverLocal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;riverLocal=position;');
    shader.fragmentShader=`varying float riverDepth;varying vec3 riverLocal;uniform vec3 waterSun;uniform vec4 waterAirState;uniform sampler2D waterGround,waterGroundColor;uniform float waterSize,waterGrid;
     vec3 reflectSky(vec3 d){
      float warmth=waterAirState.x,light=waterAirState.y,sunset=waterAirState.z,twilight=waterAirState.w,h=smoothstep(-.12,.86,d.y);
-     vec3 horizon=mix(vec3(.62,.73,.79),vec3(.94,.64,.38),warmth*.55);
-     vec3 c=mix(horizon,mix(vec3(.25,.47,.70),vec3(.20,.29,.49),warmth*.32),h);
+     vec3 horizon=mix(vec3(.76,.86,.95),vec3(.94,.64,.38),warmth*.55);
+     vec3 c=mix(horizon,mix(vec3(.35,.57,.82),vec3(.20,.29,.49),warmth*.32),h);
      float toward=pow(max(0.,dot(normalize(vec3(d.x,.001,d.z)),normalize(vec3(waterSun.x,.001,waterSun.z)))),1.5);
      c=mix(c,mix(mix(vec3(.41,.19,.26),vec3(1.,.28,.045),toward*.76+.24),vec3(.095,.13,.29),smoothstep(-.05,.70,d.y)),sunset);
      c=mix(c,mix(vec3(.22,.15,.28),vec3(.035,.075,.19),h),twilight*.80);
@@ -404,10 +435,14 @@ export function terrain(data,texture,details=null,custom={}){
    `+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     float shallow=1.-smoothstep(.06,1.15,riverDepth);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.205,.182,.113),shallow*.22);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.25,.27,.15),shallow*.35);
+   `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+    vec2 p=riverLocal.xz;float detail=1.-smoothstep(.15,2.4,length(fwidth(p)));
+    vec2 ripple=vec2(sin(dot(p,vec2(2.17,.71))+sin(p.y*.57))*.021+sin(dot(p,vec2(-.82,3.37)))*.012,sin(dot(p,vec2(.62,2.83))+sin(p.x*.43))*.025+sin(dot(p,vec2(3.43,-1.27)))*.011);
+    normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*detail);
    `).replace('#include <opaque_fragment>',`
     vec3 V=normalize(vViewPosition);
-    float cosV=clamp(dot(normal,V),0.,1.),F=.022+.978*pow(1.-cosV,5.);
+    float cosV=clamp(dot(normal,V),0.,1.),F=.035+.965*pow(1.-cosV,4.);
     vec3 R=normalize(inverseTransformDirection(reflect(-V,normal),viewMatrix)),reflected=reflectSky(R);
     // Approximate nearby reflected banks with three fixed heightfield samples.
     if(F>.045&&R.y<.34){float coverage=0.;
@@ -415,12 +450,13 @@ export function terrain(data,texture,details=null,custom={}){
       if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
        float hit=smoothstep(-.18,.65,bankH(uv)-(riverLocal.y+R.y*travel))*(1.-coverage);
        vec3 bank=texture2D(waterGroundColor,vec2(uv.x,1.-uv.y)).rgb*waterAirState.y*.82;
-       reflected=mix(reflected,bank,hit*.82);coverage+=hit;
+       reflected=mix(reflected,bank,hit*.58);coverage+=hit;
       }
      }
     }
     float transmission=.91*exp(-riverDepth/max(.25,cosV)*1.32),opacity=1.-(1.-F)*transmission;
-    outgoingLight=mix(outgoingLight,reflected,clamp(F/max(.08,opacity),0.,1.));
+    vec3 waterBody=mix(vec3(.105,.205,.235),vec3(.21,.23,.145),1.-smoothstep(.15,1.3,riverDepth))*waterAirState.y;
+    outgoingLight=mix(outgoingLight*.55+waterBody*.45,reflected,clamp((F+.19*(1.-F))/max(.12,opacity),0.,1.));
     diffuseColor.a=clamp(opacity,.10,1.);
     #include <opaque_fragment>`);
   };
@@ -638,7 +674,7 @@ export function makeBuildings(data,items,texture,custom={}){
  // Mild per-building colour accents, not a second strong brown filter over the supplied tile image.
  const roofTints=[0xffffff,0xefdfd9,0xdfd5c9,0xf7e7d0,0xe8cfc4,0xe7e4dc];
  const roofVariants=(base,prefix)=>roofTints.map(tint=>{const m=base.clone();if(hasHistoricalMaps(custom,prefix))applyHistoricalMaps(m,custom,prefix,{normal:1.15,bump:.045,neutralColor:true});if(custom[prefix+'-color'])m.color.setHex(tint);else if(!base.map)m.color.copy(base.color).multiplyScalar(.92+(tint&255)/255*.08);return m});
- const realRoofMats=roofVariants(roof,houseRoofPrefix),realEconomyRoofMats=roofVariants(economyRealRoof,economyRoofPrefix);for(const m of [...realRoofMats,...realEconomyRoofMats,...oldRoofs]){m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-1;}
+ const realRoofMats=roofVariants(roof,houseRoofPrefix),realEconomyRoofMats=roofVariants(economyRealRoof,economyRoofPrefix);for(const [i,m] of [...realRoofMats,...realEconomyRoofMats,...oldRoofs].entries()){m.roughness=m.roughnessMap ? .72+.12*(i%4)/3 : .64+.16*(i%4)/3;m.metalness=0;m.color.multiplyScalar(.96+.10*(i%5)/4);m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-1;}
 
  for(const [i,m] of estimated.entries())if(custom[houseRoofPrefix+'-color'])m.color.setHex(roofTints[i]);
  for(const [i,m] of barnRoof.entries())if(custom[economyRoofPrefix+'-color'])m.color.setHex(roofTints[(i+2)%roofTints.length]);
@@ -1082,10 +1118,10 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  // Instanced fruit-tree and hedge models: asymmetric branching, rough leaf
  // silhouettes and muted aerial-photo colours; no external assets or downloads.
  function gardenPlants(){
-  const occupied=buildFootprintIndex(data),half=data.size/2,branches=[],treeSets=[[],[],[]],forestSets=[[],[],[]],shrubSets=[[],[]];
+  const occupied=buildFootprintIndex(data),half=data.size/2,branches=[],gardenBranches=[],forestBranches=[],treeSets=[[],[],[]],forestSets=[[],[],[]],shrubSets=[[],[]];
   const mobile=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
-  const treePalette=[0x46523a,0x4d583c,0x3f5038,0x51583c,0x43523d,0x596044];
-  const shrubPalette=[0x3e4c34,0x46513a,0x414f37,0x4b563f,0x50563d];
+  const treePalette=[0x597043,0x647849,0x526b3e,0x6a764a,0x536d46,0x718052];
+  const shrubPalette=[0x526a3d,0x617647,0x526541,0x68764a,0x596f41];
   const boxFree=(x,z,r)=>Math.abs(x)+r<half&&Math.abs(z)+r<half&&!occupied(x,z)&&[0,1,2,3,4,5,6,7].every(i=>!occupied(x+Math.cos(i*Math.PI/4)*r,z+Math.sin(i*Math.PI/4)*r));
   const visualSeed=(x,z)=>Math.imul(Math.round(x*100),73856093)^Math.imul(Math.round(z*100),19349663);
   const axis=new THREE.Vector3(0,1,0);
@@ -1100,7 +1136,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    for(let i=0;i<14;i++)rng();
   }
   function tree(x,z,h,r,rng,tint){
-   const random=histRandom(visualSeed(x,z)),variant=Math.floor(random()*treeSets.length),angle=random()*Math.PI*2;
+   const branchStart=branches.length,random=histRandom(visualSeed(x,z)),variant=Math.floor(random()*treeSets.length),angle=random()*Math.PI*2;
    const y=height(x,z),leanX=(random()-.5)*h*.065,leanZ=(random()-.5)*h*.065;
    const start=new THREE.Vector3(x,Math.min(y,...[0,1,2,3].map(i=>height(x+Math.cos(i*Math.PI/2)*h*.035,z+Math.sin(i*Math.PI/2)*h*.035)))-.15,z),fork=new THREE.Vector3(x+leanX,y+h*.38,z+leanZ),tip=new THREE.Vector3(x+leanX*1.35,y+h*.68,z+leanZ*1.35);
    branch(start,fork,h*.026,tint?.map?0x38271c:0x5c4a36);branch(fork,tip,h*.015,tint?.map?0x443022:0x66523b);
@@ -1110,6 +1146,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     branch(root,end,h*(.009+random()*.004),0x6a563e);
    }
    (tint?.map?forestSets:treeSets)[variant].push({p:[x+leanX,y,z+leanZ],s:[r,h,r*(.87+random()*.17)],a:angle,c:tint?.map?0xffffff:tint??treePalette[Math.floor(random()*treePalette.length)]});
+   (tint?.map?forestBranches:gardenBranches).push(...branches.splice(branchStart));
    for(let i=0;i<23;i++)rng();
   }
   // Procedural bark/foliage models are shared between instances. Each leaf mass
@@ -1121,7 +1158,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     for(let i=0;i<p.count;i++){
      const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
      const broad=Math.sin(x*5.7+y*3.4+phase)*Math.cos(z*4.8-y*2.9+phase*.6),fine=Math.sin(x*15.3+z*13.7+phase)*Math.sin(y*12.9-z*9.2+phase);
-     const rad=1+broad*.15+fine*.065;
+     const rad=1+broad*.20+fine*.11;
      positions.push(cx+x*sx*rad,cy+y*sy*rad,cz+z*sz*rad);
      // Keep the shared smooth source normals but account for ellipsoid scaling.
      const nx=n.getX(i)/sx,ny=n.getY(i)/sy,nz=n.getZ(i)/sz,l=Math.hypot(nx,ny,nz)||1;normals.push(nx/l,ny/l,nz/l);
@@ -1159,10 +1196,10 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     ctx.fillStyle='rgb('+shade+','+shade+','+shade+')';ctx.beginPath();ctx.ellipse(x,y,.6+rng()*2.2,.35+rng()*.95,rng()*Math.PI,0,Math.PI*2);ctx.fill()}
    const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return tex;
   }
-  function addMesh(group,items,geometry,mat){
+  function addMesh(group,items,geometry,mat,chunkSize=48){
    if(!items.length){geometry.dispose();mat.dispose();return}
    const chunks=new Map(),o=new THREE.Object3D(),color=new THREE.Color();
-   for(const v of items){const key=Math.floor(v.p[0]/48)+':'+Math.floor(v.p[2]/48);if(!chunks.has(key))chunks.set(key,[]);chunks.get(key).push(v)}
+   for(const v of items){const key=Math.floor(v.p[0]/chunkSize)+':'+Math.floor(v.p[2]/chunkSize);if(!chunks.has(key))chunks.set(key,[]);chunks.get(key).push(v)}
    for(const batch of chunks.values()){
     const mesh=new THREE.InstancedMesh(geometry,mat,batch.length);
     batch.forEach((v,i)=>{o.position.set(...v.p);o.scale.set(...v.s);if(v.q)o.quaternion.copy(v.q);else o.rotation.set(0,v.a,0);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);mesh.setColorAt(i,color.setHex(v.c))});
@@ -1170,10 +1207,11 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    }
   }
   return {boxFree,shrub,tree,trunk(x,z,h,r){const y=height(x,z);branch(new THREE.Vector3(x,y,z),new THREE.Vector3(x,y+h,z),r,0x39271b)},finish(group){
-   addMesh(group,branches,new THREE.CylinderGeometry(.56,1,1,7),new THREE.MeshStandardMaterial({color:0xffffff,roughness:1}));
+   const gardenLayer=new THREE.Group(),forestLayer=new THREE.Group();group.add(gardenLayer,forestLayer);
+   for(const [layer,items] of [[group,branches],[gardenLayer,gardenBranches],[forestLayer,forestBranches]])addMesh(layer,items,new THREE.CylinderGeometry(.56,1,1,7),new THREE.MeshStandardMaterial({color:0xffffff,roughness:1}));
    if(!treeSets.some(s=>s.length)&&!forestSets.some(s=>s.length)&&!shrubSets.some(s=>s.length))return;
    const tex=leafTexture(),mat=()=>new THREE.MeshStandardMaterial({color:0xffffff,map:tex,vertexColors:true,roughness:1,metalness:0});
-   treeSets.forEach((items,i)=>{if(items.length)addMesh(group,items,crownGeometry(241+i*53,false),mat())});
+   treeSets.forEach((items,i)=>{if(items.length)addMesh(gardenLayer,items,crownGeometry(241+i*53,false),mat())});
    const forestMap=ground?.material?.map;
    if(forestMap)forestSets.forEach((items,i)=>{
     if(!items.length)return;
@@ -1188,13 +1226,36 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
      `);
     };
     material.customProgramCacheKey=()=> 'forest-ground-projection-'+data.size;
-    addMesh(group,items,crownGeometry(241+i*53,false),material);
+    addMesh(forestLayer,items,crownGeometry(241+i*53,false),material);
    });
    shrubSets.forEach((items,i)=>{if(items.length)addMesh(group,items,crownGeometry(831+i*71,true),mat())});
+   if(treeSets.some(s=>s.length)||forestSets.some(s=>s.length))loadHistoricalTreeModels().then(models=>{
+    if(!group.parent||!models.length)return;
+    const budget=mobile?300000:1250000;let remaining=budget;
+    for(const [layer,items,forest] of [[gardenLayer,treeSets.flat(),false],[forestLayer,forestSets.flat(),true]]){
+     if(!items.length)continue;
+     const allowed=models.filter(m=>m.triangles<=remaining/items.length&&(!mobile||m.triangles<=2000));
+     if(!allowed.length)continue;
+     const deciduous=allowed.filter(m=>m.kind==='deciduous'),conifer=allowed.filter(m=>m.kind==='conifer');
+     const batches=new Map();
+     for(const v of items){
+      const hash=visualSeed(v.p[0],v.p[2])>>>0,pool=forest&&hash%9===0&&conifer.length?conifer:deciduous.length?deciduous:allowed,m=pool[hash%pool.length];
+      if(!batches.has(m))batches.set(m,[]);batches.get(m).push({...v,c:0xffffff});
+      remaining-=m.triangles;
+     }
+     const replacement=new THREE.Group();replacement.userData.customTree=true;
+     for(const [m,batch] of batches)for(const part of m.parts)addMesh(replacement,batch,part.g.clone(),part.mat.clone(),96);
+     replacement.traverse(o=>{if(o.isMesh)o.userData.customTree=true});
+     group.add(replacement);layer.removeFromParent();
+     const geometries=new Set(),materials=new Set();layer.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)materials.add(o.material)});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());
+    }
+    renderer.shadowMap.needsUpdate=true;
+   });
+
   }};
  }
  function clearFences(){
-  if(!fences)return;fences.removeFromParent();const maps=new Set();fences.traverse(o=>{o.geometry?.dispose();if(o.material?.map&&o.material.map!==ground?.material?.map)maps.add(o.material.map);o.material?.dispose()});for(const tex of maps)tex.dispose();fences=null;
+  if(!fences)return;fences.removeFromParent();const maps=new Set();fences.traverse(o=>{o.geometry?.dispose();if(!o.userData.customTree&&o.material?.map&&o.material.map!==ground?.material?.map)maps.add(o.material.map);o.material?.dispose()});for(const tex of maps)tex.dispose();fences=null;
  }
  function rebuildFences(){
   clearFences();
@@ -1206,7 +1267,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
    if(p.land_use!=='garden'||p.area_m2<8||!p.ring||p.ring.length<3)continue;
    const [x0,z0,x1,z1]=regionBounds(p),rng=histRandom(hash(x0,z0)),spots=[];
    // Small vegetable gardens stay mostly open; larger gardens can have a few fruit trees.
-   const count=Math.min(8,Math.floor(p.area_m2/65)+(rng()<.40?1:0));
+   const count=Math.min(11,Math.floor(p.area_m2/48)+(rng()<.58?1:0));
    for(let j=0;j<count*14&&spots.length<count&&plantCount<1800;j++){
     const x=x0+(x1-x0)*rng(),z=z0+(z1-z0)*rng(),isTree=p.area_m2>45&&rng()<.56,h=isTree?2.8+rng()*3.2:.65+rng()*.95,r=isTree?h*(.36+rng()*.08):.65+rng()*.42;
     if(!inRegion(p,x,z)||!plants.boxFree(x,z,r+0.65)||spots.some(v=>Math.hypot(x-v.x,z-v.z)<v.r+r+1))continue;
@@ -1318,6 +1379,8 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pp,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uu,2));g.computeVertexNormals();const normals=g.attributes.normal,vertices=g.attributes.position,shared=new Map();for(let i=0;i<vertices.count;i++){const k=[vertices.getX(i),vertices.getY(i),vertices.getZ(i)].map(v=>Math.round(v*1000)).join(':');let v=shared.get(k);if(!v)shared.set(k,v=new THREE.Vector3());v.add(new THREE.Vector3(normals.getX(i),normals.getY(i),normals.getZ(i)))}for(let i=0;i<vertices.count;i++){const k=[vertices.getX(i),vertices.getY(i),vertices.getZ(i)].map(v=>Math.round(v*1000)).join(':');const v=shared.get(k).normalize();normals.setXYZ(i,v.x,v.y,v.z)}mesh.geometry=g;fences.add(mesh);
    }
   }
+  // Sparse grouped riparian shrubs, never on roads, fields or in the river.
+  const bankFilled=new Set();let bankCount=0;for(const p of data.flatWaterRegions||[])for(const ring of [p.ring,...(p.holes||[])]){if(!ring?.length)continue;for(let i=0;i<ring.length&&bankCount<420;i++){const a=ring[i],b=ring[(i+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);if(len<.1)continue;const rng=histRandom(hash(a[0],a[1]));for(let d=rng()*6;d<len&&bankCount<420;d+=4+rng()*6){if(rng()<.36)continue;const bx=a[0]+dx*d/len,bz=a[1]+dz*d/len;for(const sign of [-1,1]){const x=bx-dz/len*sign*(1.1+rng()*1.7),z=bz+dx/len*sign*(1.1+rng()*1.7),key=Math.round(x/2)+','+Math.round(z/2);if(bankFilled.has(key)||!plants.boxFree(x,z,.85)||waterSurfaceAt(data,x,z)!==undefined)continue;const k=data.vegetationMask?.sample(x,z),pixel=data.vegetationMask?.pixels;if(k==null||k<0||!pixel||pixel[k+1]<110||pixel[k+2]>=195)continue;bankFilled.add(key);plants.shrub(x,z,.75+rng()*1.15,.65+rng()*.7,rng);bankCount++;break}}}}
   plants.finish(fences);fences.visible=isHistorical();scene.add(fences);renderer.shadowMap.needsUpdate=true;
  }
  const landLabel=p=>({building:'Gebäudegrundstück',water:'Gewässer',vegetation:'Wiese',field:'Acker',forest:'Wald',garden:'Garten',kitchen_garden:'Nutz-/Beetgarten',well:'Brunnen',cemetery:'Friedhof',road:'Straße / Weg',yard:'Hof / Platz',unknown:'Fläche (Nutzung unklar)'})[p?.land_use]||'Fläche (Nutzung unklar)';
