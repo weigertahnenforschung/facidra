@@ -8,6 +8,7 @@ REGISTRY=BASE/"places.json"
 EXTENTS=BASE/"place-extents.json"
 REGIONS=BASE/"place-regions.json"
 NUMBER_OPTIONS=BASE/"place-number-options.json"
+DISPLAY_NAMES=BASE/"place-display-names.json"
 BUILTIN={
  "kallmuenz":("Kallmünz",11.955,49.1612,840),
  "burglengenfeld":("Burglengenfeld",12.0400,49.2065,1000),
@@ -15,7 +16,7 @@ BUILTIN={
  "hohenfels":("Hohenfels",11.84778,49.20361,840),
 }
 
-def places():
+def places(display_names=True):
     data=dict(BUILTIN)
     if REGISTRY.exists():
         for slug,item in json.loads(REGISTRY.read_text()).items():
@@ -24,11 +25,30 @@ def places():
     if EXTENTS.exists():
         for slug,item in json.loads(EXTENTS.read_text()).items():
             if slug in data and len(item)==4:data[slug]=tuple(item)
+    if display_names and DISPLAY_NAMES.exists():
+        for slug,name in json.loads(DISPLAY_NAMES.read_text()).items():
+            if slug in data and isinstance(name,str) and name.strip():data[slug]=(name,*data[slug][1:])
     return data
+
+def validate_display_name(name):
+    if not isinstance(name,str):raise ValueError("Bitte einen Ortsnamen eingeben.")
+    name=" ".join(name.split())
+    if not 1<=len(name)<=120 or any(ord(c)<32 for c in name):raise ValueError("Ortsname muss 1 bis 120 Zeichen lang sein.")
+    return name
+
+def rename_place(slug,name):
+    if slug not in places(False):raise ValueError("Unbekannter Ort.")
+    name=validate_display_name(name)
+    data=json.loads(DISPLAY_NAMES.read_text()) if DISPLAY_NAMES.exists() else {}
+    data[slug]=name
+    BASE.mkdir(parents=True,exist_ok=True)
+    tmp=DISPLAY_NAMES.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2));tmp.replace(DISPLAY_NAMES)
+    return name
 
 def set_extent(slug,item):
     data=json.loads(EXTENTS.read_text()) if EXTENTS.exists() else {}
-    data[slug]=list(item)
+    data[slug]=[places(False)[slug][0],*item[1:]]
     BASE.mkdir(parents=True,exist_ok=True)
     tmp=EXTENTS.with_suffix(".tmp")
     tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2))
