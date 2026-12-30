@@ -27,6 +27,12 @@ def request(path,key,body=None,content_type="application/json",method=None,extra
         detail=e.read(1000).decode(errors="replace").replace(key,"[redacted]")
         raise RuntimeError(f"Supabase HTTP {e.code}: {detail}") from None
 
+def rename_catalog_place(slug,name,key):
+    from urllib.parse import quote
+    row={"name":name}
+    result=json.loads(request("/rest/v1/historical_places?slug=eq."+quote(slug,safe=""),key,json_bytes(row),method="PATCH",extra={"Prefer":"return=representation"}))
+    return any(r.get("slug")==slug and r.get("name")==name for r in result)
+
 def ensure_bucket(key):
     try:
         result=json.loads(request("/storage/v1/bucket/"+BUCKET,key))
