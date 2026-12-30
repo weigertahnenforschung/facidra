@@ -92,7 +92,7 @@ if(entryParams.get('embed')!=='1'&&!entryParams.get('place')?.trim()){
  const {installHistoricalGallery}=await import('./historical-gallery.js?v=1');installHistoricalGallery();
 }else{
 const [THREE,{OrbitControls},{configureHistoricalShadows,prepareHistoricalShadowCasters,repairHistoricalGeometry,terrain,terrainHeight,loadHistoricalMaterialMaps,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents,setHistoricalWaterAtmosphere},{getHistoricalPlaces,placeAsset},{installHistoricalGame,placeStatus},{updateBridges},{installCurrentState}]=await Promise.all([
- import('three'),import('three/addons/controls/OrbitControls.js'),import('./historical-scene.js?v=combat-59'),import('./historical-catalog.js'),import('./historical-game.js?v=combat-38'),import('./historical-bridges.js?v=6'),import('./historical-current.js?v=3')
+ import('three'),import('three/addons/controls/OrbitControls.js'),import('./historical-scene.js?v=combat-59'),import('./historical-catalog.js'),import('./historical-game.js?v=controls-39'),import('./historical-bridges.js?v=6'),import('./historical-current.js?v=3')
 ]);
 
 // Tileable fractal cloud cover, generated once and sampled on the distant sky dome.
