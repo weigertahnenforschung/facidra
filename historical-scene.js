@@ -852,7 +852,7 @@ export function makeBuildings(data,items,texture,custom={}){
  // Seal only exposed roof edges that have no matching wall. Keep real
  // LoD2 facades/towers and roofless ruins; do not extrude every roof face.
  // Connected paint runs: a slight facade bend is not a new decorative corner.
- function paintBuildingFacades(faces,center,trim){
+ function paintBuildingFacades(faces,center,trim,features=null){
   if(!trim)return;const walls=[];
   for(const f of faces){const r=f.rings?.[0];if(!r||r.length<3)continue;
    let a=r[0],b=r[1],w=0;for(let i=0;i<r.length;i++)for(let j=i+1;j<r.length;j++){const l=Math.hypot(r[j][0]-r[i][0],r[j][2]-r[i][2]);if(l>w){w=l;a=r[i];b=r[j]}}
@@ -883,9 +883,10 @@ export function makeBuildings(data,items,texture,custom={}){
     function foot(u){let lo=Infinity;for(let i=0;i<w.poly.length;i++){const p=w.poly[i],q=w.poly[(i+1)%w.poly.length];if(u<Math.min(p[0],q[0])-.00001||u>Math.max(p[0],q[0])+.00001)continue;lo=Math.min(lo,Math.abs(p[0]-q[0])<.00001?Math.min(p[1],q[1]):p[1]+(q[1]-p[1])*(u-p[0])/(q[0]-p[0]))}return lo}
     function pilaster(a,b){if(b-a<.004)return;band(a,b,w.base-.005,Math.min(w.top,eave));const y0=foot(a),y1=foot(b),p=w.pos(a,y0),q=w.pos(b,y1),z0=Math.min(y0,heightAt(p[0],p[2])-.045),z1=Math.min(y1,heightAt(q[0],q[2])-.045);if(!Number.isFinite(y0+y1+z0+z1)||Math.max(y0-z0,y1-z1)<.01)return;const g=faceGeometry({rings:[[p,q,w.pos(b,z1),w.pos(a,z0)]]},data.minElevation,data.size);if(g)append(g,trim)}
     const left=w.lo+Math.max(0,Math.min(w.hi-w.lo,stripe-w.corner[0])),right=w.hi-Math.max(0,Math.min(w.hi-w.lo,stripe-w.corner[1]));
-    if(left>=right)pilaster(w.lo,w.hi);else{pilaster(w.lo,left);pilaster(right,w.hi)}
-    for(let y=buildingBase+2.7;y+.10<eave-.12;y+=2.6){const level=[0,-.16,.16,-.32,.32,-.48,.48].map(d=>y+d).find(h=>h+.12<eave-.12&&run.every(w=>w.openings.every(p=>h+.12<=p[2]||h-.12>=p[3])));if(level!==undefined)band(left,right,level-.09,level+.09);}
-    band(left,right,eave-.23,eave-.06);
+    if(!features||features.vertical){if(left>=right)pilaster(w.lo,w.hi);else{pilaster(w.lo,left);pilaster(right,w.hi)}}
+    if(!features||features.horizontal){
+    for(let y=buildingBase+2.7;y+.10<eave-.12;y+=2.6){const level=[0,-.16,.16,-.32,.32,-.48,.48].map(d=>y+d).find(h=>h+.12<eave-.12&&run.every(w=>w.openings.every(p=>h+.12<=p[2]||h-.12>=p[3])));if(level!==undefined)band(features&&!features.vertical?w.lo:left,features&&!features.vertical?w.hi:right,level-.09,level+.09);}
+    band(features&&!features.vertical?w.lo:left,features&&!features.vertical?w.hi:right,eave-.23,eave-.06);}
    }
   }
  }
@@ -969,7 +970,7 @@ export function makeBuildings(data,items,texture,custom={}){
  for(const [index,b] of items.entries()){const pts=(b.faces||[]).flatMap(f=>(f.rings||[]).flat()),rings=b.outline?.length>=3?[b.outline]:(b.faces||[]).filter(f=>['roof','estimated-roof','masonry-top'].includes(f.kind)).map(f=>(f.rings?.[0]||[]).map(p=>[p[0],p[2]]));let low=Infinity,high=-Infinity;for(const p of pts){low=Math.min(low,p[1]);high=Math.max(high,p[1])}if(!Number.isFinite(low+high))continue;for(const ring of rings){if(ring.length<3)continue;const [x0,z0,x1,z1]=regionBounds({ring}),entry={index,ring,low,high,x0,z0,x1,z1};for(let x=Math.floor(x0/roofCell);x<=Math.floor(x1/roofCell);x++)for(let z=Math.floor(z0/roofCell);z<=Math.floor(z1/roofCell);z++){const key=x+':'+z;if(!roofNeighbours.has(key))roofNeighbours.set(key,[]);roofNeighbours.get(key).push(entry)}}}
  function nearbyRoof(index,x,z,y){return (roofNeighbours.get(Math.floor(x/roofCell)+':'+Math.floor(z/roofCell))||[]).some(e=>e.index!==index&&y>=e.low-.2&&y<=e.high+.12&&x>=e.x0-.01&&x<=e.x1+.01&&z>=e.z0-.01&&z<=e.z1+.01&&inRing(e.ring,x,z))}
  function roofClearance(index,p,dx,dz){const length=Math.hypot(dx,dz);if(length<.0001)return 1;if(nearbyRoof(index,p[0],p[2],p[1])&&nearbyRoof(index,p[0]+dx*Math.min(1,.035/length),p[2]+dz*Math.min(1,.035/length),p[1]))return 0;let last=0;const steps=Math.max(1,Math.ceil(length/.10));for(let j=1;j<=steps;j++){const t=j/steps;if(nearbyRoof(index,p[0]+dx*t,p[2]+dz*t,p[1])){let a=last,b=t;for(let k=0;k<8;k++){const m=(a+b)/2;if(nearbyRoof(index,p[0]+dx*m,p[2]+dz*m,p[1]))b=m;else a=m}return Math.max(0,a-.045/length)}last=t}return 1}
- items.forEach((original,i)=>{const b=ensureRoofCoverage(sharpenRasterCorners(original));buildingIndex=i;buildingStoreys=b.estimated_storeys??null;wallTriangles=new Set();const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}buildingCenter=center;const colorIndex=wallIndex(b,center),ornate=[4,5,7,9,10,12,14,16,20,23,26,28].includes(colorIndex);facadeAccent=!masonry&&!economy&&!church&&ornate?paintedTrim[colorIndex%2]:null;frameMat=frameMats[colorIndex%frameMats.length];activeBarnDoor=barnDoorMats[colorIndex%barnDoorMats.length];activeBarnFrame=barnFrameMats[colorIndex%barnFrameMats.length];const roofAccent=wallIndex(b,center)%roofTints.length;const roofEdges=new Map(),allRoofEdges=[],seenFaces=new Set();
+ items.forEach((original,i)=>{const b=ensureRoofCoverage(sharpenRasterCorners(original));buildingIndex=i;buildingStoreys=b.estimated_storeys??null;wallTriangles=new Set();const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}buildingCenter=center;const colorIndex=wallIndex(b,center),ornate=[4,5,7,9,10,12,14,16,20,23,26,28].includes(colorIndex);facadeAccent=!masonry&&!economy&&!church&&(ornate||b.monument_facade)?paintedTrim[colorIndex%2]:null;frameMat=frameMats[colorIndex%frameMats.length];activeBarnDoor=barnDoorMats[colorIndex%barnDoorMats.length];activeBarnFrame=barnFrameMats[colorIndex%barnFrameMats.length];const roofAccent=wallIndex(b,center)%roofTints.length;const roofEdges=new Map(),allRoofEdges=[],seenFaces=new Set();
   const roofRandom=histRandom((Math.imul(i+1,17431)^Math.round(center[0]*79)^Math.round(center[1]*113))>>>0);tileScale=1.18+roofRandom()*.26;
   const [rx,rz]=roofRidgeAxis(b.faces||[]),u=p=>(p[0]-center[0])*rx+(p[2]-center[1])*rz,v=p=>-(p[0]-center[0])*rz+(p[2]-center[1])*rx,ru=Math.max(1,...all.map(p=>Math.abs(u(p)))),rv=Math.max(1,...all.map(p=>Math.abs(v(p))));
   const canExtend=church||b.type==='estimated'&&!b.preserve_historical_dimensions,gableHang=canExtend?.36+roofRandom()*.26:0,eaveHang=canExtend?.39+roofRandom()*.30:0;
@@ -1015,7 +1016,7 @@ export function makeBuildings(data,items,texture,custom={}){
    for(const ring of [[a,b,lower(b),lower(a)],[lower(a),lower(b),lower(edge[1]),lower(edge[0])]]){
     const trim=faceGeometry({rings:[ring]},data.minElevation,data.size);if(trim)append(trim,barnTrim)
    }
-  }closeMissingWalls(b,wall,renderedWalls,center,economy,church);paintBuildingFacades(renderedWalls,center,facadeAccent)});
+  }closeMissingWalls(b,wall,renderedWalls,center,economy,church);paintBuildingFacades(renderedWalls,center,facadeAccent,b.monument_facade||null)});
 
  for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('uv1',new THREE.Float32BufferAttribute(b.uv1,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));if(wallDirtMats.has(mat))g.setAttribute('groundDatum',new THREE.Float32BufferAttribute(b.ground,1));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=mat!==paneMat&&!paintedTrim.includes(mat);mesh.receiveShadow=mat!==paneMat;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
  return group;
@@ -1052,13 +1053,13 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  function row(label,value){const r=document.createElement('div');r.style.marginTop='5px';const b=document.createElement('b');b.textContent=label+': ';r.append(b,document.createTextNode(value));panel.append(r)}
  function title(value){panel.replaceChildren();const h=document.createElement('strong');h.style.fontSize='16px';h.textContent=value;const btn=document.createElement('button');btn.textContent='×';btn.setAttribute('aria-label','Auswahl schließen');Object.assign(btn.style,{float:'right',padding:'0 7px',fontSize:'20px',cursor:'pointer',lineHeight:'1.2'});btn.onclick=clear;panel.append(btn,h);panel.hidden=false}
  function monumentEffects(d){
-  const a=d?.monument?.architecture||{},m=d?.monument_model;
-  const applied=[];if(m?.faces?.length){if(m.estimated_roof_form&&a.roof_forms?.length===1)applied.push('Dachform: '+a.roof_forms[0]);if(Number(m.estimated_storeys)>0)applied.push('Geschosse: '+m.estimated_storeys)}
+  const a=d?.monument?.architecture||{},m=d?.monument_model,r=d?.monument_runtime;
+  const applied=[];const roof=r?.roof||m?.applied_roof||(m?.estimated_roof_form&&a.roof_forms?.length===1?a.roof_forms[0]:null),count=r?.storeys||m?.applied_storeys||m?.estimated_storeys;if(roof)applied.push('Dachform: '+roof);if(Number(count)>0)applied.push('Geschosse: '+count);for(const f of r?.features||[])applied.push(f+' (angenähert)');
   return applied;
  }
  function showMonuments(){
   clear();title('Denkmäler');const entries=(details?.buildings||[]).map((d,i)=>({d,i})).filter(({d})=>d?.monument);
-  const modeled=entries.filter(({d})=>d.monument_model?.faces?.length);
+  const modeled=entries.filter(({d})=>monumentEffects(d).length>0);
   row('Zugeordnet',String(entries.length));row('Architektonisch angepasst',String(modeled.length));
   if(!entries.length){row('Status','Für diese veröffentlichte Rekonstruktion sind keine Denkmalbefunde hinterlegt.');return}
   for(const {d,i} of entries){
@@ -1362,8 +1363,8 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   if(d?.historical_name||d?.modern_name){row('Art',buildingKind);if(d.historical_name)row('Historischer Kartenname',d.historical_name);if(d.modern_name)row('Heutiger Name (OSM)',d.modern_name);if(d.number)row('Hausnummer',String(d.number));}
   if((d?.building_use||b.building_use)==='economy'){if(!d?.historical_name&&!d?.modern_name)row('Art','Ökonomiegebäude');row('Bauweise','Holzfassade modelliert; Nutzung aus der Kartenfarbe abgeleitet')}
   if(['castle_ruin','castle_tower'].includes(b.special_kind))row('Bauform','Mauerwerk und Höhen rekonstruiert');
-  row('Grundfläche',format(d?.area_m2??area(b)));if(isHistorical()&&b.estimated_storeys)row('Geschosse',b.estimated_storeys+(d?.monument_model?' (nach Denkmalangabe, Höhe geschätzt)':' (modellierte Schätzung)'));
-  if(d?.monument){const m=d.monument,a=m.architecture||{};row('Baudenkmal',m.monument_id);if(m.address)row('Adresse heute',m.address);if(a.dates?.length)row('Datierung',a.dates.join(' · '));if(a.roof_forms?.length)row('Dachform (Denkmalliste)',a.roof_forms.join(' / '));if(a.storeys)row('Geschosse (Denkmalliste)',String(a.storeys));if(a.features?.length)row('Architekturmerkmale',a.features.join(' · '));const effects=monumentEffects(d);row('Im 3D-Modell umgesetzt',effects.length?effects.join(' · '):d.monument_model?.faces?.length?'Geometrie angepasst; Einzelmerkmale nicht dokumentiert':'Keine nachgewiesene Geometrieänderung');if(effects.length)row('Maße','Gebäude- und Dachhöhen sind angenähert');if(a.features?.length)row('Weitere Merkmale','Dokumentiert, nicht automatisch umgesetzt');row('Historischer Bezug',a.period_compatible?'Datierung mit Rekonstruktionsjahr vereinbar':'Heutiger Denkmalbefund; Bauform für das historische Jahr nicht bestätigt');row('Quelle',m.source+' · '+m.license);if(m.url){const a=document.createElement('a');a.href=m.url;a.target='_blank';a.rel='noopener';a.textContent='Denkmallisten-Eintrag öffnen';panel.append(a)}if(m.official_url){const link=document.createElement('a');link.href=m.official_url;link.target='_blank';link.rel='noopener';link.style.display='block';link.textContent='Bayerischen Denkmal-Atlas öffnen';panel.append(link)}}
+  row('Grundfläche',format(d?.area_m2??area(b)));if(isHistorical()&&b.estimated_storeys)row('Geschosse',b.estimated_storeys+(d?.monument_runtime?.storeys||d?.monument_model?.estimated_storeys?' (nach Denkmalangabe, Höhe geschätzt)':' (modellierte Schätzung)'));
+  if(d?.monument){const m=d.monument,a=m.architecture||{};row('Baudenkmal',m.monument_id);if(m.address)row('Adresse heute',m.address);if(a.dates?.length)row('Datierung',a.dates.join(' · '));if(a.roof_forms?.length)row('Dachform (Denkmalliste)',a.roof_forms.join(' / '));if(a.storeys)row('Geschosse (Denkmalliste)',String(a.storeys));if(a.features?.length)row('Architekturmerkmale',a.features.join(' · '));const effects=monumentEffects(d);row('Im 3D-Modell umgesetzt',effects.length?effects.join(' · '):d.monument_model?.faces?.length?'Geometrie angepasst; Einzelmerkmale nicht dokumentiert':'Keine nachgewiesene Geometrieänderung');if(effects.length)row('Maße','Gebäude- und Dachhöhen sind angenähert');const remaining=(a.features||[]).filter(f=>!(d.monument_runtime?.features||[]).includes(f));if(remaining.length)row('Weitere Merkmale (nicht umgesetzt)',remaining.join(' · '));row('Historischer Bezug',a.period_compatible?'Datierung mit Rekonstruktionsjahr vereinbar':'Heutiger Denkmalbefund; Bauform für das historische Jahr nicht bestätigt');row('Quelle',m.source+' · '+m.license);if(m.url){const a=document.createElement('a');a.href=m.url;a.target='_blank';a.rel='noopener';a.textContent='Denkmallisten-Eintrag öffnen';panel.append(a)}if(m.official_url){const link=document.createElement('a');link.href=m.official_url;link.target='_blank';link.rel='noopener';link.style.display='block';link.textContent='Bayerischen Denkmal-Atlas öffnen';panel.append(link)}}
   if(d?.historical_object){const o=d.historical_object;if(o.start)row('Datierung / Beginn',String(o.start));row('Historischer Nachweis',o.source+' · '+o.license);if(o.url){const a=document.createElement('a');a.href=o.url;a.target='_blank';a.rel='noopener';a.textContent='Quelle öffnen';panel.append(a)}if(d.waterwheel)row('Mühlrad','Modellierte Lage und Bewegung (Näherung)')}
   if(isHistorical()){
    row('Heutiger Bestand',d?.modern_match===true?'Ähnlicher Grundriss am selben Ort gefunden':d?.modern_match===false?'Kein passender heutiger Grundriss erkannt':'Nicht sicher zugeordnet');
@@ -1939,6 +1940,33 @@ function shapeEstimatedEaves(b){
  });
  return {...b,faces,unflaredRoofFaces:roofs};
 }
+// Existing published details may contain the architectural facts but no
+// geometry (the former compact-footprint filter rejected irregular houses).
+// Apply height and facade evidence independently without changing the plan.
+function applyMonumentArchitecture(b,d){
+ const a=d?.monument?.architecture;if(!a?.period_compatible||b.type==='ruin'||/castle_ruin|castle_tower/.test(b.special_kind||''))return null;
+ const complex=!!b.special_kind||a.features?.includes('Flankenturm'),model=d.monument_model;
+ let out=model?.faces?.length?{...b,...model}:b;
+ const runtime={storeys:model?.applied_storeys||model?.estimated_storeys||null,roof:model?.applied_roof||(model?.estimated_roof_form&&a.roof_forms?.length===1?a.roof_forms[0]:null),features:[]};
+ const count=Number(a.storeys);
+ if(!complex&&!runtime.storeys&&Number.isInteger(count)&&count>=1&&count<=6){
+  const walls=(out.faces||[]).filter(f=>f.kind==='wall').flatMap(f=>f.rings?.[0]||[]),roof=(out.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)).flatMap(f=>f.rings?.[0]||[]);
+  if(walls.length&&roof.length){
+   const ground=Number.isFinite(out.ground)?out.ground:Math.min(...walls.map(p=>p[1])),eave=Number.isFinite(out.wall)?ground+out.wall:Math.min(...roof.map(p=>p[1])),old=eave-ground,wall=count*2.85+.22;
+   if(old>=1&&old<=50&&Number.isFinite(ground)){
+    const fit=faces=>faces.map(f=>({...f,rings:f.rings.map(r=>r.map(([x,y,z])=>[x,y<=eave?ground+(y-ground)*wall/old:y+wall-old,z]))}));
+    out={...out,ground,wall,estimated_storeys:count,faces:fit(out.faces),...(out.unflaredRoofFaces?{unflaredRoofFaces:fit(out.unflaredRoofFaces)}:{})};runtime.storeys=count;
+   }
+  }
+ }
+ if(!complex&&out.building_use!=='economy'){
+  runtime.features=(a.features||[]).filter(v=>['Lisenen','Pilastergliederung','Gesims'].includes(v));
+  if(runtime.features.length)out={...out,monument_facade:{vertical:runtime.features.some(v=>v==='Lisenen'||v==='Pilastergliederung'),horizontal:runtime.features.includes('Gesims')}};
+ }
+ d.monument_runtime=runtime;
+ if(out===b)return null;
+ return {...out,preserve_historical_dimensions:true};
+}
 export function historicalTerrainData(data,details=null){
  // Repair implausible legacy mass classifications without regenerating the map.
  // New scenes carry independent church evidence from the reconstruction.
@@ -1960,7 +1988,7 @@ export function historicalTerrainData(data,details=null){
  if(data.shore_relief?.length){const h=data.elevation.map(r=>r.slice()),n=h.length;for(const [i,d] of data.shore_relief)if(i>=0&&i<n*n)h[Math.floor(i/n)][i%n]+=d;fitted={...data,elevation:h}}
  const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,''),landByHouse=new Map();
  for(const p of details?.parcels||[]){if(p.label_kind==='house'||p.ownership_excluded||['building','road','water','cemetery'].includes(p.land_use))continue;const key=norm(p.evidence?p.house_number||p.number:p.number);if(key)landByHouse.set(key,(landByHouse.get(key)||0)+Math.max(0,Number(p.area_m2)||0))}
- return {...fitted,cemeteries:(fitted.cemeteries||[]).map(c=>({...c,ring:surveyBoundary(c.ring||[],c.area_m2,2.1),holes:(c.holes||[]).map(r=>surveyBoundary(r,0,1.1))})),historical:(fitted.historical||[]).map((b,i)=>{const d=details?.buildings?.[i];if(d?.monument_model?.faces?.length)return ensureRoofCoverage({...b,...d.monument_model,preserve_historical_dimensions:true});return ensureRoofCoverage(shapeEstimatedEaves(fitSlopeBuilding(fitted,estimatedHouseDimensions(b,d,landByHouse.get(norm(d?.number))||0))))})};
+ return {...fitted,cemeteries:(fitted.cemeteries||[]).map(c=>({...c,ring:surveyBoundary(c.ring||[],c.area_m2,2.1),holes:(c.holes||[]).map(r=>surveyBoundary(r,0,1.1))})),historical:(fitted.historical||[]).map((b,i)=>{const d=details?.buildings?.[i];const documented=applyMonumentArchitecture(b,d);if(documented)return ensureRoofCoverage(documented);return ensureRoofCoverage(shapeEstimatedEaves(fitSlopeBuilding(fitted,estimatedHouseDimensions(b,d,landByHouse.get(norm(d?.number))||0))))})};
 }
 export function updateTerrain(mesh,data){
  const h=data.elevation,n=h.length,p=mesh.geometry.attributes.position;
