@@ -62,13 +62,25 @@ def high_scan(original):
     return Image.open(hd).convert("RGB")
 
 def image_result(key,model,inputs,prompt,name):
-    from gemini_reconstruction import upload_image
-    items=[]
-    for im in inputs:
-        item=image_input(im)
-        data=base64.b64decode(item.pop("data"))
-        item["uri"]=upload_image(data,item["mime_type"],key);items.append(item)
-    content,usage=request(key,{"model":model,"input":items+[{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"4K","aspect_ratio":"1:1"}},name)
+    from gemini_reconstruction import upload_image, background_interaction
+    job_path=OUT/(name+"-interaction.json")
+    encoded=[image_input(im) for im in inputs]
+    signature=hashlib.sha256(json.dumps({"model":model,"prompt":prompt,"inputs":encoded},sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    payload=None
+    if not job_path.exists():
+        items=[]
+        for item in encoded:
+            data=base64.b64decode(item.pop("data"))
+            item["uri"]=upload_image(data,item["mime_type"],key);items.append(item)
+        payload={"model":model,"input":items+[{"type":"text","text":prompt}],"generation_config":{"thinking_level":"high"},"response_format":{"type":"image","mime_type":"image/png","image_size":"4K","aspect_ratio":"1:1"}}
+    try:
+        response=background_interaction(key,payload,job_path,signature,lambda line:print(line,flush=True))
+    except HTTPError as exc:
+        error=exc.read(65536).decode(errors="replace").replace(key,"[API-Key]")
+        (OUT/(name+"-error.txt")).write_text(error)
+        raise RuntimeError(f"Gemini HTTP {exc.code}; Details in {name}-error.txt. Keine automatische neue Generierung.") from None
+    content=[c for step in response.get("steps",[]) if step.get("type")=="model_output" for c in step.get("content",[])]
+    usage=response.get("usage",{})
     images=[c for c in content if c.get("type")=="image" and c.get("data")]
     if len(images)!=1:raise RuntimeError("Gemini lieferte nicht genau ein Bild.")
     data=base64.b64decode(images[0]["data"],validate=True)
@@ -1014,7 +1026,7 @@ def main():
     if need_image:
         print("Gemini zeichnet alle Grenzlinien (ganzer Ausschnitt, 4K) …",flush=True)
         data,usage=image_result(key,image_model,[high_scan(original)],BOUNDARY_PROMPT,"parcel-grid-image")
-        atomic_bytes(raw_path,data);grid_hash=digest(data);source_hashes={sd};write_json(raw_meta,{"signature":sig,"usage":usage,"bbox":meta["bbox"],"grid_sha256":grid_hash})
+        atomic_bytes(raw_path,data);grid_hash=digest(data);source_hashes={sd};write_json(raw_meta,{"signature":sig,"usage":usage,"bbox":meta["bbox"],"grid_sha256":grid_hash});(OUT/"parcel-grid-image-interaction.json").unlink(missing_ok=True)
         print("Gemini-Grenzbild gespeichert; im Browser sichtbar. Verbrauch:",json.dumps(usage),flush=True)
     else:print("Gespeichertes Grenzbild verwendet (kostenlos).",flush=True)
     if args.boundaries_only:return
@@ -1025,7 +1037,7 @@ def main():
     if need_ocr:
         if need_label:
             data,usage=image_result(key,image_model,[high_scan(original),grid],LABEL_PROMPT,"parcel-grid-labels")
-            atomic_bytes(label_path,data);write_json(label_meta,{"signature":osig,"usage":usage})
+            atomic_bytes(label_path,data);write_json(label_meta,{"signature":osig,"usage":usage});(OUT/"parcel-grid-labels-interaction.json").unlink(missing_ok=True)
             (OUT/"parcel-grid-labels-error.txt").unlink(missing_ok=True)
         if not label_path.exists() or not cached_ocr(label_meta,osig):raise RuntimeError("Gemini-Nummernkarte fehlt.")
         if not need_label:print("Gespeicherte Gemini-Nummernkarte wird erneut lokal gelesen (kostenlos).",flush=True)
