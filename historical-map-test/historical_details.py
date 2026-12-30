@@ -183,7 +183,7 @@ def build_details(path, scene=None, meta=None):
         if len(ns)==1:details[i]["number"]=next(iter(ns));details[i]["number_source"]="target-ocr"
         else:details[i].pop("number",None)
     for i,b in enumerate(scene["historical"]):
-        if b.get("grid_house_number"):
+        if b.get("grid_house_number") and not (grid_valid and grid.get("ocr_skipped")):
             details[i]["number"]=b["grid_house_number"]
             details[i]["number_source"]="grid-region-ocr"
     for i,g in enumerate(outlines):
@@ -264,6 +264,7 @@ def build_details(path, scene=None, meta=None):
     result["annotated"]=True
     result["parcel_geometry_source"]="gemini-line-grid" if grid_valid else "original-ink" if ink_verified else "gemini-estimate"
     result["parcel_grid_ocr_complete"]=grid.get("ocr_complete") if grid_valid else None
+    if grid_valid and grid.get("ocr_skipped"):result["parcel_grid_ocr_skipped"]=True
     result["parcel_proposal_count"]=verified.get("proposal_count") if ink_verified else None
     result["parcel_independent_count"]=verified.get("independent_count") if ink_verified else None
     result["parcel_grid"]=refined.get("grid") if not grid_valid and refined.get("bbox")==meta["bbox"] else None
