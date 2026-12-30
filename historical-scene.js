@@ -849,7 +849,7 @@ export function makeBuildings(data,items,texture,custom={}){
   for(let j=0;j<floors;j++){
    const v=knownLevels?buildingFloorBase-yMin+(j+.53)*step:1.5+j*step,row=span(v);if(!row||v<=0||v>=total)continue;
    const available=row[1]-row[0],taper=gable&&available<width*.82;
-   const ww=baseW*(taper?.66:1),hh=baseH*(taper?.65:1),cols=Math.min(taper?3:12,Math.max(1,Math.floor((available-.45)/(ww+.8))));if(cols<1)continue;
+   const ww=baseW,hh=baseH,cols=Math.min(taper?3:12,Math.max(1,Math.floor((available-.65)/(ww+.85))));if(cols<1)continue;
    for(let i=0;i<cols;i++){
     const u=row[0]+(i+1)*available/(cols+1)+shift;
     const variant=rng(),fw=ww*(variant<.12?1.22:variant>.92?.78:1),fh=hh*(variant>.92?.82:1);
@@ -866,12 +866,12 @@ export function makeBuildings(data,items,texture,custom={}){
   const eave=knownLevels?buildingFloorBase+buildingWallHeight-yMin:Math.max(0,highest+.45);
   const triangular=gable||r.length===3||(knownLevels&&total-eave>1.25&&upper&&(upper[1]-upper[0])<width*.85);
   if(triangular){
-   for(let v=Math.max(.85,eave+.85,highest+.85);v<total-.55;v+=1.85){
-    const row=span(v);if(!row)continue;const available=row[1]-row[0],ww=Math.min(.76,available*.32),hh=.94;
-    if(ww<.38)continue;
-    for(let cols=Math.min(3,Math.max(1,Math.floor(available/1.35)));cols>=1;cols--){
+   for(let v=Math.max(baseH/2+.25,eave+baseH/2+.25,highest+baseH/2+.45);v<total-.55;v+=Math.max(2.05,baseH+.65)){
+    const row=span(v);if(!row)continue;const available=row[1]-row[0],ww=baseW,hh=baseH;
+    if(available<ww+.5)continue;
+    for(let cols=Math.min(3,Math.max(1,Math.floor((available-.65)/(ww+.85))));cols>=1;cols--){
      const us=Array.from({length:cols},(_,i)=>row[0]+(i+1)*available/(cols+1));
-     if(!us.every(u=>fits(u,v,ww,hh)&&yMin+v-hh/2>heightAt(a[0]+ux*u,a[2]+uz*u)+.18))continue;
+     if((cols>1&&available/(cols+1)<ww+.65)||!us.every(u=>fits(u,v,ww,hh)&&yMin+v-hh/2>heightAt(a[0]+ux*u,a[2]+uz*u)+.18))continue;
      for(const u of us){windowBox(u,v,ww,hh,.5);quad(u,v,.045,hh*.84,.047,frameMat)}
      highest=Math.max(highest,v+hh/2);break;
     }
@@ -1034,7 +1034,7 @@ export function makeBuildings(data,items,texture,custom={}){
   // One affine mapping for ALL roof triangles, including shared ridges and fascia.
   // Never remove triangles or move individual vertices independently.
   const limit=[1,1,1,1],samples=[];
-  if(canExtend)for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;for(const ring of f.rings||[])for(let k=0;k<ring.length;k++){const a=ring[k],c=ring[(k+1)%ring.length],n=Math.max(1,Math.ceil(Math.hypot(c[0]-a[0],c[2]-a[2])/.55));for(let j=0;j<n;j++){const p=a.map((v,k)=>v+(c[k]-v)*j/n);samples.push(p);for(let side=0;side<4;side++){const coord=side<2?u(p):v(p),sign=side%2?1:-1,e=ends[side];if(coord*sign<e.roof-.25||e.hang<=0)continue;const d=sign*e.hang;limit[side]=Math.min(limit[side],roofClearance(i,p,side<2?d*rx:-d*rz,side<2?d*rz:d*rx));}}}}
+  if(canExtend)for(const f of b.faces||[]){if(!['roof','estimated-roof'].includes(f.kind))continue;for(const ring of f.rings||[])for(let k=0;k<ring.length;k++){const a=ring[k],c=ring[(k+1)%ring.length],n=Math.max(1,Math.ceil(Math.hypot(c[0]-a[0],c[2]-a[2])/.55));for(let j=0;j<n;j++){const p=a.map((v,k)=>v+(c[k]-v)*j/n);samples.push(p);for(let side=0;side<4;side++){const coord=side<2?u(p):v(p),sign=side%2?1:-1,e=ends[side];if(coord*sign<e.roof-.25||e.hang<=0)continue;const d=sign*e.hang;if(side>=2)limit[side]=Math.min(limit[side],roofClearance(i,p,-d*rz,d*rx));}}}}
   const shift=p=>{const amount=(coord,a,b)=>{const t=THREE.MathUtils.clamp((coord+ends[a].roof)/Math.max(.001,ends[a].roof+ends[b].roof),0,1);return t*ends[b].hang*limit[b]-(1-t)*ends[a].hang*limit[a]};const du=amount(u(p),0,1),dv=amount(v(p),2,3);return [du*rx-dv*rz,du*rz+dv*rx]};
   // Each end has its own clearance; a blocked corner must not cancel the opposite gable.
   const safe=1;
