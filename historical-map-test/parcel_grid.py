@@ -746,8 +746,8 @@ def refine_buildings(meta,parcels,ownership=None):
     overlay=Image.new("RGBA",base.size)
     def pixels(ring):
         return [((x/size+.5)*w,(z/size+.5)*h) for x,z in ring.coords]
-    for shape in removed_shapes:
-        for poly in parts(shape):
+    for removed_shape in removed_shapes:
+        for poly in parts(removed_shape):
             layer=Image.new("RGBA",base.size)
             draw=ImageDraw.Draw(layer)
             draw.polygon(pixels(poly.exterior),fill=(255,0,0,125),outline=(200,0,0,255),width=3)
