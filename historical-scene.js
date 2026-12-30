@@ -570,19 +570,18 @@ function roofRidgeAxis(faces){
 }
 // A closed building must have a roof over its footprint even when a LoD2
 // source or an estimated roof subdivision omits a slope. Keep complete roofs.
+function concaveBuildingPlan(b){
+ const r=b.outline;if(!r||r.length<4)return false;if(b.holes?.length)return true;
+ let sign=0;for(let i=0;i<r.length;i++){const a=r[i],q=r[(i+1)%r.length],c=r[(i+2)%r.length],v=(q[0]-a[0])*(c[1]-q[1])-(q[1]-a[1])*(c[0]-q[0]);if(Math.abs(v)<.025)continue;const n=Math.sign(v);if(sign&&n!==sign)return true;sign=n;}return false;
+}
 function ensureRoofCoverage(b){
- if(b.type==='ruin'||/castle_ruin|castle_tower/.test(b.special_kind||''))return b;
+ if(b.type!=='estimated'||b.footprint_locked||b.unflaredRoofFaces||/castle_ruin|castle_tower/.test(b.special_kind||''))return b;
  const faces=b.faces||[],roofs=faces.filter(f=>['roof','estimated-roof'].includes(f.kind)),walls=faces.filter(f=>f.kind==='wall');
  if(!walls.length)return b;
  const wallPts=walls.flatMap(f=>f.rings?.[0]||[]).filter(p=>p.every(Number.isFinite));
  if(wallPts.length<4)return b;
  let outline=b.outline?.length>=3?b.outline.slice():null;
- if(!outline){
-  // LoD2 lacks an explicit outline: form the convex hull of facade vertices.
-  const pts=wallPts.map(p=>[p[0],p[2]]).sort((a,c)=>a[0]-c[0]||a[1]-c[1]),cross=(a,c,d)=>(c[0]-a[0])*(d[1]-a[1])-(c[1]-a[1])*(d[0]-a[0]);
-  const hull=[];for(const p of pts){while(hull.length>1&&cross(hull.at(-2),hull.at(-1),p)<=1e-8)hull.pop();hull.push(p)}
-  const lower=hull.length;for(let i=pts.length-2;i>=0;i--){const p=pts[i];while(hull.length>lower&&cross(hull.at(-2),hull.at(-1),p)<=1e-8)hull.pop();hull.push(p)}hull.pop();outline=hull;
- }
+ if(!outline)return b; // Never replace a concave or unknown plan with its convex hull.
  if(outline.length>3&&Math.hypot(outline[0][0]-outline.at(-1)[0],outline[0][1]-outline.at(-1)[1])<.001)outline.pop();
  if(outline.length<3)return b;
  const projected=roofs.map(f=>(f.rings||[]).map(r=>r.map(p=>[p[0],p[2]]))).filter(r=>r[0]?.length>=3);
@@ -601,9 +600,11 @@ function ensureRoofCoverage(b){
  const high=rp.filter(p=>p[1]>=ridge-.10),mid=high.length?high.reduce((a,p)=>a+v([p[0],p[2]])/high.length,0):(lo+hi)/2,peak=THREE.MathUtils.clamp(mid,lo+(hi-lo)*.20,hi-(hi-lo)*.20);
  const height=p=>eave+(ridge-eave)*THREE.MathUtils.clamp(v(p)<peak?(v(p)-lo)/(peak-lo):(hi-v(p))/(hi-peak),0,1);
  function clip(poly,sign){const out=[];for(let i=0;i<poly.length;i++){const a=poly[i],c=poly[(i+1)%poly.length],da=(v(a)-peak)*sign,dc=(v(c)-peak)*sign;if(da>=-1e-8)out.push(a);if((da>1e-8&&dc< -1e-8)||(da< -1e-8&&dc>1e-8)){const t=da/(da-dc);out.push([a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t])}}return out}
- const holes=(b.holes||[]).filter(r=>r.length>=3),vertices=[outline,...holes].flat(),tri=THREE.ShapeUtils.triangulateShape(outline.map(p=>new THREE.Vector2(...p)),holes.map(r=>r.map(p=>new THREE.Vector2(...p)))),fixed=[];
+ const holes=(b.holes||[]).filter(r=>r.length>=3).map(r=>r.length>3&&Math.hypot(r[0][0]-r.at(-1)[0],r[0][1]-r.at(-1)[1])<.001?r.slice(0,-1):r),vertices=[outline,...holes].flat(),tri=THREE.ShapeUtils.triangulateShape(outline.map(p=>new THREE.Vector2(...p)),holes.map(r=>r.map(p=>new THREE.Vector2(...p)))),fixed=[];
  for(const t of tri)for(const sign of [-1,1]){const r=clip(t.map(i=>vertices[i]),sign);if(r.length>=3)fixed.push({kind:roofs[0]?.kind||'estimated-roof',rings:[r.map(p=>[p[0],height(p),p[1]])]})}
- return fixed.length?{...b,faces:[...faces.filter(f=>!roofs.includes(f)),...fixed],unflaredRoofFaces:fixed,roof_coverage_repaired:true}:b;
+ const ground=Number.isFinite(b.ground)?b.ground:Math.min(...wallPts.map(p=>p[1]));
+ const correctedWalls=[];for(const ring of [outline,...holes])for(let i=0;i<ring.length;i++){const a=ring[i],c=ring[(i+1)%ring.length],da=v(a)-peak,dc=v(c)-peak,pts=[a];if(da*dc<0){const t=da/(da-dc);pts.push([a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t])}pts.push(c);for(let k=1;k<pts.length;k++){const p=pts[k-1],q=pts[k];correctedWalls.push({kind:'wall',rings:[[[p[0],ground,p[1]],[q[0],ground,q[1]],[q[0],height(q),q[1]],[p[0],height(p),p[1]]]]})}}
+ return fixed.length?{...b,faces:[...faces.filter(f=>!roofs.includes(f)&&f.kind!=='wall'),...fixed,...correctedWalls],unflaredRoofFaces:fixed,roof_coverage_repaired:true}:b;
 }
 export function makeBuildings(data,items,texture,custom={}){
  const explicitCastle=(data.historical||[]).some(b=>['castle_ruin','castle_tower'].includes(b.special_kind));
@@ -891,7 +892,7 @@ export function makeBuildings(data,items,texture,custom={}){
   }
  }
  function closeMissingWalls(b,mat,renderedWalls,center,economy,church){
-  if(b.type==='ruin')return;
+  if(b.type==='ruin'||b.footprint_locked||b.roof_coverage_repaired)return;
   const roofs=b.unflaredRoofFaces||(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind));
   const walls=renderedWalls;
   const edges=[];
@@ -947,7 +948,7 @@ export function makeBuildings(data,items,texture,custom={}){
  // Repair short raster chamfers only when two much longer wall directions
  // meet close to a right angle. Preserve deliberate curves and irregular plans.
  function sharpenRasterCorners(b){
-  if(b.type!=='estimated'||b.preserve_historical_dimensions||b.unflaredRoofFaces||/tower|church|chapel|castle/i.test(String(b.special_kind||'')))return b;
+  if(b.type!=='estimated'||b.footprint_locked||b.preserve_historical_dimensions||b.unflaredRoofFaces||/tower|church|chapel|castle/i.test(String(b.special_kind||'')))return b;
   const ring=b.outline;if(!Array.isArray(ring)||ring.length<5)return b;
   const p=ring.slice();if(Math.hypot(p[0][0]-p.at(-1)[0],p[0][1]-p.at(-1)[1])<.001)p.pop();
   const n=p.length,changes=[],len=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
@@ -973,7 +974,7 @@ export function makeBuildings(data,items,texture,custom={}){
  items.forEach((original,i)=>{const b=ensureRoofCoverage(sharpenRasterCorners(original));buildingIndex=i;buildingStoreys=b.estimated_storeys??null;wallTriangles=new Set();const all=(b.faces||[]).flatMap(f=>f.rings?.[0]||[]);let center=all.length?[all.reduce((a,v)=>a+v[0],0)/all.length,all.reduce((a,v)=>a+v[2],0)/all.length]:[0,0];const masonry=b.type==='ruin'||['castle_ruin','castle_tower'].includes(b.special_kind),economy=b.building_use==='economy',church=['church','chapel','cemetery_chapel'].includes(b.special_kind)||b.kind==='church',wall=masonry?castleStone:economy?barnWalls[wallIndex(b,center)%barnWalls.length]:walls[wallIndex(b,center)],renderedWalls=[];let doorWall=null,doorWidth=0;if(economy)for(const f of b.faces||[]){if(f.kind!=='wall')continue;const r=f.rings?.[0]||[];for(const a of r)for(const q of r){const w=Math.hypot(a[0]-q[0],a[2]-q[2]);if(w>doorWidth){doorWidth=w;doorWall=f}}}buildingCenter=center;const colorIndex=wallIndex(b,center),ornate=[4,5,7,9,10,12,14,16,20,23,26,28].includes(colorIndex);facadeAccent=!masonry&&!economy&&!church&&(ornate||b.monument_facade)?paintedTrim[colorIndex%2]:null;frameMat=frameMats[colorIndex%frameMats.length];activeBarnDoor=barnDoorMats[colorIndex%barnDoorMats.length];activeBarnFrame=barnFrameMats[colorIndex%barnFrameMats.length];const roofAccent=wallIndex(b,center)%roofTints.length;const roofEdges=new Map(),allRoofEdges=[],seenFaces=new Set();
   const roofRandom=histRandom((Math.imul(i+1,17431)^Math.round(center[0]*79)^Math.round(center[1]*113))>>>0);tileScale=1.18+roofRandom()*.26;
   const [rx,rz]=roofRidgeAxis(b.faces||[]),u=p=>(p[0]-center[0])*rx+(p[2]-center[1])*rz,v=p=>-(p[0]-center[0])*rz+(p[2]-center[1])*rx,ru=Math.max(1,...all.map(p=>Math.abs(u(p)))),rv=Math.max(1,...all.map(p=>Math.abs(v(p))));
-  const canExtend=church||b.type==='estimated'&&!b.preserve_historical_dimensions,gableHang=canExtend?.36+roofRandom()*.26:0,eaveHang=canExtend?.39+roofRandom()*.30:0;
+  const canExtend=!concaveBuildingPlan(b)&&(church||b.type==='estimated'&&!b.preserve_historical_dimensions),gableHang=canExtend?.36+roofRandom()*.26:0,eaveHang=canExtend?.39+roofRandom()*.30:0;
   // Do not let a single adjoining corner repeatedly multiply away the entire facade overhang.
   const extent=(points,fn,sign)=>points.reduce((m,p)=>Math.max(m,fn(p)*sign),0),wallPoints=(b.faces||[]).filter(f=>f.kind==='wall').flatMap(f=>f.rings?.[0]||[]),roofPoints=(b.faces||[]).filter(f=>['roof','estimated-roof'].includes(f.kind)).flatMap(f=>f.rings?.[0]||[]);
   const ends=[-1,1,-1,1].map((sign,k)=>{const fn=k<2?u:v,roof=extent(roofPoints,fn,sign),wall=extent(wallPoints,fn,sign),hang=k<2?gableHang:eaveHang;return {roof,hang:canExtend?Math.max(hang,wall+.33-roof):0}});
@@ -1910,7 +1911,7 @@ function estimatedHouseDimensions(b,d,land){
 // Split the bottom quarter into narrow planar roof bands; all connected faces use
 // exactly the same deformation at shared vertices, so hips and valleys stay closed.
 function shapeEstimatedEaves(b){
- const form=b.estimated_roof_form;if(!form||form==='straight'||!b.outline?.length)return b;
+ const form=b.estimated_roof_form;if(!form||form==='straight'||!b.outline?.length||concaveBuildingPlan(b))return b;
  const roofs=b.faces.filter(f=>f.kind==='estimated-roof'),pts=roofs.flatMap(f=>f.rings?.[0]||[]);
  if(!pts.length)return b;
  const lo=Math.min(...pts.map(p=>p[1])),hi=Math.max(...pts.map(p=>p[1])),rise=hi-lo;if(rise<.9)return b;
@@ -1945,7 +1946,7 @@ function shapeEstimatedEaves(b){
 // Apply height and facade evidence independently without changing the plan.
 function applyMonumentArchitecture(b,d){
  const a=d?.monument?.architecture;if(!a?.period_compatible||b.type==='ruin'||/castle_ruin|castle_tower/.test(b.special_kind||''))return null;
- const complex=!!b.special_kind||a.features?.includes('Flankenturm'),model=d.monument_model;
+ const complex=!!b.special_kind||a.features?.includes('Flankenturm'),model=b.footprint_locked&&concaveBuildingPlan(b)?null:d.monument_model;
  let out=model?.faces?.length?{...b,...model}:b;
  const runtime={storeys:model?.applied_storeys||model?.estimated_storeys||null,roof:model?.applied_roof||(model?.estimated_roof_form&&a.roof_forms?.length===1?a.roof_forms[0]:null),features:[]};
  const count=Number(a.storeys);
