@@ -27,7 +27,7 @@ BOUNDS=box(*A)
 N=p.N
 PALETTE=np.array([[0,0,0],[0,0,255],[86,169,66],[255,255,0],[64,100,60],[139,69,19],[255,0,255],[142,135,125]],np.uint8)
 CLASSES=["Gebäude","Wasser","Vegetation","Offenland","Wald","Weg","Unbekannt","Hof / Platz"]
-from historical_features import CHURCH,CEMETERY,WOOD,STONE,ECONOMY,RUIN,TOWER,BRIDGES,SPECIAL_COLORS,polygons,church_kind,decorations,bank_relief,field_regions
+from historical_features import CHURCH,CEMETERY,WOOD,STONE,ECONOMY,RUIN,TOWER,WELL,BRIDGES,SPECIAL_COLORS,polygons,church_kind,decorations,bank_relief,field_regions
 GML="{http://www.opengis.net/gml}"
 LOD="https://download1.bayernwolke.de/a/lod2/citygml"
 def log(s): print(s,flush=True)
@@ -548,7 +548,7 @@ def prepare(refresh_mask=False):
                     # Simplify the vector boundary, not the semantic raster.
                     for part in parts(fit_building_outline(g, S*N/native.shape[1])):
                         if part.area>=min_area:hist.append((.7,part))
-        semantic=np.take(np.array([6,1,2,3,4,2,5,5,7,6,6,2,5,5,6,6,6],np.uint8),ids)
+        semantic=np.take(np.array([6,1,2,3,4,2,5,5,7,6,6,2,5,5,6,6,6,7],np.uint8),ids)
         route=(ids==6)|historic_bridge
         forest=ids==4
         log(f"{len(hist)} Gebäudeumrisse aus Gemini-Maske; keine Qwen-Anfrage.")
@@ -824,14 +824,20 @@ def prepare(refresh_mask=False):
     center=max(parts(context),key=lambda q:q.area).representative_point() if not context.is_empty and parts(context) else None
     relief=bank_relief(target==1,labels==0,historic_bridge,S)
     (OUT/"scene-before-grid.json").unlink(missing_ok=True)
-    write_json(OUT/"scene.json",{"building_cleanup":{"removed":removed_fragments},"bridges":bridge_data,"cemeteries":cemetery_data,"fields":field_regions((special==3)&(labels==3) if GEMINI else labels==3,p.GRID,A),"shore_relief":relief,"castle":[center.x-p.X,p.Y-center.y] if center is not None else None,"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
+    well_data=[]
+    if GEMINI:
+        for g in polygons(native==WELL,native_grid,.3):
+            if not .3<=g.area<=55:continue
+            c=g.centroid
+            well_data.append({"center":[round(c.x-p.X,3),round(p.Y-c.y,3)],"radius":round(float(np.clip(math.sqrt(g.area/math.pi),.35,4)),3),"source":"gemini-semantic"})
+    write_json(OUT/"scene.json",{"wells":well_data,"building_cleanup":{"removed":removed_fragments},"bridges":bridge_data,"cemeteries":cemetery_data,"fields":field_regions((special==3)&(labels==3) if GEMINI else labels==3,p.GRID,A),"shore_relief":relief,"castle":[center.x-p.X,p.Y-center.y] if center is not None else None,"size":p.SIZE_M,"elevation":heights.round(2).tolist(),"minElevation":float(terrain.min()),"today":today,"historical":reconstructed})
     # Explicit provisional ground keeps original image available if AI fails; never presented as completed.
     Image.fromarray(photo).save(OUT/"ground.png")
     info={"phase":8,"private_only":True,"status":"geometry_ready","place":p.TITLE,"size_m":p.SIZE_M,"bbox":A,"crs":p.CRS,"classes":[{"label":name,"color":"#"+bytes(PALETTE[i]).hex(),"pixels":int(np.count_nonzero(labels==i))} for i,name in enumerate(CLASSES)],"buildings":len(hist),"matched":len(pairs),"modern":len(modern),"lod2_count":sum(b["source"]=="LoD2" for b in modern),"osm_count":len(osm),"castle_protected_pixels":int(protected.sum()),"castle_walls":len(walls),"modern_source_errors":errors+([osm_error] if osm_error else []),"shift_m":[dx,dy],"anchors":anchors,"changed_pixels":int(change.sum()),"total_pixels":N*N,"sources":{"lod2":urls,"osm":osm_url,"historical":"BayernAtlas Uraufnahme, private test","dop":"DOP20 CC BY 4.0","terrain":"DGM1 CC BY 4.0"}}
     if GEMINI:
-        names={RUIN:"Burgruine",TOWER:"Burgturm",ECONOMY:"Ökonomiegebäude",CHURCH:"Kirchliches Gebäude",CEMETERY:"Friedhof",WOOD:"Holzbrücke",STONE:"Steinbrücke",7:"Brücke (Material unbekannt)"}
+        names={WELL:"Brunnen",RUIN:"Burgruine",TOWER:"Burgturm",ECONOMY:"Ökonomiegebäude",CHURCH:"Kirchliches Gebäude",CEMETERY:"Friedhof",WOOD:"Holzbrücke",STONE:"Steinbrücke",7:"Brücke (Material unbekannt)"}
         info["classes"].extend({"label":names[code],"color":"#"+bytes(color).hex(),"pixels":int((special==code).sum())} for code,color in SPECIAL_COLORS.items())
-    info["special_features"]={"economy_buildings":len(economy_types-set(church_types)),"churches":len(church_types),"cemeteries":len(cemetery_data),"bridges":len(bridge_data),"shore_relief":len(relief)}
+    info["special_features"]={"economy_buildings":len(economy_types-set(church_types)),"churches":len(church_types),"cemeteries":len(cemetery_data),"wells":len(well_data),"bridges":len(bridge_data),"shore_relief":len(relief)}
     if GEMINI:info["segmentation"]=gemini_meta;info["model"]="Nano Banana 3 · 4K (gesamte Uraufnahme); PatchMatch lokal"
     write_json(OUT/"manifest.json",info)
     return info,photo,target,change
