@@ -125,7 +125,22 @@ button,.facidra-dialog-actions button,.gedcom-import-actions button,.gedcom-drop
 .tree-card{grid-template-columns:56px minmax(0,1fr) auto;gap:7px 10px}
 .tree-symbol{width:56px;height:56px}
 }
-</style></head>
+</style><style id="historical-memories-dashboard">
+.dashboard-sidebar{display:flex;flex-direction:column;min-width:0;min-height:0;gap:22px;border-left:1px solid #d4cfc5;padding-left:22px}
+.dashboard-sidebar .dashboard-purchases{flex:1;min-height:0;padding:0;border:0;margin:0}
+.dashboard-memories{display:flex;flex:1;flex-direction:column;min-height:0;border-top:1px solid #d4cfc5;padding-top:16px}
+.dashboard-memories h2{font-size:clamp(23px,3vw,34px);line-height:1.15;letter-spacing:-.045em;font-weight:800;margin:0 0 12px;color:#252525;flex-shrink:0}
+#dashboard-memory-list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:10px 2px 3px}
+.memory-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.memory-card{display:flex;flex-direction:column;align-items:flex-start;min-width:0;gap:4px;padding:6px;border:1px solid #d5d0c6;background:#fffdf9;color:#252525;text-align:left;cursor:pointer;border-radius:10px;overflow:hidden}
+.memory-card:hover{border-color:#293e5b}.memory-card img{width:100%;aspect-ratio:4/3;object-fit:cover;background:#e8e5de;border-radius:6px}
+.memory-name,.memory-meta{display:block;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.memory-name{font-weight:700;font-size:12px}.memory-meta,.memory-empty{color:#68645e;font-size:11px;line-height:1.45}.memory-empty{font-size:13px;margin:6px 0}
+#memory-dialog{width:min(900px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:16px;border:1px solid #d5d0c6;background:#fffdf9;border-radius:12px;overflow:auto;color:#252525}#memory-dialog::backdrop{background:#20252d99}
+.memory-dialog-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}.memory-dialog-heading h2{margin:0;font:750 22px system-ui}.memory-dialog-heading button,.memory-version,#memory-download{padding:8px 12px;border:1px solid #d5d0c6;background:#fff;color:#293e5b;border-radius:7px;cursor:pointer;font:600 12px system-ui;text-decoration:none}
+#memory-preview{display:block;width:100%;max-height:64dvh;object-fit:contain;background:#edeae4;margin:12px 0;border-radius:8px}#memory-caption{color:#68645e;font-size:13px}#memory-variants{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.memory-version[aria-pressed=true]{background:#293e5b;color:#fff}#memory-download:not([href]){opacity:.5;pointer-events:none}
+@media(max-width:720px){.dashboard-sidebar{padding:0;border:0;gap:24px;margin-top:24px}.dashboard-sidebar .dashboard-purchases{display:block;border-top:1px solid #d4cfc5;padding-top:20px}.dashboard-memories{display:block;padding-top:20px}#dashboard-memory-list{overflow:visible}.memory-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:430px){.memory-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style><script src="/historical-memories.js?v=1"></script></head>
 <body><script>
 (function(){
 const src='image_assets/loading.gif';
@@ -144,7 +159,7 @@ window.facidraPreview=function(img){const w=document.createElement('div');w.clas
 <div class="list-heading"><span>YOUR COLLECTION</span><span id="count">—</span></div>
 <div id="list" class="tree-list"><div class="status hydra-wait" role="status" aria-label="Loading family trees"><img src="image_assets/loading.gif" alt=""></div></div>
 
-</section><aside class="dashboard-purchases" id="dashboard-purchases"><h2>My purchased designs</h2><div class="list-heading"><span>YOUR COLLECTION</span><span id="dashboard-purchase-count">—</span></div><div id="dashboard-purchase-list" aria-live="polite"><div class="hydra-wait" role="status" aria-label="Loading designs"><img src="image_assets/loading.gif" alt=""></div></div></aside></div><footer class="main-footer"><nav aria-label="Legal and contact">
+</section><div class="dashboard-sidebar"><aside class="dashboard-purchases" id="dashboard-purchases"><h2>My purchased designs</h2><div class="list-heading"><span>YOUR COLLECTION</span><span id="dashboard-purchase-count">—</span></div><div id="dashboard-purchase-list" aria-live="polite"><div class="hydra-wait" role="status" aria-label="Loading designs"><img src="image_assets/loading.gif" alt=""></div></div></aside><section class="dashboard-memories" id="dashboard-memories"><h2>Historical Memories</h2><div class="list-heading"><span>YOUR PHOTO COLLECTION</span><span id="dashboard-memory-count">—</span></div><div id="dashboard-memory-list" aria-live="polite"><div class="hydra-wait" role="status" aria-label="Loading memories"><img src="image_assets/loading.gif" alt=""></div></div></section></div></div><footer class="main-footer"><nav aria-label="Legal and contact">
  <a href="legal.html#imprint">Imprint</a>
  <a href="legal.html#privacy">Privacy</a>
  <a href="legal.html#terms">Terms</a>
@@ -152,7 +167,7 @@ window.facidraPreview=function(img){const w=document.createElement('div');w.clas
  <a href="legal.html#shipping">Shipping &amp; delivery</a>
  <a href="legal.html#contact">Contact</a>
 </nav></footer>
-</main><dialog id="rename-dialog" aria-labelledby="rename-title"><form method="dialog" id="rename-form"><h2 id="rename-title">Rename family tree</h2><label for="rename-input">Tree name</label><input id="rename-input" required autocomplete="off"><div class="rename-actions"><button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="save" class="primary">Save</button></div></form></dialog><dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-message"><form method="dialog" id="delete-form"><h2 id="delete-title">Delete family tree</h2><p id="delete-message"></p><div class="rename-actions"><button type="submit" value="cancel" autofocus>Cancel</button><button type="submit" value="delete" class="delete-confirm">Delete</button></div></form></dialog>
+</main><dialog id="memory-dialog" aria-labelledby="memory-title"><div class="memory-dialog-heading"><h2 id="memory-title">Historical Memory</h2><button id="memory-close" type="button" aria-label="Close photograph">×</button></div><img id="memory-preview" alt=""><p id="memory-caption"></p><div id="memory-variants"></div><a id="memory-download" download>Download image</a></dialog><dialog id="rename-dialog" aria-labelledby="rename-title"><form method="dialog" id="rename-form"><h2 id="rename-title">Rename family tree</h2><label for="rename-input">Tree name</label><input id="rename-input" required autocomplete="off"><div class="rename-actions"><button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="save" class="primary">Save</button></div></form></dialog><dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-message"><form method="dialog" id="delete-form"><h2 id="delete-title">Delete family tree</h2><p id="delete-message"></p><div class="rename-actions"><button type="submit" value="cancel" autofocus>Cancel</button><button type="submit" value="delete" class="delete-confirm">Delete</button></div></form></dialog>
 <dialog id="gedcom-import-dialog" aria-labelledby="gedcom-import-title">
  <form id="gedcom-import-form">
   <h2 id="gedcom-import-title">Add New Tree</h2>
@@ -400,6 +415,7 @@ async function init(){
  });
  const ownerKey='facidraLocalTreeOwnerV1';const owner=localStorage.getItem(ownerKey);if(owner!==session.user.id){await window.facidraPurgeTreeCache();}localStorage.setItem(ownerKey,session.user.id);
  for(const id of ['new-tree-trigger','signout'])document.getElementById(id).disabled=false;
+ const memories=window.FacidraHistoricalMemories.mountGallery(client,session.user.id);window.addEventListener('focus',()=>memories?.refresh());window.addEventListener('online',()=>memories?.refresh());
  const localRows=await getLocalTrees();
  if(localRows.length)renderTrees(localRows);
  try{await refreshTreeList();}
