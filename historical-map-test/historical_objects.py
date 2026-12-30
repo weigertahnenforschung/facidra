@@ -80,6 +80,8 @@ def fetch(path,meta,year=1830):
             file.write_text(json.dumps({'year':year,'bbox':meta['bbox'],'objects':rows,'license':'CC BY-SA 4.0' if source=='gov' else 'CC0'},ensure_ascii=False))
             print(f'  {len(rows)} zeitlich passende Objekte',flush=True)
         except Exception as e:print(f'  Quelle momentan nicht verfügbar: {e}',flush=True)
+    from monument_architecture import fetch_monuments
+    files.append(fetch_monuments(path,meta,year))
     return files
 
 def enrich(path,meta,scene,result,outlines):
@@ -96,6 +98,10 @@ def enrich(path,meta,scene,result,outlines):
                 if max(abs(x),abs(z))>scene['size']/2:continue
                 objects.append(dict(obj,point=[x,z]))
         except (OSError,ValueError,KeyError):continue
+    monuments=[o for o in objects if o.get('kind')=='monument']
+    objects=[o for o in objects if o.get('kind')!='monument']
+    from monument_architecture import match_monuments
+    match_monuments(monuments,outlines,result,scene)
     water=[]
     for p in result['parcels']:
         if p.get('land_use')=='water':
