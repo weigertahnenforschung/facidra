@@ -547,7 +547,7 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
     from shapely.affinity import affine_transform
-    from reconstruction import model_building, parts, substantial_remainder, fit_building_outline, lod2, record_modern
+    from reconstruction import model_building, parts, substantial_remainder, fit_building_outline, lod2, record_modern, is_wall_strip, split_removed_record
     from historical_details import footprint
     scene_path=OUT/"scene.json"
     backup=OUT/"scene-before-grid.json"
@@ -625,6 +625,14 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
     output=[];changed=0
     rejected=list(scene.get("building_cleanup",{}).get("removed",[]))
     removed_shapes=[Polygon(v["outline"],v.get("holes",[])) for v in rejected if len(v.get("outline",[]))>=3]
+    rejected_ids={str(v["id"]) for v in rejected}
+    def reject_strip(g,ident):
+        if not is_wall_strip(g):return False
+        if str(ident) not in rejected_ids:
+            world=affine_transform(g,[1,0,0,-1,cx,cy])
+            rejected.append(split_removed_record(world,ident,"Lange schmale Umfassungsmauer, kein Haus"))
+            removed_shapes.append(g);rejected_ids.add(str(ident))
+        return True
     cell_tree=STRtree([g for g,*_ in chosen])
     preserved=set()
     # Preserve special historical geometry, then match the cached actual LoD2
@@ -634,9 +642,10 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
     sparse_church_mask=church_count<=max(2,round(len(chosen)*.035))
     sparse_old_churches=sum(b.get('special_kind') in ('church','chapel','cemetery_chapel') for b in original)<=max(2,round(len(original)*.035))
     def church_info(g,source=None,ratio=0.):
+        if is_wall_strip(g):return None,None
+        if named(g,{"church"}):return "church","modern-footprint"
         if source and source.get("special_kind") in ("church","chapel","cemetery_chapel") and (sparse_old_churches or source.get("church_evidence") in ("modern-footprint","cemetery","distinctive-footprint")):
             return source["special_kind"],source.get("church_evidence") or "historical-source"
-        if named(g,{"church"}):return "church","modern-footprint"
         if sparse_church_mask and ratio>=.50:return "church","semantic-symbol-unverified"
         return None,None
     def mark_church(item,kind,evidence):
@@ -682,10 +691,21 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
         inter,k=hits[0];g,p,owner,econ,overlaps,church=chosen[k]
         source=original[owner] if owner is not None else None
         kind,evidence=church_info(g,source if source and fps[owner].intersection(g).area>=.6*fps[owner].area else None,church)
-        official_church=bool(named(fp,{"church"}))
+        official_church=bool(named(fp,{"church"})) and not is_wall_strip(fp)
         if official_church:
             kind,evidence=kind or "church","modern-footprint"
+            # An independently identified church can lie inside a single
+            # oversized historical cell (e.g. a monastery compound). Match
+            # the official model to the historical *coverage of the church*,
+            # not to the total area of the oversized compound.
+            covered=sum(a for a,_ in hits)
+            if covered/fp.area>=.72:
+                consumed=[k2 for a,k2 in hits if a/chosen[k2][0].area>=.76]
+                matches.append((2,covered/fp.area,inter,j,k,kind,evidence,consumed))
+                continue
+            print(f"Kirchenmodell {b['id']}: nur {covered/fp.area:.0%} historische Deckung; nicht automatisch ersetzt.",flush=True)
         elif not kind:kind,evidence=church_info(fp,b,church)
+        if is_wall_strip(fp) and not official_church:continue
         # A true church can consist of tower/nave outlines; ordinary models
         # must never cross an independent building cell, even within an estate.
         conflicts=[(a,k2) for a,k2 in hits[1:] if a>=max(1.5,chosen[k2][0].area*.12)]
@@ -701,7 +721,7 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
         # Prevent a model expanded beyond the scan from swallowing a neighbour.
         matches.append((int(bool(kind)),covered/fp.union(g).area,inter,j,k,kind,evidence,[k]+[k2 for _,k2 in conflicts]))
     used_models=set();used_cells=set();retained=[];retained_ids=[]
-    for _,score,inter,j,k,kind,evidence,ids in sorted(matches,key=lambda v:v[:3],reverse=True):
+    for priority,score,inter,j,k,kind,evidence,ids in sorted(matches,key=lambda v:v[:3],reverse=True):
         fp=modern_fps[j]
         if j in used_models or any(k2 in used_cells for k2 in ids):continue
         if any(fp.intersection(q).area>1. for q in retained):continue
@@ -709,19 +729,28 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
         item["historical_model_match"]=True
         item["grid_region_id"]=chosen[k][1]["region_id"]
         output.append(item);retained.append(fp);retained_ids.append(str(item["id"]))
+        if kind:print(f"Kirche/Kapelle durch amtliches LoD2 ersetzt: {item['id']} (Deckung {score:.0%}).",flush=True)
         used_models.add(j);used_cells.update(ids)
+    # Previously estimated churches bypassed the entire wall-normalization
+    # pass here. Rebuild them from fitted cells just like ordinary estimates.
     for j,b in enumerate(original):
         fp=fps[j]
         if fp.is_empty:continue
         if str(b["id"]) in retained_ids:
             preserved.add(j);continue
-        if b.get("type")=="ruin" or b.get("special_kind") in ("castle_ruin","castle_tower","church","chapel","cemetery_chapel"):
-            # Never duplicate a special building already replaced by its real model.
+        if b.get("type")=="ruin" or b.get("special_kind") in ("castle_ruin","castle_tower"):
             if any(fp.intersection(q).area>=fp.area*.60 for q in retained):
                 preserved.add(j);continue
-            kind,evidence=church_info(fp,b)
-            if not kind and b.get("special_kind") in ("church","chapel","cemetery_chapel"):continue
-            output.append(mark_church(dict(b),kind,evidence));retained.append(fp);preserved.add(j)
+            output.append(dict(b));retained.append(fp);preserved.add(j);continue
+        if b.get("type")!="lod2" and reject_strip(fp,str(b["id"])):
+            preserved.add(j);continue
+        if b.get("special_kind") in ("church","chapel","cemetery_chapel"):
+            if any(fp.intersection(q).area>=.60*min(fp.area,q.area) for q in retained):
+                preserved.add(j);continue
+            if b.get("type")=="lod2":
+                kind,evidence=church_info(fp,b)
+                if kind:output.append(mark_church(dict(b),kind,evidence));retained.append(fp);preserved.add(j)
+            # Estimated churches proceed to the same final fit as other houses.
     retained_tree=STRtree(retained)
     # Fit actual walls at the resolution of the original boundary raster.
     # Only fitted neighbours can clip a fitted wall: subtracting the raw raster
@@ -745,6 +774,10 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
         if i in used_cells:continue
         occupied=[retained[int(k)] for k in retained_tree.query(g) if retained[int(k)].intersection(g).area>.05]
         if occupied and unary_union(occupied).intersection(g).area>=g.area*.80:continue
+        # Do not recreate the old, oversized estimated church next to the
+        # authenticated model as a second building from the same semantic cell.
+        if occupied and owner in preserved and owner is not None and original[owner].get("special_kind") in ("church","chapel","cemetery_chapel") and church>=.50:
+            continue
         smooth=fitted_cells[i]
         # Resolve overlaps only once, against already allocated straightened
         # buildings or retained real LoD2 footprints. Keep parcel borders intact.
@@ -754,7 +787,7 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
         if occupied:smooth=smooth.difference(unary_union(occupied))
         # Never split a genuine L-shaped cell into rectangular residual pieces.
         for k,q in enumerate(parts(make_valid(smooth))):
-            if q.area<4:continue
+            if q.area<4 or reject_strip(q,f"grid-{p['region_id']}-{i}-{k}"):continue
             # A boolean cut can introduce a tiny corner even after line fitting.
             # Remove it only when the corrected polygon cannot invade another building.
             clean=fit_building_outline(q,pixel_size)
@@ -763,7 +796,8 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
                 if not any(clean.intersection(other).area>1e-5 for other in blockers) and not any(clean.intersection(fitted_cells[int(j)]).area-q.intersection(fitted_cells[int(j)]).area>.05 for j in fitted_tree.query(clean) if int(j)!=i):
                     q=clean
             source=original[owner] if owner is not None else None
-            kind,evidence=church_info(q,source if source and fps[owner].intersection(q).area>=.65*fps[owner].area else None,church)
+            q_church=support(q)[2]
+            kind,evidence=church_info(q,source if source and owner not in preserved and fps[owner].intersection(q).area>=.65*fps[owner].area else None,q_church)
             create(q,f"grid-{p['region_id']}-{i}-{k}",source,econ>=.48 or (econ>=.25 and source and source.get("building_use")=="economy"),p["region_id"],kind,evidence)
             allocated.append(q);built_cells.setdefault(i,[]).append(q);changed+=1
     allocated_tree=STRtree(allocated)
@@ -781,14 +815,21 @@ def refine_buildings(meta,parcels,ownership=None,grid_width=4096):
                 kind,evidence=church_info(fp,b,support(fp)[2] if fp.geom_type=='Polygon' else 0.)
                 item=mark_church(dict(b),kind,evidence)
                 if not kind and item.get('special_kind') in ('church','chapel','cemetery_chapel'):item.pop('special_kind',None);item.pop('church_evidence',None)
+                if b.get("type")=="estimated" and fp.geom_type=="Polygon":
+                    fitted=fit_building_outline(fp,pixel_size)
+                    if not any(fitted.intersection(other).area>.05 for other in retained+fallback_allocated) and not any(fitted.intersection(allocated[int(k)]).area>.05 for k in allocated_tree.query(fitted)):
+                        world=affine_transform(fitted,[1,0,0,-1,cx,cy])
+                        item.update(model_building(world,terrain,b["id"],{"height":b.get("wall",7.0 if kind else 5.5)}))
+                        fp=fitted
                 output.append(item);fallback_allocated.append(fp)
             continue
         union=unary_union(occupied)
         if fp.intersection(union).area/fp.area>=.96:continue
         for k,q in enumerate(substantial_remainder(fp.difference(union))):
             # Keep genuine extensions with independent historic ink, not modern-only strips.
-            if q.area>=max(7.,fp.area*.07) and support(q)[0]>=.62:
+            if q.area>=max(7.,fp.area*.07) and support(q)[0]>=.62 and not reject_strip(q,f"{b['id']}-grid-fallback-{k}"):
                 create(q,f"{b['id']}-grid-fallback-{k}",b,b.get("building_use")=="economy");fallback_allocated.append(q);changed+=1
+    print(f"{len(modern)} amtliche LoD2-Modelle im heutigen Bestand; {sum(1 for b in output if b.get('type')=='lod2' and b.get('special_kind') in ('church','chapel','cemetery_chapel'))} Kirchen/Kapellen mit Originalmodell.",flush=True)
     print(f'{len(used_models)} passende LoD2-Modelle beibehalten; {sum(b.get("special_kind") in ("church","chapel","cemetery_chapel") for b in output)} Kirchen/Kapellen.',flush=True)
     clean=output
     scene["historical"]=clean
