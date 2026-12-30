@@ -941,11 +941,47 @@ def main():
     text_model=os.getenv("FACIDRA_PARCEL_MODEL","gemini-helium")
     raw_path=OUT/"parcel-grid-raw.png";raw_meta=OUT/"parcel-grid-meta.json";ocr_path=OUT/"parcel-grid-ocr.json"
     sig={"version":VERSION,"source":sd,"model":image_model}
-    need_image=args.refresh or not raw_path.exists() or not cached(raw_meta,sig)
+    grid_hash=digest(raw_path.read_bytes()) if raw_path.is_file() else None
+    def saved_dict(path):
+        try:
+            value=read(path)
+            return value if isinstance(value,dict) else {}
+        except (OSError,ValueError,TypeError):return {}
+    previous=saved_dict(raw_meta)
+    old_sig=previous.get("signature") or {}
+    old_sig=old_sig if isinstance(old_sig,dict) else {}
+    prior_grid=saved_dict(OUT/"parcel-grid.json")
+    # Boundary generation metadata is provenance, not a software cache key.
+    # An existing raster remains valid across model/code upgrades, provided
+    # either its original scan or its exact recorded extent and raster hash match.
+    same_scan=old_sig.get("source")==sd
+    same_extent=bool(grid_hash and (
+        (prior_grid.get("bbox")==meta["bbox"] and prior_grid.get("grid_sha256")==grid_hash) or
+        (previous.get("bbox")==meta["bbox"] and previous.get("grid_sha256")==grid_hash)))
+    image_valid=bool(grid_hash and (same_scan or same_extent))
+    if image_valid:
+        try:
+            with Image.open(raw_path) as im:
+                image_valid=im.width==im.height and im.width>0
+                im.verify()
+        except (OSError,ValueError):image_valid=False
+    need_image=args.refresh or not image_valid
     if (args.resume_ocr or (args.refresh_ocr and not args.refresh)) and need_image:
-        raise SystemExit("Passendes Grenzbild fehlt. Bitte zuerst Grenzbild erstellen; keine API-Kosten.")
-    def ocr_signature():return {"version":VERSION,"source":sd,"grid":digest(raw_path.read_bytes()),"model":image_model,"method":"image-ocr-v1","label_revision":3}
-    need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or args.reread_local or not cached(ocr_path,ocr_signature()) or read(ocr_path).get("method")!="image-ocr-v1" or (not args.assign_only and read(ocr_path).get("local_ocr_revision")!=4))
+        reason="Datei fehlt" if not grid_hash else "Originalscan/Kartenausschnitt nicht nachweisbar oder Bilddatei beschädigt"
+        raise SystemExit(f"Grenzbild kann nicht sicher wiederverwendet werden: {reason}. Keine API-Kosten.")
+    if image_valid and not args.refresh and not cached(raw_meta,sig):
+        print("Vorhandenes Grenzbild akzeptiert: gleicher Scan/Kartenausschnitt; ältere Modell- oder Cache-Version ist unerheblich.",flush=True)
+    # OCR results belong to the exact boundary pixels, not to the configured
+    # model name. Keep the label revision check so genuinely outdated labels
+    # are not mistaken for current output.
+    source_hashes={sd}
+    if image_valid and same_extent:
+        source_hashes.update(v for v in (old_sig.get("source"),prior_grid.get("source_sha256")) if isinstance(v,str) and v)
+    def ocr_signature():return {"version":VERSION,"source":sd,"grid":grid_hash,"model":image_model,"method":"image-ocr-v1","label_revision":3}
+    def cached_ocr(path,signature):
+        record=saved_dict(path).get("signature")
+        return isinstance(record,dict) and bool(signature["grid"]) and record.get("grid")==signature["grid"] and record.get("source") in source_hashes and record.get("method")==signature["method"] and record.get("label_revision")==signature["label_revision"]
+    need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or args.reread_local or not cached_ocr(ocr_path,ocr_signature()) or read(ocr_path).get("method")!="image-ocr-v1" or (not args.assign_only and read(ocr_path).get("local_ocr_revision")!=4))
     if args.vision_ocr:
         if need_image:raise SystemExit("Passendes Grenzbild fehlt. Keine API-Anfrage.")
         need_ocr=False
@@ -964,7 +1000,7 @@ def main():
     if need_ocr and not shutil.which("tesseract"):raise SystemExit("Tesseract fehlt: macOS brew install tesseract; Linux apt install tesseract-ocr.")
     key=None
     label_path=OUT/"parcel-grid-labels.png";label_meta=OUT/"parcel-grid-labels-meta.json"
-    need_label=need_ocr and (need_image or args.refresh_ocr or not label_path.exists() or not cached(label_meta,ocr_signature()))
+    need_label=need_ocr and (need_image or args.refresh_ocr or not label_path.exists() or not cached_ocr(label_meta,ocr_signature()))
     if (args.local_only or args.assign_only) and (need_image or need_label or (args.assign_only and need_ocr)):
         raise SystemExit("Passende gespeicherte Grenz-/Nummernkarte fehlt. Keine API-Kosten.")
     if need_image or need_label:
@@ -974,7 +1010,7 @@ def main():
     if need_image:
         print("Gemini zeichnet alle Grenzlinien (ganzer Ausschnitt, 4K) …",flush=True)
         data,usage=image_result(key,image_model,[high_scan(original)],BOUNDARY_PROMPT,"parcel-grid-image")
-        atomic_bytes(raw_path,data);write_json(raw_meta,{"signature":sig,"usage":usage})
+        atomic_bytes(raw_path,data);grid_hash=digest(data);source_hashes={sd};write_json(raw_meta,{"signature":sig,"usage":usage,"bbox":meta["bbox"],"grid_sha256":grid_hash})
         print("Gemini-Grenzbild gespeichert; im Browser sichtbar. Verbrauch:",json.dumps(usage),flush=True)
     else:print("Gespeichertes Grenzbild verwendet (kostenlos).",flush=True)
     if args.boundaries_only:return
@@ -987,18 +1023,18 @@ def main():
             data,usage=image_result(key,image_model,[high_scan(original),grid],LABEL_PROMPT,"parcel-grid-labels")
             atomic_bytes(label_path,data);write_json(label_meta,{"signature":osig,"usage":usage})
             (OUT/"parcel-grid-labels-error.txt").unlink(missing_ok=True)
-        if not label_path.exists() or not cached(label_meta,osig):raise RuntimeError("Gemini-Nummernkarte fehlt.")
+        if not label_path.exists() or not cached_ocr(label_meta,osig):raise RuntimeError("Gemini-Nummernkarte fehlt.")
         if not need_label:print("Gespeicherte Gemini-Nummernkarte wird erneut lokal gelesen (kostenlos).",flush=True)
         readings,rejected=read_label_image(label_path,region)
         if not readings:raise RuntimeError("Keine sicheren OCR-Nummern auf der Gemini-Nummernkarte. Vorhandene Bilder bleiben erhalten.")
-        if not need_label and cached(ocr_path,osig):
+        if not need_label and cached_ocr(ocr_path,osig):
             atomic_bytes(OUT/"parcel-grid-ocr-before-local-upgrade.json",ocr_path.read_bytes())
         raw={"signature":osig,"method":"image-ocr-v1","local_ocr_revision":4,"readings":readings,"unassigned":rejected,"usage":read(label_meta).get("usage",{})}
         write_json(ocr_path,raw)
-    raw=read(ocr_path) if cached(ocr_path,osig) else {}
+    raw=read(ocr_path) if cached_ocr(ocr_path,osig) else {}
     if raw.get("method")=="apple-vision-regions" and not args.vision_ocr:
         backup=OUT/"parcel-grid-ocr-before-vision.json"
-        if cached(backup,osig) and read(backup).get("method")!="apple-vision-regions":
+        if cached_ocr(backup,osig) and read(backup).get("method")!="apple-vision-regions":
             raw=read(backup);write_json(ocr_path,raw)
             print(f"Ursprüngliche Gemini-Daten wiederhergestellt: {len(raw.get('readings',[]))} Lesungen.",flush=True)
         else:raise SystemExit("Nur Apple-Vision-Daten vorhanden. Bitte Nummern und Koordinaten mit Gemini lesen.")
