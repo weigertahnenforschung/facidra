@@ -12,7 +12,9 @@ def read(path):
 def footprint(b):
     if len(b.get("outline",[]))>=3:return make_valid(Polygon(b["outline"],b.get("holes",[])))
     rings=[]
-    for f in b.get("faces",[]):
+    faces=b.get("faces",[])
+    ground=[f for f in faces if f.get("kind")=="ground"]
+    for f in ground or faces:
         if f["kind"] not in ("roof","estimated-roof","ground"):continue
         for ring in f.get("rings",[])[:1]:
             if len(ring)>=3:
@@ -49,7 +51,9 @@ def modern_named_features(path,proj,cx,cy):
         except (OSError,ValueError):continue
         for item in items:
             t=item.get("tags",{});name=t.get("name")
-            if not name or not isinstance(name,str):continue
+            if not name or not isinstance(name,str):
+                if t.get("amenity")!="place_of_worship" and t.get("building") not in ("church","chapel","cathedral"):continue
+                name=""
             key=(item.get("type"),item.get("id"))
             if key in found:continue
             try:
@@ -105,7 +109,9 @@ def build_details(path, scene=None, meta=None):
         chosen=max(options,key=lambda item:item[0].intersection(fp).area,default=None)
         if chosen is not None and not fp.is_empty and chosen[0].intersection(fp).area<=0:chosen=None
         g,pr=chosen if chosen else (fp,{})
+        if b.get("grid_region_id") is not None:g=fp
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
+        if b.get("historical_model_match"):details[-1]["modern_match"]=True
         details[-1].update(named(fp,{"church","castle","building"}))
         if b.get("building_use"):details[-1]["building_use"]=b["building_use"]
         if b.get("building_use_evidence"):details[-1]["building_use_evidence"]=b["building_use_evidence"]
