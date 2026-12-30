@@ -976,7 +976,7 @@ export function makeBuildings(data,items,texture,custom={}){
 
 
 // Selection keeps batched building meshes and their shadow performance intact.
-export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true,rayForNDC=null,pickPerson=null,onNonPersonPick=()=>{},housePeople=()=>[],onPersonSelect=()=>{},onSpawn=null}){
+export function installBuildingPicker({renderer,camera,scene,data,getGroup,ground,container,details=null,onChange=()=>{},isHistorical=()=>true,rayForNDC=null,pickPerson=null,onNonPersonPick=()=>{},housePeople=()=>[],onPersonSelect=()=>{},onSpawn=null,onFocusBuilding=null}){
  let fences=null;const overlay=new THREE.Group(), cadastral=new THREE.Group();scene.add(overlay,cadastral);
  const ray=new THREE.Raycaster(),mouse=new THREE.Vector2(),canvas=renderer.domElement,events=new AbortController();
  const panel=document.createElement('section');panel.hidden=true;
@@ -994,15 +994,35 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
  toggle.style.cssText='padding:8px;cursor:pointer';toggle.textContent='Flurstücke';
  const compact=location.pathname.endsWith('/historical-view.html')&&!document.body.classList.contains('embed');
  if(compact){toolbar.classList.add('historical-cadastre-toolbar');toolbar.style.top='auto';toolbar.style.left='auto';toolbar.style.bottom='40px';toolbar.style.right='12px';for(const [btn,label,svg] of [[numbers,'Hausnummern','<path d="m3 10 9-7 9 7v11H3z"/><path d="M9 13h6m-6 4h6"/>'],[toggle,'Flurstücke','<path d="M3 3h18v18H3zM3 10l18 4M10 3l4 18"/>']]){btn.title=label;btn.setAttribute('aria-label',label);btn.style.cssText='width:32px;height:32px;padding:5px;cursor:pointer';btn.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">'+svg+'</svg>'}}
- toolbar.append(numbers,toggle);container.append(toolbar);
+ const monumentsButton=document.createElement('button');monumentsButton.type='button';monumentsButton.textContent='Denkmäler';monumentsButton.title='Denkmalbefunde und tatsächlich übernommene Architektur';monumentsButton.onclick=showMonuments;
+ toolbar.append(numbers,toggle,monumentsButton);container.append(toolbar);
  toggle.onclick=()=>{showParcels=!showParcels;if(!compact)toggle.textContent='Flurstücke';toggle.setAttribute('aria-pressed',String(showParcels));toggle.style.background=showParcels?'#d1e8d5':'white';if(!showParcels&&selected?.kind==='parcel')clear();if(selected?.kind==='house')selectHouse(selected.i);refreshCadastre();onChange()};
  housesList.onchange=()=>{if(housesList.value!=='')selectHouse(Number(housesList.value))};
  plotsList.onchange=()=>{if(plotsList.value!=='')selectParcel(Number(plotsList.value))};
- function updateMode(){if(fences)fences.visible=isHistorical();toolbar.hidden=!details?.annotated||!isHistorical();cadastral.visible=!!details?.annotated&&(showCadastre||showParcels)&&isHistorical();onChange()}
+ function updateMode(){if(fences)fences.visible=isHistorical();toolbar.hidden=!isHistorical();numbers.hidden=toggle.hidden=!details?.annotated;cadastral.visible=!!details?.annotated&&(showCadastre||showParcels)&&isHistorical();onChange()}
  const format=n=>Number.isFinite(n)?'ca. '+Math.round(n).toLocaleString('de-DE')+' m²':'nicht verfügbar';
  function clear(){selected=null;housesList.value='';plotsList.value='';for(const o of [...overlay.children]){overlay.remove(o);o.geometry.dispose();o.material.dispose()}panel.hidden=true;onChange()}
  function row(label,value){const r=document.createElement('div');r.style.marginTop='5px';const b=document.createElement('b');b.textContent=label+': ';r.append(b,document.createTextNode(value));panel.append(r)}
  function title(value){panel.replaceChildren();const h=document.createElement('strong');h.style.fontSize='16px';h.textContent=value;const btn=document.createElement('button');btn.textContent='×';btn.setAttribute('aria-label','Auswahl schließen');Object.assign(btn.style,{float:'right',padding:'0 7px',fontSize:'20px',cursor:'pointer',lineHeight:'1.2'});btn.onclick=clear;panel.append(btn,h);panel.hidden=false}
+ function monumentEffects(d){
+  const a=d?.monument?.architecture||{},m=d?.monument_model;
+  const applied=[];if(m?.faces?.length){if(m.estimated_roof_form&&a.roof_forms?.length===1)applied.push('Dachform: '+a.roof_forms[0]);if(Number(m.estimated_storeys)>0)applied.push('Geschosse: '+m.estimated_storeys)}
+  return applied;
+ }
+ function showMonuments(){
+  clear();title('Denkmäler');const entries=(details?.buildings||[]).map((d,i)=>({d,i})).filter(({d})=>d?.monument);
+  const modeled=entries.filter(({d})=>d.monument_model?.faces?.length);
+  row('Zugeordnet',String(entries.length));row('Architektonisch angepasst',String(modeled.length));
+  if(!entries.length){row('Status','Für diese veröffentlichte Rekonstruktion sind keine Denkmalbefunde hinterlegt.');return}
+  for(const {d,i} of entries){
+   const button=document.createElement('button');button.type='button';button.style.cssText='display:block;width:100%;margin-top:8px;padding:8px 10px;text-align:left;background:#f4f4ed;border:1px solid #d5dad3;border-radius:7px;cursor:pointer;color:#26332b;white-space:normal';
+   const name=document.createElement('strong');name.textContent=d.monument.name||d.monument.monument_id||'Baudenkmal';button.append(name);
+   const desc=document.createElement('small');desc.style.cssText='display:block;margin-top:3px;color:#58685d';desc.textContent=monumentEffects(d).join(' · ')||(d.monument_model?.faces?.length?'Geometrie angepasst; Einzelmerkmale nicht dokumentiert':'Nur als Quelle erfasst');button.append(desc);
+   button.onclick=()=>{selectHouse(i);const b=getGroup()?.userData.items[i],points=(b?.faces||[]).flatMap(f=>f.rings?.[0]||[]);if(points.length){const bounds=new THREE.Box3().setFromPoints(points.map(p=>new THREE.Vector3(p[0],p[1]-data.minElevation,p[2])));onFocusBuilding?.(bounds.getCenter(new THREE.Vector3()),bounds.getSize(new THREE.Vector3()).length())}};
+   panel.append(button);
+  }
+  onChange();
+ }
  function spawnAction(x,z,road=false){if(!onSpawn||!Number.isFinite(x)||!Number.isFinite(z))return;const btn=document.createElement('button');btn.type='button';btn.textContent='Hier hinstellen';btn.style.cssText='display:block;width:100%;margin:12px 0 7px;padding:8px 10px;background:#315a46;color:white;border:0;border-radius:6px;cursor:pointer;font:600 13px system-ui';btn.onclick=()=>{if(onSpawn({x,z,road})===false)btn.textContent='Kein sicherer Standort gefunden'};panel.append(btn)}
  function ringCenter(r){if(!r?.length)return null;return r.reduce((a,p)=>[a[0]+p[0]/r.length,a[1]+p[1]/r.length],[0,0])}
 
@@ -1296,7 +1316,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   if((d?.building_use||b.building_use)==='economy'){if(!d?.historical_name&&!d?.modern_name)row('Art','Ökonomiegebäude');row('Bauweise','Holzfassade modelliert; Nutzung aus der Kartenfarbe abgeleitet')}
   if(['castle_ruin','castle_tower'].includes(b.special_kind))row('Bauform','Mauerwerk und Höhen rekonstruiert');
   row('Grundfläche',format(d?.area_m2??area(b)));if(isHistorical()&&b.estimated_storeys)row('Geschosse',b.estimated_storeys+(d?.monument_model?' (nach Denkmalangabe, Höhe geschätzt)':' (modellierte Schätzung)'));
-  if(d?.monument){const m=d.monument,a=m.architecture||{};row('Baudenkmal',m.monument_id);if(m.address)row('Adresse heute',m.address);if(a.dates?.length)row('Datierung',a.dates.join(' · '));if(a.roof_forms?.length)row('Dachform (Denkmalliste)',a.roof_forms.join(' / '));if(a.storeys)row('Geschosse (Denkmalliste)',String(a.storeys));if(a.features?.length)row('Architekturmerkmale',a.features.join(' · '));row('Historischer Bezug',d.monument_model?'Dachform / Geschosse nach Quelle modelliert; exakte Maße geschätzt':a.period_compatible?'Datierung passt; komplexe oder vorhandene Geometrie unverändert':'Heutiger Denkmalbefund; Bauform für das historische Jahr nicht bestätigt');row('Quelle',m.source+' · '+m.license);if(m.url){const a=document.createElement('a');a.href=m.url;a.target='_blank';a.rel='noopener';a.textContent='Denkmallisten-Eintrag öffnen';panel.append(a)}}
+  if(d?.monument){const m=d.monument,a=m.architecture||{};row('Baudenkmal',m.monument_id);if(m.address)row('Adresse heute',m.address);if(a.dates?.length)row('Datierung',a.dates.join(' · '));if(a.roof_forms?.length)row('Dachform (Denkmalliste)',a.roof_forms.join(' / '));if(a.storeys)row('Geschosse (Denkmalliste)',String(a.storeys));if(a.features?.length)row('Architekturmerkmale',a.features.join(' · '));const effects=monumentEffects(d);row('Im 3D-Modell umgesetzt',effects.length?effects.join(' · '):d.monument_model?.faces?.length?'Geometrie angepasst; Einzelmerkmale nicht dokumentiert':'Keine nachgewiesene Geometrieänderung');if(effects.length)row('Maße','Gebäude- und Dachhöhen sind angenähert');if(a.features?.length)row('Weitere Merkmale','Dokumentiert, nicht automatisch umgesetzt');row('Historischer Bezug',a.period_compatible?'Datierung mit Rekonstruktionsjahr vereinbar':'Heutiger Denkmalbefund; Bauform für das historische Jahr nicht bestätigt');row('Quelle',m.source+' · '+m.license);if(m.url){const a=document.createElement('a');a.href=m.url;a.target='_blank';a.rel='noopener';a.textContent='Denkmallisten-Eintrag öffnen';panel.append(a)}if(m.official_url){const link=document.createElement('a');link.href=m.official_url;link.target='_blank';link.rel='noopener';link.style.display='block';link.textContent='Bayerischen Denkmal-Atlas öffnen';panel.append(link)}}
   if(d?.historical_object){const o=d.historical_object;if(o.start)row('Datierung / Beginn',String(o.start));row('Historischer Nachweis',o.source+' · '+o.license);if(o.url){const a=document.createElement('a');a.href=o.url;a.target='_blank';a.rel='noopener';a.textContent='Quelle öffnen';panel.append(a)}if(d.waterwheel)row('Mühlrad','Modellierte Lage und Bewegung (Näherung)')}
   if(isHistorical()){
    row('Heutiger Bestand',d?.modern_match===true?'Ähnlicher Grundriss am selben Ort gefunden':d?.modern_match===false?'Kein passender heutiger Grundriss erkannt':'Nicht sicher zugeordnet');
