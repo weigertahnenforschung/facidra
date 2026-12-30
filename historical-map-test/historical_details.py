@@ -108,6 +108,7 @@ def build_details(path, scene=None, meta=None):
         details.append({"area_m2":round(g.area,1) if g.area else None,"modern_match": bool(pr["matched"]) if "matched" in pr else None})
         details[-1].update(named(fp,{"church","castle","building"}))
         if b.get("building_use"):details[-1]["building_use"]=b["building_use"]
+        if b.get("building_use_evidence"):details[-1]["building_use_evidence"]=b["building_use_evidence"]
         if b.get("special_kind"):
             details[-1]["special_kind"]=b["special_kind"];details[-1]["modern_match"]=b.get("church_modern_match",details[-1]["modern_match"])
         outlines.append(g)
@@ -192,7 +193,7 @@ def build_details(path, scene=None, meta=None):
     land=np.asarray(Image.open(mask_path).convert("RGB")) if mask_path.exists() else None
     raw_mask=path/"gemini-raw.png"
     raw_land=np.asarray(Image.open(raw_mask).convert("RGB")) if raw_mask.exists() else None
-    palette=[(0,0,0),(0,0,255),(86,169,66),(255,255,0),(64,100,60),(139,69,19),(255,0,255),(142,135,125),(64,64,64),(0,166,166),(192,96,32),(112,128,224),(255,128,0),(212,0,0),(102,51,153),(0,200,255)]
+    palette=[(0,0,0),(0,0,255),(86,169,66),(255,255,0),(64,100,60),(139,69,19),(255,0,255),(142,135,125),(64,64,64),(0,166,166),(192,96,32),(112,128,224),(255,128,0),(212,0,0),(102,51,153),(0,200,255),(164,198,57),(255,102,204)]
     def classify(g):
         if land is None:return "unknown"
         h,w=land.shape[:2]; x0,z0,x1,z1=g.bounds
@@ -205,7 +206,7 @@ def build_details(path, scene=None, meta=None):
         if not len(pixels):return "unknown"
         counts=[int(np.all(pixels==color,axis=1).sum()) for color in palette]
         k=int(np.argmax(counts))
-        return ["building","water","vegetation","field","forest","road","unknown","yard","building","cemetery","road","road","road","building","building","building"][k] if counts[k]>=len(pixels)*.45 else "unknown"
+        return ["building","water","vegetation","field","forest","road","unknown","yard","building","cemetery","road","road","road","building","building","building","kitchen_garden","well"][k] if counts[k]>=len(pixels)*.45 else "unknown"
     def garden_from_raw(g):
         if raw_land is None:return False
         from shapely.affinity import translate
@@ -241,7 +242,7 @@ def build_details(path, scene=None, meta=None):
         if not g.is_valid:continue
         p["land_use"]=classify(g)
         if p["land_use"] in ("vegetation","unknown","field") and garden_from_raw(g):p["land_use"]="garden"
-        if p["land_use"]=="garden" and 8<=g.area<=3500 and not p.get("clipped"):
+        if p["land_use"] in ("garden","kitchen_garden") and 8<=g.area<=3500 and not p.get("clipped"):
             simple=g.simplify(.45,preserve_topology=True)
             if simple.geom_type=="Polygon":p["fence_ring"]=[[round(x,3),round(z,3)] for x,z in simple.exterior.coords]
         p.update(named(g,{p["land_use"]}))
@@ -250,7 +251,7 @@ def build_details(path, scene=None, meta=None):
             # Transfer a printed building name only on substantial unique overlap.
             hits=[i for i,f in enumerate(outlines) if not f.is_empty and f.intersection(g).area>=.55*g.area and f.intersection(g).area>=.5*f.area]
             if len(hits)==1:details[hits[0]]["historical_name"]=p["historical_name"]
-        if p["land_use"] in ("road","water","cemetery"):
+        if p["land_use"] in ("road","water","cemetery","well"):
             p.update(number="",house_number=None,evidence="",ownership_group=None,ownership_inferred=False,label_kind="",readings=[],number_conflict=False,ownership_excluded=True,adjacent_buildings=[])
             continue
         p["adjacent_buildings"]=[i for i,f in enumerate(outlines) if not f.is_empty and f.distance(g)<=2.0] if p["number"] or p["house_number"] else []
