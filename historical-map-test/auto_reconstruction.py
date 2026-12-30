@@ -4,7 +4,7 @@ from collections import deque
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request,urlopen
-from place_registry import ROOT,BASE,BUILTIN,places,register,set_extent,source_version,reconstruction_dir,region,region_label,number_ocr,set_number_ocr
+from place_registry import ROOT,BASE,BUILTIN,places,register,set_extent,source_version,reconstruction_dir,region,region_label,number_ocr,set_number_ocr,rename_place,validate_display_name
 
 def validate_extent(extent,source_region="by"):
     lon=float(extent["lon"]);lat=float(extent["lat"]);size=int(extent["size"])
@@ -51,6 +51,30 @@ class Dashboard:
         if not marker.is_file() or not self.complete(slug):return False
         return all(not (path/f).exists() or (path/f).stat().st_mtime_ns<=marker.stat().st_mtime_ns for f in ("manifest.json","details.json","scene.json","ground.png","parcel-verified.json","house-annotations.json","parcel-grid.json","terrain-correction.json"))
 
+    def ever_published(self,slug):
+        return any((BASE/slug).glob("reconstruction-*/auto-published.json")) or any((BASE/".reset-backups"/slug).glob("*/reconstruction-*/auto-published.json"))
+
+    def rename(self,body):
+        slug=body.get("id")
+        name=validate_display_name(body.get("name"))
+        with self.lock:
+            if self.running:raise ValueError("Eine Rekonstruktion läuft bereits.")
+            if not any(item["id"]==slug for item in self.saved()):raise ValueError("Nur gespeicherte Orte können umbenannt werden.")
+            known_public=self.ever_published(slug)
+            key=str(body.get("supabase") or self.supabase).strip()
+            if known_public and not key:return {"needsKey":True}
+            public_updated=False
+            if key:
+                import importlib.util
+                spec=importlib.util.spec_from_file_location("publisher",ROOT/"publish-reconstruction.py")
+                publisher=importlib.util.module_from_spec(spec);spec.loader.exec_module(publisher)
+                try:public_updated=publisher.rename_catalog_place(slug,name,key)
+                except RuntimeError as exc:raise ValueError("Öffentlicher Ortsname konnte nicht aktualisiert werden: "+str(exc).replace(key,"[Schlüssel entfernt]")) from None
+                self.supabase=key
+            rename_place(slug,name)
+            self.search_cache.clear()
+            return {"name":name,"publicUpdated":public_updated,"state":self.status()}
+
     def saved(self):
         with self.lock:
             items=[]
@@ -75,7 +99,8 @@ class Dashboard:
         q=q.strip()[:100]
         if len(q)<2:return []
         with self.lock:
-            local=[dict(id=s,name=v[0],label=v[0]+" · "+region_label(s),region=region(s),numberOCR=number_ocr(s),size=v[3],lon=v[1],lat=v[2],ready=self.complete(s),published=self.published(s)) for s,v in places().items() if q.casefold().replace("ü","u") in v[0].casefold().replace("ü","u") or q.casefold() in s]
+            originals=places(False)
+            local=[dict(id=s,name=v[0],label=v[0]+" · "+region_label(s),region=region(s),numberOCR=number_ocr(s),size=v[3],lon=v[1],lat=v[2],ready=self.complete(s),published=self.published(s)) for s,v in places().items() if q.casefold().replace("ü","u") in v[0].casefold().replace("ü","u") or q.casefold().replace("ü","u") in originals[s][0].casefold().replace("ü","u") or q.casefold() in s]
             if q.casefold() in self.search_cache:return local+self.search_cache[q.casefold()]
         query=urlencode({"q":q,"limit":12,"lang":"de","bbox":"7.4,47.26,13.85,50.57"})
         req=Request("https://photon.komoot.io/api/?"+query,headers={"User-Agent":"Facidra private historical reconstruction/1.0"})
@@ -95,6 +120,7 @@ class Dashboard:
                 oid=str(prop.get("osm_id","")); ot=str(prop.get("osm_type","")).lower()
                 if not oid.isdigit() or ot not in ("n","w","r","node","way","relation"):continue
                 slug="osm-"+ot[0]+"-"+oid
+                if slug in places():continue
                 size=1400 if kind=="city" else 1000 if kind=="town" else 840
                 label=" · ".join(dict.fromkeys(str(x) for x in (name,prop.get("city"),prop.get("county"),"Baden-Württemberg" if source_region=="bw" else "Bayern") if x))
                 item=dict(id=slug,name=name,label=label,region=source_region,numberOCR=(source_region!="bw"),size=size,lon=lon,lat=lat,ready=self.complete(slug),published=self.published(slug))
