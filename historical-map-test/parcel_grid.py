@@ -544,90 +544,127 @@ def refine_buildings(meta,parcels,ownership=None):
         g=Polygon(p["boundary"],p.get("holes",[]))
         if not g.is_valid:continue
         g=affine_transform(g,[size/1000,0,0,size/1000,-size/2+dx,-size/2-dy])
-        if g.area>=7:regions.append((g,p))
-    classify_numeric_labels(scene,parcels,meta)
-    if ownership:ownership(scene)
+        if g.area>=4:regions.append((g,p))
+    if not regions:raise RuntimeError('Keine verwertbaren Grenzflächen; Gebäude bleiben unverändert.')
     with rasterio.open(SOURCE/"terrain.tif") as ds:terrain=ds.read(1)
     import math
+    from reconstruction import PALETTE, SPECIAL_COLORS, CHURCH, ECONOMY, RUIN, TOWER
+    from PIL import Image
+    # The registered semantic raster supplies building evidence independently
+    # of modern footprint matches (which may already have merged houses).
+    rgb=np.asarray(Image.open(OUT/"mask.png").convert("RGB"))
+    building_mask=np.all(rgb==PALETTE[0],axis=2)
+    for code in (CHURCH,ECONOMY,RUIN,TOWER):
+        building_mask|=np.all(rgb==SPECIAL_COLORS[code],axis=2)
+    economy_mask=np.all(rgb==SPECIAL_COLORS[ECONOMY],axis=2)
+    ih,iw=building_mask.shape
+    def support(g):
+        x0,z0,x1,z1=g.bounds
+        a=max(0,int(math.floor((x0/size+.5)*iw)));b=max(0,int(math.floor((z0/size+.5)*ih)))
+        c=min(iw,int(math.ceil((x1/size+.5)*iw))+1);d=min(ih,int(math.ceil((z1/size+.5)*ih))+1)
+        if c<=a or d<=b:return 0.,0.
+        region_mask=np.zeros((d-b,c-a),np.uint8)
+        def points(r):
+            return np.round([[(x/size+.5)*iw-a,(z/size+.5)*ih-b] for x,z in r.coords]).astype(np.int32)
+        cv2.fillPoly(region_mask,[points(g.exterior)],1)
+        for hole in g.interiors:cv2.fillPoly(region_mask,[points(hole)],0)
+        n=int(region_mask.sum())
+        if not n:return 0.,0.
+        return float(np.count_nonzero(building_mask[b:d,a:c]&region_mask)/n),float(np.count_nonzero(economy_mask[b:d,a:c]&region_mask)/n)
+    original=scene["historical"]
+    fps=[footprint(b) for b in original]
+    fps=[make_valid(g) if not g.is_valid else g for g in fps]
+    tree=STRtree(fps)
+    chosen=[]
+    for g,p in regions:
+        overlaps=[]
+        for j in tree.query(g):
+            j=int(j);a=g.intersection(fps[j]).area
+            if a>=.5:overlaps.append((a,j))
+        overlaps.sort(reverse=True)
+        if not overlaps:best=0.;owner=None
+        else:best,owner=overlaps[0]
+        sem,econ=support(g)
+        # One black/orange-delimited cell = at most one building. Number and
+        # ownership grouping must NEVER merge separate geometric cells.
+        if not (sem>=.67 or (sem>=.43 and best/g.area>=.75)):continue
+        if p.get("open_at_edge") and best/g.area<.70:continue
+        chosen.append((g,p,owner,econ,overlaps))
     output=[];changed=0
     rejected=list(scene.get("building_cleanup",{}).get("removed",[]))
     removed_shapes=[Polygon(v["outline"],v.get("holes",[])) for v in rejected if len(v.get("outline",[]))>=3]
-    # Original matched buildings own their footprint; subdivision must not
-    # generate decorative strips along the edge of those footprints.
-    retained_fps=[footprint(b) for b in scene["historical"] if b.get("type")=="lod2" or str(b.get("id","")).startswith(("osm-","DEBY_LOD2"))]
-    retained_fps=[g for g in retained_fps if not g.is_empty]
-    retained_tree=STRtree(retained_fps)
-    if not regions:raise RuntimeError('Keine verwertbaren Grenzflächen; Gebäude bleiben unverändert.')
-    def reject(b,fp,reason):
-        if not fp.is_empty:removed_shapes.append(fp)
-        rect=fp.minimum_rotated_rectangle
-        dims=[math.dist(a,c) for a,c in zip(list(rect.exterior.coords),list(rect.exterior.coords)[1:])] if rect.geom_type=='Polygon' else [0]
-        rejected.append({'id':b['id'],'width':round(min(dims),2),'length':round(max(dims),2),'area':round(fp.area,2),'reason':reason})
-    region_tree=STRtree([g for g,p in regions])
-    for b in scene["historical"]:
-        fp=footprint(b)
-        if fp.is_empty or fp.area<7:output.append(b);continue
-        candidates=[]
-        for ri in region_tree.query(fp):
-            g,p=regions[int(ri)]
-            overlap=g.intersection(fp).area
-            if overlap/g.area>=.75 and overlap>=7:
-                candidates.append((g,p))
-        coverage=unary_union([g for g,p in candidates]).intersection(fp).area/fp.area if candidates else 0
-        # Older cached scenes may already contain thin artificial leftovers.
-        # Only discard them here when beside a confirmed modern footprint and
-        # lacking a real, independently numbered matching house region.
-        if b.get("type")=="estimated" and not b.get("special_kind") and not str(b.get("id","")).startswith(("osm-","DEBY_LOD2")):
-            adjacent=any(fp.distance(retained_fps[int(j)])<.9 for j in retained_tree.query(fp.buffer(.9)))
-            numbered=any(p.get("label_kind")=="house" and p.get("number") and g.intersection(fp).area/fp.area>=.75 and g.intersection(fp).area/g.area>=.75 for g,p in candidates)
-            if adjacent and not numbered and not substantial_remainder(fp):
-                reject(b,fp,"Schmaler künstlicher Rest neben zugeordnetem Bestandsgebäude");continue
-        if coverage<.80:
-            rect=fp.minimum_rotated_rectangle
-            dims=[math.dist(a,c) for a,c in zip(list(rect.exterior.coords),list(rect.exterior.coords)[1:])] if rect.geom_type=='Polygon' else [0]
-            length=max(dims)
-            effective=fp.area/max(length,.01)
-            compactness=4*math.pi*fp.area/max(fp.length**2,.01)
-            # Curved paths can have a wide bounding box despite being thin.
-            strip_width=2*fp.area/max(fp.length,.01)
-            if coverage<.15 and not b.get('special_kind') and b.get('type')=='estimated' and length>=15 and ((length/max(min(dims),.01)>=5 and effective<4) or (compactness<.18 and strip_width<4)):
-                reject(b,fp,'Wegverdacht: schmaler oder gekrümmter Streifen ohne passenden Grenzumriss');continue
-            output.append(b);continue
-        if b.get('type')!='estimated' or b.get("special_kind"):
-            # Preserve original detailed roof, tower and wall geometry.
-            output.append(b);continue
-        pieces=[]
-        for j,(g,p) in enumerate(candidates):
-            smooth=g.simplify(max(.30,size/4096*1.5),preserve_topology=True)
-            owners=[retained_fps[int(i)] for i in retained_tree.query(smooth) if smooth.intersection(retained_fps[int(i)]).area>.4]
-            # Do not trim authoritative LoD2 models themselves. Only a
-            # regenerated estimated region is constrained/subtracted.
-            clipped=smooth.difference(unary_union(owners)) if owners else smooth
-            generated=bool(owners or b.get("split_remainder"))
-            valid=substantial_remainder(clipped) if generated else parts(clipped)
-            for k,q in enumerate(valid):
-                if q.area<7:continue
-                world=affine_transform(q,[1,0,0,-1,cx,cy])
-                item=model_building(world,terrain,str(b["id"])+"-grid-"+str(j)+"-"+str(k),{"height":4.0} if b.get("building_use")=="economy" else None)
-                if b.get("building_use"):item["building_use"]=b["building_use"]
-                if generated:item["split_remainder"]=True
-                pieces.append(item)
-        if pieces:output.extend(pieces);changed+=1
-        else:output.append(b)
-    clean=[]
-    for b in output:
-        fp=footprint(b)
-        if b.get("type")=="estimated" and not b.get("special_kind") and not fp.is_empty:
-            rect=fp.minimum_rotated_rectangle
-            if rect.geom_type=="Polygon":
-                c=list(rect.exterior.coords)
-                dims=[math.dist(c[i],c[i+1]) for i in range(4)]
-                width,length=min(dims),max(dims)
-                effective=fp.area/max(length,.01)
-                if length>=12 and length/max(width,.01)>=7 and effective<2.2:
-                    reject(b,fp,"Extrem schmaler, langgezogener Grundriss")
-                    continue
-        clean.append(b)
+    by_owner={}
+    for i,(g,p,owner,econ,overlaps) in enumerate(chosen):
+        for a,j in overlaps:
+            if a>=max(2.,g.area*.12):by_owner.setdefault(j,[]).append(i)
+    cell_tree=STRtree([g for g,*_ in chosen])
+    preserved=set()
+    # Keep detailed actual geometry only for a clear, one-to-one historical match.
+    # Churches/ruins remain special, but ordinary present-day merged buildings do not.
+    for j,b in enumerate(original):
+        fp=fps[j]
+        if fp.is_empty:continue
+        ids=by_owner.get(j,[])
+        if b.get("special_kind") or b.get("type")=="ruin":
+            preserved.add(j);continue
+        if b.get("type")!="lod2" and not str(b.get("id","")).startswith(("osm-","DEBY_LOD2")):continue
+        if len(ids)!=1:continue
+        g=chosen[ids[0]][0]
+        inter=fp.intersection(g).area
+        if inter/g.area>=.94 and fp.difference(g).area<=min(.7,fp.area*.025):
+            if all(int(k)==ids[0] or fp.intersection(chosen[int(k)][0]).area<.15 for k in cell_tree.query(fp)):
+                preserved.add(j)
+    retained=[fps[j] for j in preserved]
+    retained_tree=STRtree(retained)
+    output.extend(original[j] for j in sorted(preserved))
+    # Simplify each individual region without global bounding boxes or morphological
+    # opening. Neighbouring independently simplified outlines cannot overlap.
+    allocated=[];built_cells={};tol=min(.38,max(.14,size/4096*.8))
+    def create(g,ident,source,economy,region_id=None):
+        world=affine_transform(g,[1,0,0,-1,cx,cy])
+        item=model_building(world,terrain,ident,{"height":4.0} if economy else None)
+        if economy:item["building_use"]="economy"
+        elif source and source.get("building_use") and region_id is None:item["building_use"]=source["building_use"]
+        if region_id is not None:item["grid_region_id"]=region_id;item["footprint_locked"]=True
+        output.append(item)
+    # Use the exact grid coverage to resolve the rare overlap introduced by
+    # simplification, without expanding into a neighbouring region.
+    for i,(g,p,owner,econ,overlaps) in enumerate(chosen):
+        occupied=[retained[int(k)] for k in retained_tree.query(g) if retained[int(k)].intersection(g).area>.05]
+        if occupied and unary_union(occupied).intersection(g).area>=g.area*.80:continue
+        smooth=g.simplify(tol,preserve_topology=True)
+        neighbours=[chosen[int(k)][0] for k in cell_tree.query(smooth) if int(k)!=i]
+        if neighbours:smooth=smooth.difference(unary_union(neighbours))
+        previous=[q for k in cell_tree.query(smooth.buffer(tol)) for q in built_cells.get(int(k),[])]
+        if previous:smooth=smooth.difference(unary_union(previous))
+        if occupied:smooth=smooth.difference(unary_union(occupied))
+        # Never split a genuine L-shaped cell into rectangular residual pieces.
+        for k,q in enumerate(parts(make_valid(smooth))):
+            if q.area<4:continue
+            source=original[owner] if owner is not None else None
+            create(q,f"grid-{p['region_id']}-{i}-{k}",source,econ>=.48 or (econ>=.25 and source and source.get("building_use")=="economy"),p["region_id"])
+            allocated.append(q);built_cells.setdefault(i,[]).append(q);changed+=1
+    allocated_tree=STRtree(allocated)
+    # Unmatched source footprints are a fallback only. Never keep a second
+    # whole building over grid-defined cells, or create little subtraction scraps.
+    for j,b in enumerate(original):
+        if j in preserved:continue
+        fp=fps[j]
+        if fp.is_empty:continue
+        overlaps=[allocated[int(k)] for k in allocated_tree.query(fp) if allocated[int(k)].intersection(fp).area>.05]
+        occupied=overlaps+[retained[int(k)] for k in retained_tree.query(fp) if retained[int(k)].intersection(fp).area>.05]
+        if not occupied:
+            if fp.area>=4:output.append(b)
+            continue
+        union=unary_union(occupied)
+        if fp.intersection(union).area/fp.area>=.15:continue
+        for k,q in enumerate(substantial_remainder(fp.difference(union))):
+            if q.area>=.80*fp.area:
+                create(q,f"{b['id']}-grid-fallback-{k}",b,b.get("building_use")=="economy");changed+=1
+    clean=output
+    scene["historical"]=clean
+    classify_numeric_labels(scene,parcels,meta)
+    if ownership:ownership(scene)
     from PIL import Image,ImageDraw
     import io
     base=Image.open(OUT/"registered.png").convert("RGBA")
