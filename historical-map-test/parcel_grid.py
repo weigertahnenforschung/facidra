@@ -946,8 +946,10 @@ def main():
     parser.add_argument("--refresh",action="store_true",help="Grenzbild und OCR neu abrufen (kostenpflichtig)")
     parser.add_argument("--refresh-ocr",action="store_true",help="Nur Nummern neu lesen")
     parser.add_argument("--resume-ocr",action="store_true",help="Nur Gemini-Nummernkarte ergänzen; vorhandenes Grenzbild und Boden bleiben erhalten")
+    parser.add_argument("--skip-ocr",action="store_true",help="Flächen und Gebäude ohne Nummern verarbeiten; keine Nummernkarte/OCR")
     parser.add_argument("--boundaries-only",action="store_true",help="Nur Grenzbild erzeugen, keine OCR-Anfrage")
     args=parser.parse_args()
+    if args.skip_ocr and (args.vision_ocr or args.assign_only or args.reread_local or args.preview_ocr or args.refresh_ocr or args.resume_ocr):parser.error("--skip-ocr steht im Konflikt mit einer expliziten OCR-Aktion")
     if args.reread_local:args.local_only=True
     if not (OUT/"scene.json").exists():raise SystemExit("Zuerst die Rekonstruktion dieses Ortes abschließen.")
     source=SOURCE/"historic.png";sd=digest(source.read_bytes());meta=read(OUT/"manifest.json")
@@ -997,7 +999,7 @@ def main():
     def cached_ocr(path,signature):
         record=saved_dict(path).get("signature")
         return isinstance(record,dict) and bool(signature["grid"]) and record.get("grid")==signature["grid"] and record.get("source") in source_hashes and record.get("method")==signature["method"] and record.get("label_revision")==signature["label_revision"]
-    need_ocr=not args.boundaries_only and (need_image or args.refresh_ocr or args.reread_local or not cached_ocr(ocr_path,ocr_signature()) or read(ocr_path).get("method")!="image-ocr-v1" or (not args.assign_only and read(ocr_path).get("local_ocr_revision")!=4))
+    need_ocr=not args.skip_ocr and not args.boundaries_only and (need_image or args.refresh_ocr or args.reread_local or not cached_ocr(ocr_path,ocr_signature()) or read(ocr_path).get("method")!="image-ocr-v1" or (not args.assign_only and read(ocr_path).get("local_ocr_revision")!=4))
     if args.vision_ocr:
         if need_image:raise SystemExit("Passendes Grenzbild fehlt. Keine API-Anfrage.")
         need_ocr=False
@@ -1047,7 +1049,8 @@ def main():
             atomic_bytes(OUT/"parcel-grid-ocr-before-local-upgrade.json",ocr_path.read_bytes())
         raw={"signature":osig,"method":"image-ocr-v1","local_ocr_revision":4,"readings":readings,"unassigned":rejected,"usage":read(label_meta).get("usage",{})}
         write_json(ocr_path,raw)
-    raw=read(ocr_path) if cached_ocr(ocr_path,osig) else {}
+    raw=read(ocr_path) if not args.skip_ocr and cached_ocr(ocr_path,osig) else {}
+    if args.skip_ocr:print("Nummernerkennung bewusst übersprungen; keine Gemini-Nummernkarte und keine OCR.",flush=True)
     if raw.get("method")=="apple-vision-regions" and not args.vision_ocr:
         backup=OUT/"parcel-grid-ocr-before-vision.json"
         if cached_ocr(backup,osig) and read(backup).get("method")!="apple-vision-regions":
@@ -1079,7 +1082,7 @@ def main():
     refine_economy_context(scene,parcels,source_image,meta)
     recover_wells(scene,parcels,source_image,meta);write_json(OUT/"scene.json",scene)
     houses=[{"number":r["number"],"point":r["point"],"region_id":ident} for ident,options in by_region.items() for p in options for r in p.get("readings",[]) if r["kind"]=="house"]
-    write_json(OUT/"parcel-grid.json",{"version":VERSION,"bbox":meta["bbox"],"source_sha256":sd,"grid_sha256":osig["grid"],"ocr_complete":bool(raw),"ocr_method":raw.get("method"),"parcels":parcels,"house_numbers":houses,"readings":raw.get("readings",[]),"unassigned":unassigned})
+    write_json(OUT/"parcel-grid.json",{"version":VERSION,"bbox":meta["bbox"],"source_sha256":sd,"grid_sha256":osig["grid"],"ocr_complete":bool(raw),"ocr_skipped":args.skip_ocr,"ocr_method":raw.get("method"),"parcels":parcels,"house_numbers":houses,"readings":raw.get("readings",[]),"unassigned":unassigned})
     from historical_details import fetch_modern_names
     if not args.local_only and not args.assign_only and not args.vision_ocr:fetch_modern_names(OUT,meta)
     details=build_details(OUT);write_json(OUT/"details.json",details)
