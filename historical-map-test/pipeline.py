@@ -34,10 +34,11 @@ if os.getenv("FACIDRA_EXTENT")=="castle":
     SIZE_M,N=840,2048
     VERSION="phase1-3-castle-v3"
 # Public village/city centres; one square map per place, independent caches.
-from place_registry import places, source_version, extent_suffix
+from place_registry import places, source_version, extent_suffix, region
 PLACES=places()
 if PLACE not in PLACES:raise ValueError("Unbekannter Ort: "+PLACE)
 TITLE=PLACES[PLACE][0]
+REGION=region(PLACE)
 if PLACE!="kallmuenz" or extent_suffix(PLACE):
     TITLE,LON,LAT,SIZE_M=PLACES[PLACE]
     N=2048
@@ -52,6 +53,10 @@ CLASSES = [
 UNKNOWN=9
 PALETTE=np.array([[int(c[k:k+2],16) for k in (1,3,5)] for _,_,c in CLASSES],dtype=np.uint8)
 ATTR="Datenquelle: Bayerische Vermessungsverwaltung – www.geodaten.bayern.de"
+if REGION=="bw":
+    import bw_sources as bw
+    ATTR=bw.attribution()
+    DOP=bw.DOP
 XY = Transformer.from_crs(4326, CRS, always_xy=True)
 LL = Transformer.from_crs(CRS,4326,always_xy=True)
 X,Y=XY.transform(LON,LAT)
@@ -85,9 +90,12 @@ def image_bytes(raw):
 def save_rgb(name,a):
     Image.fromarray(a).save(OUT/name)
 
-def historical(zoom=Z, pixels=N, bbox=None):
+def historical(zoom=Z, pixels=N, bbox=None,source_region=None):
     """Only for a locally authorized private analysis. No restricted outputs in Git."""
     bbox=BBOX if bbox is None else bbox
+    if (source_region or REGION)=="bw":
+        import bw_sources as bw
+        return bw.map_image(fetch,bw.HISTORY,bbox,pixels,history=True)
     meta=json.loads(fetch(HIST_META,"historisch.json"))
     if meta.get("type")!="xyz" or meta.get("tileGridId"):
         raise RuntimeError("Historical tile grid changed; refuse to guess coordinates.")
@@ -117,6 +125,9 @@ def historical(zoom=Z, pixels=N, bbox=None):
     return dst, {"layer":meta["id"],"description":"Uraufnahme (1808–1864)","tile_template":url,"zoom":zoom,"tile_count":len(jobs),"metadata_url":HIST_META,"license":"Private test only; not verified CC BY. Publication requires clearance."}
 
 def dop():
+    if REGION=="bw":
+        a,meta=bw.map_image(fetch,bw.DOP,BBOX,N)
+        return a,meta["url"]
     params={"SERVICE":"WMS","VERSION":"1.1.1","REQUEST":"GetMap","LAYERS":"by_dop20c","STYLES":"","FORMAT":"image/png","TRANSPARENT":"FALSE","SRS":CRS,"BBOX":",".join(f"{v:.6f}" for v in BBOX),"WIDTH":N,"HEIGHT":N}
     url=DOP+"?"+urlencode(params)
     a=image_bytes(fetch(url,f"dop/{PLACE}-{N}-{SIZE_M}{'-centre-v2' if PLACE=='burglengenfeld' else ''}{extent_suffix(PLACE)} .png".replace(" .png",".png")))
@@ -129,6 +140,7 @@ def dop_hd(pixels):
     pixels=int(pixels)
     if pixels==N:return dop()[0]
     if pixels<N or pixels>8192:raise ValueError("DOP-Auflösung außerhalb des unterstützten Bereichs")
+    if REGION=="bw":return bw.map_image(fetch,bw.DOP,BBOX,pixels)[0]
     import hashlib
     key=hashlib.sha256(repr((BBOX,pixels,DOP)).encode()).hexdigest()[:20]
     path=OUT/f"dop-hd-{key}.png"
@@ -155,14 +167,17 @@ def elevation():
     lo_e,lo_n,hi_e,hi_n=BBOX
     dest=np.full((N,N),np.nan,np.float32)
     urls=[]
-    for e in range(math.floor(lo_e/1000),math.floor(hi_e/1000)+1):
-        for n in range(math.floor(lo_n/1000),math.floor(hi_n/1000)+1):
-            name=f"{e}_{n}.tif"; url=f"{DGM}/{name}"
-            raw=fetch(url,f"dgm/{name}"); urls.append(url)
-            with rasterio.MemoryFile(raw) as mem, mem.open() as ds:
-                a=np.full((N,N),np.nan,np.float32)
-                reproject(rasterio.band(ds,1),a,src_transform=ds.transform,src_crs=ds.crs,src_nodata=ds.nodata,dst_transform=GRID,dst_crs=CRS,dst_nodata=np.nan,resampling=Resampling.bilinear)
-                valid=np.isfinite(a); dest[valid]=a[valid]
+    if REGION=="bw":
+        dest,urls=bw.elevation(fetch,BBOX,GRID,N)
+    else:
+        for e in range(math.floor(lo_e/1000),math.floor(hi_e/1000)+1):
+            for n in range(math.floor(lo_n/1000),math.floor(hi_n/1000)+1):
+                name=f"{e}_{n}.tif"; url=f"{DGM}/{name}"
+                raw=fetch(url,f"dgm/{name}"); urls.append(url)
+                with rasterio.MemoryFile(raw) as mem, mem.open() as ds:
+                    a=np.full((N,N),np.nan,np.float32)
+                    reproject(rasterio.band(ds,1),a,src_transform=ds.transform,src_crs=ds.crs,src_nodata=ds.nodata,dst_transform=GRID,dst_crs=CRS,dst_nodata=np.nan,resampling=Resampling.bilinear)
+                    valid=np.isfinite(a); dest[valid]=a[valid]
     if not np.isfinite(dest).all(): raise RuntimeError("Terrain has gaps")
     with rasterio.open(OUT/"terrain.tif","w",driver="GTiff",height=N,width=N,count=1,dtype="float32",crs=CRS,transform=GRID,compress="deflate") as dst: dst.write(dest,1)
     g_y,g_x=np.gradient(dest,SIZE_M/N)
@@ -328,7 +343,7 @@ def geojson(mask):
             bearing=(math.degrees(math.atan2(d[0],d[1]))+180)%180
             center=poly.centroid; lon,lat=LL.transform(center.x,center.y)
             wgs=orient(transform_geom(poly,LL.transform,interleaved=False),sign=1.0)
-            features.append({"type":"Feature","geometry":mapping(wgs),"properties":{"class":CLASSES[cls][0],"color":CLASSES[cls][2],"area_m2":round(poly.area,2),"length_m":round(float(lengths.max()),2),"width_m":round(float(lengths.min()),2),"bearing_deg":round(bearing,2),"centroid":[lon,lat],"status":"unreviewed","interpretation":("meadow/open grassland candidate; pasture or marsh possible" if cls==2 else "automatic candidate"),"source":"Uraufnahme-derived local test"}})
+            features.append({"type":"Feature","geometry":mapping(wgs),"properties":{"class":CLASSES[cls][0],"color":CLASSES[cls][2],"area_m2":round(poly.area,2),"length_m":round(float(lengths.max()),2),"width_m":round(float(lengths.min()),2),"bearing_deg":round(bearing,2),"centroid":[lon,lat],"status":"unreviewed","interpretation":("meadow/open grassland candidate; pasture or marsh possible" if cls==2 else "automatic candidate"),"source":"Historical cadastral map-derived local test" if REGION=="bw" else "Uraufnahme-derived local test"}})
     return {"type":"FeatureCollection","features":features}
 
 def main():
@@ -363,7 +378,7 @@ def main():
     vectors=geojson(mask)
     (OUT/"vectors.geojson").write_text(json.dumps(vectors,separators=(",",":")),encoding="utf-8")
     stats=np.bincount(mask.ravel(),minlength=len(CLASSES))
-    info={"version":VERSION,"place":PLACE,"title":TITLE,"phase":3,"private_only":True,"crs":CRS,"bbox":BBOX,"width":N,"height":N,"pixel_m":SIZE_M/N,"attribution":ATTR,"source":{"historical":history,"dop20":{"url":dop_url,"license":"CC BY 4.0"},"terrain":{"license":"CC BY 4.0",**terrain}},"corners":[LL.transform(x,y) for x,y in [(BBOX[0],BBOX[3]),(BBOX[2],BBOX[3]),(BBOX[2],BBOX[1]),(BBOX[0],BBOX[1])]],"classes":[{"id":i,"class":k,"label":label,"color":c,"pixels":int(count),"area_m2":float(count)*(SIZE_M/N)**2} for i,((k,label,c),count) in enumerate(zip(CLASSES,stats))],"feature_count":len(vectors["features"]),"status":"Unreviewed classification; no alignment correction or reconstruction yet."}
+    info={"version":VERSION,"place":PLACE,"title":TITLE,"phase":3,"private_only":True,"crs":CRS,"bbox":BBOX,"width":N,"height":N,"pixel_m":SIZE_M/N,"attribution":ATTR,"region":REGION,"source":{"historical":history,"dop20":{"url":dop_url,"license":bw.LICENSE if REGION=="bw" else "CC BY 4.0"},"terrain":{"license":bw.LICENSE if REGION=="bw" else "CC BY 4.0",**terrain}},"corners":[LL.transform(x,y) for x,y in [(BBOX[0],BBOX[3]),(BBOX[2],BBOX[3]),(BBOX[2],BBOX[1]),(BBOX[0],BBOX[1])]],"classes":[{"id":i,"class":k,"label":label,"color":c,"pixels":int(count),"area_m2":float(count)*(SIZE_M/N)**2} for i,((k,label,c),count) in enumerate(zip(CLASSES,stats))],"feature_count":len(vectors["features"]),"status":"Unreviewed classification; no alignment correction or reconstruction yet."}
     tmp=manifest.with_suffix(".tmp"); tmp.write_text(json.dumps(info,indent=2,ensure_ascii=False),encoding="utf-8");os.replace(tmp,manifest)
     print(f"Complete: {OUT}")
 if __name__=="__main__":
