@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<script src="/facidra-account-security.js"></script>
+<script src="/facidra-account-security.js"></script><script src="/historical-memories.js?v=1"></script>
 <script>if(!window.facidraGuest)window.facidraEditorAuthBoot=Promise.all([window.facidraLoadAuthSdk(),window.facidraGetPublicConfig()]).catch(()=>null);</script>
 <script src="/facidra-guest.js"></script>
 
@@ -6479,11 +6479,15 @@ function personRecordEvents(person){
                     frame.hidden=false;frame.title='Historical 3D reconstruction';
                     rotating=motionAllowed;refreshOrbitButton();const query=new URLSearchParams({place:historicalPlace.slug,embed:'1',rotate:rotating?'1':'0',surround:'white'});
                     if(historicalHouse)query.set('house',historicalHouse);
-                    query.set('v','historic-photo-jobs-24');frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
+                    query.set('v','historic-memories-25');frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
                     window.addEventListener('message',e=>{if(!valid()||styleVersion!==version||e.origin!==location.origin||e.source!==frame.contentWindow)return;if(e.data?.type==='facidra-historical-orbit'){rotating=!!e.data.rotating;refreshOrbitButton();}if(e.data?.type==='facidra-historical-house')$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+e.data.number;
                     if(e.data?.type==='facidra-historical-ready'){historyReady=true;frame.contentWindow?.postMessage({type:'facidra-historical-people',people:ancestors},location.origin);if(pendingAncestor!==null){sendAncestorFocus(pendingAncestor);pendingAncestor=null}}
                     if(e.data?.type==='facidra-historical-photo-open'){document.body.classList.add('historical-photo-open');warmDesignBackend();}
                     if(e.data?.type==='facidra-historical-photo-close'){document.body.classList.remove('historical-photo-open');}
+                    if(e.data?.type==='facidra-historical-photo-save'){
+                        const request=e.data,source=e.source,place=historicalPlace.name;
+                        (async()=>{let error;try{if(!supabaseClient)throw Error('Sign in to save your memories.');await window.FacidraHistoricalMemories.save(supabaseClient,{...request,place});}catch(err){error=err.message||'Saving failed.'}if(valid()&&styleVersion===version)source.postMessage({type:'facidra-historical-photo-saved',id:request.id,error},location.origin)})();
+                    }
                     if(e.data?.type==='facidra-historical-photo-request'){
                         const request=e.data,source=e.source;
                         const active=()=>valid()&&styleVersion===version;
@@ -6491,7 +6495,8 @@ function personRecordEvents(person){
                         const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
                         (async()=>{try{
                             const {data}=await supabaseClient.auth.getSession();if(!data.session?.access_token)throw Error('Please sign in first.');
-                            const endpoint=HERITAGEPRINT_API+'/api/facidra-historical-photo',headers={Authorization:'Bearer '+data.session.access_token};
+                            const endpoint=HERITAGEPRINT_API+'/api/facidra-historical-photo',headers={Authorization:'Bearer '+data.session.access_token},account=data.session.user.id,place=historicalPlace.name;
+                            const deliver=async result=>{send('result',{image:result.image,model:result.model});if(request.group){let error;try{await window.FacidraHistoricalMemories.save(supabaseClient,{id:request.id,group:request.group,place,effect:request.effect,image:result.image},account)}catch(err){error=err.message||'Saving failed.'}send('saved',{error});}};
                             send('progress',{stage:'Connecting to Photo Studio…'});
                             // Warm the backend before uploading. No paid request is retried.
                             try{await withDeadline(signal=>fetch(HERITAGEPRINT_API+'/api/health',{cache:'no-store',signal}),65000)}catch{}
@@ -6503,20 +6508,20 @@ function personRecordEvents(person){
                                 result=await response.json().catch(()=>({}));
                                 if(!response.ok&&response.status<500)throw Error(result.error||'Photo upload failed (HTTP '+response.status+').');
                                 if(!response.ok&&result.error)throw Error(result.error);
-                                if(result.image){send('result',{image:result.image,model:result.model});return;}
+                                if(result.image){await deliver(result);return;}
                             }
                             const accepted=!!(response?.ok&&result?.id);
                             send('progress',{stage:accepted?'Gemini is generating your image…':'Checking whether the image request reached the server…'});
                             const until=Date.now()+240000;let missingSince=0;
-                            while(active()&&Date.now()<until){
-                                await wait(2400);if(!active())return;
+                            while(Date.now()<until){
+                                await wait(2400);
                                 let status;try{status=await withDeadline(signal=>fetch(endpoint+'/'+encodeURIComponent(request.id),{headers,cache:'no-store',signal}),20000)}catch{continue}
                                 if(status.status===401||status.status===403)throw Error('Please sign in again.');
                                 if(status.status===404){if(!missingSince)missingSince=Date.now();if(Date.now()-missingSince>35000)throw Error(accepted?'The server restarted or the photo request expired. No automatic retry.':'The server did not confirm the upload. No automatic retry.');continue;}
                                 if(!status.ok)continue;missingSince=0;
                                 const job=await status.json().catch(()=>null);if(!job)continue;
                                 if(job.status==='failed')throw Error(job.error||'Gemini image generation failed.');
-                                if(job.status==='complete'&&job.image){send('result',{image:job.image,model:job.model});return;}
+                                if(job.status==='complete'&&job.image){await deliver(job);return;}
                                 send('progress',{stage:'Gemini is generating your image…'});
                             }
                             if(active())throw Error('Image generation has not returned yet. No automatic retry.');
