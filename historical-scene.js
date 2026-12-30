@@ -5,7 +5,7 @@ import * as THREE from 'three';
 export function configureHistoricalShadows(renderer,sun,data){
  const size=data.size, mobile=typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches;
  const resolution=Math.min(mobile?2048:4096,renderer.capabilities.maxTextureSize);
- renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;
+ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
  sun.castShadow=true;sun.shadow.mapSize.set(resolution,resolution);sun.shadow.radius=1.15;
  let low=Infinity,high=-Infinity;for(const row of data.elevation||[])for(const v of row){if(Number.isFinite(v)){low=Math.min(low,v-data.minElevation);high=Math.max(high,v-data.minElevation)}}
  if(!Number.isFinite(low)){low=0;high=size*.15}
@@ -20,8 +20,12 @@ export function configureHistoricalShadows(renderer,sun,data){
   const cx=Math.round((extent.min.x+extent.max.x)*.5/texel)*texel,cy=Math.round((extent.min.y+extent.max.y)*.5/texel)*texel;
   Object.assign(cam,{left:cx-width/2,right:cx+width/2,bottom:cy-width/2,top:cy+width/2,near:Math.max(.5,-extent.max.z-pad),far:Math.max(1,-extent.min.z+pad)});
   cam.updateProjectionMatrix();const e=Math.max(0,sun.position.y/sun.position.length());
-  sun.shadow.bias=-THREE.MathUtils.lerp(.00044,.00025,THREE.MathUtils.smoothstep(e,.08,.55));
-  sun.shadow.normalBias=THREE.MathUtils.clamp(texel*1.1+(1-e)*.045,.065,.30);
+  // Express the depth offset in world metres, then convert to the actual light depth range.
+  // A fixed normalized bias and a tiny normal-bias cap caused periodic self-shadow bands.
+  const depthRange=Math.max(1,cam.far-cam.near);
+  const grazing=1-THREE.MathUtils.smoothstep(e,.12,.65);
+  sun.shadow.bias=-Math.max(.075,texel*(.85+.65*grazing))/depthRange;
+  sun.shadow.normalBias=THREE.MathUtils.clamp(texel*(1.15+.45*grazing),.055,1.25);
   renderer.shadowMap.needsUpdate=true;
  };
 }
@@ -296,7 +300,9 @@ export function terrain(data,texture,details=null,custom={}){
  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.38*smoothstep(.35,.68,cl);
  #include <opaque_fragment>`);
  };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v6-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
- const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=true;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose()});
+ // Do not write the same open heightfield into its own shadow map: this produces stripes on flat land.
+ // Houses, trees and other objects still cast shadows onto the terrain.
+ const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=false;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose()});
  // Clip water against the actual carved terrain triangles. Its perimeter
  // terminates at the bank intersection, not the original raster outline.
  // Construct one continuous surface, even where map polygons overlap.
