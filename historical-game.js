@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {regionsIndex,inRegion,updateBridges} from './historical-bridges.js?v=4';
-import {historicalWalkways,historicalTerrainData,flattenHistoricalWater,terrain,terrainHeight,bridgeDeckHeight,waterSurfaceAt,loadHistoricalMaterialMaps,makeBuildings,historicalSpecials,makeCrops,repairHistoricalGeometry,prepareHistoricalShadowCasters} from './historical-scene.js?v=glow-smoke-62';
+import {historicalWalkways,historicalTerrainData,flattenHistoricalWater,terrain,terrainHeight,bridgeDeckHeight,waterSurfaceAt,loadHistoricalMaterialMaps,makeBuildings,historicalSpecials,makeCrops,repairHistoricalGeometry,prepareHistoricalShadowCasters} from './historical-scene.js?v=water-slope-63';
 import {installHistoricalCombat} from './historical-combat.js?v=1';
 import {createWorldBasemap} from './historical-world-map.js?v=1';
 import {placeAsset} from './historical-catalog.js';
@@ -48,7 +48,7 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
  const info=document.createElement('button');info.className='hg-info';gameIcon(info,'info','Spielinformationen');info.hidden=true;q('.hg').append(info);info.onclick=()=>{const open=note.classList.toggle('hg-info-open');document.body.classList.toggle('game-info-open',open);info.setAttribute('aria-expanded',String(open))};
  const standalone=new URLSearchParams(location.search).get('embed')!=='1';worldBtn.hidden=!standalone;
  let worldSaved=null,worldMap=null,lastOverview=0,worldFocus=null,baseVisible=true,active=false,world=false,mode='carriage',yaw=0,bodyYaw=0,pitch=0,px=0,pz=0,py=0,vy=0,grounded=true,ride=null,look=null,lookX=0,lookY=0,joy=null,joyTouchId=null,jx=0,jz=0,chosen=null,landscape=null,lastPatch=null,frame=0,requestMap=false,parked=null;
- const keys=new Set(),canvas=renderer.domElement,old={};let third=false,runLocked=false,cameraDistance=0,blockedFor=0,impactSlowUntil=0,mapMode='world',localMapView=null,localTransform=null,forwardAlign=null,wasKeyboardForward=false;const tileMapCache=new WeakMap();
+ const keys=new Set(),canvas=renderer.domElement,old={};let third=false,runLocked=false,cameraDistance=0,blockedFor=0,impactSlowUntil=0,mapMode='world',localMapView=null,localTransform=null,vehiclePitch=0,vehicleRoll=0;const tileMapCache=new WeakMap();
  const perspective=document.createElement('button');perspective.className='hg-perspective';gameIcon(perspective,'third','Third Person');perspective.hidden=true;ui.querySelector('.hg-top').append(perspective);
  perspective.onclick=()=>{third=!third;cameraDistance=0;gameIcon(perspective,third?'first':'third',third?'First Person':'Third Person');};
  const events=new AbortController(),opt={signal:events.signal};const buttons={};
@@ -75,8 +75,8 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
   }return false;
  }
 
- function makeRide(){dispose(ride);ride=vehicle(mode);scene.add(ride)}
- function switchMode(m){if(!active||m===mode)return;let p;if(m==='foot'&&(mode==='carriage'||mode==='horse')){for(const side of [1,-1]){const off=mode==='carriage'?2.2:1.55;p=nearest(px+Math.cos(bodyYaw)*off*side,pz-Math.sin(bodyYaw)*off*side,m,1);if(p)break}}else p=nearest(px,pz,m,m==='boat'?4:mode==='boat'?5:2);if(!p)return;dispose(parked);parked=null;if(m==='foot'&&mode!=='foot'){parked=ride;ride=null;parked.visible=true;if(parked.userData.actor)parked.userData.actor.visible=false}mode=m;bodyYaw=yaw;forwardAlign=null;wasKeyboardForward=false;[px,pz]=p;py=surface(px,pz).y;vy=0;grounded=true;blockedFor=0;makeRide();refresh()}
+ function makeRide(){dispose(ride);ride=vehicle(mode);vehiclePitch=vehicleRoll=0;scene.add(ride)}
+ function switchMode(m){if(!active||m===mode)return;let p;if(m==='foot'&&(mode==='carriage'||mode==='horse')){for(const side of [1,-1]){const off=mode==='carriage'?2.2:1.55;p=nearest(px+Math.cos(bodyYaw)*off*side,pz-Math.sin(bodyYaw)*off*side,m,1);if(p)break}}else p=nearest(px,pz,m,m==='boat'?4:mode==='boat'?5:2);if(!p)return;dispose(parked);parked=null;if(m==='foot'&&mode!=='foot'){parked=ride;ride=null;parked.visible=true;if(parked.userData.actor)parked.userData.actor.visible=false}mode=m;bodyYaw=yaw;[px,pz]=p;py=surface(px,pz).y;vy=0;grounded=true;blockedFor=0;makeRide();refresh()}
  function refresh(){for(const [m,b] of Object.entries(buttons)){b.setAttribute('aria-pressed',String(m===mode));b.hidden=m==='boat'&&mode!=='boat'&&!nearWater()}jumpBtn.disabled=mode==='boat';const t=tileAt(px,pz);note.textContent=labels[mode]+' · '+(t?t.row.name+' · '+placeStatus(t.details,t.data):'Nicht rekonstruiertes Gelände')+(chosen?' · '+Math.round(Math.hypot(px-chosen.x,pz-chosen.z))+' m bis '+chosen.row.name:'');note.title='WASD / Joystick: bewegen und lenken · Ziehen: umsehen · Leertaste: springen'}
  function spawn(){const h=data.size/2;let best=null;for(let z=-h+3;z<h-3;z+=3)for(let x=-h+3;x<h-3;x+=3){if(!base.road(x,z)||!allowed(x,z,'carriage'))continue;const edge=h-Math.max(Math.abs(x),Math.abs(z)),score=edge+Math.hypot(x,z)*.005;if(!best||score<best[0])best=[score,x,z]}let p=best?[best[1],best[2]]:nearest(0,0,'carriage',Math.min(h,50));if(!p){mode='foot';p=nearest(0,0,'foot',h)}if(!p)return false;[px,pz]=p;py=surface(px,pz).y;yaw=bodyYaw=Math.atan2(px,pz);pitch=0;vy=0;grounded=true;blockedFor=0;return true}
  function nearestRoad(x,z){
@@ -133,7 +133,7 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
   if(previous!==null){try{if(stick.hasPointerCapture?.(previous))stick.releasePointerCapture(previous)}catch{}}
  }
  function resetLook(id=null){if(id!==null&&look!==id)return;const previous=look;look=null;if(previous!==null){try{if(canvas.hasPointerCapture?.(previous))canvas.releasePointerCapture(previous)}catch{}}}
- function resetInputs(){keys.clear();resetJoystick();resetLook();forwardAlign=null;wasKeyboardForward=false}
+ function resetInputs(){keys.clear();resetJoystick();resetLook();}
  function joyMove(e){const r=stick.getBoundingClientRect();if(!r.width||!r.height){resetJoystick();return}const dx=(e.clientX-r.left-r.width/2)/(r.width*.34),dz=(e.clientY-r.top-r.height/2)/(r.height*.34),l=Math.max(1,Math.hypot(dx,dz));jx=dx/l;jz=dz/l;stick.firstElementChild.style.transform='translate('+jx*r.width*.30+'px,'+jz*r.height*.30+'px)'}
  stick.addEventListener('pointerdown',e=>{if(!active||!map.hidden||e.button>0)return;e.preventDefault();e.stopPropagation();if(joy!==null&&joy!==e.pointerId)resetJoystick();joy=e.pointerId;try{stick.setPointerCapture(joy)}catch{}joyMove(e)},opt);
  // Window-level handlers also work when capture fails or the finger leaves the control.
@@ -208,21 +208,19 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
   if(chosen){ctx.beginPath();ctx.setLineDash([5,4]);ctx.moveTo(X(px),Z(pz));ctx.lineTo(X(chosen.x),Z(chosen.z));ctx.strokeStyle='#345345';ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([])}ctx.beginPath();ctx.arc(X(px),Z(pz),5,0,Math.PI*2);ctx.fillStyle='#2163b9';ctx.fill();ctx.fillStyle='#23342c';ctx.fillText('N ↑',8,14);destination.textContent=chosen?chosen.row.name+' · '+(Math.hypot(px-chosen.x,pz-chosen.z)/1000).toFixed(2)+' km Luftlinie · '+chosen.status:'Blauer Punkt: deine Position. Wähle einen Ort als Reiseziel.'}
  let stridePhase=0;
  function tick(dt){if(!active)return overviewTick();setCrowdPlayer?.({x:px,z:pz,y:py,mode,yaw:bodyYaw});const t=Math.min(.075,dt/1000);let dx=jx+(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0),dz=jz+(keys.has('KeyS')||keys.has('ArrowDown')?1:0)-(keys.has('KeyW')||keys.has('ArrowUp')?1:0);if(!map.hidden)dx=dz=0;const len=Math.max(1,Math.hypot(dx,dz));dx/=len;dz/=len;const fast=keys.has('ShiftLeft')||keys.has('ShiftRight')||runLocked;stridePhase+=t*(fast?16:9);const speed=speeds[mode]*(performance.now()<impactSlowUntil?.48:1)*(fast?sprint[mode]:1);
-  // A new keyboard forward input follows the direction the camera was facing.
-  // Looking around while already riding remains independent of the vehicle.
-  const mounted=mode!=='foot',keyboardForward=map.hidden&&(keys.has('KeyW')||keys.has('ArrowUp'))&&dz<-.08;
+  // Re-evaluate the view heading every frame while moving forward, including touch controls.
+  // At rest/reversing the camera remains independent; A/D still steer normally.
+  const mounted=mode!=='foot';
   if(mounted){
    const rate=mode==='horse'?2.1:mode==='carriage'?1.45:1.75;
-   if(keyboardForward&&!wasKeyboardForward&&Math.abs(dx)<.1)forwardAlign=yaw;
-   if(!keyboardForward||Math.abs(dx)>=.1)forwardAlign=null;
-   if(forwardAlign!==null){
-    const delta=Math.atan2(Math.sin(forwardAlign-bodyYaw),Math.cos(forwardAlign-bodyYaw)),turn=clamp(delta,-rate*t,rate*t);
-    bodyYaw+=turn;if(Math.abs(delta-turn)<.001)forwardAlign=null;
-   }else if(dx){
+   if(Math.abs(dx)>.06){
     const turn=-dx*t*rate*(dz>.12?-1:1);bodyYaw+=turn;yaw+=turn;
    }
-  }else forwardAlign=null;
-  wasKeyboardForward=keyboardForward;
+   if(dz<-.08){
+    const delta=Math.atan2(Math.sin(yaw-bodyYaw),Math.cos(yaw-bodyYaw));
+    bodyYaw+=clamp(delta,-rate*t,rate*t);
+   }
+  }
   const moveX=mounted?0:dx,moveZ=dz,heading=mounted?bodyYaw:yaw,vx=(moveX*Math.cos(heading)+moveZ*Math.sin(heading))*speed*t,vz=(-moveX*Math.sin(heading)+moveZ*Math.cos(heading))*speed*t,n=Math.max(1,Math.ceil(Math.hypot(vx,vz)/.16));
   const beforeX=px,beforeZ=pz;
   // Integrate upward motion before checking the next horizontal step.
@@ -238,7 +236,7 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
     if(!grounded&&next>py+.25)return false;
     }
    const duration=Math.max(.001,t/n),contact=crowdCollision?.({x,z,fromX:px,fromZ:pz,y:py,yaw:bodyYaw,mode,vx:mx/duration,vz:mz/duration});if(contact==='impact')impactSlowUntil=performance.now()+180;else if(contact)return false
-   if(mode!=='boat'&&grounded&&next>py)py=next;
+   if(mode!=='boat'&&grounded){if(next>=cur||cur-next<=Math.max(.18,Math.hypot(mx,mz)*grade))py=next;else{grounded=false;vy=0}}
    px=x;pz=z;return true
   }
   for(let i=0;i<n;i++){
@@ -258,7 +256,16 @@ export function installHistoricalGame({row,places,data,details,roads,water,scene
    // Clamp inward immediately to keep the camera out of walls, ease outward when clear.
    cameraDistance=reach<cameraDistance?reach:THREE.MathUtils.lerp(cameraDistance,reach,1-Math.exp(-7*t));
    camera.position.set(px+ux*cameraDistance,baseY+uy*cameraDistance,pz+uz*cameraDistance);camera.rotation.set(orbitPitch,yaw,0);
-  }controls.target.set(px-Math.sin(yaw)*10,py+eyes[mode],pz-Math.cos(yaw)*10);if(ride){ride.visible=mode!=='foot'||third;ride.position.set(px,py,pz);ride.rotation.y=bodyYaw;const actor=ride.userData.actor;if(actor){actor.visible=third&&cameraDistance>.75;if(mode==='foot'){const amount=Math.min(1,Math.hypot(dx,dz))*(fast?.68:.48),phase=stridePhase;ride.userData.actorLimbs.forEach((limb,i)=>limb.rotation.x=Math.sin(phase)*(i===0||i===3?1:-1)*amount);}}const model=ride.userData.horseModel;if(model){const phase=stridePhase,amount=Math.min(1,Math.hypot(dx,dz))*(fast?.65:.45);for(const [name,sign] of [['LeftFrontUpLeg',1],['RightFrontUpLeg',-1],['LeftHindUpLeg',-1],['RightHindUpLeg',1]]){const leg=model.getObjectByName(name);if(leg)leg.rotation.x=Math.sin(phase)*amount*sign}}}
+  }controls.target.set(px-Math.sin(yaw)*10,py+eyes[mode],pz-Math.cos(yaw)*10);if(ride){ride.visible=mode!=='foot'||third;ride.position.set(px,py,pz);// Model forward is local -Z; sample the driving surface (including bridge decks).
+   let targetPitch=0,targetRoll=0;
+   if((mode==='horse'||mode==='carriage')&&grounded){
+    const long=mode==='carriage'?1.15:.72,wide=mode==='carriage'?.78:.32,sin=Math.sin(bodyYaw),cos=Math.cos(bodyYaw);
+    const height=(right,forward)=>{const q=surface(px+cos*right-sin*forward,pz-sin*right-cos*forward);return q.water&&!q.bridge?floor:q.y};
+    targetPitch=clamp(Math.atan2(height(0,long)-height(0,-long),2*long),-.65,.65);
+    targetRoll=clamp(Math.atan2(height(wide,0)-height(-wide,0),2*wide),-.48,.48);
+   }
+   const blend=1-Math.exp(-11*t);vehiclePitch+=(targetPitch-vehiclePitch)*blend;vehicleRoll+=(targetRoll-vehicleRoll)*blend;
+   ride.rotation.set(vehiclePitch,bodyYaw,vehicleRoll,'YXZ');const actor=ride.userData.actor;if(actor){actor.visible=third&&cameraDistance>.75;if(mode==='foot'){const amount=Math.min(1,Math.hypot(dx,dz))*(fast?.68:.48),phase=stridePhase;ride.userData.actorLimbs.forEach((limb,i)=>limb.rotation.x=Math.sin(phase)*(i===0||i===3?1:-1)*amount);}}const model=ride.userData.horseModel;if(model){const phase=stridePhase,amount=Math.min(1,Math.hypot(dx,dz))*(fast?.65:.45);for(const [name,sign] of [['LeftFrontUpLeg',1],['RightFrontUpLeg',-1],['LeftHindUpLeg',-1],['RightHindUpLeg',1]]){const leg=model.getObjectByName(name);if(leg)leg.rotation.x=Math.sin(phase)*amount*sign}}}
   combat.update(t);
   if(world&&frame%3===0){camera.updateMatrixWorld();for(const tile of tiles.slice(1))if(tile.group.visible&&Math.hypot(px-tile.x,pz-tile.z)<tile.data.size*.8+180)tile.vegetation?.update(0,performance.now()/1000,camera)}if(++frame%12===0){refresh();drawMini();if(world){stream();buildLandscape()}if(!map.hidden)drawMap()}return true
  }

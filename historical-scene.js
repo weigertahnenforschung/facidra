@@ -287,6 +287,68 @@ const historicalPlantLight={value:new THREE.Color(1,1,1)};
 const waterAir={waterSun:{value:new THREE.Vector3(0,1,0)},waterAirState:{value:new THREE.Vector4(0,1,0,0)},waterDawn:{value:0}};
 export function setHistoricalWaterAtmosphere(direction,warmth,daylight,sunset,twilight,dawnGlow=0){waterAir.waterSun.value.copy(direction).normalize();waterAir.waterAirState.value.set(warmth,daylight,sunset,twilight);waterAir.waterDawn.value=dawnGlow}
 // Shared candle time and night strength for windows and matching ground illumination.
+// Planar reflection of the active 3D scene, shared by all river chunks.
+const riverReflection={riverMirrorMap:{value:null},riverMirrorMatrix:{value:new THREE.Matrix4()},riverMirrorLevel:{value:0},riverMirrorEnabled:{value:0},riverTime:{value:0}};
+export function createHistoricalWaterRenderer(renderer,scene,camera,drawSky){
+ const mirror=new THREE.PerspectiveCamera(),up=new THREE.Vector3(0,1,0),point=new THREE.Vector3(),direction=new THREE.Vector3(),worldUp=new THREE.Vector3(),viewProjection=new THREE.Matrix4(),frustum=new THREE.Frustum(),sphere=new THREE.Sphere(),clip=new THREE.Plane(),c=new THREE.Vector4(),q=new THREE.Vector4(),bufferSize=new THREE.Vector2();
+ const target=new THREE.WebGLRenderTarget(1,1,{type:renderer.extensions.has('EXT_color_buffer_float')?THREE.HalfFloatType:THREE.UnsignedByteType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:true});
+ riverReflection.riverMirrorMap.value=target.texture;
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ let visible=false,last=-Infinity,previousLevel=NaN;
+ function draw(force=false){
+  const now=performance.now();riverReflection.riverTime.value=reduced?0:now*.001;
+  // Limit the additional render pass to 30 Hz; wave normals animate every draw.
+  if(force||now-last>=33){
+   last=now;scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+   frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+   const water=[],hidden=[];let best=null,bestScore=Infinity;
+   scene.traverseVisible(o=>{
+    if(o.userData.historicalWaterFoam){hidden.push(o);return}
+    if(!o.userData.historicalWaterSurface)return;
+    water.push(o);const bounds=o.geometry.boundingSphere;if(!bounds)return;
+    sphere.copy(bounds).applyMatrix4(o.matrixWorld);
+    if(!frustum.intersectsSphere(sphere)||camera.position.y<=sphere.center.y+.04)return;
+    const distance=Math.max(0,camera.position.distanceTo(sphere.center)-sphere.radius),score=distance+camera.position.distanceTo(sphere.center)*.08;
+    if(score<bestScore){bestScore=score;best={level:sphere.center.y}}
+   });
+   visible=!!best;
+   if(best){
+    const level=best.level;
+    const plane=Number.isFinite(previousLevel)&&Math.abs(previousLevel-level)<.22?previousLevel:level;previousLevel=plane;
+    renderer.getDrawingBufferSize(bufferSize);const scale=Math.min(.65,1100/Math.max(bufferSize.x,bufferSize.y));
+    const w=Math.max(1,Math.round(bufferSize.x*scale)),h=Math.max(1,Math.round(bufferSize.y*scale));
+    if(target.width!==w||target.height!==h)target.setSize(w,h);
+    mirror.copy(camera,false);mirror.position.copy(camera.position);mirror.position.y=2*plane-camera.position.y;
+    camera.getWorldDirection(direction);direction.reflect(up);
+    worldUp.set(0,1,0).applyQuaternion(camera.quaternion).reflect(up);mirror.up.copy(worldUp);
+    mirror.lookAt(point.copy(mirror.position).add(direction));mirror.updateMatrixWorld(true);
+    // Oblique near plane clips submerged terrain, but preserves the geometry
+    // above water: bridges, houses, trees, vehicles and illuminated windows.
+    clip.setFromNormalAndCoplanarPoint(up,point.set(0,plane-.025,0)).applyMatrix4(mirror.matrixWorldInverse);
+    c.set(clip.normal.x,clip.normal.y,clip.normal.z,clip.constant);
+    const e=mirror.projectionMatrix.elements;
+    q.set((Math.sign(c.x)+e[8])/e[0],(Math.sign(c.y)+e[9])/e[5],-1,(1+e[10])/e[14]);
+    const denom=c.dot(q);
+    if(Math.abs(denom)>1e-6){
+     riverReflection.riverMirrorMatrix.value.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse);
+     c.multiplyScalar(2/denom);e[2]=c.x;e[6]=c.y;e[10]=c.z+1-.002;e[14]=c.w;
+     mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
+     const oldTarget=renderer.getRenderTarget(),shadowDirty=renderer.shadowMap.needsUpdate;
+     for(const o of [...water,...hidden])o.visible=false;
+     try{
+      renderer.shadowMap.needsUpdate=false;drawSky(mirror);renderer.setRenderTarget(target);renderer.clear();renderer.render(scene,mirror);
+      riverReflection.riverMirrorLevel.value=plane;riverReflection.riverMirrorEnabled.value=1;
+     }finally{
+      renderer.setRenderTarget(oldTarget);renderer.shadowMap.needsUpdate=shadowDirty;
+      for(const o of [...water,...hidden])o.visible=true;
+     }
+    }else riverReflection.riverMirrorEnabled.value=0;
+   }else{riverReflection.riverMirrorEnabled.value=0;previousLevel=NaN}
+  }
+  drawSky(camera);renderer.render(scene,camera);
+ }
+ return {draw,get visible(){return visible},dispose(){riverReflection.riverMirrorEnabled.value=0;riverReflection.riverMirrorMap.value=null;target.dispose()}};
+}
 const historicalCandle={candleNight:{value:0},candleTime:{value:0}};
 export function setHistoricalWindowLighting(elevation,now){
  historicalCandle.candleNight.value=1-THREE.MathUtils.smoothstep(elevation,-9,-.35);
@@ -480,11 +542,11 @@ export function terrain(data,texture,details=null,custom={}){
   for(let j=0;j<reflectN;j++)for(let i=0;i<reflectN;i++)rh[j*reflectN+i]=terrainHeight(data,(i/(reflectN-1)-.5)*s,(j/(reflectN-1)-.5)*s)-data.minElevation;
   const reflectGround=new THREE.DataTexture(rh,reflectN,reflectN,THREE.RedFormat,THREE.FloatType);reflectGround.needsUpdate=true;
   const wm=new THREE.MeshStandardMaterial({color:0x4c6769,roughness:.13,metalness:0,side:THREE.FrontSide,transparent:true,depthWrite:false});
-  wm.customProgramCacheKey=()=> 'historical-clear-water-fresnel-v5';wm.addEventListener('dispose',()=>reflectGround.dispose());
+  wm.customProgramCacheKey=()=> 'historical-clear-water-planar-v6';wm.addEventListener('dispose',()=>reflectGround.dispose());
   wm.onBeforeCompile=shader=>{
-   Object.assign(shader.uniforms,waterAir,historicalCandle,{waterGround:{value:reflectGround},waterGroundColor:{value:texture},waterCandleGround:groundCandle,waterSize:{value:s},waterGrid:{value:reflectN}});
-   shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec3 riverLocal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;riverLocal=position;');
-   shader.fragmentShader=`varying float riverDepth;varying vec3 riverLocal;uniform vec3 waterSun;uniform vec4 waterAirState;uniform float waterDawn;uniform sampler2D waterGround,waterGroundColor,waterCandleGround;uniform float waterSize,waterGrid,candleNight,candleTime;
+   Object.assign(shader.uniforms,waterAir,historicalCandle,riverReflection,{waterGround:{value:reflectGround},waterGroundColor:{value:texture},waterCandleGround:groundCandle,waterSize:{value:s},waterGrid:{value:reflectN}});
+   shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec3 riverLocal,riverWorld;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;riverLocal=position;riverWorld=(modelMatrix*vec4(position,1.0)).xyz;');
+   shader.fragmentShader=`varying float riverDepth;varying vec3 riverLocal,riverWorld;uniform sampler2D riverMirrorMap;uniform mat4 riverMirrorMatrix;uniform float riverMirrorLevel,riverMirrorEnabled,riverTime;uniform vec3 waterSun;uniform vec4 waterAirState;uniform float waterDawn;uniform sampler2D waterGround,waterGroundColor,waterCandleGround;uniform float waterSize,waterGrid,candleNight,candleTime;
     ${candleFlickerGLSL}
     vec3 reflectSky(vec3 d){
      float warmth=waterAirState.x,light=waterAirState.y,sunset=waterAirState.z,twilight=waterAirState.w,h=smoothstep(-.12,.86,d.y);
@@ -508,8 +570,9 @@ export function terrain(data,texture,details=null,custom={}){
     float shallow=1.-smoothstep(.06,1.15,riverDepth);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.25,.27,.15),shallow*.35);
    `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-    vec2 p=riverLocal.xz;float detail=1.-smoothstep(.15,2.4,length(fwidth(p)));
-    vec2 ripple=vec2(sin(dot(p,vec2(2.17,.71))+sin(p.y*.57))*.010+sin(dot(p,vec2(-.82,3.37)))*.006,sin(dot(p,vec2(.62,2.83))+sin(p.x*.43))*.009+sin(dot(p,vec2(3.43,-1.27)))*.005);
+    vec2 p=riverWorld.xz;float detail=1.-smoothstep(.15,2.4,length(fwidth(p)));
+    vec2 flow=p-vec2(.19,.11)*riverTime;
+     vec2 ripple=vec2(sin(dot(flow,vec2(2.17,.71))+sin(flow.y*.57+riverTime*.31)-riverTime*1.35)*.014+sin(dot(flow,vec2(-.82,3.37))+riverTime*1.75)*.008,sin(dot(flow,vec2(.62,2.83))+sin(flow.x*.43)-riverTime*1.24)*.013+sin(dot(flow,vec2(3.43,-1.27))+riverTime*1.92)*.007);
     normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*detail);
    `).replace('#include <opaque_fragment>',`
     vec3 V=normalize(vViewPosition);
@@ -517,7 +580,11 @@ export function terrain(data,texture,details=null,custom={}){
     vec3 R=normalize(inverseTransformDirection(reflect(-V,normal),viewMatrix)),reflected=reflectSky(R);
     // Resolve the nearest bank along the reflected ray; refine the intersection
     // rather than blending several unrelated colours into a blurred bank reflection.
-    if(F>.065&&R.y<.46){
+    vec4 mirrorClip=riverMirrorMatrix*vec4(riverWorld,1.);
+     vec2 mirrorUV=mirrorClip.xy/max(.001,mirrorClip.w)*.5+.5+ripple*detail*.22;
+     float edge=min(min(mirrorUV.x,mirrorUV.y),min(1.-mirrorUV.x,1.-mirrorUV.y));
+     float mirrorWeight=riverMirrorEnabled*step(.001,mirrorClip.w)*smoothstep(0.,.025,edge)*(1.-smoothstep(.45,1.8,abs(riverWorld.y-riverMirrorLevel)));
+     if(mirrorWeight<.99&&F>.065&&R.y<.46){
      float previous=0.;
      for(int i=0;i<5;i++){
       float travel=i==0?2.:i==1?5.:i==2?11.:i==3?23.:42.;
@@ -538,7 +605,8 @@ export function terrain(data,texture,details=null,custom={}){
       previous=travel;
      }
     }
-    float waterLight=waterAirState.y*mix(.16,.76,smoothstep(-.035,.42,waterSun.y))*(1.-waterAirState.w*.65);
+    if(mirrorWeight>.001)reflected=mix(reflected,texture2D(riverMirrorMap,clamp(mirrorUV,0.,1.)).rgb,mirrorWeight);
+     float waterLight=waterAirState.y*mix(.16,.76,smoothstep(-.035,.42,waterSun.y))*(1.-waterAirState.w*.65);
     float transmission=.91*exp(-riverDepth/max(.25,cosV)*1.32)*mix(.45,1.,smoothstep(.12,.65,waterLight)),opacity=1.-(1.-F)*transmission;
     vec3 waterBody=mix(vec3(.065,.13,.15),vec3(.15,.17,.105),1.-smoothstep(.15,1.3,riverDepth))*waterLight;
     vec3 body=outgoingLight*.22*mix(.20,.85,smoothstep(-.035,.42,waterSun.y))+waterBody*.78;
@@ -546,8 +614,8 @@ export function terrain(data,texture,details=null,custom={}){
     diffuseColor.a=clamp(opacity,.10,1.);
     #include <opaque_fragment>`);
   };
-  for(const chunk of waterChunks.values()){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(chunk.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(chunk.n,3));g.setAttribute('waterDepth',new THREE.Float32BufferAttribute(chunk.d,1));g.computeBoundingSphere();const surface=new THREE.Mesh(g,wm);surface.receiveShadow=false;surface.renderOrder=2;mesh.add(surface)}
-  const foam=makeLocalizedRiverFoam(data);if(foam)mesh.add(foam);
+  for(const chunk of waterChunks.values()){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(chunk.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(chunk.n,3));g.setAttribute('waterDepth',new THREE.Float32BufferAttribute(chunk.d,1));g.computeBoundingSphere();const surface=new THREE.Mesh(g,wm);surface.receiveShadow=false;surface.renderOrder=2;surface.userData.historicalWaterSurface=true;mesh.add(surface)}
+  const foam=makeLocalizedRiverFoam(data);if(foam){foam.userData.historicalWaterFoam=true;mesh.add(foam);}
  }
 
 
