@@ -4,7 +4,9 @@ Facidra is a browser-based family-tree application. It consists of static HTML p
 
 ## Pages
 
-- `index.html` - public landing page
+- `index.html` - public platform homepage (Build, Explore, Experience, Preserve)
+- `designs.html` - original public family-tree design landing page
+- `historical-view.html` - public historical reconstruction gallery and 3D viewer
 - `registration.html` - account creation
 - `login.html` - sign-in
 - `main.html` - family-tree collection
@@ -20,7 +22,7 @@ This repository has no package manifest or build step. Serve the repository root
 python3 -m http.server 4173
 ```
 
-Then open `http://localhost:4173/`. Open `index.html` for the landing page, or `main.html` for the tree collection.
+Then open `http://localhost:4173/`. Open `index.html` for the platform homepage, `designs.html` for the original design showcase, or `main.html` for the tree collection.
 
 Authentication and cloud features require the external configuration service declared in the HTML files:
 
