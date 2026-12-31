@@ -307,12 +307,45 @@ function makeCandleGround(data,sites){
  ctx.fillStyle='#000';ctx.fillRect(0,0,n,n);ctx.globalCompositeOperation='lighter';
  for(const p of sites){
   const h=p.y-terrainHeight(data,p.x,p.z);if(!Number.isFinite(h)||h<.4||h>8.5)continue;
-  const reach=THREE.MathUtils.clamp(2.85+h*.40,3.2,5.5),wide=THREE.MathUtils.clamp(p.w*.65+h*.22,1.05,2.1),power=Math.min(.52,p.power*.42/(1+.24*Math.max(0,h-1.6))),color=['255,0,0','0,255,0','0,0,255'][Math.min(2,Math.floor(p.phase))];
+  const reach=THREE.MathUtils.clamp(3.85+h*.47,4.2,7.3),wide=THREE.MathUtils.clamp(p.w*.92+h*.30,1.45,2.8),power=Math.min(.66,p.power*.65/(1+.19*Math.max(0,h-1.6))),color=['255,0,0','0,255,0','0,0,255'][Math.min(2,Math.floor(p.phase))];
   ctx.save();ctx.translate((p.x/data.size+.5)*n,(p.z/data.size+.5)*n);ctx.transform(p.nx*scale,p.nz*scale,-p.nz*scale,p.nx*scale,0,0);
   ctx.beginPath();ctx.rect(.08,-wide*1.35,reach,wide*2.7);ctx.clip();ctx.translate(reach*.36,0);ctx.scale(reach*.68,wide);
   const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'rgba('+color+','+power+')');g.addColorStop(.42,'rgba('+color+','+(power*.62)+')');g.addColorStop(.76,'rgba('+color+','+(power*.17)+')');g.addColorStop(1,'rgba('+color+',0)');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
  }
  const tex=new THREE.CanvasTexture(c);tex.flipY=false;tex.colorSpace=THREE.NoColorSpace;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;u.value.dispose();u.value=tex;
+}
+// A batched, depth-tested glow keeps subpixel windows visible at overview distance.
+function makeDistantCandleGlow(data,sites){
+ if(!sites.length)return null;
+ const p=[],n=[],info=[];
+ for(const a of sites){
+  p.push(a.x+a.nx*.06,a.y-data.minElevation,a.z+a.nz*.06);
+  n.push(a.nx,0,a.nz);info.push(a.power,a.phase,a.w);
+ }
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('glowNormal',new THREE.Float32BufferAttribute(n,3));g.setAttribute('glowInfo',new THREE.Float32BufferAttribute(info,3));g.computeBoundingSphere();
+ const height={value:800};
+ const mat=new THREE.ShaderMaterial({uniforms:{...historicalCandle,glowViewportHeight:height},transparent:true,depthTest:true,depthWrite:false,blending:THREE.AdditiveBlending,vertexShader:`
+  uniform float candleNight,candleTime,glowViewportHeight;attribute vec3 glowNormal,glowInfo;varying float vGlow;
+  ${candleFlickerGLSL}
+  void main(){
+   vec4 mv=modelViewMatrix*vec4(position,1.);float distanceToWindow=max(1.,-mv.z);
+   vec3 norm=normalize(mat3(modelViewMatrix)*glowNormal);
+   float facing=smoothstep(.06,.32,dot(norm,normalize(-mv.xyz)));
+   float projected=glowInfo.z*projectionMatrix[1][1]*glowViewportHeight/(2.*distanceToWindow);
+   float lod=(1.-smoothstep(3.,10.,projected))*smoothstep(.2,1.2,projected);
+   vGlow=candleNight*glowInfo.x*candleFlicker(glowInfo.y)*facing*lod*(1.-smoothstep(750.,1450.,distanceToWindow));
+   gl_PointSize=clamp(2.8+projected*.5,3.2,6.5);gl_Position=projectionMatrix*mv;
+  }`,fragmentShader:`
+   varying float vGlow;
+   void main(){
+    vec2 d=gl_PointCoord*2.-1.;float radial=dot(d,d);float alpha=vGlow*(1.-smoothstep(.05,1.,radial))*.65;
+    if(alpha<.006)discard;gl_FragColor=vec4(1.,.51,.19,alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+   }`});
+ const glow=new THREE.Points(g,mat),viewport=new THREE.Vector2();glow.name='Distant candle window glow';glow.raycast=()=>{};glow.renderOrder=3;
+ glow.onBeforeRender=renderer=>{height.value=renderer.getDrawingBufferSize(viewport).y};
+ return glow;
 }
 function candleHash(x){x^=x>>>16;x=Math.imul(x,0x7feb352d);x^=x>>>15;x=Math.imul(x,0x846ca68b);x^=x>>>16;return (x>>>0)/4294967296;}
 export function terrain(data,texture,details=null,custom={}){
@@ -408,9 +441,9 @@ export function terrain(data,texture,details=null,custom={}){
  }
  `);
  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.19*smoothstep(.35,.68,cl);
- if(candleNight>.001){vec3 glow=texture2D(candleGroundMap,mudLocal/mudSize+.5).rgb;float spill=dot(glow,vec3(candleFlicker(.43),candleFlicker(1.43),candleFlicker(2.43)));outgoingLight+=vec3(1.,.43,.13)*diffuseColor.rgb*spill*candleNight*.68;}
+ if(candleNight>.001){vec3 glow=texture2D(candleGroundMap,mudLocal/mudSize+.5).rgb;float spill=dot(glow,vec3(candleFlicker(.43),candleFlicker(1.43),candleFlicker(2.43)));outgoingLight+=vec3(1.,.47,.16)*mix(vec3(.18),diffuseColor.rgb,.78)*min(1.35,spill)*candleNight*1.12;}
  #include <opaque_fragment>`);
- };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-candle-v9-'+wellCuts.length+'-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
+ };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-candle-v10-'+wellCuts.length+'-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
  // The heightfield receives shadows from buildings and trees but cannot cast onto itself.
  const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=false;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose();groundCandle.value.dispose()});
 // A low-resolution, conservatively lowered terrain caster is sufficient for
@@ -446,12 +479,13 @@ export function terrain(data,texture,details=null,custom={}){
   const reflectN=Math.min(320,subdivisions+1),rh=new Float32Array(reflectN*reflectN);
   for(let j=0;j<reflectN;j++)for(let i=0;i<reflectN;i++)rh[j*reflectN+i]=terrainHeight(data,(i/(reflectN-1)-.5)*s,(j/(reflectN-1)-.5)*s)-data.minElevation;
   const reflectGround=new THREE.DataTexture(rh,reflectN,reflectN,THREE.RedFormat,THREE.FloatType);reflectGround.needsUpdate=true;
-  const wm=new THREE.MeshStandardMaterial({color:0x4c6769,roughness:.24,metalness:0,side:THREE.FrontSide,transparent:true,depthWrite:false});
-  wm.customProgramCacheKey=()=> 'historical-clear-water-fresnel-v4';wm.addEventListener('dispose',()=>reflectGround.dispose());
+  const wm=new THREE.MeshStandardMaterial({color:0x4c6769,roughness:.13,metalness:0,side:THREE.FrontSide,transparent:true,depthWrite:false});
+  wm.customProgramCacheKey=()=> 'historical-clear-water-fresnel-v5';wm.addEventListener('dispose',()=>reflectGround.dispose());
   wm.onBeforeCompile=shader=>{
-   Object.assign(shader.uniforms,waterAir,{waterGround:{value:reflectGround},waterGroundColor:{value:texture},waterSize:{value:s},waterGrid:{value:reflectN}});
+   Object.assign(shader.uniforms,waterAir,historicalCandle,{waterGround:{value:reflectGround},waterGroundColor:{value:texture},waterCandleGround:groundCandle,waterSize:{value:s},waterGrid:{value:reflectN}});
    shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec3 riverLocal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;riverLocal=position;');
-   shader.fragmentShader=`varying float riverDepth;varying vec3 riverLocal;uniform vec3 waterSun;uniform vec4 waterAirState;uniform float waterDawn;uniform sampler2D waterGround,waterGroundColor;uniform float waterSize,waterGrid;
+   shader.fragmentShader=`varying float riverDepth;varying vec3 riverLocal;uniform vec3 waterSun;uniform vec4 waterAirState;uniform float waterDawn;uniform sampler2D waterGround,waterGroundColor,waterCandleGround;uniform float waterSize,waterGrid,candleNight,candleTime;
+    ${candleFlickerGLSL}
     vec3 reflectSky(vec3 d){
      float warmth=waterAirState.x,light=waterAirState.y,sunset=waterAirState.z,twilight=waterAirState.w,h=smoothstep(-.12,.86,d.y);
      vec3 horizon=mix(vec3(.62,.73,.79),vec3(.94,.64,.38),warmth*.55);
@@ -461,10 +495,10 @@ export function terrain(data,texture,details=null,custom={}){
      c=mix(c,mix(vec3(.22,.15,.28),vec3(.035,.075,.19),h),twilight*.80);
      vec3 dawnH=mix(vec3(.54,.27,.31),vec3(1.,.34,.16),toward*.65+.35);
      c=mix(c,mix(dawnH,vec3(.19,.28,.46),smoothstep(-.04,.68,d.y)),waterDawn*.85);
-     float skyLight=light*mix(.18,.70,smoothstep(-.035,.42,waterSun.y))*(1.-twilight*.65);
+     float skyLight=light*mix(.25,.92,smoothstep(-.035,.42,waterSun.y))*(1.-twilight*.56);
      float sunDot=max(0.,dot(d,waterSun)),sunVisible=smoothstep(-.008,.055,waterSun.y)*(1.-twilight);
      vec3 sunTint=mix(vec3(1.,.92,.76),vec3(1.,.49,.20),max(warmth*.65,waterDawn));
-     float glint=.30*pow(sunDot,35.)+1.9*pow(sunDot,230.);
+     float glint=.46*pow(sunDot,40.)+2.35*pow(sunDot,260.);
      return c*skyLight+sunTint*glint*sunVisible*light;
     }
     float bankH(vec2 uv){vec2 p=clamp(uv,0.,1.)*(waterGrid-1.),g=min(floor(p),vec2(waterGrid-2.)),f=p-g;vec2 a=(g+.5)/waterGrid,b=vec2(1./waterGrid,0.),c=b.yx;
@@ -475,27 +509,40 @@ export function terrain(data,texture,details=null,custom={}){
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.25,.27,.15),shallow*.35);
    `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
     vec2 p=riverLocal.xz;float detail=1.-smoothstep(.15,2.4,length(fwidth(p)));
-    vec2 ripple=vec2(sin(dot(p,vec2(2.17,.71))+sin(p.y*.57))*.021+sin(dot(p,vec2(-.82,3.37)))*.012,sin(dot(p,vec2(.62,2.83))+sin(p.x*.43))*.025+sin(dot(p,vec2(3.43,-1.27)))*.011);
+    vec2 ripple=vec2(sin(dot(p,vec2(2.17,.71))+sin(p.y*.57))*.010+sin(dot(p,vec2(-.82,3.37)))*.006,sin(dot(p,vec2(.62,2.83))+sin(p.x*.43))*.009+sin(dot(p,vec2(3.43,-1.27)))*.005);
     normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*detail);
    `).replace('#include <opaque_fragment>',`
     vec3 V=normalize(vViewPosition);
-    float cosV=clamp(dot(normal,V),0.,1.),F=.025+.975*pow(1.-cosV,5.);
+    float cosV=clamp(dot(normal,V),0.,1.),F=.065+.935*pow(1.-cosV,5.);
     vec3 R=normalize(inverseTransformDirection(reflect(-V,normal),viewMatrix)),reflected=reflectSky(R);
-    // Approximate nearby reflected banks with three fixed heightfield samples.
-    if(F>.045&&R.y<.34){float coverage=0.;
-     for(int i=0;i<3;i++){float travel=i==0?3.5:i==1?9.:22.;vec2 uv=(riverLocal.xz+R.xz*travel)/waterSize+.5;
-      if(all(greaterThan(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.)))){
-       float hit=smoothstep(-.18,.65,bankH(uv)-(riverLocal.y+R.y*travel))*(1.-coverage);
-       vec3 bank=texture2D(waterGroundColor,vec2(uv.x,1.-uv.y)).rgb*waterAirState.y*mix(.15,.55,smoothstep(-.035,.42,waterSun.y));
-       reflected=mix(reflected,bank,hit*.58);coverage+=hit;
+    // Resolve the nearest bank along the reflected ray; refine the intersection
+    // rather than blending several unrelated colours into a blurred bank reflection.
+    if(F>.065&&R.y<.46){
+     float previous=0.;
+     for(int i=0;i<5;i++){
+      float travel=i==0?2.:i==1?5.:i==2?11.:i==3?23.:42.;
+      vec2 uv=(riverLocal.xz+R.xz*travel)/waterSize+.5;
+      if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))break;
+      float delta=bankH(uv)-(riverLocal.y+R.y*travel);
+      if(delta>0.){
+       float lo=previous,hi=travel;
+       for(int k=0;k<3;k++){
+        float mid=(lo+hi)*.5;vec2 q=(riverLocal.xz+R.xz*mid)/waterSize+.5;
+        if(bankH(q)>riverLocal.y+R.y*mid)hi=mid;else lo=mid;
+       }
+       vec2 bankUV=(riverLocal.xz+R.xz*hi)/waterSize+.5;
+       vec3 bank=texture2D(waterGroundColor,vec2(bankUV.x,1.-bankUV.y)).rgb*waterAirState.y*mix(.24,.77,smoothstep(-.035,.42,waterSun.y));
+       if(candleNight>.001){vec3 glow=texture2D(waterCandleGround,bankUV).rgb;float pool=dot(glow,vec3(candleFlicker(.43),candleFlicker(1.43),candleFlicker(2.43)));bank+=vec3(1.,.47,.16)*min(1.2,pool)*candleNight*.30;}
+       reflected=mix(reflected,bank,.72+.18*smoothstep(0.,.65,delta));break;
       }
+      previous=travel;
      }
     }
     float waterLight=waterAirState.y*mix(.16,.76,smoothstep(-.035,.42,waterSun.y))*(1.-waterAirState.w*.65);
     float transmission=.91*exp(-riverDepth/max(.25,cosV)*1.32)*mix(.45,1.,smoothstep(.12,.65,waterLight)),opacity=1.-(1.-F)*transmission;
     vec3 waterBody=mix(vec3(.065,.13,.15),vec3(.15,.17,.105),1.-smoothstep(.15,1.3,riverDepth))*waterLight;
     vec3 body=outgoingLight*.22*mix(.20,.85,smoothstep(-.035,.42,waterSun.y))+waterBody*.78;
-    outgoingLight=mix(body,reflected,clamp((F+.06*(1.-F))/max(.12,opacity),0.,1.));
+    outgoingLight=mix(body,reflected,clamp((F+.19*(1.-F))/max(.22,opacity),0.,.98));
     diffuseColor.a=clamp(opacity,.10,1.);
     #include <opaque_fragment>`);
   };
@@ -727,12 +774,14 @@ export function makeBuildings(data,items,texture,custom={}){
  const wallDirtMats=new Set([...walls,...barnWalls,...paintedTrim]);
  for(const m of wallDirtMats){
   const prior=m.onBeforeCompile,priorKey=m.customProgramCacheKey.bind(m),groundColor=data.vegetationGroundTexture,earth=data.localEarthColor||new THREE.Color(0x947b5c),grass=data.localGrassColor||new THREE.Color(0x77865a);
-  m.customProgramCacheKey=()=> 'historical-wall-weathering-v2-'+Number(!!groundColor)+Number(!!custom['mud-color'])+'-'+priorKey();
+  m.customProgramCacheKey=()=> 'historical-wall-weathering-candle-v3-'+Number(!!groundColor)+Number(!!custom['mud-color'])+'-'+priorKey();
   m.onBeforeCompile=shader=>{
    prior?.call(m,shader);
+   Object.assign(shader.uniforms,historicalCandle,{wallCandleGround:candleGroundUniform(data)});
    shader.uniforms.wallEarth={value:earth};shader.uniforms.wallGrass={value:grass};shader.uniforms.wallGroundSize={value:data.size};shader.uniforms.wallGroundTex={value:groundColor||custom['mud-color']||null};shader.uniforms.wallMudTex={value:custom['mud-color']||groundColor||null};
-   shader.vertexShader='attribute float groundDatum;varying vec3 dirtPos;varying float dirtHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ndirtPos=position;dirtHeight=position.y-groundDatum;');
-   shader.fragmentShader=`varying vec3 dirtPos;varying float dirtHeight;uniform vec3 wallEarth,wallGrass;uniform float wallGroundSize;uniform sampler2D wallGroundTex,wallMudTex;
+   shader.vertexShader='attribute float groundDatum;varying vec3 dirtPos,candleWallNormal;varying float dirtHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ndirtPos=position;dirtHeight=position.y-groundDatum;candleWallNormal=normal;');
+   shader.fragmentShader=`varying vec3 dirtPos,candleWallNormal;varying float dirtHeight;uniform vec3 wallEarth,wallGrass;uniform float wallGroundSize,candleNight,candleTime;uniform sampler2D wallGroundTex,wallMudTex,wallCandleGround;
+   ${candleFlickerGLSL}
    float wallHash(vec2 p){return fract(sin(dot(p,vec2(123.4,345.6)))*43758.5453);}
    float wallNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wallHash(i),wallHash(i+vec2(1,0)),f.x),mix(wallHash(i+vec2(0,1)),wallHash(i+vec2(1,1)),f.x),f.y);}
    `+shader.fragmentShader;
@@ -747,7 +796,15 @@ export function makeBuildings(data,items,texture,custom={}){
      dirtColor=mix(dirtColor,wallGrass*.66,moss*.65);
      diffuseColor.rgb=mix(diffuseColor.rgb,dirtColor,dirt*(.88+.12*broad));
     }
-   `);
+   `).replace('#include <opaque_fragment>',`
+    if(candleNight>.001&&abs(candleWallNormal.y)<.8&&dirtHeight<5.5){
+     vec2 outward=normalize(candleWallNormal.xz+vec2(.0001));vec2 uv=(dirtPos.xz+outward*1.35)/wallGroundSize+.5;
+     if(all(greaterThanEqual(uv,vec2(0.)))&&all(lessThanEqual(uv,vec2(1.)))){
+      vec3 glow=texture2D(wallCandleGround,uv).rgb;float pool=dot(glow,vec3(candleFlicker(.43),candleFlicker(1.43),candleFlicker(2.43)));
+      float heightFade=(1.-smoothstep(.85,5.5,max(0.,dirtHeight)));outgoingLight+=vec3(1.,.47,.16)*diffuseColor.rgb*min(1.2,pool)*candleNight*heightFade*.44;
+     }
+    }
+    #include <opaque_fragment>`);
   }
  }
  const baroqueWindowMat=material(0xf4f0e6);baroqueWindowMat.roughness=.85;let frameMat=frameMats[0],buildingCenter=[0,0],facadeAccent=null;const glassMat=material(0x474a44),buckets=new Map();let buildingIndex=0,buildingStoreys=null,buildingFloorBase=null,buildingWallHeight=null,wallTriangles=new Set(),tileScale=1;const openingBounds=new WeakMap();group.userData.items=items;
@@ -760,7 +817,7 @@ export function makeBuildings(data,items,texture,custom={}){
    ctx.fillStyle='#8c7965';ctx.fillRect(0,3,128,4);tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.anisotropy=4;
   }
   const m=new THREE.MeshStandardMaterial({color:0xffffff,map:tex,roughness:.92,side:THREE.DoubleSide});
-  m.customProgramCacheKey=()=> 'historical-candle-window-v1-'+i;
+  m.customProgramCacheKey=()=> 'historical-candle-window-v2-'+i;
   m.onBeforeCompile=shader=>{
    Object.assign(shader.uniforms,historicalCandle);
    shader.vertexShader='attribute vec2 candleRoom;varying vec2 vCandleRoom;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvCandleRoom=candleRoom;');
@@ -774,9 +831,11 @@ export function makeBuildings(data,items,texture,custom={}){
      float edge=smoothstep(.018,.075,uv.y)*(1.-smoothstep(.94,.995,uv.y));
      float aperture=(1.-smoothstep(.018,.14,lum))*middle*edge;
      vec2 coreUV=(uv-vec2(.5,.40))*vec2(5.,2.1);float core=.65+.35*exp(-dot(coreUV,coreUV));
-     float fabric=(.035+.13*sqrt(clamp(lum,0.,1.)))*(.48+.52*middle)*edge;
-     ${i===2?'float light=fabric*.62;':'float light=aperture*core*.92+fabric*(1.-aperture*.80);'}
-     totalEmissiveRadiance+=vec3(1.,.43,.12)*light*strength;
+     float fabric=(.055+.20*sqrt(clamp(lum,0.,1.)))*(.48+.52*middle)*edge;
+     // Once the aperture becomes subpixel, conserve room emission instead of letting texture mipmaps erase it.
+     float distant=smoothstep(.085,.44,max(length(dFdx(uv)),length(dFdy(uv))));
+     ${i===2?'float light=mix(fabric*.67,.13*edge,distant);':'float light=mix(aperture*core*2.35+fabric*(1.-aperture*.80),(.72+.14*middle)*edge,distant);'}
+     totalEmissiveRadiance+=vec3(1.,.48,.16)*light*strength;
     }
    `);
   };
@@ -879,7 +938,7 @@ export function makeBuildings(data,items,texture,custom={}){
    for(const sign of [-1,1]){quad(u+sign*(iw+side)/2,v,side+.065,h+.045,.043,frameMat);quad(u,v+sign*(ih+top)/2,iw+.075,top+.065,.044,frameMat)}
    const pattern=Math.min(2,Math.floor(variant*3)),interior=interiorMats[pattern],room=roomLight(v,col,attic);
    quad(u,v,iw+.035,ih+.035,cut?depth:.023,interior,true,room);
-   if(room[0]>0){const p=wallPoint(u,v,.10);candleSites.push({x:p[0],y:p[1],z:p[2],nx,nz,w:iw,power:room[0]*(pattern===2?.11:.75),phase:room[1]});}
+   if(room[0]>0){const p=wallPoint(u,v,.10);candleSites.push({x:p[0],y:p[1],z:p[2],nx,nz,w:iw,power:room[0]*(pattern===2?.12:.92),phase:room[1]});}
    if(cut){quad(u,v,iw+.08,ih+.08,depth-.025,revealMat);quad(u,v,iw,ih,-.025,paneMat);}
   }
   if(economy){
@@ -1145,7 +1204,7 @@ export function makeBuildings(data,items,texture,custom={}){
   }closeMissingWalls(b,wall,renderedWalls,center,economy,church);paintBuildingFacades(renderedWalls,center,facadeAccent,b.monument_facade||null)});
 
  for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('uv1',new THREE.Float32BufferAttribute(b.uv1,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));if(wallDirtMats.has(mat))g.setAttribute('groundDatum',new THREE.Float32BufferAttribute(b.ground,1));if(interiorMats.includes(mat))g.setAttribute('candleRoom',new THREE.Float32BufferAttribute(b.candle,2));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=mat!==paneMat&&!paintedTrim.includes(mat);mesh.receiveShadow=mat!==paneMat;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
- makeCandleGround(data,candleSites);
+ makeCandleGround(data,candleSites);const distantGlow=makeDistantCandleGlow(data,candleSites);if(distantGlow)group.add(distantGlow);
  return group;
 }
 
@@ -1831,17 +1890,21 @@ export function makeCrops(data,details){
 }
 
 function makeSmoke(origins){
- if(!origins.length)return null;const points=[],phase=[],rng=histRandom(876),count=Math.min(320,origins.length),stride=origins.length/count;
- for(let i=0;i<count;i++){const p=origins[Math.floor(i*stride)],plume=rng(),offset=rng();for(let j=0;j<12;j++){points.push(p.x,p.y,p.z);phase.push((j/12+offset)%1,rng(),plume)}}
- const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('phase',new THREE.Float32BufferAttribute(phase,3));
+ if(!origins.length)return null;const points=[],phase=[],activity=[],rng=histRandom(876),count=Math.min(320,origins.length),stride=origins.length/count;
+ for(let i=0;i<count;i++){const p=origins[Math.floor(i*stride)],plume=rng(),offset=rng(),particles=THREE.MathUtils.clamp(Math.round(5+p.strength*11),5,22);for(let j=0;j<particles;j++){points.push(p.x,p.y,p.z);phase.push((j/particles+offset)%1,rng(),plume);activity.push(p.strength,p.duty,p.housePhase)}}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('phase',new THREE.Float32BufferAttribute(phase,3));g.setAttribute('smokeActivity',new THREE.Float32BufferAttribute(activity,3));
  const mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{time:{value:0},pixelHeight:{value:800}},vertexShader:`
- attribute vec3 phase;uniform float time,pixelHeight;varying float age,seed,strength;
- void main(){seed=phase.y;strength=.55+phase.z*.45;age=fract(time*(.095+phase.z*.045)+phase.x);
- float lift=(5.0+phase.z*4.2)*(1.-exp(-age*3.0));float drift=pow(age,1.35)*(7.0+phase.z*4.5);
- float spread=pow(age,.75)*(1.1+phase.z*.7);
+ attribute vec3 phase,smokeActivity;uniform float time,pixelHeight;varying float age,seed,strength;
+ void main(){seed=phase.y;float rate=.075+phase.z*.055;age=fract(time*rate+phase.x);
+ // Gate at the particle's birth time, so residual smoke drifts away naturally.
+ float birth=time-age/rate,period=68.+smokeActivity.z*105.,cycle=fract(birth/period+smokeActivity.z);
+ float burn=smoothstep(0.,.065,cycle)*(1.-smoothstep(max(.075,smokeActivity.y-.085),smokeActivity.y,cycle));
+ float pulse=.80+.20*sin(birth*.11+smokeActivity.z*6.283);strength=smokeActivity.x*burn*pulse;
+ float scale=clamp(.65+smokeActivity.x*.35,.7,1.35);float lift=(5.0+phase.z*4.2)*scale*(1.-exp(-age*3.0));float drift=pow(age,1.35)*(7.0+phase.z*4.5);
+ float spread=pow(age,.75)*(1.1+phase.z*.7)*scale;
  vec3 p=position+vec3(drift+sin(seed*6.28+age*5.)*spread,lift+cos(seed*12.56+age*4.)*spread*.46,drift*.30+cos(seed*6.28+age*6.)*spread);
  vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
- gl_PointSize=clamp((.55+pow(age,.72)*3.9)*pixelHeight*projectionMatrix[1][1]*.5/max(1.,-mv.z),1.,65.);}
+ gl_PointSize=clamp((.55+pow(age,.72)*3.9)*scale*pixelHeight*projectionMatrix[1][1]*.5/max(1.,-mv.z),1.,65.);}
  `,fragmentShader:`
  varying float age,seed,strength;
  void main(){vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);float cloud=exp(-r*3.6)*(1.-smoothstep(.42,1.,r));float uneven=.83+.17*sin(p.x*7.+seed*17.)*cos(p.y*8.-seed*11.);
@@ -1980,7 +2043,9 @@ export function historicalLife(data,details={},treeMode=false){
    const spots=[],count=area>260?3:area>110?2:1;
    for(const t of triangles){if(spots.length>=count)break;if(spots.some(p=>p.distanceTo(t.p)<3))continue;spots.push(t.p)}
    const [ax,az]=roofRidgeAxis(faces),rot=-Math.atan2(az,ax),rng=histRandom((Math.imul(i+1,17431)^Math.round(center.x*113)^Math.round(center.z*73))>>>0);
-   for(const p of spots){const scale=THREE.MathUtils.clamp(Math.sqrt(area/65),.75,1.85),h=(.85+rng()*.66)*scale,w=(.48+rng()*.19)*Math.pow(scale,.8),depth=w*(.62+rng()*.26),lip=.085+rng()*.075,accent=.80+rng()*.23;chimneys.push({x:p.x,y:p.y+h*.12,z:p.z,h,w,depth,rot,lip,accent});smokePoints.push(new THREE.Vector3(p.x,p.y+h*.62+lip+.08,p.z))}
+   const smokeSeed=Math.imul(Math.round(center.x*137),73856093)^Math.imul(Math.round(center.z*113),19349663),sizeFactor=THREE.MathUtils.smoothstep(area,26,260),housePhase=candleHash(smokeSeed^0x7d1a),houseBurn=candleHash(smokeSeed^0x61b8),smokeDuty=THREE.MathUtils.lerp(.38,.76,sizeFactor)*(.75+.25*candleHash(smokeSeed^0x3972));
+   const smokeStrength=THREE.MathUtils.lerp(.44,1.24,sizeFactor)*(.52+.70*candleHash(smokeSeed^0x9ca5));
+   for(const p of spots){const scale=THREE.MathUtils.clamp(Math.sqrt(area/65),.75,1.85),h=(.85+rng()*.66)*scale,w=(.48+rng()*.19)*Math.pow(scale,.8),depth=w*(.62+rng()*.26),lip=.085+rng()*.075,accent=.80+rng()*.23;chimneys.push({x:p.x,y:p.y+h*.12,z:p.z,h,w,depth,rot,lip,accent});const chimneySeed=smokeSeed^Math.imul(Math.round(p.x*19+p.z*31),0x45d9f3b);if(houseBurn>THREE.MathUtils.lerp(.30,.12,sizeFactor)&&candleHash(chimneySeed^0x56de)>.12)smokePoints.push({x:p.x,y:p.y+h*.62+lip+.08,z:p.z,strength:smokeStrength*(.70+.50*candleHash(chimneySeed^0xb261)),duty:smokeDuty,housePhase})}
   }
   if(d.waterwheel){const a=d.waterwheel.wall,c=d.waterwheel.water;let dx=c[0]-a[0],dz=c[1]-a[1];if(Math.hypot(dx,dz)<.1){dx=a[0]-center.x;dz=a[1]-center.z}const len=Math.hypot(dx,dz);if(len<.1)continue;dx/=len;dz/=len;
    const wheel=new THREE.Group(),spin=new THREE.Group();wheel.add(spin);wheel.position.set(a[0]+dx*.8,Math.max(ground(a[0],a[1]),ground(c[0],c[1]))+1.35,a[1]+dz*.8);wheel.rotation.y=Math.atan2(dx,dz);

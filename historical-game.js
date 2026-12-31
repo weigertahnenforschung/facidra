@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {regionsIndex,inRegion,updateBridges} from './historical-bridges.js?v=4';
-import {historicalWalkways,historicalTerrainData,flattenHistoricalWater,terrain,terrainHeight,bridgeDeckHeight,waterSurfaceAt,loadHistoricalMaterialMaps,makeBuildings,historicalSpecials,makeCrops,repairHistoricalGeometry,prepareHistoricalShadowCasters} from './historical-scene.js?v=candle-61';
+import {historicalWalkways,historicalTerrainData,flattenHistoricalWater,terrain,terrainHeight,bridgeDeckHeight,waterSurfaceAt,loadHistoricalMaterialMaps,makeBuildings,historicalSpecials,makeCrops,repairHistoricalGeometry,prepareHistoricalShadowCasters} from './historical-scene.js?v=glow-smoke-62';
 import {installHistoricalCombat} from './historical-combat.js?v=1';
 import {createWorldBasemap} from './historical-world-map.js?v=1';
 import {placeAsset} from './historical-catalog.js';
