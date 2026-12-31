@@ -322,6 +322,8 @@ export function createHistoricalWaterRenderer(renderer,scene,camera,drawSky){
     camera.getWorldDirection(direction);direction.reflect(up);
     worldUp.set(0,1,0).applyQuaternion(camera.quaternion).reflect(up);mirror.up.copy(worldUp);
     mirror.lookAt(point.copy(mirror.position).add(direction));mirror.updateMatrixWorld(true);
+    // Overscan keeps the reflected image available at the edges during waves and camera motion.
+    mirror.projectionMatrix.elements[0]*=.82;mirror.projectionMatrix.elements[5]*=.82;
     // Oblique near plane clips submerged terrain, but preserves the geometry
     // above water: bridges, houses, trees, vehicles and illuminated windows.
     clip.setFromNormalAndCoplanarPoint(up,point.set(0,plane-.025,0)).applyMatrix4(mirror.matrixWorldInverse);
@@ -538,16 +540,12 @@ export function terrain(data,texture,details=null,custom={}){
  for(let j=0;j<subdivisions;j++)for(let i=0;i<subdivisions;i++){const a=j*stride+i,b=a+1,c=a+stride,d=c+1;if(Math.max(depth[a],depth[b],depth[c],depth[d])<=0)continue;emit([node(a),node(c),node(b)]);emit([node(b),node(c),node(d)])}
  if(waterChunks.size){
   // Single sheet: depth-dependent transmission and view-dependent Fresnel reflection.
-  const reflectN=Math.min(320,subdivisions+1),rh=new Float32Array(reflectN*reflectN);
-  for(let j=0;j<reflectN;j++)for(let i=0;i<reflectN;i++)rh[j*reflectN+i]=terrainHeight(data,(i/(reflectN-1)-.5)*s,(j/(reflectN-1)-.5)*s)-data.minElevation;
-  const reflectGround=new THREE.DataTexture(rh,reflectN,reflectN,THREE.RedFormat,THREE.FloatType);reflectGround.needsUpdate=true;
   const wm=new THREE.MeshStandardMaterial({color:0x4c6769,roughness:.13,metalness:0,side:THREE.FrontSide,transparent:true,depthWrite:false});
-  wm.customProgramCacheKey=()=> 'historical-clear-water-planar-v6';wm.addEventListener('dispose',()=>reflectGround.dispose());
+  wm.customProgramCacheKey=()=> 'historical-unified-water-planar-v7';
   wm.onBeforeCompile=shader=>{
-   Object.assign(shader.uniforms,waterAir,historicalCandle,riverReflection,{waterGround:{value:reflectGround},waterGroundColor:{value:texture},waterCandleGround:groundCandle,waterSize:{value:s},waterGrid:{value:reflectN}});
-   shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec3 riverLocal,riverWorld;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;riverLocal=position;riverWorld=(modelMatrix*vec4(position,1.0)).xyz;');
-   shader.fragmentShader=`varying float riverDepth;varying vec3 riverLocal,riverWorld;uniform sampler2D riverMirrorMap;uniform mat4 riverMirrorMatrix;uniform float riverMirrorLevel,riverMirrorEnabled,riverTime;uniform vec3 waterSun;uniform vec4 waterAirState;uniform float waterDawn;uniform sampler2D waterGround,waterGroundColor,waterCandleGround;uniform float waterSize,waterGrid,candleNight,candleTime;
-    ${candleFlickerGLSL}
+   Object.assign(shader.uniforms,waterAir,riverReflection);
+   shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec3 riverWorld;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;riverWorld=(modelMatrix*vec4(position,1.0)).xyz;');
+   shader.fragmentShader=`varying float riverDepth;varying vec3 riverWorld;uniform sampler2D riverMirrorMap;uniform mat4 riverMirrorMatrix;uniform float riverMirrorLevel,riverMirrorEnabled,riverTime;uniform vec3 waterSun;uniform vec4 waterAirState;uniform float waterDawn;
     vec3 reflectSky(vec3 d){
      float warmth=waterAirState.x,light=waterAirState.y,sunset=waterAirState.z,twilight=waterAirState.w,h=smoothstep(-.12,.86,d.y);
      vec3 horizon=mix(vec3(.62,.73,.79),vec3(.94,.64,.38),warmth*.55);
@@ -563,8 +561,6 @@ export function terrain(data,texture,details=null,custom={}){
      float glint=.46*pow(sunDot,40.)+2.35*pow(sunDot,260.);
      return c*skyLight+sunTint*glint*sunVisible*light;
     }
-    float bankH(vec2 uv){vec2 p=clamp(uv,0.,1.)*(waterGrid-1.),g=min(floor(p),vec2(waterGrid-2.)),f=p-g;vec2 a=(g+.5)/waterGrid,b=vec2(1./waterGrid,0.),c=b.yx;
-     return mix(mix(texture2D(waterGround,a).r,texture2D(waterGround,a+b).r,f.x),mix(texture2D(waterGround,a+c).r,texture2D(waterGround,a+b+c).r,f.x),f.y);}
    `+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     float shallow=1.-smoothstep(.06,1.15,riverDepth);
@@ -578,33 +574,14 @@ export function terrain(data,texture,details=null,custom={}){
     vec3 V=normalize(vViewPosition);
     float cosV=clamp(dot(normal,V),0.,1.),F=.065+.935*pow(1.-cosV,5.);
     vec3 R=normalize(inverseTransformDirection(reflect(-V,normal),viewMatrix)),reflected=reflectSky(R);
-    // Resolve the nearest bank along the reflected ray; refine the intersection
-    // rather than blending several unrelated colours into a blurred bank reflection.
-    vec4 mirrorClip=riverMirrorMatrix*vec4(riverWorld,1.);
-     vec2 mirrorUV=mirrorClip.xy/max(.001,mirrorClip.w)*.5+.5+ripple*detail*.22;
-     float edge=min(min(mirrorUV.x,mirrorUV.y),min(1.-mirrorUV.x,1.-mirrorUV.y));
-     float mirrorWeight=riverMirrorEnabled*step(.001,mirrorClip.w)*smoothstep(0.,.025,edge)*(1.-smoothstep(.45,1.8,abs(riverWorld.y-riverMirrorLevel)));
-     if(mirrorWeight<.99&&F>.065&&R.y<.46){
-     float previous=0.;
-     for(int i=0;i<5;i++){
-      float travel=i==0?2.:i==1?5.:i==2?11.:i==3?23.:42.;
-      vec2 uv=(riverLocal.xz+R.xz*travel)/waterSize+.5;
-      if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))break;
-      float delta=bankH(uv)-(riverLocal.y+R.y*travel);
-      if(delta>0.){
-       float lo=previous,hi=travel;
-       for(int k=0;k<3;k++){
-        float mid=(lo+hi)*.5;vec2 q=(riverLocal.xz+R.xz*mid)/waterSize+.5;
-        if(bankH(q)>riverLocal.y+R.y*mid)hi=mid;else lo=mid;
-       }
-       vec2 bankUV=(riverLocal.xz+R.xz*hi)/waterSize+.5;
-       vec3 bank=texture2D(waterGroundColor,vec2(bankUV.x,1.-bankUV.y)).rgb*waterAirState.y*mix(.24,.77,smoothstep(-.035,.42,waterSun.y));
-       if(candleNight>.001){vec3 glow=texture2D(waterCandleGround,bankUV).rgb;float pool=dot(glow,vec3(candleFlicker(.43),candleFlicker(1.43),candleFlicker(2.43)));bank+=vec3(1.,.47,.16)*min(1.2,pool)*candleNight*.30;}
-       reflected=mix(reflected,bank,.72+.18*smoothstep(0.,.65,delta));break;
-      }
-      previous=travel;
-     }
-    }
+    // Use the same rendered reflection for the entire water surface.
+    // Reflect the sample about the reference plane so different river heights
+    // retain coverage rather than switching to a second coastline shader.
+    vec3 mirrorPoint=vec3(riverWorld.x,2.*riverMirrorLevel-riverWorld.y,riverWorld.z);
+    vec4 mirrorClip=riverMirrorMatrix*vec4(mirrorPoint,1.);
+    vec2 mirrorUV=mirrorClip.xy/max(.001,mirrorClip.w)*.5+.5+ripple*detail*.22;
+    float edge=min(min(mirrorUV.x,mirrorUV.y),min(1.-mirrorUV.x,1.-mirrorUV.y));
+    float mirrorWeight=riverMirrorEnabled*step(.001,mirrorClip.w)*smoothstep(0.,.015,edge);
     if(mirrorWeight>.001)reflected=mix(reflected,texture2D(riverMirrorMap,clamp(mirrorUV,0.,1.)).rgb,mirrorWeight);
      float waterLight=waterAirState.y*mix(.16,.76,smoothstep(-.035,.42,waterSun.y))*(1.-waterAirState.w*.65);
     float transmission=.91*exp(-riverDepth/max(.25,cosV)*1.32)*mix(.45,1.,smoothstep(.12,.65,waterLight)),opacity=1.-(1.-F)*transmission;
