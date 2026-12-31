@@ -6483,7 +6483,7 @@ function personRecordEvents(person){
                     frame.hidden=false;frame.title='Historical 3D reconstruction';
                     rotating=motionAllowed;refreshOrbitButton();const query=new URLSearchParams({place:historicalPlace.slug,embed:'1',rotate:rotating?'1':'0',surround:'white'});
                     if(historicalHouse)query.set('house',historicalHouse);
-                    query.set('v','mobile-riding-36');frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
+                    query.set('v','candle-37');frame.src='/historical-view.html?'+query;status.hidden=true;ready=true;
                     window.addEventListener('message',e=>{if(!valid()||styleVersion!==version||e.origin!==location.origin||e.source!==frame.contentWindow)return;if(e.data?.type==='facidra-historical-game-active')$('tree-place-viewport').classList.toggle('historical-game-active',!!e.data.active);if(e.data?.type==='facidra-historical-orbit'){rotating=!!e.data.rotating;refreshOrbitButton();}if(e.data?.type==='facidra-historical-house')$('tree-place-map-year').textContent='um '+historicalPlace.year+' · Haus '+e.data.number;
                     if(e.data?.type==='facidra-historical-ready'){historyReady=true;frame.contentWindow?.postMessage({type:'facidra-historical-people',people:ancestors},location.origin);if(pendingAncestor!==null){sendAncestorFocus(pendingAncestor);pendingAncestor=null}}
                     if(e.data?.type==='facidra-historical-photo-open'){document.body.classList.add('historical-photo-open');warmDesignBackend();}

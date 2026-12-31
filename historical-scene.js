@@ -286,6 +286,35 @@ function mudSurfaceMask(data){
 const historicalPlantLight={value:new THREE.Color(1,1,1)};
 const waterAir={waterSun:{value:new THREE.Vector3(0,1,0)},waterAirState:{value:new THREE.Vector4(0,1,0,0)},waterDawn:{value:0}};
 export function setHistoricalWaterAtmosphere(direction,warmth,daylight,sunset,twilight,dawnGlow=0){waterAir.waterSun.value.copy(direction).normalize();waterAir.waterAirState.value.set(warmth,daylight,sunset,twilight);waterAir.waterDawn.value=dawnGlow}
+// Shared candle time and night strength for windows and matching ground illumination.
+const historicalCandle={candleNight:{value:0},candleTime:{value:0}};
+export function setHistoricalWindowLighting(elevation,now){
+ historicalCandle.candleNight.value=1-THREE.MathUtils.smoothstep(elevation,-9,-.35);
+ historicalCandle.candleTime.value=now*.001;
+ return historicalCandle.candleNight.value>.001;
+}
+const candleFlickerGLSL=`
+ float candleFlicker(float phase){float t=candleTime,p=phase*5.73;return .88+.095*sin(t*4.1+p)+.055*sin(t*7.7+p*1.67)+.035*sin(t*13.9-p*.71)+.045*sin(t*1.17+p*2.1);}
+`;
+function candleGroundUniform(data){
+ if(!data.candleGround){const empty=new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1,THREE.RGBAFormat);empty.needsUpdate=true;data.candleGround={value:empty};}
+ return data.candleGround;
+}
+// Directional ground illumination: one mask per settlement instead of per-window point lights.
+function makeCandleGround(data,sites){
+ const u=candleGroundUniform(data);if(!sites.length)return;
+ const n=Math.min(2048,Math.max(256,Math.ceil(data.size*2.5))),scale=n/data.size,c=document.createElement('canvas');c.width=c.height=n;const ctx=c.getContext('2d');
+ ctx.fillStyle='#000';ctx.fillRect(0,0,n,n);ctx.globalCompositeOperation='lighter';
+ for(const p of sites){
+  const h=p.y-terrainHeight(data,p.x,p.z);if(!Number.isFinite(h)||h<.4||h>8.5)continue;
+  const reach=THREE.MathUtils.clamp(2.85+h*.40,3.2,5.5),wide=THREE.MathUtils.clamp(p.w*.65+h*.22,1.05,2.1),power=Math.min(.52,p.power*.42/(1+.24*Math.max(0,h-1.6))),color=['255,0,0','0,255,0','0,0,255'][Math.min(2,Math.floor(p.phase))];
+  ctx.save();ctx.translate((p.x/data.size+.5)*n,(p.z/data.size+.5)*n);ctx.transform(p.nx*scale,p.nz*scale,-p.nz*scale,p.nx*scale,0,0);
+  ctx.beginPath();ctx.rect(.08,-wide*1.35,reach,wide*2.7);ctx.clip();ctx.translate(reach*.36,0);ctx.scale(reach*.68,wide);
+  const g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'rgba('+color+','+power+')');g.addColorStop(.42,'rgba('+color+','+(power*.62)+')');g.addColorStop(.76,'rgba('+color+','+(power*.17)+')');g.addColorStop(1,'rgba('+color+',0)');ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+ }
+ const tex=new THREE.CanvasTexture(c);tex.flipY=false;tex.colorSpace=THREE.NoColorSpace;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;u.value.dispose();u.value=tex;
+}
+function candleHash(x){x^=x>>>16;x=Math.imul(x,0x7feb352d);x^=x>>>15;x=Math.imul(x,0x846ca68b);x^=x>>>16;return (x>>>0)/4294967296;}
 export function terrain(data,texture,details=null,custom={}){
  historicalGroundPalette(data,texture);data.yardSurface=historicalYardSurface(data,details);const vegetation=vegetationMask(data,texture,details);data.vegetationMask=vegetation;data.vegetationGroundTexture=texture;const mud=mudSurfaceMask(data);data.mudSurface=mud;
  const h=data.originalElevation||data.elevation,n=h.length,s=data.size,regions=data.flatWaterRegions||[];
@@ -331,13 +360,14 @@ export function terrain(data,texture,details=null,custom={}){
  geom.computeVertexNormals();
  const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
  const wellCuts=(data.wells||[]).filter(w=>w.center?.length===2&&Number.isFinite(w.radius)).map(w=>new THREE.Vector3(w.center[0],w.center[1],Math.max(.25,w.radius*.72)));
- const cloudTime={value:0};mat.onBeforeCompile=shader=>{
+ const cloudTime={value:0},groundCandle=candleGroundUniform(data);mat.onBeforeCompile=shader=>{
+ Object.assign(shader.uniforms,historicalCandle,{candleGroundMap:groundCandle});
  if(wellCuts.length)shader.uniforms.wellCuts={value:wellCuts};
  shader.uniforms.cloudTime=cloudTime;shader.uniforms.harvestMask={value:vegetation.tex};shader.uniforms.mudMask={value:mud.tex};shader.uniforms.yardMask={value:data.yardSurface?.tex||mud.tex};shader.uniforms.yardEnabled={value:data.yardSurface?1:0};shader.uniforms.localGrass={value:data.localGrassColor};shader.uniforms.localEarth={value:data.localEarthColor};shader.uniforms.mudTexel={value:1/mud.tex.image.width};shader.uniforms.yardTexel={value:1/(data.yardSurface?.n||1)};shader.uniforms.mudSize={value:s};shader.uniforms.mudColor={value:custom['mud-color']||texture};shader.uniforms.mudNormal={value:custom['mud-normal']||mud.tex};shader.uniforms.mudRoughness={value:custom['mud-roughness']||mud.tex};shader.uniforms.mudHeight={value:custom['mud-height']||mud.tex};
  shader.vertexShader='varying vec3 cloudWorld;varying vec2 mudLocal;\n'+shader.vertexShader;
  shader.vertexShader=shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\ncloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;mudLocal=position.xz;');
  shader.fragmentShader=`${wellCuts.length?'uniform vec3 wellCuts['+wellCuts.length+'];':''}\nvarying vec3 cloudWorld;varying vec2 mudLocal;uniform float cloudTime,mudSize,yardEnabled,mudTexel,yardTexel;uniform vec3 localGrass,localEarth;uniform sampler2D mudMask,mudColor,mudNormal,mudRoughness,mudHeight,yardMask,harvestMask;
- float groundHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ uniform float candleNight,candleTime;uniform sampler2D candleGroundMap;\n ${candleFlickerGLSL}\n float groundHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  float groundNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(groundHash(i),groundHash(i+vec2(1,0)),f.x),mix(groundHash(i+vec2(0,1)),groundHash(i+vec2(1,1)),f.x),f.y);}
  `+shader.fragmentShader;
  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
@@ -378,10 +408,11 @@ export function terrain(data,texture,details=null,custom={}){
  }
  `);
  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`vec2 cp=cloudWorld.xz/85.0+vec2(cloudTime*.045,cloudTime*.018);float cl=groundNoise(cp)*.72+groundNoise(cp*2.1)*.28;outgoingLight*=1.0-.19*smoothstep(.35,.68,cl);
+ if(candleNight>.001){vec3 glow=texture2D(candleGroundMap,mudLocal/mudSize+.5).rgb;float spill=dot(glow,vec3(candleFlicker(.43),candleFlicker(1.43),candleFlicker(2.43)));outgoingLight+=vec3(1.,.43,.13)*diffuseColor.rgb*spill*candleNight*.68;}
  #include <opaque_fragment>`);
- };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-v8-'+wellCuts.length+'-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
+ };mat.customProgramCacheKey=()=> 'historical-ground-mud-yard-candle-v9-'+wellCuts.length+'-'+['mud-color','mud-normal','mud-roughness','mud-height'].map(k=>!!custom[k]).join('');
  // The heightfield receives shadows from buildings and trees but cannot cast onto itself.
- const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=false;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose()});
+ const mesh=new THREE.Mesh(geom,mat);mesh.receiveShadow=true;mesh.castShadow=false;geom.addEventListener('dispose',()=>{vegetation.tex.dispose();mud.tex.dispose();data.yardSurface?.tex.dispose();groundCandle.value.dispose()});
 // A low-resolution, conservatively lowered terrain caster is sufficient for
  // long hillside shadows. The detailed ground remains a receiver only.
  const shadowGrid=Math.min(192,Math.max(48,Math.min(subdivisions,Math.ceil(s/7))));
@@ -727,8 +758,31 @@ export function makeBuildings(data,items,texture,custom={}){
    const colors=['#c9b8a0','#a4a89a','#b79b89'];ctx.fillStyle='#594d41';ctx.fillRect(0,172,128,20);
    for(const side of [0,1]){const edge=side?128:0,sign=side?-1:1,span=i===2?47:35;for(let x=0;x<span;x++){const f=.72+.28*Math.sin(x*.45+i);const col=new THREE.Color(colors[i]).multiplyScalar(f);ctx.fillStyle='#'+col.getHexString();const inset=Math.sin(x/span*Math.PI)*9;ctx.fillRect(edge+sign*x-(side?1:0),6+inset,1.3,168-inset)}}
    ctx.fillStyle='#8c7965';ctx.fillRect(0,3,128,4);tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.anisotropy=4;
-  }return new THREE.MeshStandardMaterial({color:0xffffff,map:tex,roughness:.92,side:THREE.DoubleSide});
+  }
+  const m=new THREE.MeshStandardMaterial({color:0xffffff,map:tex,roughness:.92,side:THREE.DoubleSide});
+  m.customProgramCacheKey=()=> 'historical-candle-window-v1-'+i;
+  m.onBeforeCompile=shader=>{
+   Object.assign(shader.uniforms,historicalCandle);
+   shader.vertexShader='attribute vec2 candleRoom;varying vec2 vCandleRoom;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvCandleRoom=candleRoom;');
+   shader.fragmentShader='varying vec2 vCandleRoom;uniform float candleNight,candleTime;\n'+candleFlickerGLSL+shader.fragmentShader;
+   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+    if(candleNight>.001&&vCandleRoom.x>.001){
+     float strength=candleNight*vCandleRoom.x*candleFlicker(vCandleRoom.y);
+     vec2 uv=vMapUv;
+     float lum=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+     float middle=1.-smoothstep(.24,.43,abs(uv.x-.5));
+     float edge=smoothstep(.018,.075,uv.y)*(1.-smoothstep(.94,.995,uv.y));
+     float aperture=(1.-smoothstep(.018,.14,lum))*middle*edge;
+     vec2 coreUV=(uv-vec2(.5,.40))*vec2(5.,2.1);float core=.65+.35*exp(-dot(coreUV,coreUV));
+     float fabric=(.035+.13*sqrt(clamp(lum,0.,1.)))*(.48+.52*middle)*edge;
+     ${i===2?'float light=fabric*.62;':'float light=aperture*core*.92+fabric*(1.-aperture*.80);'}
+     totalEmissiveRadiance+=vec3(1.,.43,.12)*light*strength;
+    }
+   `);
+  };
+  return m;
  });
+ const candleSites=[];
  const paneMat=new THREE.MeshStandardMaterial({color:0xb8c9cd,opacity:.12,transparent:true,roughness:.24,metalness:.1,depthWrite:false,side:THREE.DoubleSide});
  const revealMat=material(0x766c5c),churchStoneTrim=material(0xc3b59c),gutterMat=new THREE.MeshStandardMaterial({color:0x747775,roughness:.66,metalness:.35,side:THREE.DoubleSide});
  function gutterSegment(a,b){
@@ -772,11 +826,11 @@ export function makeBuildings(data,items,texture,custom={}){
     else u.setXY(i,(a.getX(i)*vz-a.getZ(i)*vx)/scale,a.getY(i)/scale);
    }
   }else if(k){const uvScale=g.userData.roofRelief? k*tileScale:k;for(let i=0;i<a.count;i++){const nx=Math.abs(n.getX(i)),ny=Math.abs(n.getY(i)),nz=Math.abs(n.getZ(i));if(ny>.35){const vx=n.getX(i),vz=n.getZ(i),len=Math.hypot(vx,vz);if(len>.001)u.setXY(i,(a.getX(i)*vz-a.getZ(i)*vx)/len/uvScale,(a.getX(i)*vx+a.getZ(i)*vz)/len/Math.max(.35,ny)/uvScale);else u.setXY(i,a.getX(i)/uvScale,a.getZ(i)/uvScale)}else u.setXY(i,(nx>nz?a.getZ(i):a.getX(i))/uvScale,a.getY(i)/uvScale)}}
-  let bucket=buckets.get(mat);if(!bucket){bucket={p:[],uv:[],uv1:[],n:[],ground:[],ranges:[]};buckets.set(mat,bucket)}const start=bucket.p.length/9,u1=g.attributes.uv1||u;
+  let bucket=buckets.get(mat);if(!bucket){bucket={p:[],uv:[],uv1:[],n:[],ground:[],candle:[],ranges:[]};buckets.set(mat,bucket)}const start=bucket.p.length/9,u1=g.attributes.uv1||u,interior=interiorMats.includes(mat),candle=g.userData.candleRoom||[0,0];
   for(let i=0;i<a.count;i+=3){
    // Coincident input triangles (including reversed duplicates) must not compete for depth.
    if(facade){const key=[i,i+1,i+2].map(j=>[a.getX(j),a.getY(j),a.getZ(j)].map(v=>Math.round(v*1000)).join(',')).sort().join('|');if(wallTriangles.has(key))continue;wallTriangles.add(key)}
-   for(const j of flip?[i,i+2,i+1]:[i,i+1,i+2]){bucket.p.push(a.getX(j),a.getY(j),a.getZ(j));bucket.n.push(facade?facadeX:n.getX(j),facade?0:n.getY(j),facade?facadeZ:n.getZ(j));bucket.uv.push(u.getX(j),u.getY(j));bucket.uv1.push(u1.getX(j),u1.getY(j));if(wallDirtMats.has(mat)){const y=terrainHeight(data,a.getX(j),a.getZ(j))-data.minElevation;bucket.ground.push(Number.isFinite(y)?y:0)}}
+   for(const j of flip?[i,i+2,i+1]:[i,i+1,i+2]){bucket.p.push(a.getX(j),a.getY(j),a.getZ(j));bucket.n.push(facade?facadeX:n.getX(j),facade?0:n.getY(j),facade?facadeZ:n.getZ(j));bucket.uv.push(u.getX(j),u.getY(j));bucket.uv1.push(u1.getX(j),u1.getY(j));if(interior)bucket.candle.push(...candle);if(wallDirtMats.has(mat)){const y=terrainHeight(data,a.getX(j),a.getZ(j))-data.minElevation;bucket.ground.push(Number.isFinite(y)?y:0)}}
   }
   if(bucket.p.length/9>start){const last=bucket.ranges.at(-1);if(last?.index===buildingIndex)last.end=bucket.p.length/9;else bucket.ranges.push({start,end:bucket.p.length/9,index:buildingIndex})}g.dispose();
  }
@@ -803,8 +857,18 @@ export function makeBuildings(data,items,texture,custom={}){
   function rememberOpening(u,v,w,h){frameBounds.push([wallPoint(u-w/2-.10,v-h/2-.10,0),wallPoint(u+w/2+.10,v+h/2+.10,0)])}
   function solidReturn(front,back,mat){for(let i=0;i<front.length;i++){const j=(i+1)%front.length,g=faceGeometry({rings:[[front[i],front[j],back[j],back[i]]]},data.minElevation,data.size);if(g)append(g,mat)}}
 
-  function quad(u,v,w,h,off,mat,mapped=false){const shape=[[-1,-1],[1,-1],[1,1],[-1,1]],rr=shape.map(([i,j])=>wallPoint(u+i*w/2,v+j*h/2,off));const g=faceGeometry({rings:[rr]},data.minElevation,data.size);if(g){g.userData.verticalGrain=h>w*1.6;if(mapped){const p=g.attributes.position,uv=g.attributes.uv;for(let i=0;i<p.count;i++)uv.setXY(i,((p.getX(i)-a[0])*ux+(p.getZ(i)-a[2])*uz-u+w/2)/w,(p.getY(i)+data.minElevation-yMin-v+h/2)/h)}append(g,mat);if(mat===frameMat&&off>.015)solidReturn(rr,shape.map(([i,j])=>wallPoint(u+i*w/2,v+j*h/2,Math.min(-.025,off-.045))),mat)}}
-  function windowBox(u,v,w,h,variant){
+  function quad(u,v,w,h,off,mat,mapped=false,candleRoom=null){const shape=[[-1,-1],[1,-1],[1,1],[-1,1]],rr=shape.map(([i,j])=>wallPoint(u+i*w/2,v+j*h/2,off));const g=faceGeometry({rings:[rr]},data.minElevation,data.size);if(g){g.userData.verticalGrain=h>w*1.6;if(candleRoom)g.userData.candleRoom=candleRoom;if(mapped){const p=g.attributes.position,uv=g.attributes.uv;for(let i=0;i<p.count;i++)uv.setXY(i,((p.getX(i)-a[0])*ux+(p.getZ(i)-a[2])*uz-u+w/2)/w,(p.getY(i)+data.minElevation-yMin-v+h/2)/h)}append(g,mat);if(mat===frameMat&&off>.015)solidReturn(rr,shape.map(([i,j])=>wallPoint(u+i*w/2,v+j*h/2,Math.min(-.025,off-.045))),mat)}}
+  // Stable occupancy independent of geometry RNG; adjacent windows often share a room.
+  const houseSeed=(Math.imul(Math.round(center[0]*12),73856093)^Math.imul(Math.round(center[1]*12),19349663))|0;
+  const occupancy=candleHash(houseSeed),facadeSeed=houseSeed^Math.imul(Math.round(nx*32),83492791)^Math.imul(Math.round(nz*32),2654435761);
+  function roomLight(v,col,attic=false){
+   if(occupancy<.30)return [0,0];
+   const rowSeed=facadeSeed^Math.imul(Math.round((yMin+v)*2),1597334677),groupSize=candleHash(rowSeed^0x42c8)<.22?1:candleHash(rowSeed^0x95ac)<.65?2:3,offset=Math.floor(candleHash(rowSeed^0x6319)*groupSize);
+   const roomSeed=rowSeed^Math.imul(Math.floor((col+offset)/groupSize)+1,0x45d9f3b);
+   const chance=attic?.15:occupancy>.75?.73:.45;
+   return candleHash(roomSeed^0x71a47)>chance?[0,0]:[.62+candleHash(roomSeed^0x4ca42)*.55,candleHash(roomSeed^0xabc23)*3];
+  }
+  function windowBox(u,v,w,h,variant,col=0,attic=false){
    const iw=w*.79,ih=h*.84,depth=cut?-.15:.018,point=wallPoint;rememberOpening(u,v,w,h);
    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>[u+x*iw/2,v+y*ih/2]);
    if(cut){openings.push(corners.map(([x,y])=>point(x,y,0)));
@@ -813,8 +877,9 @@ export function makeBuildings(data,items,texture,custom={}){
    const side=(w-iw)/2,top=(h-ih)/2;
    if(!cut)quad(u,v,w+.025,h+.025,.009,revealMat);
    for(const sign of [-1,1]){quad(u+sign*(iw+side)/2,v,side+.065,h+.045,.043,frameMat);quad(u,v+sign*(ih+top)/2,iw+.075,top+.065,.044,frameMat)}
-   const interior=interiorMats[Math.min(2,Math.floor(variant*3))];
-   quad(u,v,iw+.035,ih+.035,cut?depth:.023,interior,true);
+   const pattern=Math.min(2,Math.floor(variant*3)),interior=interiorMats[pattern],room=roomLight(v,col,attic);
+   quad(u,v,iw+.035,ih+.035,cut?depth:.023,interior,true,room);
+   if(room[0]>0){const p=wallPoint(u,v,.10);candleSites.push({x:p[0],y:p[1],z:p[2],nx,nz,w:iw,power:room[0]*(pattern===2?.11:.75),phase:room[1]});}
    if(cut){quad(u,v,iw+.08,ih+.08,depth-.025,revealMat);quad(u,v,iw,ih,-.025,paneMat);}
   }
   if(economy){
@@ -863,7 +928,7 @@ export function makeBuildings(data,items,texture,custom={}){
     const variant=rng(),fw=ww*(variant<.12?1.22:variant>.92?.78:1),fh=hh*(variant>.92?.82:1);
     if(cols>2&&rng()<.055)continue;
     if(!fits(u,v,fw,fh)||yMin+v-fh/2<heightAt(a[0]+ux*u,a[2]+uz*u)+.18)continue;
-    windowBox(u,v,fw,fh,variant);
+    windowBox(u,v,fw,fh,variant,i);
     if(seed%11!==0)quad(u,v,.052,fh*.84,.047,frameMat);
     if(seed%3===0||fw>1.25)quad(u,v,fw*.79,.052,.048,frameMat);
     if(fw>1.25&&seed%2===0){quad(u-fw*.26,v,.04,fh*.84,.049,frameMat);quad(u+fw*.26,v,.04,fh*.84,.073,frameMat)}
@@ -880,7 +945,7 @@ export function makeBuildings(data,items,texture,custom={}){
     for(let cols=Math.min(3,Math.max(1,Math.floor((available-.65)/(ww+.85))));cols>=1;cols--){
      const us=Array.from({length:cols},(_,i)=>row[0]+(i+1)*available/(cols+1));
      if((cols>1&&available/(cols+1)<ww+.65)||!us.every(u=>fits(u,v,ww,hh)&&yMin+v-hh/2>heightAt(a[0]+ux*u,a[2]+uz*u)+.18))continue;
-     for(const u of us){windowBox(u,v,ww,hh,.5);quad(u,v,.045,hh*.84,.047,frameMat)}
+     for(const [col,u] of us.entries()){windowBox(u,v,ww,hh,.5,col,true);quad(u,v,.045,hh*.84,.047,frameMat)}
      highest=Math.max(highest,v+hh/2);break;
     }
    }
@@ -1079,7 +1144,8 @@ export function makeBuildings(data,items,texture,custom={}){
    }
   }closeMissingWalls(b,wall,renderedWalls,center,economy,church);paintBuildingFacades(renderedWalls,center,facadeAccent,b.monument_facade||null)});
 
- for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('uv1',new THREE.Float32BufferAttribute(b.uv1,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));if(wallDirtMats.has(mat))g.setAttribute('groundDatum',new THREE.Float32BufferAttribute(b.ground,1));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=mat!==paneMat&&!paintedTrim.includes(mat);mesh.receiveShadow=mat!==paneMat;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
+ for(const [mat,b] of buckets){let g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(b.p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(b.uv,2));g.setAttribute('uv1',new THREE.Float32BufferAttribute(b.uv1,2));g.setAttribute('normal',new THREE.Float32BufferAttribute(b.n,3));if(wallDirtMats.has(mat))g.setAttribute('groundDatum',new THREE.Float32BufferAttribute(b.ground,1));if(interiorMats.includes(mat))g.setAttribute('candleRoom',new THREE.Float32BufferAttribute(b.candle,2));const mesh=new THREE.Mesh(g,mat);mesh.castShadow=mat!==paneMat&&!paintedTrim.includes(mat);mesh.receiveShadow=mat!==paneMat;mesh.userData.pickRanges=b.ranges;group.add(mesh)}
+ makeCandleGround(data,candleSites);
  return group;
 }
 
