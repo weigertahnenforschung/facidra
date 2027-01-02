@@ -49,7 +49,7 @@ class Dashboard:
         path=reconstruction_dir(slug)
         marker=path/"auto-published.json"
         if not marker.is_file() or not self.complete(slug):return False
-        return all(not (path/f).exists() or (path/f).stat().st_mtime_ns<=marker.stat().st_mtime_ns for f in ("manifest.json","details.json","scene.json","ground.png","parcel-verified.json","house-annotations.json","parcel-grid.json","terrain-correction.json"))
+        return all(not (path/f).exists() or (path/f).stat().st_mtime_ns<=marker.stat().st_mtime_ns for f in ("manifest.json","details.json","scene.json","ground.png","parcel-verified.json","house-annotations.json","parcel-grid.json","terrain-correction.json","additional-map.json"))
 
     def ever_published(self,slug):
         return any((BASE/slug).glob("reconstruction-*/auto-published.json")) or any((BASE/".reset-backups"/slug).glob("*/reconstruction-*/auto-published.json"))
@@ -221,26 +221,28 @@ class Dashboard:
                 self.log("Alle Generierungsschritte starten neu; bisherige Veröffentlichung bleibt bis zum Upload bestehen.")
             if resume_ocr:
                 if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig.")
-                step("4/6 · Gemini-Nummernkarte fortsetzen (Boden und Grenzen bleiben erhalten)","parcel_grid.py","--resume-ocr",approve=True)
+                step("4/7 · Gemini-Nummernkarte fortsetzen (Boden und Grenzen bleiben erhalten)","parcel_grid.py","--resume-ocr",approve=True)
             else:
-                step("1/6 · Historische Katasterkarte, Luftbild und Gelände","pipeline.py","--private-test")
-                step("2/6 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
+                step("1/7 · Historische Katasterkarte, Luftbild und Gelände","pipeline.py","--private-test")
+                step("2/7 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
                 if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig. Upload gestoppt.")
                 source=BASE/slug/source_version(slug)/"historic.png"
                 digest=hashlib.sha256(source.read_bytes()).hexdigest()
                 def valid_annotation(filename):
                     try:return json.loads((out/filename).read_text()).get("source_sha256")==digest
                     except (OSError,ValueError):return False
-                step("3/6 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
+                step("3/7 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
                 if number_ocr(slug):
-                    step("4/6 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
+                    step("4/7 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
                 else:
-                    step("4/6 · Flurstücke und Gebäude ohne Nummernerkennung (lokal)","parcel_grid.py","--skip-ocr","--local-only")
-                step("5/6 · HD-Boden automatisch erzeugen","reconstruction.py","--hd-ground")
+                    step("4/7 · Flurstücke und Gebäude ohne Nummernerkennung (lokal)","parcel_grid.py","--skip-ocr","--local-only")
+            step("5/7 · Zusatzinformationen: historische Namen und Kartensymbole","additional_map.py",approve=True)
+            if not resume_ocr:
+                step("6/7 · HD-Boden automatisch erzeugen","reconstruction.py","--hd-ground")
             try:
                 if not (out/"terrain-correction.json").is_file():step("Relief · moderne Aufschüttungen und Einschnitte korrigieren","historical_relief.py")
             except Exception as exc:self.log("Reliefkorrektur nicht verfügbar; Originalrelief bleibt erhalten: "+str(exc))
-            step("6/6 · Historische Karte auf Facidra veröffentlichen","auto_publish.py",slug)
+            step("7/7 · Historische Karte auf Facidra veröffentlichen","auto_publish.py",slug)
             with self.lock:self.stage="Fertig · veröffentlicht"
         except Exception as exc:
             with self.lock:self.error=str(exc);self.stage="Gestoppt"

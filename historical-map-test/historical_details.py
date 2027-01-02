@@ -103,6 +103,9 @@ def build_details(path, scene=None, meta=None):
     details=[]
     outlines=[]
     from historical_objects import enrich
+    from additional_map import attach
+    def finish(result,outlines):
+        return attach(path,meta,scene,enrich(path,meta,scene,result,outlines),outlines)
     for b in scene["historical"]:
         fp=footprint(b)
         options=candidates.get(str(b["id"]),[])
@@ -118,7 +121,7 @@ def build_details(path, scene=None, meta=None):
         if b.get("special_kind"):
             details[-1]["special_kind"]=b["special_kind"];details[-1]["modern_match"]=b.get("church_modern_match",details[-1]["modern_match"])
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":16,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":17,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -136,7 +139,7 @@ def build_details(path, scene=None, meta=None):
     house_path=path/"house-annotations.json"
     house_raw=read(house_path) if house_path.exists() else {}
     separate=house_raw.get("bbox")==meta["bbox"]
-    if not raw and not separate:return enrich(path,meta,scene,result,outlines)
+    if not raw and not separate:return finish(result,outlines)
     dx,dy=meta.get("shift_m",[0,0]); size=scene["size"]
     def point(v):
         if not isinstance(v,list) or len(v)!=2 or not all(isinstance(n,(int,float)) and 0<=n<=1000 for n in v):raise ValueError("invalid point")
@@ -271,18 +274,18 @@ def build_details(path, scene=None, meta=None):
     result["house_grid"]=house_raw.get("grid")
     result["parcel_wide_overlap"]=bool(refined.get("wide_overlap"))
     result["house_number_rule"]="same-number"
-    return enrich(path,meta,scene,result,outlines)
+    return finish(result,outlines)
 
 def load_details(path):
     """Serve the exact saved annotation result when the underlying scene has not changed."""
     path=Path(path)
     cached=path/"details.json"
-    inputs=[path/"manifest.json",path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json",path/"house-annotations.json",path/"parcel-refined.json",path/"parcel-verified.json",path/"parcel-grid.json",path/"modern-names.json"]
+    inputs=[path/"manifest.json",path/"scene.json",path/"vectors.geojson",path/"parcel-annotations.json",path/"house-annotations.json",path/"parcel-refined.json",path/"parcel-verified.json",path/"parcel-grid.json",path/"modern-names.json",path/"additional-map.json"]
     inputs.extend(path.glob("historical-objects-*.json"))
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==16 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==17 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass
