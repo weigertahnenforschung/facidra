@@ -121,7 +121,7 @@ def build_details(path, scene=None, meta=None):
         if b.get("special_kind"):
             details[-1]["special_kind"]=b["special_kind"];details[-1]["modern_match"]=b.get("church_modern_match",details[-1]["modern_match"])
         outlines.append(g)
-    result={"buildings":details,"parcels":[],"diagnostic_version":17,"readings":[]}
+    result={"buildings":details,"parcels":[],"diagnostic_version":18,"readings":[]}
     annotation=path/"parcel-annotations.json"
     raw=read(annotation) if annotation.exists() else {}
     if raw.get("bbox")!=meta["bbox"]:raw={}
@@ -285,7 +285,7 @@ def load_details(path):
     if cached.is_file() and all(not f.exists() or f.stat().st_mtime_ns<=cached.stat().st_mtime_ns for f in inputs):
         try:
             result=read(cached)
-            if result.get("diagnostic_version")==17 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
+            if result.get("diagnostic_version")==18 and isinstance(result.get("buildings"),list) and isinstance(result.get("parcels"),list):
                 return result
         except (OSError,ValueError,TypeError):
             pass

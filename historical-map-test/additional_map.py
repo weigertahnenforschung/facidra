@@ -108,6 +108,74 @@ def scan(original,region,out,source_hash,extent,key,model,refresh=False):
     for i,r in enumerate(unique):r["id"]=f"extra-{i+1}"
     return {"version":VERSION,"bbox":extent,"source_sha256":source_hash,"signature":signature,"items":unique,"usage":usages}
 
+def street_trace(entry,roads):
+    """Bounded medial trace near the printed name, not a street boundary."""
+    import numpy as np
+    from shapely.geometry import Point,box
+    from shapely.ops import unary_union
+    from rasterio.features import rasterize
+    from affine import Affine
+    p=entry["point"];a,b,c,d=entry["bbox_local"];q=Point(p)
+    length=max(8,math.hypot(c-a,d-b))
+    radius=min(65,max(15,length*.65+8))
+    # Limit work and prevent the label from spreading through connected streets.
+    clip=box(p[0]-radius,p[1]-radius,p[0]+radius,p[1]+radius)
+    nearby=[g.intersection(clip) for g in roads if g.intersects(clip)]
+    if not nearby:return
+    g=unary_union(nearby)
+    if g.is_empty or g.distance(q)>14:return
+    step=max(.4,radius/100)
+    n=math.ceil(2*radius/step)+3;x0=p[0]-n*step/2;z0=p[1]-n*step/2
+    mask=rasterize([(g,1)],out_shape=(n,n),transform=Affine(step,0,x0,0,step,z0),fill=0,dtype="uint8")
+    # Zhang-Suen skeletonisation, only inside this small local window.
+    m=np.pad(mask,1).astype(bool)
+    for _ in range(n):
+        changed=False
+        for phase in (0,1):
+            c=m[1:-1,1:-1]
+            ns=[m[:-2,1:-1],m[:-2,2:],m[1:-1,2:],m[2:,2:],m[2:,1:-1],m[2:,:-2],m[1:-1,:-2],m[:-2,:-2]]
+            count=sum(v.astype(np.uint8) for v in ns)
+            transitions=sum((~ns[i]&ns[(i+1)%8]).astype(np.uint8) for i in range(8))
+            extra=(~(ns[0]&ns[2]&ns[4])&~(ns[2]&ns[4]&ns[6])) if phase==0 else (~(ns[0]&ns[2]&ns[6])&~(ns[0]&ns[4]&ns[6]))
+            remove=c&(count>=2)&(count<=6)&(transitions==1)&extra
+            if remove.any():c[remove]=False;changed=True
+        if not changed:break
+    pixels={tuple(v) for v in np.argwhere(m[1:-1,1:-1])}
+    if not pixels:return
+    def world(v):return [round(x0+(v[1]+.5)*step,3),round(z0+(v[0]+.5)*step,3)]
+    def neighbors(v):
+        y,x=v;out=[]
+        for dy,dx in ((0,1),(1,0),(0,-1),(-1,0),(1,1),(1,-1),(-1,1),(-1,-1)):
+            u=(y+dy,x+dx)
+            if u not in pixels:continue
+            if dx and dy and ((y+dy,x) in pixels or (y,x+dx) in pixels):continue
+            out.append(u)
+        return out
+    seed=min(pixels,key=lambda v:math.dist(world(v),p))
+    if math.dist(world(seed),p)>min(16,max(8,length*.35)) or len(neighbors(seed))!=2:return
+    # If two distinct nearby arms could be the label's street, do not propagate
+    # across a junction. End at the first branch or a bounded evidence length.
+    extent=min(42,max(6,length*.55+3))
+    def walk(first):
+        prev=seed;cur=first;out=[];distance=0;seen={seed}
+        while cur not in seen:
+            distance+=math.dist(world(prev),world(cur))
+            if distance>extent:break
+            seen.add(cur);out.append(world(cur))
+            ns=[v for v in neighbors(cur) if v!=prev]
+            if len(ns)!=1:break
+            prev,cur=cur,ns[0]
+        return out
+    arms=neighbors(seed);trace=list(reversed(walk(arms[0])))+[world(seed)]+walk(arms[1])
+    if len(trace)<3:return
+    # A thin centre line shows only the vicinity of the printed name. It is
+    # deliberately not used to split cadastral geometry or infer road endpoints.
+    from shapely.geometry import LineString
+    trace=LineString(trace).simplify(step*.6,preserve_topology=False)
+    entry["road_trace"]=[list(v) for v in trace.coords]
+    entry["road_anchor"]=world(seed)
+    entry["road_association"]="local-label-evidence"
+
 def attach(path,meta,scene,result,outlines):
     """Apply scan-relative findings to the current geometry, without changing it."""
     from shapely.geometry import Point,box
@@ -132,11 +200,15 @@ def attach(path,meta,scene,result,outlines):
             g=Polygon(p["ring"],p.get("holes",[]))
             if g.is_valid:parcels.append((p,g))
         except (ValueError,TypeError,KeyError):continue
+    roads=[g for p,g in parcels if p.get("land_use")=="road"]
     for item in raw.get("items",[]):
         kind=item["kind"];p=local(item["source_point"]);q=Point(p)
         bounds=local(item["source_bbox"][:2])+local(item["source_bbox"][2:])
         entry={**item,"point":p,"bbox_local":bounds,"building_index":None,"association":"unassigned"}
         result["additional_map"]["items"].append(entry)
+        if kind=="street" and item["confidence"]!="low":
+            try:street_trace(entry,roads)
+            except (ValueError,TypeError,RuntimeError):entry["road_association"]="unresolved"
         if kind in TEXT_KINDS:
             # Ink overlap is only evidence of a label's extent, not cadastral ownership.
             span=box(*bounds)
@@ -158,11 +230,11 @@ def attach(path,meta,scene,result,outlines):
         detail=result["buildings"][idx]
         detail.setdefault("additional_map_items",[]).append(entry["id"])
         # Uncertain or merely nearest associations remain candidates; do not overwrite existing historical evidence.
-        if entry["association"]!="visual-target" or item["confidence"]=="low":continue
+        if item["confidence"]=="low" or (entry["association"]!="visual-target" and kind!="waterwheel"):continue
         if kind=="building_name" and not detail.get("historical_name"):detail["historical_name"]=item["text"]
         if kind=="waterwheel":
             wall,_=nearest_points(outlines[idx].boundary,q)
-            wheel={"wall":[round(wall.x,3),round(wall.y,3)],"water":p,"inferred":False,"source":"historical map symbol","id":entry["id"]}
+            wheel={"wall":[round(wall.x,3),round(wall.y,3)],"water":p,"inferred":entry["association"]!="visual-target","source":"historical map symbol","id":entry["id"]}
             wheels=detail.setdefault("waterwheels",[]);wheels.append(wheel)
             if len(wheels)==1:detail["waterwheel"]=wheel
     return result

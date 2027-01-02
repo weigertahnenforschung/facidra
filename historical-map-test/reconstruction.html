@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {cadastrePreview} from '/cadastre-preview.js';
-import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,updateTerrain,historicalSpecials,historicalLife,installBuildingPicker} from '/historical-scene.js?v=natural-canopies-2';
+import {configureHistoricalShadows,terrain,makeBuildings,historicalTerrainData,updateTerrain,historicalSpecials,historicalLife,installBuildingPicker} from '/historical-scene.js?v=historical-symbols-3';
 
 // Gradient sky, a soft solar disc and atmospheric forward scattering; no full-screen blur pass.
 function atmosphere(scene,size){
@@ -170,7 +170,7 @@ async function showAdditional(){
    const row=document.createElement('div');row.style.cssText='padding:8px;border-bottom:1px solid #ddd;overflow-wrap:anywhere';
    const title=document.createElement('strong');title.textContent=label;row.append(title);
    const detail=document.createElement('div');const building=item.building_index!=null?d.buildings[item.building_index]:null;
-   detail.textContent=({high:'Hohe',medium:'Mittlere',low:'Geringe'}[item.confidence]||'Unklare')+' Sicherheit · '+(building?((item.association==='visual-target'?'Bildbezug':'Gebäudekandidat')+(building.number?' · Haus '+building.number:' · '+item.building_id)):'Keine Gebäudezuordnung')+' · '+(item.evidence||'');row.append(detail);list.append(row);
+   detail.textContent=({high:'Hohe',medium:'Mittlere',low:'Geringe'}[item.confidence]||'Unklare')+' Sicherheit · '+(building?((item.association==='visual-target'?'Bildbezug':'Gebäudekandidat')+(building.number?' · Haus '+building.number:' · '+item.building_id)):'Keine Gebäudezuordnung')+' · '+(item.evidence||'')+(item.kind==='street'?(item.road_trace?' · Lokaler Straßenmittelverlauf zugeordnet':' · Straßenverlauf nicht eindeutig'):'');row.append(detail);list.append(row);
    const coords=item.source_point;if(!Array.isArray(coords))continue;
    const dot=document.createElement('button');dot.type='button';dot.title=label;dot.setAttribute('aria-label',label);dot.style.cssText='position:absolute;left:'+coords[0]/10+'%;top:'+coords[1]/10+'%;transform:translate(-50%,-50%);width:12px;height:12px;padding:0;border:1px solid white;border-radius:50%;background:'+(item.confidence==='low'?'#d58b23':item.text?'#146c9b':'#9c352c');
    dot.onclick=()=>{row.scrollIntoView({block:'center',behavior:'smooth'});row.style.background='#f0e2bf';setTimeout(()=>row.style.background='',1800)};map.append(dot);
