@@ -92,7 +92,7 @@ if(entryParams.get('embed')!=='1'&&!entryParams.get('place')?.trim()){
  const {installHistoricalGallery}=await import('./historical-gallery.js?v=1');installHistoricalGallery();
 }else{
 const [THREE,{OrbitControls},{configureHistoricalShadows,prepareHistoricalShadowCasters,repairHistoricalGeometry,terrain,terrainHeight,loadHistoricalMaterialMaps,makeBuildings,historicalTerrainData,flattenHistoricalWater,historicalSpecials,historicalLife,installBuildingPicker,legacyBuildingDetails,historicalWalkways,ancestorWalkers,historicalHouseIndex,estimatedVillageResidents,setHistoricalWaterAtmosphere,setHistoricalWindowLighting,createHistoricalWaterRenderer},{getHistoricalPlaces,placeAsset},{installHistoricalGame,placeStatus},{updateBridges},{installCurrentState}]=await Promise.all([
- import('three'),import('three/addons/controls/OrbitControls.js'),import('./historical-scene.js?v=historical-symbols-68'),import('./historical-catalog.js'),import('./historical-game.js?v=historical-symbols-47'),import('./historical-bridges.js?v=6'),import('./historical-current.js?v=3')
+ import('three'),import('three/addons/controls/OrbitControls.js'),import('./historical-scene.js?v=wood-roofs-69'),import('./historical-catalog.js'),import('./historical-game.js?v=wood-roofs-48'),import('./historical-bridges.js?v=6'),import('./historical-current.js?v=3')
 ]);
 
 // Tileable fractal cloud cover, generated once and sampled on the distant sky dome.
