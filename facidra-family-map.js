@@ -1248,7 +1248,7 @@ function personRecordEvents(person){
         const download=document.createElement('button');download.type='button';download.textContent='Download PNG · 2880 × 1800';exportPanel.append(download);exportButton.onclick=()=>setExportPreview(!exportPreview);
         const exportStatus=document.createElement('div');exportStatus.hidden=true;exportStatus.setAttribute('role','status');exportStatus.setAttribute('aria-live','polite');exportStatus.style.cssText='font:12px/1.35 system-ui;color:#526376;overflow-wrap:anywhere;padding:2px 0';exportPanel.append(exportStatus);
         const exportRecovery=document.createElement('div');exportRecovery.hidden=true;exportRecovery.style.cssText='display:flex;gap:12px;flex-wrap:wrap;font:600 12px system-ui';exportPanel.append(exportRecovery);
-        let lastExportUrl=null,lastExportDialog=null;
+        let lastExportUrl=null,lastExportDialog=null,lastArchiveId=null;
         function setExportStatus(message,error=false){exportStatus.hidden=!message;exportStatus.textContent=message;exportStatus.style.color=error?'#a43333':'#526376';}
         function pngBlob(canvas){
             return new Promise((resolve,reject)=>{
@@ -1342,6 +1342,7 @@ function personRecordEvents(person){
             map.stop();const camera={center:map.getCenter(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing(),padding:map.getPadding?.()};
             const withHeader=exportChecks.info.checked,headerOffset=withHeader?EXPORT_HEADER:0,w=EXPORT_WIDTH,h=EXPORT_HEIGHT-headerOffset,scale=EXPORT_SCALE;
             let out=null,blob=null,filename='',failure=null;
+            const archive=options.saveExport&&options.exportOwner?.()?{id:crypto.randomUUID(),owner:options.exportOwner()}:null;lastArchiveId=archive?.id||null;
             const shield=document.createElement('div');shield.setAttribute('role','status');shield.textContent='Preparing high-resolution export…';shield.style.cssText='position:fixed;inset:0;z-index:99999;background:#fff;display:grid;place-items:center;color:#293e5b;font:600 14px system-ui;cursor:wait';document.body.append(shield);
             try{
                 mapEl.dataset.exportCapture='true';
@@ -1443,7 +1444,17 @@ function personRecordEvents(person){
                 if(out){out.width=1;out.height=1;}
                 shield.remove();download.disabled=false;
             }
-            if(blob)try{presentExport(blob,filename);}catch(error){setExportStatus(error?.message||'Could not open the exported image.',true);}
+            if(blob){
+                try{presentExport(blob,filename);}catch(error){setExportStatus(error?.message||'Could not open the exported image.',true);}
+                if(archive){
+                    const saveArchive=async()=>{
+                        if(lastArchiveId===archive.id)setExportStatus('Image ready. Saving to your dashboard…');
+                        try{await options.saveExport(blob,filename,archive);if(lastArchiveId===archive.id)setExportStatus('Saved to Dashboard → Map. Download, open or share it.');}
+                        catch(error){console.warn('Map archive save failed:',error);if(lastArchiveId!==archive.id)return;setExportStatus('PNG is ready, but could not be saved to your dashboard. Retry or download it now.',true);const retry=document.createElement('button');retry.type='button';retry.textContent='Retry dashboard save';retry.onclick=()=>{retry.remove();saveArchive()};exportRecovery.hidden=false;exportRecovery.append(retry);}
+                    };
+                    saveArchive();
+                }
+            }
             };
         const fc=features=>({type:'FeatureCollection',features});
         function name(p){return options.personName(p)||'Unnamed person';}

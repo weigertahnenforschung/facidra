@@ -12,8 +12,8 @@
 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Facidra — Your family trees</title>
-<meta name="description" content="Manage your family trees in Facidra.">
+<title>Facidra — Dashboard</title>
+<meta name="description" content="Manage your family trees, designs, photographs, historical places and exported maps in Facidra.">
 <link rel="canonical" href="https://www.facidra.com/main.html">
 <meta name="robots" content="noindex, follow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -140,6 +140,53 @@ button,.facidra-dialog-actions button,.gedcom-import-actions button,.gedcom-drop
 #memory-preview{display:block;width:100%;max-height:64dvh;object-fit:contain;background:#edeae4;margin:12px 0;border-radius:8px}#memory-caption{color:#68645e;font-size:13px}#memory-variants{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.memory-version[aria-pressed=true]{background:#293e5b;color:#fff}#memory-download:not([href]){opacity:.5;pointer-events:none}
 @media(max-width:720px){.dashboard-sidebar{padding:0;border:0;gap:24px;margin-top:24px}.dashboard-sidebar .dashboard-purchases{display:block;border-top:1px solid #d4cfc5;padding-top:20px}.dashboard-memories{display:block;padding-top:20px}#dashboard-memory-list{overflow:visible}.memory-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:430px){.memory-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style><style id="facidra-dashboard-sections">
+.shell{max-width:1510px}
+.dashboard-page-title{font:800 clamp(24px,3vw,34px)/1.1 system-ui,-apple-system,sans-serif;letter-spacing:-.05em;margin:0 0 18px;flex-shrink:0;color:#252525}
+.dashboard-layout{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(0,1fr) minmax(0,1fr);grid-template-areas:"trees people purchases" "places exports memories";grid-template-rows:minmax(290px,1fr) minmax(290px,1fr);gap:20px;align-items:stretch;overflow:auto;overscroll-behavior:contain;padding:0 2px 6px}
+.dashboard-layout>.dashboard-section{min-width:0;min-height:0;display:flex;flex-direction:column;background:#fffdf9;border:1px solid #d5d0c6;border-radius:12px;corner-shape:squircle;padding:16px;margin:0;overflow:hidden}
+.dashboard-trees{grid-area:trees}.dashboard-places{grid-area:places}.dashboard-people{grid-area:people}.dashboard-purchases{grid-area:purchases}.dashboard-memories{grid-area:memories}.dashboard-maps{grid-area:exports}
+.dashboard-layout .dashboard-tree-heading,.dashboard-layout .dashboard-section-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:34px;margin:0 0 10px;flex-shrink:0}
+.dashboard-layout .dashboard-section h2{color:#252525;font:800 clamp(18px,1.65vw,24px)/1.15 system-ui,-apple-system,sans-serif;letter-spacing:-.043em;transform:none;min-height:0;margin:0;display:block}
+.dashboard-layout .dashboard-tree-heading .actions{margin:0;padding:0;flex:0 0 auto}
+.dashboard-layout #new-tree-trigger{min-height:34px;padding:0 10px;font-size:12px}
+.dashboard-layout .list-heading{font:600 11px/1.3 system-ui;letter-spacing:0;text-transform:none;color:#68645e;min-height:25px;padding:0 0 8px;gap:6px;border-color:#e4e0d8}
+.dashboard-layout .list-heading span:last-child{white-space:nowrap}
+.dashboard-layout .tree-list,.dashboard-layout #dashboard-purchase-list,.dashboard-layout #dashboard-memory-list,.dashboard-section-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:9px 2px 2px}
+.dashboard-layout .tree-card{height:auto;min-height:82px;max-height:none;grid-template-columns:42px minmax(0,1fr) auto auto;gap:8px;padding:10px;background:#fff}
+.dashboard-layout .tree-symbol{width:42px;height:42px}
+.dashboard-layout .tree-actions{grid-column:3;grid-row:1;gap:0;flex-wrap:wrap}
+.dashboard-layout .tree-actions button{padding:5px 6px;font-size:11px;min-height:28px}
+.dashboard-layout .tree-arrow{grid-column:4;grid-row:1}
+.dashboard-layout .tree-title{font-size:15px}.dashboard-layout .tree-meta,.dashboard-layout .tree-date{font-size:11px}
+.dashboard-layout .dashboard-purchase-card{background:#fff;margin-bottom:8px;padding:9px}
+.dashboard-layout .dashboard-purchase-card img{height:88px;margin-bottom:5px}
+.dashboard-layout .memory-card{background:#fff}
+.dashboard-section-heading .dashboard-browse{color:#293e5b;font-size:12px;font-weight:650;text-decoration:none;white-space:nowrap}
+.dashboard-section-heading .dashboard-browse:hover{text-decoration:underline}
+.dashboard-search{display:block;width:100%;height:34px;flex-shrink:0;margin:8px 0 0;padding:0 10px;border:1px solid #d5d0c6;border-radius:7px;background:#fff;font:13px system-ui;color:#252525}
+.dashboard-item-list{display:flex;flex-direction:column;gap:6px}
+.dashboard-item{display:flex;align-items:center;gap:9px;width:100%;min-height:53px;padding:6px 8px;background:#fff;border:1px solid #e1ddd5;border-radius:8px;color:#252525;text-align:left;text-decoration:none;cursor:pointer;font:inherit}
+.dashboard-item:hover{border-color:#9ca9ba}
+.dashboard-item-image{display:block;width:55px;height:41px;flex:0 0 55px;background:#eeece7;border-radius:5px;object-fit:cover}
+.dashboard-item-image:not([src]){visibility:visible}
+.dashboard-item .person-thumb{width:39px;height:39px;flex-basis:39px;border-radius:50%}
+.dashboard-item .map-thumb{object-fit:contain}
+.dashboard-item-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px}
+.dashboard-item-info strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font:650 13px/1.25 system-ui;overflow-wrap:anywhere}
+.dashboard-item-info small{color:#68645e;font:11px/1.25 system-ui;overflow-wrap:anywhere}
+.dashboard-item-arrow{font-size:17px;color:#293e5b;flex-shrink:0;margin-left:auto}
+.dashboard-empty{font:13px/1.5 system-ui;color:#68645e;margin:8px 0}
+.dashboard-text-button{background:#fff;color:#293e5b;padding:7px 12px;border:1px solid #d5d0c6;cursor:pointer;font:600 12px system-ui}
+.dashboard-detail-dialog{width:min(760px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:#fffdf9;border:1px solid #d5d0c6;border-radius:12px;padding:16px;color:#252525}
+.dashboard-detail-dialog::backdrop{background:#20252d99}.dashboard-detail-dialog h2{overflow-wrap:anywhere}
+.dashboard-face-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px}
+.dashboard-face{width:100%;aspect-ratio:1;object-fit:cover;background:#eeece7;border-radius:7px}
+#dashboard-map-preview{display:block;width:100%;max-height:65dvh;object-fit:contain;background:#eeece7;margin:12px 0;border-radius:7px}
+.dashboard-detail-dialog .primary{padding:9px 14px;cursor:pointer;font:600 13px system-ui}
+@media(min-width:1051px) and (max-width:1250px){.dashboard-layout .tree-card{grid-template-columns:38px minmax(0,1fr) auto;grid-template-rows:auto auto}.dashboard-layout .tree-actions{grid-column:2/4;grid-row:2;justify-content:flex-end}.dashboard-layout .tree-arrow{grid-column:3}.dashboard-layout .tree-symbol{width:38px;height:38px}}
+@media(max-width:1050px){.dashboard-layout{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"trees people" "places exports" "purchases memories";grid-template-rows:repeat(3,minmax(300px,auto));grid-auto-rows:minmax(300px,auto)}.dashboard-layout>.dashboard-section{min-height:300px;max-height:390px}.dashboard-layout .dashboard-section h2{font-size:20px}}
+@media(max-width:650px){body{padding:70px 10px 8px}.dashboard-page-title{margin-bottom:12px}.dashboard-layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"trees" "places" "people" "purchases" "memories" "exports";grid-template-rows:none;grid-auto-rows:minmax(240px,auto);gap:12px}.dashboard-layout>.dashboard-section{min-height:240px;max-height:390px;padding:12px}.dashboard-layout .tree-list{max-height:none}.dashboard-layout .tree-card{grid-template-columns:38px minmax(0,1fr) auto;grid-template-rows:auto auto}.dashboard-layout .tree-actions{grid-column:2/4;grid-row:2;justify-content:flex-end}.dashboard-layout .tree-arrow{grid-column:3}.dashboard-layout .tree-symbol{width:38px;height:38px}.dashboard-layout .memory-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style><script src="/historical-memories.js?v=1"></script></head>
 <body><script>
 (function(){
@@ -151,15 +198,18 @@ window.facidraPreview=function(img){const w=document.createElement('div');w.clas
 })();
 </script><main class="shell">
 <header class="facidra-topbar"><a class="topbar-title" href="index.html"><img src="facidra-icon.png" alt="Facidra"></a><div class="account"><span id="email"></span><button id="signout" type="button" disabled hidden style="display:none!important">Sign out</button></div></header>
-<div class="dashboard-layout"><section class="dashboard-trees"><div class="dashboard-tree-heading"><h1 class="title">Your family trees</h1>
-
-<div class="actions">
- <button class="primary" id="new-tree-trigger" type="button" disabled>＋ Add New Tree</button>
-</div></div>
-<div class="list-heading"><span>YOUR COLLECTION</span><span id="count">—</span></div>
-<div id="list" class="tree-list"><div class="status hydra-wait" role="status" aria-label="Loading family trees"><img src="image_assets/loading.gif" alt=""></div></div>
-
-</section><div class="dashboard-sidebar"><aside class="dashboard-purchases" id="dashboard-purchases"><h2>My purchased designs</h2><div class="list-heading"><span>YOUR COLLECTION</span><span id="dashboard-purchase-count">—</span></div><div id="dashboard-purchase-list" aria-live="polite"><div class="hydra-wait" role="status" aria-label="Loading designs"><img src="image_assets/loading.gif" alt=""></div></div></aside><section class="dashboard-memories" id="dashboard-memories"><h2>Historical Memories</h2><div class="list-heading"><span>YOUR PHOTO COLLECTION</span><span id="dashboard-memory-count">—</span></div><div id="dashboard-memory-list" aria-live="polite"><div class="hydra-wait" role="status" aria-label="Loading memories"><img src="image_assets/loading.gif" alt=""></div></div></section></div></div><footer class="main-footer"><nav aria-label="Legal and contact">
+<h1 class="dashboard-page-title">Dashboard</h1>
+<div class="dashboard-layout">
+<section class="dashboard-section dashboard-trees" aria-labelledby="dashboard-trees-title"><div class="dashboard-tree-heading"><h2 class="title" id="dashboard-trees-title">Your family trees</h2><div class="actions"><button class="primary" id="new-tree-trigger" type="button" disabled>＋ Add New Tree</button></div></div>
+<div class="list-heading"><span>Family trees</span><span id="count">—</span></div><div id="list" class="tree-list"><div class="hydra-wait" role="status" aria-label="Loading family trees"><img src="image_assets/loading.gif" alt=""></div></div></section>
+<section class="dashboard-section dashboard-places" aria-labelledby="dashboard-places-title"><div class="dashboard-section-heading"><h2 id="dashboard-places-title">Historical places</h2><a class="dashboard-browse" href="historical-view.html">Browse all ↗</a></div>
+<div class="list-heading"><span>3D reconstructions</span><span id="dashboard-place-count">—</span></div><input class="dashboard-search" type="search" id="dashboard-place-search" placeholder="Search a place…" aria-label="Search historical places" autocomplete="off"><div class="dashboard-section-scroll" id="dashboard-places-list" aria-live="polite"><div class="hydra-wait" role="status" aria-label="Loading historical places"><img src="image_assets/loading.gif" alt=""></div></div></section>
+<section class="dashboard-section dashboard-people" aria-labelledby="dashboard-people-title"><div class="dashboard-section-heading"><h2 id="dashboard-people-title">People</h2></div>
+<div class="list-heading"><span>Grouped faces</span><span id="dashboard-people-count">—</span></div><input class="dashboard-search" type="search" id="dashboard-people-search" placeholder="Search people…" aria-label="Search grouped people" autocomplete="off"><div class="dashboard-section-scroll" id="dashboard-people-list" aria-live="polite"><div class="hydra-wait" role="status" aria-label="Loading people"><img src="image_assets/loading.gif" alt=""></div></div></section>
+<section class="dashboard-section dashboard-purchases" id="dashboard-purchases" aria-labelledby="dashboard-purchases-title"><div class="dashboard-section-heading"><h2 id="dashboard-purchases-title">Purchased designs</h2></div><div class="list-heading"><span>Your collection</span><span id="dashboard-purchase-count">—</span></div><div id="dashboard-purchase-list" aria-live="polite"><div class="hydra-wait" role="status" aria-label="Loading designs"><img src="image_assets/loading.gif" alt=""></div></div></section>
+<section class="dashboard-section dashboard-memories" id="dashboard-memories" aria-labelledby="dashboard-memories-title"><div class="dashboard-section-heading"><h2 id="dashboard-memories-title">Photos</h2></div><div class="list-heading"><span>Historical memories</span><span id="dashboard-memory-count">—</span></div><div id="dashboard-memory-list" aria-live="polite"><div class="hydra-wait" role="status" aria-label="Loading memories"><img src="image_assets/loading.gif" alt=""></div></div></section>
+<section class="dashboard-section dashboard-maps" aria-labelledby="dashboard-maps-title"><div class="dashboard-section-heading"><h2 id="dashboard-maps-title">Map</h2></div><div class="list-heading"><span>Exported family maps</span><span id="dashboard-map-count">—</span></div><div class="dashboard-section-scroll" id="dashboard-maps-list" aria-live="polite"><div class="hydra-wait" role="status" aria-label="Loading exported maps"><img src="image_assets/loading.gif" alt=""></div></div></section>
+</div><footer class="main-footer"><nav aria-label="Legal and contact">
  <a href="legal.html#imprint">Imprint</a>
  <a href="legal.html#privacy">Privacy</a>
  <a href="legal.html#terms">Terms</a>
@@ -167,7 +217,7 @@ window.facidraPreview=function(img){const w=document.createElement('div');w.clas
  <a href="legal.html#shipping">Shipping &amp; delivery</a>
  <a href="legal.html#contact">Contact</a>
 </nav></footer>
-</main><dialog id="memory-dialog" aria-labelledby="memory-title"><div class="memory-dialog-heading"><h2 id="memory-title">Historical Memory</h2><button id="memory-close" type="button" aria-label="Close photograph">×</button></div><img id="memory-preview" alt=""><p id="memory-caption"></p><div id="memory-variants"></div><a id="memory-download" download>Download image</a></dialog><dialog id="rename-dialog" aria-labelledby="rename-title"><form method="dialog" id="rename-form"><h2 id="rename-title">Rename family tree</h2><label for="rename-input">Tree name</label><input id="rename-input" required autocomplete="off"><div class="rename-actions"><button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="save" class="primary">Save</button></div></form></dialog><dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-message"><form method="dialog" id="delete-form"><h2 id="delete-title">Delete family tree</h2><p id="delete-message"></p><div class="rename-actions"><button type="submit" value="cancel" autofocus>Cancel</button><button type="submit" value="delete" class="delete-confirm">Delete</button></div></form></dialog>
+</main><dialog class="dashboard-detail-dialog" id="dashboard-person-dialog" aria-labelledby="dashboard-person-title"><div class="memory-dialog-heading"><h2 id="dashboard-person-title">Person</h2><button id="dashboard-person-close" type="button" aria-label="Close person">×</button></div><p class="dashboard-empty" id="dashboard-person-meta"></p><div id="dashboard-person-faces"></div></dialog><dialog class="dashboard-detail-dialog" id="dashboard-map-dialog" aria-labelledby="dashboard-map-title"><div class="memory-dialog-heading"><h2 id="dashboard-map-title">Map</h2><button id="dashboard-map-close" type="button" aria-label="Close map">×</button></div><p class="dashboard-empty" id="dashboard-map-meta"></p><img id="dashboard-map-preview" alt=""><button class="primary" id="dashboard-map-download" type="button" disabled>Download PNG</button></dialog><dialog id="memory-dialog" aria-labelledby="memory-title"><div class="memory-dialog-heading"><h2 id="memory-title">Historical Memory</h2><button id="memory-close" type="button" aria-label="Close photograph">×</button></div><img id="memory-preview" alt=""><p id="memory-caption"></p><div id="memory-variants"></div><a id="memory-download" download>Download image</a></dialog><dialog id="rename-dialog" aria-labelledby="rename-title"><form method="dialog" id="rename-form"><h2 id="rename-title">Rename family tree</h2><label for="rename-input">Tree name</label><input id="rename-input" required autocomplete="off"><div class="rename-actions"><button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="save" class="primary">Save</button></div></form></dialog><dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-message"><form method="dialog" id="delete-form"><h2 id="delete-title">Delete family tree</h2><p id="delete-message"></p><div class="rename-actions"><button type="submit" value="cancel" autofocus>Cancel</button><button type="submit" value="delete" class="delete-confirm">Delete</button></div></form></dialog>
 <dialog id="gedcom-import-dialog" aria-labelledby="gedcom-import-title">
  <form id="gedcom-import-form">
   <h2 id="gedcom-import-title">Add New Tree</h2>
@@ -415,6 +465,7 @@ async function init(){
  });
  const ownerKey='facidraLocalTreeOwnerV1';const owner=localStorage.getItem(ownerKey);if(owner!==session.user.id){await window.facidraPurgeTreeCache();}localStorage.setItem(ownerKey,session.user.id);
  for(const id of ['new-tree-trigger','signout'])document.getElementById(id).disabled=false;
+ import('/facidra-dashboard.js?v=1').then(module=>module.mountDashboard(client,session.user.id)).catch(error=>{console.warn('Dashboard sections unavailable',error);for(const id of ['dashboard-places-list','dashboard-people-list','dashboard-maps-list'])document.getElementById(id).textContent='Could not load this section. Reload to try again.';});
  const memories=window.FacidraHistoricalMemories.mountGallery(client,session.user.id);window.addEventListener('focus',()=>memories?.refresh());window.addEventListener('online',()=>memories?.refresh());
  const localRows=await getLocalTrees();
  if(localRows.length)renderTrees(localRows);
