@@ -289,29 +289,32 @@ export function setHistoricalWaterAtmosphere(direction,warmth,daylight,sunset,tw
 // Shared candle time and night strength for windows and matching ground illumination.
 // Planar reflection of the active 3D scene, shared by all river chunks.
 const historicalWaterTerrain=new WeakMap();
-const riverReflection={riverMirrorMap:{value:null},riverMirrorMatrix:{value:new THREE.Matrix4()},riverMirrorLevel:{value:0},riverMirrorEnabled:{value:0},riverTime:{value:0}};
+const riverReflection={riverMirrorMap:{value:null},riverMirrorReady:{value:0},riverTime:{value:0}};
 export function createHistoricalWaterRenderer(renderer,scene,camera,drawSky){
- const mirror=new THREE.PerspectiveCamera(),up=new THREE.Vector3(0,1,0),point=new THREE.Vector3(),direction=new THREE.Vector3(),worldUp=new THREE.Vector3(),viewProjection=new THREE.Matrix4(),frustum=new THREE.Frustum(),sphere=new THREE.Sphere(),clip=new THREE.Plane(),c=new THREE.Vector4(),q=new THREE.Vector4(),bufferSize=new THREE.Vector2();
+ const mirror=new THREE.PerspectiveCamera(),up=new THREE.Vector3(0,1,0),point=new THREE.Vector3(),direction=new THREE.Vector3(),worldUp=new THREE.Vector3(),viewProjection=new THREE.Matrix4(),frustum=new THREE.Frustum(),sphere=new THREE.Sphere(),clip=new THREE.Plane(),bufferSize=new THREE.Vector2();
  const target=new THREE.WebGLRenderTarget(1,1,{type:renderer.extensions.has('EXT_color_buffer_float')?THREE.HalfFloatType:THREE.UnsignedByteType,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:true});
  riverReflection.riverMirrorMap.value=target.texture;
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
- let visible=false,last=-Infinity,previousLevel=NaN;const lastPosition=new THREE.Vector3(),lastRotation=new THREE.Quaternion();
+ let visible=false,last=-Infinity,previousLevel=NaN,lastProjection=0;
+ const lastPosition=new THREE.Vector3(),lastRotation=new THREE.Quaternion();
  function draw(force=false){
   const now=performance.now();riverReflection.riverTime.value=reduced?0:now*.001;
-  // Limit the additional render pass to 30 Hz; wave normals animate every draw.
-  const closeToWater=visible&&Math.abs(camera.position.y-previousLevel)<8;
-  const closeMotion=closeToWater&&(lastPosition.distanceToSquared(camera.position)>.12*.12||lastRotation.angleTo(camera.quaternion)>.018);
-  if(force||now-last>=33||closeMotion){
-   last=now;lastPosition.copy(camera.position);lastRotation.copy(camera.quaternion);scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+  // A changed camera and its mirror must be rendered together. Reusing an old
+  // image during motion displaces the bank's reflection from the real shoreline.
+  const moved=lastPosition.distanceToSquared(camera.position)>1e-10||lastRotation.angleTo(camera.quaternion)>1e-5;
+  const projection=camera.projectionMatrix.elements[0]+camera.projectionMatrix.elements[5]*13;
+  if(force||moved||projection!==lastProjection||now-last>=33){
+   const elapsed=now-last,teleport=lastPosition.distanceToSquared(camera.position)>30*30;
+   last=now;lastProjection=projection;lastPosition.copy(camera.position);lastRotation.copy(camera.quaternion);
+   scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
    frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-   const water=[],hidden=[],sampled=new Set();let best=null,bestScore=Infinity,localLevel=undefined,lowestVisible=Infinity;
+   const water=[],hidden=[],sampled=new Set();let best=null,bestScore=Infinity,localLevel=undefined;
    scene.traverseVisible(o=>{
     if(o.userData.historicalWaterFoam){hidden.push(o);return}
     if(!o.userData.historicalWaterSurface)return;
     water.push(o);const bounds=o.geometry.boundingSphere;if(!bounds)return;
     sphere.copy(bounds).applyMatrix4(o.matrixWorld);
     if(!frustum.intersectsSphere(sphere))return;
-    if(o.geometry.boundingBox)lowestVisible=Math.min(lowestVisible,o.geometry.boundingBox.min.y+o.matrixWorld.elements[13]);
     const parent=o.parent,model=historicalWaterTerrain.get(parent);
     if(model&&!sampled.has(parent)){
      sampled.add(parent);point.copy(camera.position);parent.worldToLocal(point);
@@ -325,8 +328,11 @@ export function createHistoricalWaterRenderer(renderer,scene,camera,drawSky){
    });
    visible=!!best;
    if(best){
-    const level=localLevel??Math.min(best.level,camera.position.y-.10);
-    const plane=localLevel!==undefined?localLevel:Number.isFinite(previousLevel)&&previousLevel<camera.position.y-.07&&Math.abs(previousLevel-level)<.22?previousLevel:level;previousLevel=plane;
+    const ideal=Math.min(localLevel??best.level,camera.position.y-.10);
+    // One coherent plane, eased across changes in river height/chunks instead of
+    // jumping between different reflection projections.
+    let plane=!Number.isFinite(previousLevel)||teleport||elapsed>500?ideal:THREE.MathUtils.lerp(previousLevel,ideal,1-Math.exp(-Math.max(1,Math.min(elapsed,100))*.012));
+    plane=Math.min(plane,camera.position.y-.10);previousLevel=plane;
     renderer.getDrawingBufferSize(bufferSize);const scale=Math.min(.65,1100/Math.max(bufferSize.x,bufferSize.y));
     const w=Math.max(1,Math.round(bufferSize.x*scale)),h=Math.max(1,Math.round(bufferSize.y*scale));
     if(target.width!==w||target.height!==h)target.setSize(w,h);
@@ -334,37 +340,28 @@ export function createHistoricalWaterRenderer(renderer,scene,camera,drawSky){
     camera.getWorldDirection(direction);direction.reflect(up);
     worldUp.set(0,1,0).applyQuaternion(camera.quaternion).reflect(up);mirror.up.copy(worldUp);
     mirror.lookAt(point.copy(mirror.position).add(direction));mirror.updateMatrixWorld(true);
-    // Overscan keeps the reflected image available at the edges during waves and camera motion.
+    // Overscan plus the handedness-reversed screen projection gives continuous
+    // coverage for all water pixels, including differently elevated river chunks.
     mirror.projectionMatrix.elements[0]*=.82;mirror.projectionMatrix.elements[5]*=.82;
-    // Oblique near plane clips submerged terrain, but preserves the geometry
-    // above water: bridges, houses, trees, vehicles and illuminated windows.
-    // Allow a little terrain below the shoreline in the mirrored view so
-    // the near clip does not cut a bright gap between bank and reflection.
-    const clipLevel=Math.max(mirror.position.y+.035,Math.min(plane-.22,lowestVisible-.12));
-    clip.setFromNormalAndCoplanarPoint(up,point.set(0,clipLevel,0)).applyMatrix4(mirror.matrixWorldInverse);
-    c.set(clip.normal.x,clip.normal.y,clip.normal.z,clip.constant);
-    const e=mirror.projectionMatrix.elements;
-    q.set((Math.sign(c.x)+e[8])/e[0],(Math.sign(c.y)+e[9])/e[5],-1,(1+e[10])/e[14]);
-    const denom=c.dot(q);
-    if(Math.abs(denom)>1e-6){
-     riverReflection.riverMirrorMatrix.value.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse);
-     c.multiplyScalar(2/denom);e[2]=c.x;e[6]=c.y;e[10]=c.z+1-.002;e[14]=c.w;
-     mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
-     const oldTarget=renderer.getRenderTarget(),shadowDirty=renderer.shadowMap.needsUpdate;
-     for(const o of [...water,...hidden])o.visible=false;
-     try{
-      renderer.shadowMap.needsUpdate=false;drawSky(mirror);renderer.setRenderTarget(target);renderer.clear();renderer.render(scene,mirror);
-      riverReflection.riverMirrorLevel.value=plane;riverReflection.riverMirrorEnabled.value=1;
-     }finally{
-      renderer.setRenderTarget(oldTarget);renderer.shadowMap.needsUpdate=shadowDirty;
-      for(const o of [...water,...hidden])o.visible=true;
-     }
-    }else riverReflection.riverMirrorEnabled.value=0;
-   }else{riverReflection.riverMirrorEnabled.value=0;previousLevel=NaN}
+    mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
+    // Clip in world space rather than distorting the camera's near plane.
+    // Permit a small overlap below water to avoid cutting away the bank contact.
+    clip.setFromNormalAndCoplanarPoint(up,point.set(0,plane-.18,0));
+    const oldTarget=renderer.getRenderTarget(),oldPlanes=renderer.clippingPlanes,shadowDirty=renderer.shadowMap.needsUpdate;
+    for(const o of [...water,...hidden])o.visible=false;
+    try{
+     renderer.shadowMap.needsUpdate=false;renderer.clippingPlanes=[...(oldPlanes||[]),clip];drawSky(mirror);
+     renderer.setRenderTarget(target);renderer.clear();renderer.render(scene,mirror);
+     riverReflection.riverMirrorReady.value=1;
+    }finally{
+     renderer.setRenderTarget(oldTarget);renderer.clippingPlanes=oldPlanes;renderer.shadowMap.needsUpdate=shadowDirty;
+     for(const o of [...water,...hidden])o.visible=true;
+    }
+   }
   }
   drawSky(camera);renderer.render(scene,camera);
  }
- return {draw,get visible(){return visible},dispose(){riverReflection.riverMirrorEnabled.value=0;riverReflection.riverMirrorMap.value=null;target.dispose()}};
+ return {draw,get visible(){return visible},dispose(){riverReflection.riverMirrorReady.value=0;riverReflection.riverMirrorMap.value=null;target.dispose()}};
 }
 const historicalCandle={candleNight:{value:0},candleTime:{value:0}};
 export function setHistoricalWindowLighting(elevation,now){
@@ -470,7 +467,7 @@ export function terrain(data,texture,details=null,custom={}){
  const heights=new Float32Array(pos.count);for(let i=0;i<pos.count;i++)heights[i]=pos.getY(i);
  data.renderedGround={heights,subdivisions};
  geom.computeVertexNormals();
- const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,shadowSide:THREE.FrontSide});
+ const mat=new THREE.MeshStandardMaterial({map:texture,roughness:1,side:THREE.DoubleSide,shadowSide:THREE.FrontSide});
  const wellCuts=(data.wells||[]).filter(w=>w.center?.length===2&&Number.isFinite(w.radius)).map(w=>new THREE.Vector3(w.center[0],w.center[1],Math.max(.25,w.radius*.72)));
  const cloudTime={value:0},groundCandle=candleGroundUniform(data);mat.onBeforeCompile=shader=>{
  Object.assign(shader.uniforms,historicalCandle,{candleGroundMap:groundCandle});
@@ -543,7 +540,7 @@ export function terrain(data,texture,details=null,custom={}){
  // terminates at the bank intersection, not the original raster outline.
  // Construct one continuous surface, even where map polygons overlap.
  const waterChunks=new Map(),depth=new Float32Array(pos.count);
- for(let k=0;k<pos.count;k++){if(wetMask[k]<=0){wetLevel[k]=Math.min(wetMask[k]<=-9?heights[k]-.12:wetLevel[k],heights[k]-.07);depth[k]=wetLevel[k]-heights[k]}else{const actual=wetLevel[k]-heights[k];depth[k]=shoreSigned[k]<0?Math.min(actual,-.001):actual}}
+ for(let k=0;k<pos.count;k++){if(wetMask[k]<=0){wetLevel[k]=Math.min(wetMask[k]<=-9?heights[k]-.12:wetLevel[k],heights[k]-.07);depth[k]=wetLevel[k]-heights[k]}else{const actual=wetLevel[k]-heights[k];depth[k]=actual}}
  data.renderedWater={subdivisions,level:wetLevel,depth};
  const node=k=>({x:pos.getX(k),z:pos.getZ(k),y:wetLevel[k],d:depth[k]});
  function emit(tri){
@@ -557,26 +554,11 @@ export function terrain(data,texture,details=null,custom={}){
   historicalWaterTerrain.set(mesh,data);
   // Single sheet: depth-dependent transmission and view-dependent Fresnel reflection.
   const wm=new THREE.MeshStandardMaterial({color:0x4c6769,roughness:.13,metalness:0,side:THREE.FrontSide,transparent:true,depthWrite:false});
-  wm.customProgramCacheKey=()=> 'historical-unified-water-shore-v8';
+  wm.customProgramCacheKey=()=> 'historical-single-mirror-shore-v9';
   wm.onBeforeCompile=shader=>{
    Object.assign(shader.uniforms,waterAir,riverReflection);
-   shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec3 riverWorld;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;riverWorld=(modelMatrix*vec4(position,1.0)).xyz;');
-   shader.fragmentShader=`varying float riverDepth;varying vec3 riverWorld;uniform sampler2D riverMirrorMap;uniform mat4 riverMirrorMatrix;uniform float riverMirrorLevel,riverMirrorEnabled,riverTime;uniform vec3 waterSun;uniform vec4 waterAirState;uniform float waterDawn;
-    vec3 reflectSky(vec3 d){
-     float warmth=waterAirState.x,light=waterAirState.y,sunset=waterAirState.z,twilight=waterAirState.w,h=smoothstep(-.12,.86,d.y);
-     vec3 horizon=mix(vec3(.62,.73,.79),vec3(.94,.64,.38),warmth*.55);
-     vec3 c=mix(horizon,mix(vec3(.25,.47,.70),vec3(.20,.29,.49),warmth*.32),h);
-     float toward=pow(max(0.,dot(normalize(vec3(d.x,.001,d.z)),normalize(vec3(waterSun.x,.001,waterSun.z)))),1.5);
-     c=mix(c,mix(mix(vec3(.41,.19,.26),vec3(1.,.28,.045),toward*.76+.24),vec3(.095,.13,.29),smoothstep(-.05,.70,d.y)),sunset);
-     c=mix(c,mix(vec3(.22,.15,.28),vec3(.035,.075,.19),h),twilight*.80);
-     vec3 dawnH=mix(vec3(.54,.27,.31),vec3(1.,.34,.16),toward*.65+.35);
-     c=mix(c,mix(dawnH,vec3(.19,.28,.46),smoothstep(-.04,.68,d.y)),waterDawn*.85);
-     float skyLight=light*mix(.25,.92,smoothstep(-.035,.42,waterSun.y))*(1.-twilight*.56);
-     float sunDot=max(0.,dot(d,waterSun)),sunVisible=smoothstep(-.008,.055,waterSun.y)*(1.-twilight);
-     vec3 sunTint=mix(vec3(1.,.92,.76),vec3(1.,.49,.20),max(warmth*.65,waterDawn));
-     float glint=.46*pow(sunDot,40.)+2.35*pow(sunDot,260.);
-     return c*skyLight+sunTint*glint*sunVisible*light;
-    }
+   shader.vertexShader='attribute float waterDepth;varying float riverDepth;varying vec3 riverWorld;varying vec4 riverScreenClip;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverDepth=waterDepth;riverWorld=(modelMatrix*vec4(position,1.0)).xyz;').replace('#include <project_vertex>','#include <project_vertex>\nriverScreenClip=gl_Position;');
+   shader.fragmentShader=`varying float riverDepth;varying vec3 riverWorld;varying vec4 riverScreenClip;uniform sampler2D riverMirrorMap;uniform float riverMirrorReady,riverTime;uniform vec3 waterSun;uniform vec4 waterAirState;uniform float waterDawn;
    `+shader.fragmentShader;
    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     float shallow=1.-smoothstep(.06,1.15,riverDepth);
@@ -590,25 +572,19 @@ export function terrain(data,texture,details=null,custom={}){
    `).replace('#include <opaque_fragment>',`
     vec3 V=normalize(vViewPosition);
     float cosV=clamp(dot(normal,V),0.,1.),F=.065+.935*pow(1.-cosV,5.);
-    vec3 R=normalize(inverseTransformDirection(reflect(-V,normal),viewMatrix)),reflected=reflectSky(R);
-    // Use the same rendered reflection for the entire water surface.
-    // Reflect the sample about the reference plane so different river heights
-    // retain coverage rather than switching to a second coastline shader.
-    vec3 mirrorPoint=vec3(riverWorld.x,2.*riverMirrorLevel-riverWorld.y,riverWorld.z);
-    vec4 mirrorClip=riverMirrorMatrix*vec4(mirrorPoint,1.);
-    vec2 mirrorUV=mirrorClip.xy/max(.001,mirrorClip.w)*.5+.5+ripple*detail*.22*shoreWaves;
-    float edge=min(min(mirrorUV.x,mirrorUV.y),min(1.-mirrorUV.x,1.-mirrorUV.y));
-    float mirrorWeight=riverMirrorEnabled*step(.001,mirrorClip.w)*smoothstep(0.,.015,edge);
-    if(mirrorWeight>.001)reflected=mix(reflected,texture2D(riverMirrorMap,clamp(mirrorUV,0.,1.)).rgb,mirrorWeight);
+    // The mirror camera reverses handedness, so its horizontal screen axis is
+    // flipped. This is the same projection everywhere, with no sky/bank fallback.
+    vec2 ndc=riverScreenClip.xy/max(.001,riverScreenClip.w);
+    vec2 mirrorUV=vec2(-ndc.x,ndc.y)*.41+.5+ripple*detail*.22*shoreWaves;
+    vec3 reflected=texture2D(riverMirrorMap,clamp(mirrorUV,.002,.998)).rgb;
      float waterLight=waterAirState.y*mix(.16,.76,smoothstep(-.035,.42,waterSun.y))*(1.-waterAirState.w*.65);
     float transmission=.91*exp(-riverDepth/max(.25,cosV)*1.32)*mix(.45,1.,smoothstep(.12,.65,waterLight)),opacity=1.-(1.-F)*transmission;
     vec3 waterBody=mix(vec3(.065,.13,.15),vec3(.15,.17,.105),1.-smoothstep(.15,1.3,riverDepth))*waterLight;
     vec3 body=outgoingLight*.22*mix(.20,.85,smoothstep(-.035,.42,waterSun.y))+waterBody*.78;
-    outgoingLight=mix(body,reflected,clamp((F+.19*(1.-F))/max(.22,opacity),0.,.98));
-    // At the actual bank intersection, reveal the real terrain instead of
-    // reflecting a bright sliver of sky at grazing angles.
-    float bankContact=smoothstep(0.,.16,riverDepth);
-    diffuseColor.a=clamp(opacity,.10,1.)*bankContact;
+    outgoingLight=mix(body,reflected,riverMirrorReady*clamp((F+.19*(1.-F))/max(.22,opacity),0.,.98));
+    // The water mesh now meets the actual terrain intersection. Only soften
+    // the final centimetres, not a wide transparent line around the shoreline.
+    diffuseColor.a=clamp(opacity,.10,1.)*smoothstep(0.,.025,riverDepth);
     #include <opaque_fragment>`);
   };
   for(const chunk of waterChunks.values()){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(chunk.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(chunk.n,3));g.setAttribute('waterDepth',new THREE.Float32BufferAttribute(chunk.d,1));g.computeBoundingSphere();g.computeBoundingBox();const surface=new THREE.Mesh(g,wm);surface.receiveShadow=false;surface.renderOrder=2;surface.userData.historicalWaterSurface=true;mesh.add(surface)}
