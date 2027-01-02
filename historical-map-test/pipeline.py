@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Private historical-map experiment, stages 1–3. No generative models."""
-import argparse, concurrent.futures, fcntl, io, json, math, os, tempfile, time
+import argparse, concurrent.futures, fcntl, io, json, math, os, tempfile, time, threading, socket, http.client
+from urllib.error import HTTPError, URLError
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
@@ -64,23 +65,81 @@ BBOX=(X-SIZE_M/2,Y-SIZE_M/2,X+SIZE_M/2,Y+SIZE_M/2)
 GRID=from_bounds(*BBOX,N,N)
 OUT=CACHE/PLACE/VERSION
 
-def fetch(url, key):
-    """Persistent raw cache, with validation at each decoder. Never cache HTTP errors."""
+# Shared download gate: transient network problems automatically reduce
+# concurrency from four requests to two or one; sustained success restores it.
+_download_condition=threading.Condition()
+_download_active=0
+_download_limit=4
+_download_successes=0
+
+def _download_enter():
+    global _download_active
+    with _download_condition:
+        _download_condition.wait_for(lambda: _download_active < _download_limit)
+        _download_active+=1
+
+def _download_leave(success, transient=False):
+    global _download_active,_download_limit,_download_successes
+    with _download_condition:
+        _download_active-=1
+        if transient:
+            _download_limit=max(1,_download_limit//2)
+            _download_successes=0
+        elif success:
+            _download_successes+=1
+            if _download_successes>=8:
+                _download_limit=min(4,_download_limit+1)
+                _download_successes=0
+        _download_condition.notify_all()
+        return _download_limit
+
+def fetch(url, key, *, alternatives=(), validate=None):
+    """Persistent raw cache; retry only failed downloads, never cache bad responses."""
     p=CACHE/"raw"/key
-    if p.exists(): return p.read_bytes()
+    if p.exists():
+        body=p.read_bytes()
+        if body:
+            try:
+                if validate is not None: validate(body)
+                return body
+            except (ValueError, OSError):
+                print(f"Ungültige Cache-Kachel wird erneut geladen: {key}",flush=True)
     p.parent.mkdir(parents=True,exist_ok=True)
-    for i in range(3):
+    urls=list(dict.fromkeys([url,*alternatives]))
+    for attempt in range(5):
+        endpoint=urls[attempt%len(urls)]
+        host=urlparse(endpoint).hostname or "(unbekannter Host)"
+        failure=None;transient=False
+        _download_enter()
         try:
-            with urlopen(Request(url,headers={"User-Agent":"Facidra historical-map private test/1.0"}),timeout=45) as r:
+            with urlopen(Request(endpoint,headers={"User-Agent":"Facidra historical-map private test/1.0"}),timeout=45) as r:
                 body=r.read()
-            if not body: raise ValueError(f"Empty response: {url}")
-            with tempfile.NamedTemporaryFile(dir=p.parent,delete=False) as t:
-                t.write(body); tmp=t.name
-            os.replace(tmp,p)
+            if not body: raise ValueError("Leere Serverantwort")
+            if validate is not None: validate(body)
+        except (HTTPError, URLError, OSError, http.client.HTTPException, ValueError) as exc:
+            failure=exc
+            transient=not isinstance(exc,HTTPError) or exc.code in (408,425,429,500,502,503,504)
+        finally:
+            limit=_download_leave(failure is None,transient)
+        if failure is None:
+            tmp=None
+            try:
+                with tempfile.NamedTemporaryFile(dir=p.parent,delete=False) as t:
+                    tmp=t.name;t.write(body)
+                os.replace(tmp,p)
+            finally:
+                if tmp and os.path.exists(tmp):os.unlink(tmp)
             return body
-        except Exception:
-            if i==2: raise
-            time.sleep(i+1)
+        reason=getattr(failure,"reason",failure)
+        label="DNS-Fehler" if isinstance(reason,socket.gaierror) else type(failure).__name__
+        if not transient or attempt==4:
+            raise RuntimeError(f"Karten-Download fehlgeschlagen: {host} · {key} · {label}: {reason} (Versuch {attempt+1}/5). Bereits geladene Kacheln bleiben im Cache.") from failure
+        delay=2**(attempt+1)
+        if isinstance(failure,HTTPError):
+            retry_after=(failure.headers or {}).get("Retry-After","")
+            if retry_after.isdigit():delay=max(delay,min(120,int(retry_after)))
+        print(f"{label}: {host} · {key} · Versuch {attempt+1}/5; neuer Versuch in {delay}s, max. {limit} parallele Downloads.",flush=True)
+        time.sleep(delay)
 
 def image_bytes(raw):
     with Image.open(io.BytesIO(raw)) as im:
@@ -99,24 +158,35 @@ def historical(zoom=Z, pixels=N, bbox=None,source_region=None):
     meta=json.loads(fetch(HIST_META,"historisch.json"))
     if meta.get("type")!="xyz" or meta.get("tileGridId"):
         raise RuntimeError("Historical tile grid changed; refuse to guess coordinates.")
-    url=meta["urls"][0]
-    if urlparse(url).hostname not in {f"intergeo{i}.bayernwolke.de" for i in range(31,41)}:
-        raise RuntimeError("Unexpected history provider")
+    providers={f"intergeo{i}.bayernwolke.de" for i in range(31,41)}
+    urls=[u for u in meta.get("urls",[]) if isinstance(u,str) and urlparse(u).scheme=="https" and urlparse(u).hostname in providers and all(v in u for v in ("{z}","{x}","{y}"))]
+    if not urls:raise RuntimeError("Unexpected history provider")
+    url=urls[0]
     bb=transform_bounds(CRS,"EPSG:3857",*bbox,densify_pts=21)
     tile=2*WORLD/(2**zoom); res=tile/256
     x0=math.floor((bb[0]+WORLD)/tile); x1=math.floor((bb[2]+WORLD)/tile)
     y0=math.floor((WORLD-bb[3])/tile); y1=math.floor((WORLD-bb[1])/tile)
     jobs=[(x,y) for y in range(y0,y1+1) for x in range(x0,x1+1)]
     mosaic=np.empty(((y1-y0+1)*256,(x1-x0+1)*256,3),np.uint8)
+    def validate_tile(raw):
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.size!=(256,256):raise ValueError("Unexpected historical tile shape")
+            im.load()
     def get(job):
         x,y=job
-        a=image_bytes(fetch(url.format(z=zoom,x=x,y=y),f"hist/{zoom}/{x}/{y}.jpg"))
-        if a.shape!=(256,256,3): raise RuntimeError("Unexpected historical tile shape")
+        candidates=[u.format(z=zoom,x=x,y=y) for u in urls]
+        a=image_bytes(fetch(candidates[0],f"hist/{zoom}/{x}/{y}.jpg",alternatives=candidates[1:],validate=validate_tile))
         return x,y,a
     print(f"Uraufnahme: {len(jobs)} Kacheln",flush=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        for x,y,a in pool.map(get,jobs):
+    pool=concurrent.futures.ThreadPoolExecutor(max_workers=4)
+    futures=[pool.submit(get,job) for job in jobs]
+    try:
+        for future in concurrent.futures.as_completed(futures):
+            x,y,a=future.result()
             mosaic[(y-y0)*256:(y-y0+1)*256,(x-x0)*256:(x-x0+1)*256]=a
+    finally:
+        # A persistent outage should not queue hundreds of pointless retries.
+        pool.shutdown(wait=True,cancel_futures=True)
     bounds=(-WORLD+x0*tile,WORLD-(y1+1)*tile,-WORLD+(x1+1)*tile,WORLD-y0*tile)
     src=from_bounds(*bounds,mosaic.shape[1],mosaic.shape[0])
     dst=np.zeros((pixels,pixels,3),np.uint8)
