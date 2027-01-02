@@ -1631,6 +1631,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   if(['castle_ruin','castle_tower'].includes(b.special_kind))row('Bauform','Mauerwerk und Höhen rekonstruiert');
   row('Grundfläche',format(d?.area_m2??area(b)));if(isHistorical()&&b.estimated_storeys)row('Geschosse',b.estimated_storeys+(d?.monument_runtime?.storeys||d?.monument_model?.estimated_storeys?' (nach Denkmalangabe, Höhe geschätzt)':' (modellierte Schätzung)'));
   if(d?.monument){const m=d.monument,a=m.architecture||{};row('Baudenkmal',m.monument_id);if(m.address)row('Adresse heute',m.address);if(a.dates?.length)row('Datierung',a.dates.join(' · '));if(a.roof_forms?.length)row('Dachform (Denkmalliste)',a.roof_forms.join(' / '));if(a.storeys)row('Geschosse (Denkmalliste)',String(a.storeys));if(a.features?.length)row('Architekturmerkmale',a.features.join(' · '));const effects=monumentEffects(d);row('Im 3D-Modell umgesetzt',effects.length?effects.join(' · '):d.monument_model?.faces?.length?'Geometrie angepasst; Einzelmerkmale nicht dokumentiert':'Keine nachgewiesene Geometrieänderung');if(effects.length)row('Maße','Gebäude- und Dachhöhen sind angenähert');const remaining=(a.features||[]).filter(f=>!(d.monument_runtime?.features||[]).includes(f));if(remaining.length)row('Weitere Merkmale (nicht umgesetzt)',remaining.join(' · '));row('Historischer Bezug',a.period_compatible?'Datierung mit Rekonstruktionsjahr vereinbar':'Heutiger Denkmalbefund; Bauform für das historische Jahr nicht bestätigt');row('Quelle',m.source+' · '+m.license);if(m.url){const a=document.createElement('a');a.href=m.url;a.target='_blank';a.rel='noopener';a.textContent='Denkmallisten-Eintrag öffnen';panel.append(a)}if(m.official_url){const link=document.createElement('a');link.href=m.official_url;link.target='_blank';link.rel='noopener';link.style.display='block';link.textContent='Bayerischen Denkmal-Atlas öffnen';panel.append(link)}}
+  if(d?.additional_map_items?.length){const entries=(details?.additional_map?.items||[]).filter(v=>d.additional_map_items.includes(v.id));for(const item of entries){if(extraSymbolNames[item.kind])row(item.association==='visual-target'?'Historisches Kartensymbol':'Mögliches Kartensymbol',extraSymbolNames[item.kind]+(item.confidence==='low'?' (unsicher)':''));}if(d.waterwheels?.length)row('Mühlräder',String(d.waterwheels.length)+' · Position aus Karte, Konstruktion modelliert');}
   if(d?.historical_object){const o=d.historical_object;if(o.start)row('Datierung / Beginn',String(o.start));row('Historischer Nachweis',o.source+' · '+o.license);if(o.url){const a=document.createElement('a');a.href=o.url;a.target='_blank';a.rel='noopener';a.textContent='Quelle öffnen';panel.append(a)}if(d.waterwheel)row('Mühlrad','Modellierte Lage und Bewegung (Näherung)')}
   if(isHistorical()){
    row('Heutiger Bestand',d?.modern_match===true?'Ähnlicher Grundriss am selben Ort gefunden':d?.modern_match===false?'Kein passender heutiger Grundriss erkannt':'Nicht sicher zugeordnet');
@@ -1656,7 +1657,15 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   }
   onChange();
  }
- function selectParcel(i,point=null){clear();const p=details?.parcels?.[i];if(!p)return;selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title(p.historical_name||p.modern_name||landLabel(p));const center=point?[point.x,point.z]:ringCenter(p.ring);if(center)spawnAction(center[0],center[1],p.land_use==='building');if(p.historical_name||p.modern_name)row('Art',landLabel(p));if(p.historical_name)row('Historischer Kartenname',p.historical_name);if(p.modern_name)row('Heutiger Name (OSM)',p.modern_name);if(p.number&&!p.ownership_excluded)row('Flurnummer',String(p.number));if(p.land_use==='garden')row('Gartenbepflanzung & Grenze','Veranschaulichung, historisch nicht belegt');row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));if(p.boundary_uncertain)row('Grenze','Unsicher / teilweise rekonstruiert');if(p.ownership_excluded||['road','water','cemetery'].includes(p.land_use)){onChange();return}const matches=(details?.buildings||[]).map((b,j)=>[b,j]).filter(([b])=>b.number&&normNumber(b.number)===normNumber(p.number));row('Hausbezug',matches.length?'Haus '+p.number+' (Nummernübereinstimmung)':p.house_number?'Gelesener Verweis auf Haus '+p.house_number:'Nicht belegt');if(matches.length===1){const btn=document.createElement('button');btn.textContent='Zu Haus '+matches[0][0].number;btn.onclick=()=>selectHouse(matches[0][1]);btn.style.marginTop='8px';panel.append(btn)}if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
+ function selectRoad(p,i,point){
+  selected={kind:'parcel',i,point};plotsList.value=String(i);
+  const x=point?.x,z=point?.z,known=Number.isFinite(x)&&Number.isFinite(z)?extraStreetAt(details,x,z):null;
+  title(known?.text||'Straße / Weg');
+  if(known){row('Historischer Kartenname',known.text);row('Zuordnung','Nur im Bereich der Beschriftung; genauer Straßenverlauf und Endpunkte nicht belegt');line(known.road_trace.map(([x,z])=>[x,height(x,z)+.4,z]),0xffd24b)}
+  else{row('Historischer Kartenname','An dieser Stelle nicht eindeutig belegt');if(Number.isFinite(x)&&Number.isFinite(z)){const points=[];for(let j=0;j<20;j++){const a=j*Math.PI/10,xx=x+Math.cos(a)*1.6,zz=z+Math.sin(a)*1.6;points.push([xx,height(xx,zz)+.35,zz])}line(points,0xffd24b,true)}}
+  if(Number.isFinite(x)&&Number.isFinite(z))spawnAction(x,z);onChange();
+ }
+ function selectParcel(i,point=null){clear();const p=details?.parcels?.[i];if(!p)return;if(p.land_use==='road'){selectRoad(p,i,point);return}selected={kind:'parcel',i};plotsList.value=String(i);plotOutline(p,0xffd24b);title(p.historical_name||p.modern_name||landLabel(p));const center=point?[point.x,point.z]:ringCenter(p.ring);if(center)spawnAction(center[0],center[1],p.land_use==='building');if(p.historical_name||p.modern_name)row('Art',landLabel(p));if(p.historical_name)row('Historischer Kartenname',p.historical_name);if(p.modern_name)row('Heutiger Name (OSM)',p.modern_name);if(p.number&&!p.ownership_excluded)row('Flurnummer',String(p.number));if(p.land_use==='garden')row('Gartenbepflanzung & Grenze','Veranschaulichung, historisch nicht belegt');row('Grundfläche',format(p.area_m2)+(p.clipped?' (nur Ausschnitt)':''));if(p.boundary_uncertain)row('Grenze','Unsicher / teilweise rekonstruiert');if(p.ownership_excluded||['road','water','cemetery'].includes(p.land_use)){onChange();return}const matches=(details?.buildings||[]).map((b,j)=>[b,j]).filter(([b])=>b.number&&normNumber(b.number)===normNumber(p.number));row('Hausbezug',matches.length?'Haus '+p.number+' (Nummernübereinstimmung)':p.house_number?'Gelesener Verweis auf Haus '+p.house_number:'Nicht belegt');if(matches.length===1){const btn=document.createElement('button');btn.textContent='Zu Haus '+matches[0][0].number;btn.onclick=()=>selectHouse(matches[0][1]);btn.style.marginTop='8px';panel.append(btn)}if(p.evidence)row('Gelesener Hinweis',p.evidence);onChange()}
  function contains(r,x,z){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
  canvas.addEventListener('pointerdown',e=>{pointers.add(e.pointerId);if(pointers.size===1&&e.button===0){down=[e.clientX,e.clientY,e.pointerId];moved=false}else moved=true},{signal:events.signal});
  canvas.addEventListener('pointermove',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>7)moved=true},{signal:events.signal});
@@ -1672,7 +1681,7 @@ export function installBuildingPicker({renderer,camera,scene,data,getGroup,groun
   if(land&&isHistorical()){const {x,z}=land.point;const overBridge=(data.bridges||[]).find(b=>contains(b.ring,x,z)&&!(b.holes||[]).some(r=>contains(r,x,z)));if(overBridge){clear();title(overBridge.kind==='wood'?'Holzbrücke':overBridge.kind==='stone'?'Steinbrücke':'Historische Brücke');spawnAction(x,z);row('Grundriss',overBridge.inferred_crossing?'Aus Straßen- und Wasserflächen abgeleitet':'Aus der Uraufnahme erkannt');row('Material',overBridge.kind==='unknown'?'Nicht eindeutig':(overBridge.kind==='wood'?'Holz':'Stein')+(overBridge.estimated_material?' (geschätzt)':' (KI-Zuordnung)'));if(overBridge.kind!=='unknown')row('Aufbau',overBridge.preserved?'Heutige passende Decktextur erhalten; Höhe und Bögen illustrativ modelliert':'Prozedural rekonstruiert');onChange();return}let best=-1,min=Infinity;(details?.parcels||[]).forEach((p,i)=>{if(p.area_m2<min&&contains(p.ring,x,z)&&!(p.holes||[]).some(r=>contains(r,x,z))){best=i;min=p.area_m2}});if(best>=0){selectParcel(best,land.point);return}const burial=(data.cemeteries||[]).find(c=>contains(c.ring,x,z)&&!(c.holes||[]).some(r=>contains(r,x,z)));if(burial){clear();title('Friedhof');spawnAction(x,z);row('Nachweis','Gräberzeichen auf der historischen Karte (KI-Erkennung)');row('Darstellung','Mauer und Gräber illustrativ rekonstruiert');onChange();return}}
   if(land&&isHistorical()){clear();title('Gelände');spawnAction(land.point.x,land.point.z);onChange();return}clear();
  },{signal:events.signal});
- return {clear,selectHouse,selectParcel,updateMode,dispose(){events.abort();clear();panel.remove();toolbar.remove();overlay.removeFromParent();cadastral.removeFromParent();clearFences()},setDetails(value){details=value;rebuildFences();refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i)}};
+ return {clear,selectHouse,selectParcel,updateMode,dispose(){events.abort();clear();panel.remove();toolbar.remove();overlay.removeFromParent();cadastral.removeFromParent();clearFences()},setDetails(value){details=value;rebuildFences();refreshCadastre();if(selected?.kind==='house')selectHouse(selected.i);else if(selected?.kind==='parcel')selectParcel(selected.i,selected.point)}};
 
 }
 // Published revisions without details.json can still show the old footprint/match attributes.
@@ -2076,6 +2085,80 @@ function makeRiverFish(data){
  }mesh.count=k;if(k){mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true}return k>0||old!==k}};
 }
 
+
+// Historical symbols are evidence of function/position, not exact architecture.
+const extraSymbolNames={waterwheel:'Mühlrad',sawmill:'Sägemühle',hammer_mill:'Hammerschmiede',windmill:'Windmühle',ornamental_fountain:'Prachtbrunnen',arcade:'Bögen',gold:'Gold',silver:'Silber',copper:'Kupfer',alum:'Alaun',mercury:'Quecksilber',iron:'Eisen',lead:'Blei',salt:'Salz',sulfur:'Schwefel',wayside_cross:'Wegkreuz',field_chapel:'Feldkapelle',wayside_shrine:'Martersäule',glassworks:'Glashütte',smelter:'Schmelzhütte',shaft:'Schacht',adit:'Stollen',lime_kiln:'Kalkofen',charcoal_site:'Kohlstatt',signpost:'Wegweiser',milestone:'Stundensäule',toll_sign:'Zolltafel',sluice:'Schleuse',ship_mill:'Schiffmühle'};
+function extraStreetDistance(trace,x,z){
+ let distance=Infinity;
+ for(let i=1;i<trace.length;i++){const a=trace[i-1],b=trace[i],dx=b[0]-a[0],dz=b[1]-a[1],t=THREE.MathUtils.clamp(((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1),0,1);distance=Math.min(distance,Math.hypot(x-a[0]-t*dx,z-a[1]-t*dz))}
+ return distance;
+}
+function extraStreetAt(details,x,z){
+ const candidates=(details?.additional_map?.items||[]).filter(i=>i.kind==='street'&&i.text&&i.road_trace?.length>1&&i.confidence!=='low').map(i=>({i,d:extraStreetDistance(i.road_trace,x,z)})).filter(r=>r.d<=5.5).sort((a,b)=>a.d-b.d);
+ if(!candidates.length)return null;
+ if(candidates.some(r=>r.i.text!==candidates[0].i.text&&r.d-candidates[0].d<2))return null;
+ return candidates[0].i;
+}
+function historicalExtraProps(data,details,ground,group,wheels){
+ const items=details.additional_map?.items||[],occupied=buildFootprintIndex(data),made=[];
+ const timber=new THREE.MeshStandardMaterial({color:0x58432f,roughness:.94}),stone=new THREE.MeshStandardMaterial({color:0x998e78,roughness:.96}),dark=new THREE.MeshStandardMaterial({color:0x302b26,roughness:1}),iron=new THREE.MeshStandardMaterial({color:0x4c4942,roughness:.73,metalness:.45}),water=new THREE.MeshStandardMaterial({color:0x678e95,roughness:.35,metalness:.12}),plaster=new THREE.MeshStandardMaterial({color:0xc2b59b,roughness:1}),cloth=new THREE.MeshStandardMaterial({color:0xc9bb9b,roughness:.94,side:THREE.DoubleSide}),roof=new THREE.MeshStandardMaterial({color:0x795044,roughness:1});
+ const cube=new THREE.BoxGeometry(1,1,1);
+ function block(g,m,x,y,z,w,h,d,angle=0){const o=new THREE.Mesh(cube,m);o.position.set(x,y,z);o.scale.set(w,h,d);o.rotation.y=angle;g.add(o);return o}
+ function cyl(g,m,x,y,z,r,h,top=r,segments=16){const o=new THREE.Mesh(new THREE.CylinderGeometry(top,r,h,segments),m);o.position.set(x,y,z);g.add(o);return o}
+ function ring(g,m,x,y,z,r,t){const o=new THREE.Mesh(new THREE.TorusGeometry(r,t,6,24),m);o.rotation.x=-Math.PI/2;o.position.set(x,y,z);g.add(o);return o}
+ function nearWall(b,p){const r=b?.outline;if(!r||r.length<3)return null;let best=null;
+  for(let i=0;i<r.length;i++){const a=r[i],c=r[(i+1)%r.length],dx=c[0]-a[0],dz=c[1]-a[1],l=Math.hypot(dx,dz);if(l<.4)continue;const t=THREE.MathUtils.clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dz)/(l*l),.12,.88),x=a[0]+t*dx,z=a[1]+t*dz,d=Math.hypot(p[0]-x,p[1]-z);let nx=-dz/l,nz=dx/l;if(occupied(x+nx*.8,z+nz*.8)){nx=-nx;nz=-nz}if(!best||d<best.d)best={x,z,nx,nz,l,d}}
+  return best;
+ }
+ function modelPosition(item,margin=1){const p=item.point,b=data.historical?.[item.building_index],wall=nearWall(b,p);if(wall&&wall.d<12){const x=wall.x+wall.nx*margin,z=wall.z+wall.nz*margin;if(!occupied(x,z))return {x,z,rot:Math.atan2(wall.nx,wall.nz),wall,b}}
+  if(!occupied(p[0],p[1]))return {x:p[0],z:p[1],rot:0,wall,b};return null}
+ const freeKinds=new Set(['ornamental_fountain','wayside_cross','field_chapel','wayside_shrine','signpost','milestone','toll_sign','lime_kiln','charcoal_site','shaft','adit','windmill','sluice']);
+ for(const item of items){
+  if(item.confidence==='low'||!Array.isArray(item.point)||!extraSymbolNames[item.kind]||Math.max(...item.point.map(Math.abs))>data.size/2)continue;
+  const k=item.kind,b=data.historical?.[item.building_index],linked=item.association==='visual-target'&&!!b;
+  if(!freeKinds.has(k)&&!(['sawmill','hammer_mill','arcade','glassworks','smelter','ship_mill'].includes(k)&&linked))continue;
+  if(made.some(o=>o.kind===k&&Math.hypot(o.x-item.point[0],o.z-item.point[1])<2))continue;
+  const pos=modelPosition(item,k==='sawmill'?2.4:k==='arcade'?.15:k==='windmill'?1.5:1.6);if(!pos)continue;
+  const {x,z,rot,wall}=pos,g=new THREE.Group();g.position.set(x,ground(x,z),z);g.rotation.y=rot;let built=true;
+  if(k==='ornamental_fountain'){
+   cyl(g,stone,0,.12,0,1.55,.24);cyl(g,water,0,.26,0,1.31,.04);ring(g,stone,0,.4,0,1.42,.15);cyl(g,stone,0,.8,0,.25,1.25,.17);cyl(g,stone,0,1.42,0,.68,.18,.55);cyl(g,water,0,1.54,0,.52,.025);cyl(g,stone,0,1.78,0,.10,.46,.075);for(let j=0;j<8;j++){const a=j*Math.PI/4;const curve=new THREE.QuadraticBezierCurve3(new THREE.Vector3(0,1.97,0),new THREE.Vector3(Math.cos(a)*.67,2.1,Math.sin(a)*.67),new THREE.Vector3(Math.cos(a)*1.12,.4,Math.sin(a)*1.12));g.add(new THREE.Mesh(new THREE.TubeGeometry(curve,10,.018,4,false),water))}
+  }else if(k==='wayside_cross'||k==='wayside_shrine'){
+   block(g,stone,0,.15,0,.74,.3,.68);block(g,k==='wayside_cross'?timber:stone,0,1.25,0,.19,2.2,.19);
+   if(k==='wayside_cross')block(g,timber,0,1.85,0,1.12,.16,.17);else{block(g,stone,0,2.35,0,.66,.68,.42);block(g,dark,0,2.37,.218,.36,.45,.025);const top=new THREE.Mesh(new THREE.ConeGeometry(.52,.46,4),roof);top.rotation.y=Math.PI/4;top.position.y=2.92;g.add(top)}
+  }else if(k==='field_chapel'){
+   if(b){built=false}else{block(g,plaster,0,1.05,0,2.1,2.1,2.5);block(g,timber,0,.78,1.26,.66,1.55,.06);const r=new THREE.Mesh(new THREE.ConeGeometry(1.63,.95,4),roof);r.rotation.y=Math.PI/4;r.position.y=2.52;g.add(r);block(g,iron,0,3.15,0,.045,.58,.045);block(g,iron,0,3.27,0,.34,.045,.045)}
+  }else if(['signpost','toll_sign','milestone'].includes(k)){
+   if(k==='milestone'){block(g,stone,0,.6,0,.38,1.2,.38);cyl(g,stone,0,1.24,0,.25,.16,.13,8)}else{block(g,timber,0,1.1,0,.16,2.2,.16);block(g,timber,.34,1.94,0,.95,.27,.11);if(k==='signpost')block(g,timber,-.32,1.66,0,.85,.25,.11)}
+  }else if(k==='windmill'){
+   let hub=3.5;
+   if(!b){cyl(g,plaster,0,1.75,0,1.55,3.5,1.13,12);const top=new THREE.Mesh(new THREE.ConeGeometry(1.4,1.25,12),roof);top.position.y=4.05;g.add(top)}
+   else{hub=Math.max(2.4,Math.min(5.5,(Number(b.wall)||3)+.8));block(g,timber,0,hub*.5,0,.25,hub,.25)}
+   const spin=new THREE.Group();spin.position.set(0,hub,1.55);g.add(spin);cyl(spin,iron,0,0,0,.16,.45).rotation.x=Math.PI/2;
+   for(let j=0;j<4;j++){const arm=new THREE.Group();arm.rotation.z=j*Math.PI/2;block(arm,timber,0,1.35,0,.13,2.7,.11);block(arm,cloth,.38,1.72,.035,.68,1.85,.035);for(let q=0;q<5;q++)block(arm,timber,.38,.9+q*.4,.067,.71,.045,.045);spin.add(arm)}wheels.push(spin);
+  }else if(k==='sawmill'||k==='hammer_mill'||k==='glassworks'||k==='smelter'){
+   if(k==='sawmill'){for(const dx of [-.65,.65]){block(g,timber,dx,.55,0,.18,1.1,1.9);block(g,timber,dx,1.6,-.72,.14,3.2,.15)}block(g,timber,0,.96,0,1.65,.18,2);block(g,timber,0,3.1,-.72,1.5,.18,.17);const saw=new THREE.Mesh(new THREE.BoxGeometry(.045,1.35,.47),iron);saw.position.set(0,1.9,-.66);g.add(saw);cyl(g,timber,0,1.18,.15,.23,2.25).rotation.x=Math.PI/2}
+   else if(k==='hammer_mill'){block(g,stone,0,.27,0,.76,.54,.85);block(g,iron,0,.65,0,.57,.23,.35);block(g,timber,0,1.25,-.65,.22,2.5,.22);block(g,timber,0,1.42,0,.15,.15,1.35);block(g,iron,0,1.29,.55,.31,.36,.38)}
+   else{cyl(g,stone,0,.85,0,.88,1.7,.65);cyl(g,stone,0,2.03,0,.32,.82,.26);block(g,dark,0,.52,.82,.46,.5,.055)}
+  }else if(k==='arcade'&&wall){
+   const w=Math.min(9,Math.max(1.8,wall.l*.7)),count=Math.max(1,Math.round(w/2.2)),span=w/count;
+   for(let j=0;j<count;j++){let cx=(j+.5)*span-w/2;block(g,stone,cx-span/2,.83,0,.23,1.66,.35);const curve=new THREE.EllipseCurve(cx,1.64,span/2-.10,.72,0,Math.PI,false,0);const points=curve.getPoints(12).map(v=>new THREE.Vector3(v.x,v.y,0));g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),16,.14,5,false),stone))}block(g,stone,w/2,.83,0,.23,1.66,.35);
+  }else if(k==='lime_kiln'||k==='charcoal_site'){
+   if(k==='lime_kiln'){cyl(g,stone,0,.95,0,1.3,1.9,1,12);cyl(g,dark,0,1.91,0,.65,.045);block(g,dark,0,.45,1.2,.55,.65,.055)}else{const o=new THREE.Mesh(new THREE.SphereGeometry(1.25,14,8,0,Math.PI*2,0,Math.PI/2),dark);o.scale.y=.7;g.add(o);block(g,timber,0,.78,0,.12,.55,.12)}
+  }else if(k==='shaft'||k==='adit'){block(g,dark,0,.08,0,.85,.10,.85);for(const dx of [-.54,.54])block(g,timber,dx,k==='adit'?.75:.34,0,.13,k==='adit'?1.5:.65,.14);block(g,timber,0,k==='adit'?1.5:.68,0,1.25,.15,.15)}
+  else if(k==='sluice'){block(g,timber,0,.65,0,2,.95,.16);for(const dx of [-1,1])block(g,timber,dx,1.05,0,.2,2.1,.2);block(g,timber,0,1.9,0,2.2,.16,.19)}
+  else if(k==='ship_mill'){block(g,timber,0,.28,0,1.5,.45,3.5);block(g,timber,0,1.0,0,1.15,1.1,1.5)}
+  else built=false;
+  if(built){group.add(g);made.push({kind:k,x:item.point[0],z:item.point[1]})}
+ }
+}
+function addHistoricalTextLabels(data,details,ground,group,labels){
+ for(const p of details.additional_map?.items||[]){
+  if(!p.text||p.confidence==='low'||!['street','field_name','water_name','settlement','district'].includes(p.kind)||!p.point)continue;
+  const [x,z]=p.road_anchor||p.point,canvas=document.createElement('canvas');canvas.width=768;canvas.height=96;const ctx=canvas.getContext('2d');ctx.font='500 42px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';ctx.strokeStyle='#302b26';ctx.lineWidth=5;ctx.strokeText(p.text,384,48,730);ctx.fillStyle='#fff7e6';ctx.fillText(p.text,384,48,730);
+  const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:true,depthWrite:false}));sprite.position.set(x,ground(x,z)+(p.kind==='street'?3.2:5),z);const w=Math.min(48,Math.max(12,p.text.length*1.35));sprite.scale.set(w,w/8,1);sprite.userData.extraMapLabel=true;sprite.renderOrder=12;group.add(sprite);labels.push(sprite);
+ }
+}
+
 export function historicalLife(data,details={},treeMode=false){
  const explicitCastle=(data.historical||[]).some(b=>['castle_ruin','castle_tower'].includes(b.special_kind));
  const group=new THREE.Group(),smokePoints=[],wheels=[],labels=[],chimneys=[];
@@ -2100,8 +2183,8 @@ export function historicalLife(data,details={},treeMode=false){
    const smokeStrength=THREE.MathUtils.lerp(.44,1.24,sizeFactor)*(.52+.70*candleHash(smokeSeed^0x9ca5));
    for(const p of spots){const scale=THREE.MathUtils.clamp(Math.sqrt(area/65),.75,1.85),h=(.85+rng()*.66)*scale,w=(.48+rng()*.19)*Math.pow(scale,.8),depth=w*(.62+rng()*.26),lip=.085+rng()*.075,accent=.80+rng()*.23;chimneys.push({x:p.x,y:p.y+h*.12,z:p.z,h,w,depth,rot,lip,accent});const chimneySeed=smokeSeed^Math.imul(Math.round(p.x*19+p.z*31),0x45d9f3b);if(houseBurn>THREE.MathUtils.lerp(.30,.12,sizeFactor)&&candleHash(chimneySeed^0x56de)>.12)smokePoints.push({x:p.x,y:p.y+h*.62+lip+.08,z:p.z,strength:smokeStrength*(.70+.50*candleHash(chimneySeed^0xb261)),duty:smokeDuty,housePhase})}
   }
-  if(d.waterwheel){const a=d.waterwheel.wall,c=d.waterwheel.water;let dx=c[0]-a[0],dz=c[1]-a[1];if(Math.hypot(dx,dz)<.1){dx=a[0]-center.x;dz=a[1]-center.z}const len=Math.hypot(dx,dz);if(len<.1)continue;dx/=len;dz/=len;
-   const wheel=new THREE.Group(),spin=new THREE.Group();wheel.add(spin);wheel.position.set(a[0]+dx*.8,Math.max(ground(a[0],a[1]),ground(c[0],c[1]))+1.35,a[1]+dz*.8);wheel.rotation.y=Math.atan2(dx,dz);
+  for(const wheelData of (d.waterwheels?.length?d.waterwheels:d.waterwheel?[d.waterwheel]:[])){const a=wheelData.wall,c=wheelData.water;if(!a||!c)continue;let dx=c[0]-a[0],dz=c[1]-a[1];if(Math.hypot(dx,dz)<.1){dx=a[0]-center.x;dz=a[1]-center.z}const len=Math.hypot(dx,dz);if(len<.1)continue;dx/=len;dz/=len;
+   const wheel=new THREE.Group(),spin=new THREE.Group();wheel.add(spin);const exact=wheelData.source==='historical map symbol',wx=exact?c[0]:a[0]+dx*.8,wz=exact?c[1]:a[1]+dz*.8;wheel.position.set(wx,(waterSurfaceAt(data,wx,wz)??Math.max(ground(a[0],a[1]),ground(c[0],c[1])))+1.15,wz);wheel.rotation.y=Math.atan2(dx,dz);
    const radius=1.5;for(const z of [-.30,.30]){const rim=new THREE.Mesh(new THREE.TorusGeometry(radius,.105,5,20),wood);rim.position.z=z;spin.add(rim)}
    for(let j=0;j<10;j++){const t=j*Math.PI/5;const blade=new THREE.Mesh(cube,wood);blade.scale.set(.14,1.42,.66);blade.position.set(Math.sin(t)*.75,Math.cos(t)*.75,0);blade.rotation.z=-t;spin.add(blade);const paddle=new THREE.Mesh(cube,wood);paddle.scale.set(.42,.12,.76);paddle.position.set(Math.sin(t)*1.46,Math.cos(t)*1.46,0);paddle.rotation.z=-t;spin.add(paddle)}
    group.add(wheel);wheels.push(spin);
@@ -2119,6 +2202,8 @@ export function historicalLife(data,details={},treeMode=false){
  if(flowers.length){const stems=new THREE.InstancedMesh(new THREE.CylinderGeometry(.012,.017,1,5),material(0x546744),flowers.length),blooms=new THREE.InstancedMesh(new THREE.SphereGeometry(1,7,5),material(0xb73531),flowers.length),o=new THREE.Object3D();flowers.forEach(([x,y,z,h],i)=>{o.position.set(x,y+h/2,z);o.scale.set(1,h,1);o.updateMatrix();stems.setMatrixAt(i,o.matrix);o.position.y=y+h;o.scale.set(.075,.045,.075);o.updateMatrix();blooms.setMatrixAt(i,o.matrix)});group.add(stems,blooms)}
 
 
+ historicalExtraProps(data,details,ground,group,wheels);
+ addHistoricalTextLabels(data,details,ground,group,labels);
  for(const p of details.historical_places||[]){
   if(!p.name||!p.point)continue;const [x,z]=p.point;if(Math.hypot(x,z)<s*.07)continue;
   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;const ctx=canvas.getContext('2d');ctx.font='bold 42px Georgia';ctx.textAlign='center';ctx.textBaseline='middle';ctx.strokeStyle='#26352be0';ctx.lineWidth=7;ctx.strokeText(p.name,256,48,490);ctx.fillStyle='#fff9e8';ctx.fillText(p.name,256,48,490);
@@ -2136,7 +2221,7 @@ export function historicalLife(data,details={},treeMode=false){
   const cropsChanged=crops?.update(distance,reduced?0:t,camera);
 
 
-  for(const l of labels){l.material.opacity=THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
+  for(const l of labels){l.material.opacity=l.userData.extraMapLabel?1-THREE.MathUtils.smoothstep(distance,Math.max(100,s*.34),Math.max(200,s*.7)):THREE.MathUtils.smoothstep(distance,s*.23,s*.62);l.visible=l.material.opacity>.02}
   return !!(fishChanged||cropsChanged||animalsChanged||wheels.length||smoke?.visible||birds?.group.visible||labels.length);
  },dispose(){crops?.dispose();group.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()});group.removeFromParent()}};
 }
