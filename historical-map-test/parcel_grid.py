@@ -1028,11 +1028,21 @@ def main():
     parser.add_argument("--resume-ocr",action="store_true",help="Nur Gemini-Nummernkarte ergänzen; vorhandenes Grenzbild und Boden bleiben erhalten")
     parser.add_argument("--skip-ocr",action="store_true",help="Flächen und Gebäude ohne Nummern verarbeiten; keine Nummernkarte/OCR")
     parser.add_argument("--boundaries-only",action="store_true",help="Nur Grenzbild erzeugen, keine OCR-Anfrage")
+    parser.add_argument("--prefetch",action="store_true",help="Nur Gemini-Grenzbild und ggf. Nummernkarte vorbereiten; keine Geometrie ändern")
+    parser.add_argument("--prepare-scan",action="store_true",help="Gemeinsamen HD-Originalscan für parallele Anfragen vorbereiten")
+    parser.add_argument("--prefetched-only",action="store_true",help="Nur bereits vorbereitete KI-Bilder verwenden; keine neue Gemini-Anfrage")
     args=parser.parse_args()
     if args.skip_ocr and (args.vision_ocr or args.assign_only or args.reread_local or args.preview_ocr or args.refresh_ocr or args.resume_ocr):parser.error("--skip-ocr steht im Konflikt mit einer expliziten OCR-Aktion")
     if args.reread_local:args.local_only=True
-    if not (OUT/"scene.json").exists():raise SystemExit("Zuerst die Rekonstruktion dieses Ortes abschließen.")
-    source=SOURCE/"historic.png";sd=digest(source.read_bytes());meta=read(OUT/"manifest.json")
+    source=SOURCE/"historic.png"
+    if args.prepare_scan:
+        if not source.is_file():raise SystemExit("Historischer Originalscan fehlt.")
+        high_scan(Image.open(source).convert("RGB"))
+        print("Gemeinsamer HD-Originalscan vorbereitet.",flush=True);return
+    if not args.prefetch and not (OUT/"scene.json").exists():raise SystemExit("Zuerst die Rekonstruktion dieses Ortes abschließen.")
+    OUT.mkdir(parents=True,exist_ok=True)
+    from pipeline import BBOX
+    sd=digest(source.read_bytes());meta={"bbox":list(BBOX)} if args.prefetch else read(OUT/"manifest.json")
     original=Image.open(source).convert("RGB")
     if original.width!=original.height:raise SystemExit("Für die deckungsgleiche 4K-Grenzkarte wird ein quadratischer Originalscan benötigt.")
     image_model=os.getenv("FACIDRA_BOUNDARY_MODEL","gemini-nano-banana-3")
@@ -1095,11 +1105,11 @@ def main():
         print(f"Uraufnahme OCR: {high.width} × {high.height} px · {hd}",flush=True)
         read_tiled(None,text_model,high,grid,region,{},preview=True)
         return
-    if need_ocr and not shutil.which("tesseract"):raise SystemExit("Tesseract fehlt: macOS brew install tesseract; Linux apt install tesseract-ocr.")
+    if need_ocr and not args.prefetch and not shutil.which("tesseract"):raise SystemExit("Tesseract fehlt: macOS brew install tesseract; Linux apt install tesseract-ocr.")
     key=None
     label_path=OUT/"parcel-grid-labels.png";label_meta=OUT/"parcel-grid-labels-meta.json"
     need_label=need_ocr and (need_image or args.refresh_ocr or not label_path.exists() or not cached_ocr(label_meta,ocr_signature()))
-    if (args.local_only or args.assign_only) and (need_image or need_label or (args.assign_only and need_ocr)):
+    if (args.local_only or args.assign_only or args.prefetched_only) and (need_image or need_label or (args.assign_only and need_ocr)):
         raise SystemExit("Passende gespeicherte Grenz-/Nummernkarte fehlt. Keine API-Kosten.")
     if need_image or need_label:
         print(f"Kostenpflichtig: {int(need_image)} 4K-Grenzbild + {int(need_label)} 4K-Nummernkarte. OCR ausschließlich auf dem Gemini-Ergebnis. Keine automatischen Wiederholungen.",flush=True)
@@ -1113,14 +1123,18 @@ def main():
     else:print("Gespeichertes Grenzbild verwendet (kostenlos).",flush=True)
     if args.boundaries_only:return
     grid=Image.open(raw_path).convert("RGB")
+    osig=ocr_signature()
+    # The number image needs the boundary image, not its expensive local partition.
+    if need_label:
+        print("Gemini-Nummernkarte startet direkt nach dem Grenzbild.",flush=True)
+        data,usage=image_result(key,image_model,[high_scan(original),grid],LABEL_PROMPT,"parcel-grid-labels")
+        atomic_bytes(label_path,data);write_json(label_meta,{"signature":osig,"usage":usage});(OUT/"parcel-grid-labels-interaction.json").unlink(missing_ok=True)
+        (OUT/"parcel-grid-labels-error.txt").unlink(missing_ok=True)
+    if args.prefetch:
+        print("Gemini-Katasterbilder vorbereitet; lokale Gebäude- und Nummernzuordnung folgt.",flush=True);return
     region,parcels,by_region=partition(grid)
     print(f"{len(parcels)} Flächen aus zusammenhängenden Bildregionen — einschließlich kleiner und unnummerierter Flächen.",flush=True)
-    osig=ocr_signature()
     if need_ocr:
-        if need_label:
-            data,usage=image_result(key,image_model,[high_scan(original),grid],LABEL_PROMPT,"parcel-grid-labels")
-            atomic_bytes(label_path,data);write_json(label_meta,{"signature":osig,"usage":usage});(OUT/"parcel-grid-labels-interaction.json").unlink(missing_ok=True)
-            (OUT/"parcel-grid-labels-error.txt").unlink(missing_ok=True)
         if not label_path.exists() or not cached_ocr(label_meta,osig):raise RuntimeError("Gemini-Nummernkarte fehlt.")
         if not need_label:print("Gespeicherte Gemini-Nummernkarte wird erneut lokal gelesen (kostenlos).",flush=True)
         readings,rejected=read_label_image(label_path,region)

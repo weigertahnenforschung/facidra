@@ -46,23 +46,49 @@ def scan(original,region,out,source_hash,extent,key,model,refresh=False):
         for col in range(2):
             marginx=round(w*.12);marginy=round(h*.12)
             tiles.append((f"{row}-{col}",(max(0,col*w//2-marginx),max(0,row*h//2-marginy),min(w,(col+1)*w//2+marginx),min(h,(row+1)*h//2+marginy)),False))
-    found=[];usages=[]
-    for i,(ident,(a,b,c,d),overview) in enumerate(tiles):
+    from concurrent.futures import ThreadPoolExecutor,as_completed
+    from threading import Event
+    stopped=Event()
+    legend_input=image_input(legend)
+    def fetch_tile(i,tile):
+        ident,(a,b,c,d),overview=tile
+        if stopped.is_set():raise RuntimeError("Zusatzanfragen nach Fehler gestoppt.")
         sig={**signature,"tile":ident,"crop":[a,b,c,d]}
         file=cache/(ident+".json");raw=load(file)
         if raw.get("signature")!=sig or not isinstance(raw.get("items"),list):
             crop=original.crop((a,b,c,d))
             if overview:crop.thumbnail((2400,2400),Image.Resampling.LANCZOS)
             prompt=PROMPT+("\nThis is a full-sheet context pass: only return text labels, especially long names crossing many parcels. The following detail passes handle symbols." if overview else "\nThis is a detail crop. Return all complete labels and all symbols in the crop, including its margins. Do not return a truncated name as if complete.")
-            payload={"model":model,"input":[image_input(crop),image_input(legend),{"type":"text","text":prompt}],"generation_config":{"thinking_level":"medium","max_output_tokens":32768},"response_format":{"type":"text","mime_type":"application/json","schema":SCHEMA}}
+            payload={"model":model,"input":[image_input(crop),legend_input,{"type":"text","text":prompt}],"generation_config":{"thinking_level":"medium","max_output_tokens":32768},"response_format":{"type":"text","mime_type":"application/json","schema":SCHEMA}}
             print(f"Gemini Zusatzinformationen · {i+1}/5 ({ident})",flush=True)
-            content,usage=request(key,payload,"additional-map-"+ident)
+            if stopped.is_set():raise RuntimeError("Zusatzanfragen nach Fehler gestoppt.")
+            try:content,usage=request(key,payload,"additional-map-"+ident)
+            except Exception:
+                stopped.set();raise
             txt="".join(v.get("text","") for v in content if v.get("type")=="text")
             atomic_bytes(cache/(ident+"-response.txt"),txt.encode())
             raw=json.loads(txt)
             if not isinstance(raw,dict) or not isinstance(raw.get("items"),list):raise ValueError("Keine verwertbare Zusatzinformationen-Antwort.")
             raw.update(signature=sig,usage=usage);atomic_bytes(file,json.dumps(raw,ensure_ascii=False).encode())
         else:print(f"Zusatzinformationen {i+1}/5 · gespeicherte Antwort",flush=True)
+        return raw
+    # Keep concurrent image-analysis calls bounded so large map scans do not
+    # create a burst of unbounded requests. Commit each successful tile first.
+    workers=1 if os.getenv("FACIDRA_PARALLEL_AI","1")=="0" else max(1,min(3,int(os.getenv("FACIDRA_ADDITIONAL_WORKERS","2"))))
+    responses={}
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures={pool.submit(fetch_tile,i,tile):i for i,tile in enumerate(tiles)}
+        error=None
+        for future in as_completed(futures):
+            try:responses[futures[future]]=future.result()
+            except Exception as exc:
+                if error is None:error=exc
+                stopped.set()
+                for pending in futures:pending.cancel()
+        if error is not None:raise error
+    found=[];usages=[]
+    for i,(ident,(a,b,c,d),overview) in enumerate(tiles):
+        raw=responses[i]
         usages.append(raw.get("usage",{}))
         def point(v):
             x,y=coords(v,2)
@@ -242,16 +268,26 @@ def attach(path,meta,scene,result,outlines):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--refresh",action="store_true",help="Alle fünf Zusatzlesungen neu starten (kostenpflichtig)")
+    parser.add_argument("--prefetch",action="store_true",help="Nur Gemini-Lesungen vorbereiten, ohne Szene/Details zu verändern")
+    parser.add_argument("--apply-prefetched",action="store_true",help="Vorbereitete Lesungen lokal in die fertige Szene übernehmen")
     args=parser.parse_args()
+    if args.prefetch and args.apply_prefetched:parser.error("Nur ein Vorbereitungsmodus zulässig.")
     from reconstruction import OUT,SOURCE,write_json
-    from pipeline import REGION
-    from parcel_grid import high_scan
+    from pipeline import REGION,BBOX
+    from parcel_grid import high_scan,atomic_bytes
     from historical_details import build_details
-    original_path=SOURCE/"historic.png";meta=load(OUT/"manifest.json")
-    if not original_path.is_file() or not (OUT/"scene.json").is_file() or not meta.get("bbox"):raise SystemExit("Zuerst den Ort rekonstruieren.")
+    original_path=SOURCE/"historic.png";meta={"bbox":list(BBOX)} if args.prefetch else load(OUT/"manifest.json")
+    if not original_path.is_file() or (not args.prefetch and not (OUT/"scene.json").is_file()) or not meta.get("bbox"):raise SystemExit("Zuerst den Ort rekonstruieren.")
+    OUT.mkdir(parents=True,exist_ok=True)
     source_hash=digest(original_path.read_bytes())
     original=Image.open(original_path).convert("RGB")
     model=os.getenv("FACIDRA_ADDITIONAL_MODEL") or os.getenv("FACIDRA_PARCEL_MODEL","gemini-helium")
+    prepared=OUT/"additional-map-prefetched.json"
+    if args.apply_prefetched:
+        data=load(prepared)
+        if data.get("version")!=VERSION or data.get("bbox")!=meta["bbox"] or data.get("source_sha256")!=source_hash or data.get("signature",{}).get("model")!=model or not isinstance(data.get("items"),list):raise SystemExit("Passende vorbereitete Zusatzinformationen fehlen. Keine neue Gemini-Anfrage.")
+        atomic_bytes(OUT/"additional-map.json",json.dumps(data,ensure_ascii=False).encode())
+        write_json(OUT/"details.json",build_details(OUT));print(f"Zusatzinformationen lokal übernommen: {len(data['items'])} Namen und Symbole.",flush=True);return
     print("Zusatzinformationen: bis zu 5 Gemini-Textanfragen (Übersicht + 4 überlappende Ausschnitte); vorhandene Teilantworten werden wiederverwendet.",flush=True)
     if input("Fortfahren? [j/N] ").strip().lower() not in ("j","y"):return
     key=os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or getpass.getpass("Gemini API-Key: ")
@@ -259,7 +295,9 @@ def main():
     except (OSError,ValueError) as exc:
         print(f"HD-Original nicht verfügbar ({exc}); vorhandener Originalscan wird verwendet.",flush=True);scan_image=original
     data=scan(scan_image,REGION,OUT,source_hash,meta["bbox"],key,model,args.refresh)
-    from parcel_grid import atomic_bytes
+    if args.prefetch:
+        atomic_bytes(prepared,json.dumps(data,ensure_ascii=False).encode())
+        print(f"Zusatzinformationen vorbereitet: {len(data['items'])} Namen und Symbole.",flush=True);return
     atomic_bytes(OUT/"additional-map.json",json.dumps(data,ensure_ascii=False).encode())
     write_json(OUT/"details.json",build_details(OUT))
     print(f"Zusatzinformationen gespeichert: {len(data['items'])} Namen und Symbole.",flush=True)

@@ -1,6 +1,7 @@
-"""One local, sequential reconstruction job. Keys live only in process memory."""
+"""One local reconstruction job with bounded parallel AI preparation. Keys stay in memory."""
 import hashlib, json, os, subprocess, sys, threading, time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request,urlopen
@@ -194,14 +195,15 @@ class Dashboard:
     def run(self,slug,gemini,supabase,resume_ocr=False,reset=False):
         env={**os.environ,"FACIDRA_PLACE":slug,"FACIDRA_EXTENT":"castle","FACIDRA_RECONSTRUCTION":"gemini","GEMINI_API_KEY":gemini,"SUPABASE_SECRET_KEY":supabase,"PYTHONUNBUFFERED":"1"}
         out=reconstruction_dir(slug)
-        def step(label,*args,approve=False):
-            with self.lock:self.stage=label
+        def step(label,*args,approve=False,background=False):
+            if not background:
+                with self.lock:self.stage=label
             self.log(label)
             with subprocess.Popen([sys.executable,*args],cwd=ROOT,env=env,stdin=subprocess.PIPE if approve else subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1) as proc:
                 if approve:
                     try:proc.stdin.write("j\n");proc.stdin.close()
                     except BrokenPipeError:pass
-                for line in proc.stdout:self.log(line)
+                for line in proc.stdout:self.log(f"[{label}] {line}" if background else line)
                 if proc.wait():raise RuntimeError(label+" fehlgeschlagen. Details im Live-Protokoll.")
         try:
             if reset:
@@ -219,25 +221,47 @@ class Dashboard:
                     raise
                 self.log("Bisherige lokale Daten gesichert: "+str(backup))
                 self.log("Alle Generierungsschritte starten neu; bisherige Veröffentlichung bleibt bis zum Upload bestehen.")
+            parallel=os.getenv("FACIDRA_PARALLEL_AI","1")!="0"
             if resume_ocr:
                 if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig.")
                 step("4/7 · Gemini-Nummernkarte fortsetzen (Boden und Grenzen bleiben erhalten)","parcel_grid.py","--resume-ocr",approve=True)
+                step("5/7 · Zusatzinformationen: historische Namen und Kartensymbole","additional_map.py",approve=True)
             else:
                 step("1/7 · Historische Katasterkarte, Luftbild und Gelände","pipeline.py","--private-test")
-                step("2/7 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
-                if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig. Upload gestoppt.")
-                source=BASE/slug/source_version(slug)/"historic.png"
-                digest=hashlib.sha256(source.read_bytes()).hexdigest()
-                def valid_annotation(filename):
-                    try:return json.loads((out/filename).read_text()).get("source_sha256")==digest
-                    except (OSError,ValueError):return False
-                step("3/7 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
-                if number_ocr(slug):
-                    step("4/7 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
+                if parallel:
+                    # Shared, validated HD scan is downloaded exactly once before
+                    # the independent subprocesses can read it.
+                    step("1/7 · Gemeinsamen HD-Originalscan vorbereiten","parcel_grid.py","--prepare-scan")
+                    with self.lock:self.stage="2/7 · Gemini parallel: Boden, Kataster, Zusatzinformationen"
+                    self.log("Gemini startet parallel; Nummernkarte folgt unmittelbar auf das Grenzbild.")
+                    with ThreadPoolExecutor(max_workers=3) as pool:
+                        geometry=pool.submit(step,"Boden / 3D-Häuser","reconstruction.py",background=True)
+                        parcel_args=["parcel_grid.py","--prefetch"]
+                        if not number_ocr(slug):parcel_args.append("--skip-ocr")
+                        parcels=pool.submit(step,"Katasterbilder",*parcel_args,approve=True,background=True)
+                        extras=pool.submit(step,"Zusatzinformationen","additional_map.py","--prefetch",approve=True,background=True)
+                        # Only local scene writes happen sequentially, after their
+                        # exact inputs arrived. The text reader can finish meanwhile.
+                        geometry.result()
+                        if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig. Upload gestoppt.")
+                        parcels.result()
+                        step("3/7 · Grenzbild aus gespeichertem Gemini-Ergebnis","parcel_grid.py","--boundaries-only","--prefetched-only")
+                        if number_ocr(slug):
+                            step("4/7 · Haus- und Flurnummern lokal zuordnen","parcel_grid.py","--prefetched-only")
+                        else:
+                            step("4/7 · Flurstücke und Gebäude ohne Nummernerkennung (lokal)","parcel_grid.py","--skip-ocr","--local-only")
+                        with self.lock:self.stage="5/7 · Zusatzinformationen übernehmen"
+                        extras.result()
+                        step("5/7 · Zusatzinformationen lokal zuordnen","additional_map.py","--apply-prefetched")
                 else:
-                    step("4/7 · Flurstücke und Gebäude ohne Nummernerkennung (lokal)","parcel_grid.py","--skip-ocr","--local-only")
-            step("5/7 · Zusatzinformationen: historische Namen und Kartensymbole","additional_map.py",approve=True)
-            if not resume_ocr:
+                    step("2/7 · Nano Banana, Boden und 3D-Häuser","reconstruction.py")
+                    if not self.complete(slug):raise RuntimeError("Rekonstruktion nicht vollständig. Upload gestoppt.")
+                    step("3/7 · Gemini-Grenzbild und vollständige Flächenaufteilung","parcel_grid.py","--boundaries-only",approve=True)
+                    if number_ocr(slug):
+                        step("4/7 · Haus- und Flurnummern anhand des Grenzbildes","parcel_grid.py",approve=True)
+                    else:
+                        step("4/7 · Flurstücke und Gebäude ohne Nummernerkennung (lokal)","parcel_grid.py","--skip-ocr","--local-only")
+                    step("5/7 · Zusatzinformationen: historische Namen und Kartensymbole","additional_map.py",approve=True)
                 step("6/7 · HD-Boden automatisch erzeugen","reconstruction.py","--hd-ground")
             try:
                 if not (out/"terrain-correction.json").is_file():step("Relief · moderne Aufschüttungen und Einschnitte korrigieren","historical_relief.py")
